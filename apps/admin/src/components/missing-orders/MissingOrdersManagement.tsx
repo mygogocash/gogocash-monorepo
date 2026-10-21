@@ -46,6 +46,7 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -230,7 +231,13 @@ export default function MissingOrdersManagement() {
   const { from: rangeFrom, to: rangeTo } = presetRangeDates(range, new Date());
   const [selectedOffer, setSelectedOffer] = useState<Offer | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
-  const [claimId, setClaimId] = useState<string | null>(null);
+  // #3132: `?claim=<id>` (from the linked search) opens that claim's detail.
+  // The detail read stays the API's, scope-checked like any other open.
+  const searchParams = useSearchParams();
+  const [claimId, setClaimId] = useState<string | null>(() => {
+    const linked = searchParams?.get("claim")?.trim() ?? "";
+    return /^[0-9a-f]{24}$/i.test(linked) ? linked : null;
+  });
   const [note, setNote] = useState("");
   const [noteType, setNoteType] = useState<"admin" | "rejection">("admin");
   const [rejNote, setRejNote] = useState("");

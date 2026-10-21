@@ -5,8 +5,42 @@ import type { FormEvent, RefObject } from "react";
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
 import {
   myCashbackSearchLabel,
+  opsSearchHref,
   type GlobalSearchMyCashbackHit,
 } from "@/lib/globalDashboardSearch";
+import {
+  hasUniversalResults,
+  type UniversalSearchChain,
+  type UniversalSearchResult,
+} from "@/lib/api/universalSearchApi";
+
+const LINKED_PREVIEW_CHAINS = 3;
+
+function plural(count: number, one: string, many: string): string | null {
+  if (count === 0) return null;
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** One line per linked chain: who it is and what is linked to them. */
+function linkedChainPreview(chain: UniversalSearchChain): {
+  title: string;
+  detail: string;
+} {
+  const title = chain.member
+    ? chain.member.username || chain.member.email || chain.member._id
+    : chain.member_missing
+      ? "Member record not found"
+      : "No linked member";
+  const detail = [
+    plural(chain.conversions.length, "partner record", "partner records"),
+    plural(chain.claims.length, "claim", "claims"),
+    plural(chain.taps.length, "tap", "taps"),
+    plural(chain.payouts.length, "payout", "payouts"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { title, detail };
+}
 
 export type GlobalSearchFormProps = {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -21,6 +55,7 @@ export type GlobalSearchFormProps = {
     mycashbackUsers: GlobalSearchMyCashbackHit[];
     offers: Offer[];
     withdraws: DataWithdrawsList[];
+    universal: UniversalSearchResult | null;
   };
   onSubmit: (e: FormEvent) => void;
 };
@@ -36,11 +71,15 @@ export function GlobalSearchForm({
   previewResults,
   onSubmit,
 }: GlobalSearchFormProps) {
+  const universal = previewResults.universal;
+  const hasUniversal = hasUniversalResults(universal);
+  const linkedHref = opsSearchHref(searchQuery);
   const hasResults =
     previewResults.users.length > 0 ||
     previewResults.mycashbackUsers.length > 0 ||
     previewResults.offers.length > 0 ||
-    previewResults.withdraws.length > 0;
+    previewResults.withdraws.length > 0 ||
+    hasUniversal;
 
   const inputClassName =
     variant === "desktop"
@@ -86,7 +125,7 @@ export function GlobalSearchForm({
           value={searchQuery}
           onChange={(e) => onSearchQueryChange(e.target.value)}
           onFocus={() => searchQuery.trim() && onPreviewOpenChange(true)}
-          placeholder="Search or type command..."
+          placeholder="Order, partner record, claim, or member…"
           className={inputClassName}
         />
 
@@ -106,6 +145,47 @@ export function GlobalSearchForm({
               </div>
             ) : (
               <div className="max-h-[min(320px,70dvh)] overflow-y-auto overscroll-y-contain py-2">
+                {hasUniversal ? (
+                  <div className="px-2 pb-2">
+                    <div className="mb-1 flex items-center justify-between gap-2 px-2">
+                      <div className="text-head-sm-desc font-semibold tracking-wider text-gray-600 uppercase dark:text-gray-400">
+                        Linked records
+                      </div>
+                      <Link
+                        href={linkedHref}
+                        onClick={() => onPreviewOpenChange(false)}
+                        className="text-head-sm-desc text-brand-700 dark:text-brand-400 hover:underline"
+                      >
+                        Open linked view
+                      </Link>
+                    </div>
+                    <ul className="space-y-0.5">
+                      {(universal?.chains ?? [])
+                        .slice(0, LINKED_PREVIEW_CHAINS)
+                        .map((chain, index) => {
+                          const line = linkedChainPreview(chain);
+                          return (
+                            <li key={chain.member?._id ?? `chain-${index}`}>
+                              <Link
+                                href={linkedHref}
+                                onClick={() => onPreviewOpenChange(false)}
+                                className="text-head-sm flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
+                              >
+                                <span className="truncate font-medium">
+                                  {line.title}
+                                </span>
+                                {line.detail ? (
+                                  <span className="truncate text-gray-600 dark:text-gray-400">
+                                    {line.detail}
+                                  </span>
+                                ) : null}
+                              </Link>
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </div>
+                ) : null}
                 {previewResults.users.length > 0 && (
                   <div className="px-2 pb-2">
                     <div className="mb-1 px-2 text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">

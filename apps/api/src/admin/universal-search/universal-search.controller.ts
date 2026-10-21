@@ -1,0 +1,86 @@
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { RequirePermission } from '../permissions.decorator';
+import { Roles } from '../roles.decorator';
+import { RolesGuard } from '../roles.guard';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { UniversalSearchQueryDto } from './dto/universal-search-query.dto';
+import { UniversalSearchService } from './universal-search.service';
+
+/**
+ * The read permission of every screen the search returns rows from: partner
+ * records (Conversions), members (Members), payouts (Withdrawals) and claims
+ * (Missing Conversions, under Brands). Built-in ranks hold all four; a custom
+ * role needs every one, so the search never shows a custom role a record it
+ * could not open on its own screen.
+ */
+const UNIVERSAL_SEARCH_PERMISSIONS = [
+  'conversion:view',
+  'users:view',
+  'withdraw:view',
+  'brands:view',
+] as const;
+
+/**
+ * #3132 — one admin search box: a member, partner record, claim, tap or
+ * payout, and everything linked to it. Read-only.
+ *
+ * Country scope comes from the admin's own assignment (`resolveFromRequest`);
+ * the scope service is required, never optional, so a wiring mistake fails
+ * closed instead of searching every market. Every search is written to the
+ * admin access log with the members it returned; if that write fails, the
+ * search fails.
+ */
+@ApiTags('Admin Universal Search')
+@Controller('admin/universal-search')
+@UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+@ApiSecurity('access-token')
+@ApiBearerAuth()
+export class UniversalSearchController {
+  constructor(
+    private readonly universalSearch: UniversalSearchService,
+    private readonly adminActivity: AdminActivityService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
+
+  @Get()
+  @Roles('viewer')
+  @RequirePermission(...UNIVERSAL_SEARCH_PERMISSIONS)
+  // Handler-level: RateLimitGuard reads the handler's metadata only. The
+  // header box searches as the admin types (debounced), so the budget is per
+  // signed-in admin, with a wider ceiling per client so admins behind one
+  // office address do not share it.
+  @RateLimit({
+    windowMs: 60_000,
+    max: 60,
+    authenticatedPrincipal: { maxPerClient: 240 },
+  })
+  async search(@Query() query: UniversalSearchQueryDto, @Req() req: Request) {
+    const access = await this.adminScope.resolveFromRequest(req);
+    const result = await this.universalSearch.search(
+      query.q,
+      { limit: query.limit },
+      access,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'universal_search.viewed',
+      entity_type: 'universal_search',
+      summary: 'Searched members, partner records, claims and payouts',
+      search: query.q,
+      result: {
+        data: result.chains.flatMap((chain) =>
+          chain.member ? [chain.member] : [],
+        ),
+      },
+      subjectField: '_id',
+    });
+    return result;
+  }
+}

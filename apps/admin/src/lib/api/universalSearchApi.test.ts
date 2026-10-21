@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/axios/client", () => ({
+  default: { get: vi.fn() },
+}));
+
+import client from "@/lib/axios/client";
+import {
+  hasUniversalResults,
+  isLinkedSearchQuery,
+  universalSearch,
+} from "./universalSearchApi";
+
+describe("universalSearch (#3132)", () => {
+  beforeEach(() => {
+    vi.mocked(client.get).mockReset();
+  });
+
+  it("calls GET /admin/universal-search with q and maps the linked chain", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number", "not_a_kind"],
+        chains: [
+          {
+            member: {
+              _id: "652a3ed1d92d82000b8b5035",
+              email: "a***@b.co",
+              mobile: "***5678",
+            },
+            member_missing: false,
+            matched_by: ["order_number", "claim"],
+            conversions: [
+              {
+                conversion_id: "1001",
+                order_number: "LZD-1",
+                offer_name: "Lazada",
+                status: "approved",
+              },
+            ],
+            claims: [{ _id: "c1", order_id: "LZD-1", status: "pending" }],
+            taps: [{ _id: "t1", partner: "involve", offer_id: 520 }],
+            payouts: [{ _id: "w1", amount_net: 80, currency: "THB" }],
+          },
+        ],
+        truncated: true,
+      },
+    });
+
+    const result = await universalSearch(" LZD-1 ", { limit: 5 });
+
+    expect(client.get).toHaveBeenCalledWith(
+      "/admin/universal-search?q=LZD-1&limit=5",
+    );
+    expect(result.searched_as).toEqual(["order_number"]);
+    expect(result.truncated).toBe(true);
+    expect(result.taps_unavailable).toBe(false);
+    const chain = result.chains[0];
+    expect(chain.member?.email).toBe("a***@b.co");
+    expect(chain.matched_by).toEqual(["order_number", "claim"]);
+    expect(chain.conversions[0]?.conversion_id).toBe("1001");
+    expect(chain.taps[0]?.offer_id).toBe(520);
+    expect(chain.payouts[0]?.amount_net).toBe(80);
+    expect(hasUniversalResults(result)).toBe(true);
+  });
+
+  it("encodes the query instead of building the URL from raw text", async () => {
+    vi.mocked(client.get).mockResolvedValue({ data: {} });
+
+    await universalSearch("a+b@c.co&limit=999");
+
+    expect(client.get).toHaveBeenCalledWith(
+      "/admin/universal-search?q=a%2Bb%40c.co%26limit%3D999",
+    );
+  });
+
+  it("given blank q > then does not call the API", async () => {
+    const result = await universalSearch("  ");
+    expect(client.get).not.toHaveBeenCalled();
+    expect(result.chains).toEqual([]);
+    expect(hasUniversalResults(result)).toBe(false);
+  });
+
+  it("maps the claims-unavailable flag", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: { chains: [], claims_unavailable: true },
+    });
+
+    const result = await universalSearch("LZD-1");
+
+    expect(result.claims_unavailable).toBe(true);
+    expect(result.taps_unavailable).toBe(false);
+  });
+});
+
+describe("isLinkedSearchQuery (#3132)", () => {
+  it.each([
+    "652a3ed1d92d82000b8b5035",
+    "t_652a3ed1d92d82000b8b5035",
+    "a@b.co",
+    "+66 81 234 5678",
+    "763322654",
+    "LZD-555",
+  ])("accepts %s", (q) => {
+    expect(isLinkedSearchQuery(q)).toBe(true);
+  });
+
+  it.each(["", "shopee", "Jane Doe", "a@b", "a1", "x".repeat(121)])(
+    "skips %s",
+    (q) => {
+      expect(isLinkedSearchQuery(q)).toBe(false);
+    },
+  );
+});

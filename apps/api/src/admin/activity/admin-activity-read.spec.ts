@@ -192,6 +192,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('support_inbox.thread_muted')).toBe(false);
   });
 
+  it('isAdminReadAction > registers universal admin search (#3132)', () => {
+    expect(isAdminReadAction('universal_search.viewed')).toBe(true);
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);

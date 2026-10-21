@@ -30,6 +30,7 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
+import { UniversalSearchController } from './universal-search/universal-search.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -76,6 +77,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     ShopLinksController,
     FeatureStatusController,
     RejectionReasonsAdminController,
+    UniversalSearchController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -228,6 +230,22 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       ]);
       expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
     }
+  });
+
+  // #3132: the universal search returns rows from four screens, so a custom
+  // role needs every one of their read permissions; built-in ranks pass on
+  // the `viewer` floor.
+  it('universal search is viewer plus every linked screen’s read permission', () => {
+    expect(rolesOnMethod(UniversalSearchController, 'search')).toEqual([
+      'viewer',
+    ]);
+    expect(permissionsOnMethod(UniversalSearchController, 'search')).toEqual([
+      'conversion:view',
+      'users:view',
+      'withdraw:view',
+      'brands:view',
+    ]);
+    expect(classGuards(UniversalSearchController)).toContain(AuthAdminGuard);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

@@ -339,7 +339,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     risk: "low",
     category: "brands_content",
     resource: "conversion",
-    routes: ["/conversion", "/transactions"],
+    routes: ["/conversion", "/transactions", "/ops-search"],
   }),
   "conversion:manage": entry({
     id: "conversion:manage",
@@ -354,7 +354,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     risk: "high",
     category: "brands_content",
     resource: "conversion",
-    routes: ["/conversion", "/transactions"],
+    routes: ["/conversion", "/transactions", "/ops-search"],
     implies: [viewOf("conversion")],
   }),
 

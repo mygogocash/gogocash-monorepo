@@ -2248,6 +2248,48 @@ function handleMockGET(
     });
   }
 
+  // #3132 — linked search (mock preview). Exact conversion id only, like the
+  // API's partner record lookup; the member is a masked placeholder.
+  if (joined === "admin/universal-search") {
+    const query = (searchParams.get("q") || search || "").trim();
+    if (!query || query.length > 120) {
+      return jsonErr(400, { message: "The search you provided is not valid." });
+    }
+    const isId = /^\d{1,15}$/.test(query);
+    const chains = (isId ? mockConversions : [])
+      .filter((c) => String(c.conversion_id) === query)
+      .slice(0, 5)
+      .map((c) => ({
+        member:
+          typeof c.aff_sub1 === "string"
+            ? {
+                _id: c.aff_sub1,
+                username: c.aff_sub1,
+                email: "m***@example.com",
+                mobile: "***0000",
+              }
+            : null,
+        member_missing: false,
+        matched_by: ["partner_record"],
+        conversions: [
+          {
+            conversion_id: String(c.conversion_id),
+            offer_name: c.offer_name,
+            status: c.conversion_status,
+          },
+        ],
+        claims: [],
+        taps: [],
+        payouts: [],
+      }));
+    return ok({
+      query,
+      searched_as: isId ? ["partner_record"] : [],
+      chains,
+      truncated: false,
+    });
+  }
+
   if (joined === "admin/get-fee-rate") {
     return ok(mockFee);
   }

@@ -113,6 +113,8 @@ import {
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
+import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { UniversalSearchService } from './universal-search/universal-search.service';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -442,6 +444,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminMoneyOperationsController,
     // #3131 / #3127 D4: the HQ list of unsorted rejection notes (API only).
     RejectionReasonsAdminController,
+    // #3132: one admin search box across members, partner records, claims,
+    // taps and payouts (read-only, country-scoped, access-logged).
+    UniversalSearchController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
@@ -480,6 +485,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
     AdminMoneyOperationsService,
+    UniversalSearchService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

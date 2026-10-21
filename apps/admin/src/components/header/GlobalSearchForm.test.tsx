@@ -28,6 +28,7 @@ describe("GlobalSearchForm", () => {
           ],
           offers: [],
           withdraws: [],
+          universal: null,
         }}
         onSubmit={vi.fn()}
       />,
@@ -44,5 +45,54 @@ describe("GlobalSearchForm", () => {
       "href",
       "/users/mycashback?search=prajuabmon%40gmail.com",
     );
+  });
+
+  it("given linked records (#3132) > then lists each member chain and opens the linked view", () => {
+    render(
+      <GlobalSearchForm
+        variant="desktop"
+        inputRef={createRef<HTMLInputElement>()}
+        searchQuery="LZD-555"
+        onSearchQueryChange={vi.fn()}
+        previewOpen={true}
+        onPreviewOpenChange={vi.fn()}
+        searchLoading={false}
+        previewResults={{
+          users: [],
+          mycashbackUsers: [],
+          offers: [],
+          withdraws: [],
+          universal: {
+            query: "LZD-555",
+            searched_as: ["order_number"],
+            chains: [
+              {
+                member: {
+                  _id: "652a3ed1d92d82000b8b5035",
+                  email: "s***@example.com",
+                },
+                member_missing: false,
+                matched_by: ["order_number"],
+                conversions: [{ conversion_id: "1001" }],
+                claims: [{ _id: "652a3ed1d92d82000b8b5036" }],
+                taps: [],
+                payouts: [],
+              },
+            ],
+            truncated: false,
+            taps_unavailable: false,
+            claims_unavailable: false,
+          },
+        }}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Linked records")).toBeInTheDocument();
+    expect(screen.getByText("s***@example.com")).toBeInTheDocument();
+    expect(screen.getByText("1 partner record · 1 claim")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open linked view" }),
+    ).toHaveAttribute("href", "/ops-search?q=LZD-555");
   });
 });

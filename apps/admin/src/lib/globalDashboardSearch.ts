@@ -1,4 +1,13 @@
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
+import {
+  hasUniversalResults,
+  isLinkedSearchQuery,
+  type UniversalSearchClaim,
+  type UniversalSearchConversion,
+  type UniversalSearchMember,
+  type UniversalSearchPayout,
+  type UniversalSearchResult,
+} from "@/lib/api/universalSearchApi";
 
 export type GlobalSearchMyCashbackHit = {
   _id: string;
@@ -12,6 +21,12 @@ export type GlobalDashboardSearchResults = {
   mycashbackUsers: GlobalSearchMyCashbackHit[];
   offers: Offer[];
   withdraws: DataWithdrawsList[];
+  /**
+   * #3132 linked member / partner record / claim / payout chains. Null when
+   * the search was not run or failed (for example a custom role without one
+   * of its read permissions), so the box simply shows the other groups.
+   */
+  universal: UniversalSearchResult | null;
 };
 
 const DEFAULT_PREVIEW_LIMIT = 5;
@@ -50,6 +65,10 @@ export type GlobalDashboardSearchDeps = {
     limit: number;
     search: string;
   }) => Promise<{ data?: GlobalSearchMyCashbackHit[] | null }>;
+  universalSearch?: (
+    q: string,
+    options?: { limit?: number },
+  ) => Promise<UniversalSearchResult>;
 };
 
 function settledData<T>(
@@ -69,22 +88,35 @@ export async function searchGlobalAdminCatalog(
   const search = rawQuery.trim();
   const limit = options?.limit ?? DEFAULT_PREVIEW_LIMIT;
   if (!search) {
-    return { users: [], mycashbackUsers: [], offers: [], withdraws: [] };
+    return {
+      users: [],
+      mycashbackUsers: [],
+      offers: [],
+      withdraws: [],
+      universal: null,
+    };
   }
 
   const pageQuery = { search, limit, page: 1 };
-  const [users, offers, withdraws, mycashbackUsers] = await Promise.allSettled([
-    deps.getUsers(pageQuery),
-    deps.getOffers(pageQuery),
-    deps.getWithdraws(pageQuery),
-    deps.listMyCashbackUsers({ page: 1, limit, search }),
-  ]);
+  const [users, offers, withdraws, mycashbackUsers, universal] =
+    await Promise.allSettled([
+      deps.getUsers(pageQuery),
+      deps.getOffers(pageQuery),
+      deps.getWithdraws(pageQuery),
+      deps.listMyCashbackUsers({ page: 1, limit, search }),
+      // Only text the linked search can match exactly; a brand name or a
+      // partial name never reaches it (no access-log row, no rate budget).
+      deps.universalSearch && isLinkedSearchQuery(search)
+        ? deps.universalSearch(search, { limit })
+        : Promise.resolve(null),
+    ]);
 
   return {
     users: settledData(users),
     offers: settledData(offers),
     withdraws: settledData(withdraws),
     mycashbackUsers: settledData(mycashbackUsers),
+    universal: universal.status === "fulfilled" ? universal.value : null,
   };
 }
 
@@ -92,10 +124,13 @@ export function resolveGlobalSearchHref(
   rawQuery: string,
   results: Pick<
     GlobalDashboardSearchResults,
-    "users" | "mycashbackUsers" | "offers" | "withdraws"
+    "users" | "mycashbackUsers" | "offers" | "withdraws" | "universal"
   >,
 ): string {
   const search = rawQuery.trim();
+  if (hasUniversalResults(results.universal)) {
+    return opsSearchHref(search);
+  }
   if (results.users[0]?._id) {
     return `/users?highlight=${encodeURIComponent(results.users[0]._id)}`;
   }
@@ -109,6 +144,30 @@ export function resolveGlobalSearchHref(
     return `/withdraw/${encodeURIComponent(results.withdraws[0]._id)}`;
   }
   return `/users?search=${encodeURIComponent(search)}`;
+}
+
+/** #3132 — the linked results page for one query. */
+export function opsSearchHref(query: string): string {
+  return `/ops-search?q=${encodeURIComponent(query.trim())}`;
+}
+
+/** The Conversions list, filtered to this one partner record. */
+export function conversionSearchHref(hit: UniversalSearchConversion): string {
+  return `/conversion?key=conversion_id&search=${encodeURIComponent(hit.conversion_id)}`;
+}
+
+/** Missing Conversions, with this claim's detail open. */
+export function claimSearchHref(hit: UniversalSearchClaim): string {
+  return `/missing-orders?claim=${encodeURIComponent(hit._id)}`;
+}
+
+/** The Members list, filtered to this member's id. */
+export function memberSearchHref(member: UniversalSearchMember): string {
+  return `/users?search=${encodeURIComponent(member._id)}`;
+}
+
+export function payoutHref(payout: UniversalSearchPayout): string {
+  return `/withdraw/${encodeURIComponent(payout._id)}`;
 }
 
 export function myCashbackSearchLabel(user: {

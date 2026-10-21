@@ -3,10 +3,35 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  emptyUniversalSearchResult,
+  type UniversalSearchResult,
+} from "./api/universalSearchApi";
+import {
+  claimSearchHref,
+  conversionSearchHref,
   createSearchGenerationGate,
+  memberSearchHref,
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
 } from "./globalDashboardSearch";
+
+function linkedResult(query: string): UniversalSearchResult {
+  return {
+    ...emptyUniversalSearchResult(query),
+    searched_as: ["order_number"],
+    chains: [
+      {
+        member: { _id: "652a3ed1d92d82000b8b5035", email: "s***@example.com" },
+        member_missing: false,
+        matched_by: ["order_number"],
+        conversions: [{ conversion_id: "1001", order_number: query }],
+        claims: [{ _id: "652a3ed1d92d82000b8b5036", order_id: query }],
+        taps: [],
+        payouts: [],
+      },
+    ],
+  };
+}
 
 describe("searchGlobalAdminCatalog", () => {
   it("given a MyCashback-only email > then returns that wallet even when GoGoCash users are empty", async () => {
@@ -26,6 +51,9 @@ describe("searchGlobalAdminCatalog", () => {
       getOffers: vi.fn().mockResolvedValue({ data: [] }),
       getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
       listMyCashbackUsers,
+      universalSearch: vi
+        .fn()
+        .mockResolvedValue(emptyUniversalSearchResult("prajuabmon@gmail.com")),
     });
 
     expect(listMyCashbackUsers).toHaveBeenCalledWith({
@@ -48,12 +76,62 @@ describe("searchGlobalAdminCatalog", () => {
       }),
       getWithdraws: vi.fn().mockRejectedValue(new Error("withdraws down")),
       listMyCashbackUsers: vi.fn().mockRejectedValue(new Error("mcb down")),
+      universalSearch: vi.fn().mockRejectedValue(new Error("universal down")),
     });
 
     expect(result.users).toHaveLength(1);
     expect(result.offers).toHaveLength(1);
     expect(result.withdraws).toEqual([]);
     expect(result.mycashbackUsers).toEqual([]);
+    expect(result.universal).toBeNull();
+  });
+
+  it("given the linked search fails > then the other groups still answer", async () => {
+    const universalSearch = vi
+      .fn()
+      .mockRejectedValue(new Error("universal down"));
+    const result = await searchGlobalAdminCatalog("ORDER-9", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({
+        data: [{ _id: "o1", offer_name: "Shopee" }],
+      }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).toHaveBeenCalledWith("ORDER-9", { limit: 5 });
+    expect(result.offers).toHaveLength(1);
+    // A failed or refused linked search leaves the other groups usable.
+    expect(result.universal).toBeNull();
+  });
+
+  it("given a brand name > then never calls the linked search (#3132)", async () => {
+    const universalSearch = vi.fn();
+    await searchGlobalAdminCatalog("shopee", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({ data: [] }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).not.toHaveBeenCalled();
+  });
+
+  it("given a universal order hit > then includes it in the catalog result", async () => {
+    const universalSearch = vi.fn().mockResolvedValue(linkedResult("LZD-1"));
+
+    const result = await searchGlobalAdminCatalog("LZD-1", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({ data: [] }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).toHaveBeenCalledWith("LZD-1", { limit: 5 });
+    expect(result.universal?.chains[0]?.claims[0]?.order_id).toBe("LZD-1");
   });
 });
 
@@ -65,6 +143,7 @@ describe("admin header wiring", () => {
     );
     expect(header).toContain("searchGlobalAdminCatalog");
     expect(header).toContain("listMyCashbackUsers");
+    expect(header).toContain("universalSearch");
     expect(header).toContain("createSearchGenerationGate");
     expect(header).not.toContain("searchCancelledRef");
   });
@@ -90,7 +169,47 @@ describe("resolveGlobalSearchHref", () => {
         ],
         offers: [],
         withdraws: [],
+        universal: emptyUniversalSearchResult("prajuabmon@gmail.com"),
       }),
     ).toBe("/users/mycashback?search=prajuabmon%40gmail.com");
+  });
+
+  it("given nothing matched > then keeps the member search fallback", () => {
+    expect(
+      resolveGlobalSearchHref("nobody", {
+        users: [],
+        mycashbackUsers: [],
+        offers: [],
+        withdraws: [],
+        universal: null,
+      }),
+    ).toBe("/users?search=nobody");
+  });
+
+  it("given a universal order hit > then opens the linked ops-search page", () => {
+    expect(
+      resolveGlobalSearchHref("LZD-1", {
+        users: [],
+        mycashbackUsers: [],
+        offers: [],
+        withdraws: [],
+        universal: linkedResult("LZD-1"),
+      }),
+    ).toBe("/ops-search?q=LZD-1");
+  });
+});
+
+describe("linked result hrefs (#3132)", () => {
+  it("open each record on the screen that already shows it", () => {
+    const chain = linkedResult("LZD-1").chains[0];
+    expect(conversionSearchHref(chain.conversions[0])).toBe(
+      "/conversion?key=conversion_id&search=1001",
+    );
+    expect(claimSearchHref(chain.claims[0])).toBe(
+      "/missing-orders?claim=652a3ed1d92d82000b8b5036",
+    );
+    expect(memberSearchHref(chain.member!)).toBe(
+      "/users?search=652a3ed1d92d82000b8b5035",
+    );
   });
 });

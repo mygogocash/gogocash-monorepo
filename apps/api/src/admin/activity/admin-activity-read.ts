@@ -23,6 +23,8 @@ export const ADMIN_READ_ACTIONS = [
   // Customer Inbox (S14): which members' support threads staff opened.
   'support_inbox.thread_list_viewed',
   'support_inbox.thread_viewed',
+  // #3132: one search box across orders, partner records, claims, members.
+  'universal_search.viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
