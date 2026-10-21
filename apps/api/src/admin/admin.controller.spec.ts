@@ -1721,7 +1721,8 @@ describe('AdminController', () => {
       expect(adminService.updateRequestWithdraw).toHaveBeenCalledWith(
         dto,
         file,
-        { id: 'admin-7', label: 'Approver' },
+        // The admin's email rides along for the two-person rule (#3113).
+        { id: 'admin-7', label: 'Approver', email: 'approver@gogocash.co' },
         HQ_ACCESS,
       );
     });

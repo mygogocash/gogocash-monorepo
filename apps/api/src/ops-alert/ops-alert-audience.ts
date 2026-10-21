@@ -12,8 +12,12 @@ export { OPS_ALERT_EVENT_KEYS };
  * "Admin" is `approver`. Editors (`support`) and viewers never appear here —
  * they can action none of these alerts, and a copy they cannot act on is noise
  * that teaches people to filter the whole sender.
+ *
+ * `accountant` (#3113) is the built-in role that approves withdrawals. It
+ * gets the withdrawal alerts only: owner decision 2 Oct 2026, overdue alerts
+ * go to the accountant and the owner.
  */
-export type OpsAlertAudienceRole = 'superadmin' | 'approver';
+export type OpsAlertAudienceRole = 'superadmin' | 'approver' | 'accountant';
 
 /**
  * Operator's routing decision, 2026-09-03, amended the same day.
@@ -38,9 +42,11 @@ const AUDIENCE_BY_EVENT: Record<
   OpsAlertEventKey,
   readonly OpsAlertAudienceRole[]
 > = {
-  'ops.withdrawal.requested': ['superadmin', 'approver'],
-  'ops.withdrawal.paid': ['superadmin', 'approver'],
-  'ops.withdrawal.sla_due': ['superadmin', 'approver'],
+  // #3113: the Accountant approves withdrawals, so it hears about them. The
+  // Admin tier keeps them while it can still approve (the switch is off).
+  'ops.withdrawal.requested': ['superadmin', 'approver', 'accountant'],
+  'ops.withdrawal.paid': ['superadmin', 'approver', 'accountant'],
+  'ops.withdrawal.sla_due': ['superadmin', 'approver', 'accountant'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],

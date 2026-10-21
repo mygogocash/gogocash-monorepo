@@ -134,7 +134,14 @@ export class AdminEmailsService {
     const rows = (await this.adminModel
       .find({
         role: {
-          $in: ['superadmin', 'super_admin', 'approver', 'admin'],
+          $in: [
+            'superadmin',
+            'super_admin',
+            'approver',
+            'admin',
+            // #3113: the Accountant receives the withdrawal alerts.
+            'accountant',
+          ],
         },
       })
       .select({ _id: 0, email: 1, role: 1 })

@@ -23,6 +23,19 @@ and Admin still approve by API rank until the API runs with
 holders pass the money-approval routes and everyone else gets a 403 that names
 the Accountant role. The admin cannot see that flag, so approve and mark-paid
 controls stay visible and rely on that 403 (see `knowledge/delivery/kill-switches.md`).
+Recording a returned bank transfer ("Transfer returned") counts as a money
+approval too.
+
+**Two different people (#3113, owner decision 2026-10-02).** Whoever approves,
+marks paid or records a returned transfer must not be the member who requested
+the withdrawal. The API compares the admin's sign-in email with the member's
+email (case, padding and `+tags` ignored) on `PATCH /admin/update-request-withdraw`
+(approved, paid, returned), `PATCH /withdraw/:id/approve` and
+`PATCH /withdraw/:id/mark-paid`, and answers a match with a 403. This is always
+on, independent of the switch above (`apps/api/src/admin/two-person-approval.ts`).
+
+**Alerts.** The Accountant receives the withdrawal ops alerts (new request,
+paid, overdue) with the Super Admin and Admin tiers.
 
 **Who can give a role (#3113).** Only a Super Admin can invite or assign the
 Super Admin or Accountant role. Everyone else can invite only roles at or below

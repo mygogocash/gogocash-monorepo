@@ -1,3 +1,4 @@
+import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 import {
   BadRequestException,
   ConflictException,
@@ -5916,6 +5917,92 @@ describe('WithdrawService', () => {
   // ---------------------------------------------------------------------------
   // markWithdrawPaid — admin settlement, idempotency, terminal-state guards.
   // ---------------------------------------------------------------------------
+  /*
+   * #3113, owner decision 2 Oct 2026: "requested by" and "approved by" must be
+   * two different people. An admin whose sign-in email is the member's email
+   * may not approve or mark paid that member's withdrawal.
+   */
+  describe('two-person approval (#3113)', () => {
+    const member = { market: 'TH', email: 'Owner@GoGoCash.co' };
+    const self = {
+      id: 'admin-1',
+      label: 'Owner',
+      email: 'owner@gogocash.co',
+    };
+    const requesterLookup = () =>
+      mocks.userModel.findById.mockImplementation(
+        (_id: unknown, projection?: unknown) =>
+          projection &&
+          typeof projection === 'object' &&
+          ('email' in (projection as Record<string, unknown>) ||
+            'market' in (projection as Record<string, unknown>))
+            ? queryResult(member)
+            : undefined,
+      );
+
+    it('approveWithdrawRequest > given the requesting member is the approving admin > then 403 before any evidence check or write', async () => {
+      requesterLookup();
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        status: 'pending',
+        method: 'on_chain',
+        withdraw_mode: 'auto',
+        tx_hash: VALID_TX_HASH,
+      });
+
+      await expect(
+        mocks.service.approveWithdrawRequest(VALID_WITHDRAW_ID, self),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given the requesting member is the paying admin > then 403 before any write', async () => {
+      requesterLookup();
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        status: 'pending',
+        withdraw_mode: 'manual',
+        chain: 'CELO',
+        currency: 'USDT',
+        address: VALID_ADDRESS,
+        amount_net: 50,
+      });
+
+      await expect(
+        mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          manualPaidDto(),
+          self,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given another admin > then the two-person rule does not refuse', async () => {
+      requesterLookup();
+      const existing = { _id: VALID_WITHDRAW_ID, status: 'approved' };
+      mocks.withdrawModel.findById.mockResolvedValue(existing);
+
+      await expect(
+        mocks.service.approveWithdrawRequest(VALID_WITHDRAW_ID, {
+          id: 'admin-2',
+          label: 'Accountant',
+          email: 'accounts@gogocash.co',
+        }),
+      ).resolves.toEqual({ success: true, data: existing });
+    });
+  });
+
   describe('markWithdrawPaid', () => {
     const paidDto = manualPaidDto();
 

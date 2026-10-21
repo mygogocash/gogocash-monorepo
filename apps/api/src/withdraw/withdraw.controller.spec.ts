@@ -466,6 +466,45 @@ describe('WithdrawController', () => {
     });
   });
 
+  // #3113 two-person rule: the money routes pass the admin's email so the
+  // service can refuse an admin acting on their own member account.
+  describe('money routes carry the admin email (#3113)', () => {
+    const withEmail = {
+      user: { sub: 'admin-9', email: 'accounts@gogocash.co' },
+    } as unknown as Request;
+    const actor = {
+      id: 'admin-9',
+      label: 'accounts@gogocash.co',
+      email: 'accounts@gogocash.co',
+    };
+
+    it('approveWithdraw > forwards the admin email with the actor', async () => {
+      await controller.approveWithdraw(withEmail, 'w-1');
+      expect(service.approveWithdrawRequest).toHaveBeenCalledWith(
+        'w-1',
+        actor,
+        HQ_ACCESS,
+      );
+    });
+
+    it('markPaid > forwards the admin email with the actor', async () => {
+      const body = {
+        tx_hash: '0x' + 'b'.repeat(64),
+        acknowledged_chain: 'CELO',
+        acknowledged_currency: 'USDT',
+        acknowledged_amount: 50,
+        acknowledged_recipient: '0x' + 'a'.repeat(40),
+      } as MarkWithdrawPaidDto;
+      await controller.markPaid(withEmail, 'withdraw-1', body);
+      expect(service.markWithdrawPaid).toHaveBeenCalledWith(
+        'withdraw-1',
+        body,
+        actor,
+        HQ_ACCESS,
+      );
+    });
+  });
+
   describe('approveWithdraw (admin, V-2b)', () => {
     it('approveWithdraw > given a withdraw id + admin > then service.approveWithdrawRequest is called with (id, adminSub)', async () => {
       await controller.approveWithdraw(reqWithUser('admin-9'), 'w-1');

@@ -96,6 +96,7 @@ import {
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
   applyWithdrawFeeCouponDiscount,
   hasWithdrawCurrencyPrecision,
@@ -908,6 +909,23 @@ export class WithdrawService {
     return typeof market === 'string' && market.trim()
       ? toMarket(market)
       : undefined;
+  }
+
+  /**
+   * The requesting member's market and email, for the scope check and the
+   * two-person rule (#3113) on the admin money routes.
+   */
+  private async resolveWithdrawRequester(
+    userId: string,
+  ): Promise<{ market?: string; email?: unknown }> {
+    const requester = (await this.userModel
+      .findById(userId, { market: 1, email: 1 })
+      .lean()) as { market?: unknown; email?: unknown } | null;
+    const market = requester?.market;
+    return {
+      ...(typeof market === 'string' && market.trim() ? { market } : {}),
+      email: requester?.email,
+    };
   }
 
   private async resolveUserMarket(userId: string): Promise<string | undefined> {
@@ -4679,12 +4697,18 @@ export class WithdrawService {
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
+    const requester = await this.resolveWithdrawRequester(
+      String(before.user_id ?? ''),
+    );
     assertInScope(
-      marketCodesOf({
-        market: await this.resolveUserMarket(String(before.user_id ?? '')),
-      }),
+      marketCodesOf({ market: requester.market }),
       access.countrySet,
     );
+    // #3113 two-person rule: the admin paying is not the requesting member.
+    assertTwoPersonApproval({
+      approverEmail: actor.email,
+      requesterEmail: requester.email,
+    });
     if (before.withdraw_mode !== 'manual') {
       throw new HttpException(
         { message: 'Only manual withdrawals can be marked paid' },
@@ -4904,12 +4928,18 @@ export class WithdrawService {
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
+    const requester = await this.resolveWithdrawRequester(
+      String(before.user_id ?? ''),
+    );
     assertInScope(
-      marketCodesOf({
-        market: await this.resolveUserMarket(String(before.user_id ?? '')),
-      }),
+      marketCodesOf({ market: requester.market }),
       access.countrySet,
     );
+    // #3113 two-person rule: the admin approving is not the requesting member.
+    assertTwoPersonApproval({
+      approverEmail: actor.email,
+      requesterEmail: requester.email,
+    });
     if (before.withdraw_mode === 'manual') {
       throw new HttpException(
         { message: 'Manual withdrawals must be completed with mark-paid.' },

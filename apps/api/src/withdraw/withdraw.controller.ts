@@ -51,7 +51,10 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { MoneyApproval } from 'src/admin/money-approval';
-import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  requireMoneyApprovalActor,
+} from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
@@ -369,7 +372,8 @@ export class WithdrawController {
     return this.withdrawService.markWithdrawPaid(
       id,
       body,
-      requireAdminActor(req),
+      // Carries the admin's email for the two-person rule (#3113).
+      requireMoneyApprovalActor(req),
       await this.resolveAccess(req),
     );
   }
@@ -389,7 +393,8 @@ export class WithdrawController {
   async approveWithdraw(@Req() req: Request, @Param('id') id: string) {
     return this.withdrawService.approveWithdrawRequest(
       id,
-      requireAdminActor(req),
+      // Carries the admin's email for the two-person rule (#3113).
+      requireMoneyApprovalActor(req),
       await this.resolveAccess(req),
     );
   }

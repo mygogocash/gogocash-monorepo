@@ -80,6 +80,7 @@ import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
 import { assertCanGrantAdminRole } from './admin-role-grant';
+import { assertTwoPersonApproval } from './two-person-approval';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -956,6 +957,19 @@ export class AdminService {
               .exec()
           : null;
         assertInScope(marketCodesOf(owner ?? {}), access.countrySet);
+        // #3113 two-person rule: whoever approves, pays or records a return
+        // is not the member who requested the withdrawal. Refused before any
+        // write; the catch below deletes an uploaded slip or evidence file.
+        if (
+          nextStatus === 'approved' ||
+          nextStatus === 'paid' ||
+          nextStatus === WITHDRAW_RETURNED
+        ) {
+          assertTwoPersonApproval({
+            approverEmail: actor.email,
+            requesterEmail: (owner as { email?: unknown } | null)?.email,
+          });
+        }
 
         if (existing.method !== 'bank_transfer') {
           throw new ConflictException(

@@ -25,6 +25,7 @@ import {
 } from 'src/test-support/payout-new-evaluator';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
+import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -2973,6 +2974,114 @@ describe('AdminService', () => {
      * the commit, once per withdrawal (the withdraw id is the occurrence id),
      * and never carries the admin-only rejection_reason.
      */
+    /*
+     * #3113, owner decision 2 Oct 2026: "requested by" and "approved by" must
+     * be two different people. The admin's sign-in email is the only link to
+     * a member account, so an admin may not approve, pay or return a
+     * withdrawal whose member has the same email. Refused before any write.
+     */
+    describe('two-person approval (#3113)', () => {
+      const ownerEmail = 'Owner+payouts@GoGoCash.co';
+      const arrange = (status: string) => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        const row = bankWithdraw({
+          _id: new Types.ObjectId(id),
+          user_id: ownerId,
+          status,
+          slip_file: 'stored-payout-slip',
+          account_number: '1234567890',
+          amount_total: 100,
+          amount_net: 100,
+          currency: 'THB',
+          withdraw_fee_final: 20,
+        });
+        withdrawModel.findById.mockReturnValue(makeQuery(row));
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+        userModel.findById.mockReturnValue(
+          makeQuery({ _id: ownerId, market: 'TH', email: ownerEmail }),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: false }),
+        );
+        return { id, row };
+      };
+      const self = {
+        id: 'admin-1',
+        label: 'Owner',
+        email: 'owner@gogocash.co',
+      };
+      const colleague = {
+        id: 'admin-2',
+        label: 'Accountant',
+        email: 'accounts@gogocash.co',
+      };
+
+      it.each([
+        ['approved', 'pending', undefined],
+        ['returned', 'approved', { return_reason: 'Account closed.' }],
+      ] as const)(
+        'given the member is the approving admin > then %s is refused with 403 and nothing is written',
+        async (next, from, extra) => {
+          const { id, row } = arrange(from);
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery({ ...row, status: next }),
+          );
+
+          await expect(
+            service.updateRequestWithdraw(
+              { id, status: next, ...(extra ?? {}) } as never,
+              { originalname: 'evidence.png' } as Express.Multer.File,
+              self,
+            ),
+          ).rejects.toMatchObject({
+            status: 403,
+            message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+          });
+
+          expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+          expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+          // The upload that preceded the refusal is not left behind.
+          expect(storedMediaService.deleteStored).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('given another admin > then the approval goes ahead', async () => {
+        const { id, row } = arrange('pending');
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: 'approved' }),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            colleague,
+          ),
+        ).resolves.toMatchObject({ status: 'approved' });
+      });
+
+      it('given the member is the admin > then a rejection, which moves no money to anyone, is still allowed', async () => {
+        const { id, row } = arrange('pending');
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: 'rejected' }),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected', rejection_reason: 'Duplicate.' },
+            undefined as never,
+            self,
+          ),
+        ).resolves.toMatchObject({ status: 'rejected' });
+      });
+    });
+
     describe('rejection notices (#3113)', () => {
       const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
       const arrangeTransition = (input: {

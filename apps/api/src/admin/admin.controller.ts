@@ -96,7 +96,10 @@ import {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
-import { requireAdminActor } from './activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  requireMoneyApprovalActor,
+} from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
@@ -910,7 +913,8 @@ export class AdminController {
     return this.adminService.updateRequestWithdraw(
       updateAdminDto,
       file,
-      requireAdminActor(req),
+      // Carries the admin's email for the two-person rule (#3113).
+      requireMoneyApprovalActor(req),
       access,
     );
   }

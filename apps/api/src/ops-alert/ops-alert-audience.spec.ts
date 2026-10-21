@@ -36,19 +36,27 @@ describe('audienceForOpsAlert', () => {
    * arrived — fine while the operator handles every payout personally, and a
    * blind spot the moment anyone covers for them.
    */
-  it('sends withdrawal requests to super admins and admins', () => {
-    expect(audienceForOpsAlert('ops.withdrawal.requested')).toEqual([
-      'superadmin',
-      'approver',
-    ]);
-    expect(audienceForOpsAlert('ops.withdrawal.paid')).toEqual([
-      'superadmin',
-      'approver',
-    ]);
-    expect(audienceForOpsAlert('ops.withdrawal.sla_due')).toEqual([
-      'superadmin',
-      'approver',
-    ]);
+  it('sends withdrawal requests to super admins, admins and the Accountant', () => {
+    // #3113: the Accountant approves withdrawals; owner decision 2 Oct 2026,
+    // overdue alerts go to the accountant and the owner.
+    for (const key of [
+      'ops.withdrawal.requested',
+      'ops.withdrawal.paid',
+      'ops.withdrawal.sla_due',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual([
+        'superadmin',
+        'approver',
+        'accountant',
+      ]);
+    }
+  });
+
+  it('keeps the Accountant off every alert that is not about withdrawals', () => {
+    for (const key of OPS_ALERT_EVENT_KEYS) {
+      if (key.startsWith('ops.withdrawal.')) continue;
+      expect(audienceForOpsAlert(key)).not.toContain('accountant');
+    }
   });
 
   it('sends the shared operational alerts to super admins and admins', () => {
