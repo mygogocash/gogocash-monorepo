@@ -83,8 +83,40 @@ describe("searchGlobalAdminCatalog", () => {
     expect(result.offers).toHaveLength(1);
     expect(result.withdraws).toEqual([]);
     expect(result.mycashbackUsers).toEqual([]);
+    expect(result.universal).toBeNull();
+  });
+
+  it("given the linked search fails > then the other groups still answer", async () => {
+    const universalSearch = vi
+      .fn()
+      .mockRejectedValue(new Error("universal down"));
+    const result = await searchGlobalAdminCatalog("ORDER-9", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({
+        data: [{ _id: "o1", offer_name: "Shopee" }],
+      }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).toHaveBeenCalledWith("ORDER-9", { limit: 5 });
+    expect(result.offers).toHaveLength(1);
     // A failed or refused linked search leaves the other groups usable.
     expect(result.universal).toBeNull();
+  });
+
+  it("given a brand name > then never calls the linked search (#3132)", async () => {
+    const universalSearch = vi.fn();
+    await searchGlobalAdminCatalog("shopee", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({ data: [] }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).not.toHaveBeenCalled();
   });
 
   it("given a universal order hit > then includes it in the catalog result", async () => {

@@ -145,9 +145,11 @@ describe('UniversalSearchController (#3132)', () => {
       'withdraw:view',
       'brands:view',
     ]);
+    // Per signed-in admin, so colleagues behind one address do not share it.
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
       windowMs: 60_000,
       max: 60,
+      authenticatedPrincipal: { maxPerClient: 240 },
     });
     // Not on the admin MCP read allowlist: a member-data search stays in the
     // admin console.

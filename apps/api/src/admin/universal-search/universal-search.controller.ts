@@ -54,8 +54,14 @@ export class UniversalSearchController {
   @Roles('viewer')
   @RequirePermission(...UNIVERSAL_SEARCH_PERMISSIONS)
   // Handler-level: RateLimitGuard reads the handler's metadata only. The
-  // header box searches as the admin types (debounced), like the member list.
-  @RateLimit({ windowMs: 60_000, max: 60 })
+  // header box searches as the admin types (debounced), so the budget is per
+  // signed-in admin, with a wider ceiling per client so admins behind one
+  // office address do not share it.
+  @RateLimit({
+    windowMs: 60_000,
+    max: 60,
+    authenticatedPrincipal: { maxPerClient: 240 },
+  })
   async search(@Query() query: UniversalSearchQueryDto, @Req() req: Request) {
     const access = await this.adminScope.resolveFromRequest(req);
     const result = await this.universalSearch.search(

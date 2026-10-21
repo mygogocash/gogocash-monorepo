@@ -5,7 +5,11 @@ vi.mock("@/lib/axios/client", () => ({
 }));
 
 import client from "@/lib/axios/client";
-import { hasUniversalResults, universalSearch } from "./universalSearchApi";
+import {
+  hasUniversalResults,
+  isLinkedSearchQuery,
+  universalSearch,
+} from "./universalSearchApi";
 
 describe("universalSearch (#3132)", () => {
   beforeEach(() => {
@@ -76,4 +80,35 @@ describe("universalSearch (#3132)", () => {
     expect(result.chains).toEqual([]);
     expect(hasUniversalResults(result)).toBe(false);
   });
+
+  it("maps the claims-unavailable flag", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: { chains: [], claims_unavailable: true },
+    });
+
+    const result = await universalSearch("LZD-1");
+
+    expect(result.claims_unavailable).toBe(true);
+    expect(result.taps_unavailable).toBe(false);
+  });
+});
+
+describe("isLinkedSearchQuery (#3132)", () => {
+  it.each([
+    "652a3ed1d92d82000b8b5035",
+    "t_652a3ed1d92d82000b8b5035",
+    "a@b.co",
+    "+66 81 234 5678",
+    "763322654",
+    "LZD-555",
+  ])("accepts %s", (q) => {
+    expect(isLinkedSearchQuery(q)).toBe(true);
+  });
+
+  it.each(["", "shopee", "Jane Doe", "a@b", "a1", "x".repeat(121)])(
+    "skips %s",
+    (q) => {
+      expect(isLinkedSearchQuery(q)).toBe(false);
+    },
+  );
 });

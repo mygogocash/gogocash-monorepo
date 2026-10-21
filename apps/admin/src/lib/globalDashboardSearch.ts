@@ -1,6 +1,7 @@
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
 import {
   hasUniversalResults,
+  isLinkedSearchQuery,
   type UniversalSearchClaim,
   type UniversalSearchConversion,
   type UniversalSearchMember,
@@ -103,7 +104,9 @@ export async function searchGlobalAdminCatalog(
       deps.getOffers(pageQuery),
       deps.getWithdraws(pageQuery),
       deps.listMyCashbackUsers({ page: 1, limit, search }),
-      deps.universalSearch
+      // Only text the linked search can match exactly; a brand name or a
+      // partial name never reaches it (no access-log row, no rate budget).
+      deps.universalSearch && isLinkedSearchQuery(search)
         ? deps.universalSearch(search, { limit })
         : Promise.resolve(null),
     ]);

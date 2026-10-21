@@ -93,7 +93,10 @@ type FindCall = {
   hint?: unknown;
 };
 
-function fakeModel(docs: Doc[], opts: { failOnHint?: boolean } = {}) {
+function fakeModel(
+  docs: Doc[],
+  opts: { failOnHint?: boolean; failAlways?: boolean } = {},
+) {
   const calls: FindCall[] = [];
   const find = jest.fn((filter: Doc) => {
     const call: FindCall = { filter };
@@ -106,7 +109,7 @@ function fakeModel(docs: Doc[], opts: { failOnHint?: boolean } = {}) {
       hint: (h: unknown) => ((call.hint = h), q),
       lean: () => q,
       exec: async () => {
-        if (opts.failOnHint && call.hint) {
+        if (opts.failAlways || (opts.failOnHint && call.hint)) {
           throw Object.assign(new Error('planner returned error'), {
             name: 'MongoServerError',
           });
@@ -166,6 +169,13 @@ function fixtures() {
         aff_sub1: 'should-not-leak',
       },
       {
+        // Untagged order the partner matched to the claim (#3115).
+        conversion_id: 555000111,
+        offer_name: 'Lazada TH',
+        conversion_status: 'pending',
+        market: 'TH',
+      },
+      {
         conversion_id: 900000001,
         offer_name: 'Shopee VN',
         merchant_id: 7,
@@ -182,7 +192,7 @@ function fixtures() {
         status: 'under_review',
         user_id: thMember,
         offer_snapshot: { name: 'Lazada TH' },
-        partner_record_conversion_ids: ['763322654'],
+        partner_record_conversion_ids: ['763322654', '555000111'],
         customer_snapshot: { email: 'Shopper@Example.com' },
       },
       {
@@ -234,12 +244,19 @@ function fixtures() {
   };
 }
 
-function setup(opts: { tapIndexMissing?: boolean } = {}) {
+function setup(
+  opts: {
+    tapIndexMissing?: boolean;
+    claimsFail?: boolean;
+    extraConversions?: Doc[];
+  } = {},
+) {
   const data = fixtures();
+  data.conversions.push(...(opts.extraConversions ?? []));
   const models = {
     user: fakeModel(data.users),
     conversion: fakeModel(data.conversions),
-    claim: fakeModel(data.claims),
+    claim: fakeModel(data.claims, { failAlways: opts.claimsFail }),
     tap: fakeModel(data.taps, { failOnHint: opts.tapIndexMissing }),
     withdraw: fakeModel(data.withdraws),
   };
@@ -408,7 +425,8 @@ describe('UniversalSearchService (#3132)', () => {
 
       expect(result.chains[0].member).toEqual({
         _id: thMember.toHexString(),
-        username: 'shopper',
+        // The username is the email's local part, so it is masked too.
+        username: 's***',
         email: 'S***@Example.com',
         mobile: '***5678',
         market: 'TH',
@@ -424,9 +442,23 @@ describe('UniversalSearchService (#3132)', () => {
       ]) {
         expect(body).not.toContain(secret);
       }
+      expect(body).not.toContain('shopper');
+      expect(body).not.toContain('partner_record_conversion_ids');
       expect(Object.keys(models.user.calls[0].select as object).sort()).toEqual(
         ['_id', 'email', 'market', 'mobile', 'username', 'verified_phone_e164'],
       );
+    });
+
+    it('keeps a username that does not give the email away', async () => {
+      const { service } = setup();
+
+      const result = await service.search(
+        vnMember.toHexString(),
+        {},
+        HQ_ACCESS,
+      );
+
+      expect(result.chains[0].member?.username).toBe('vn-shopper');
     });
 
     it('matches a phone number on mobile and the verified E.164 field', async () => {
@@ -469,6 +501,27 @@ describe('UniversalSearchService (#3132)', () => {
       );
     });
 
+    it('puts a partner record with no member of its own on the claimant chain', async () => {
+      const { service } = setup();
+
+      const result = await service.search('LZD-555', {}, TH_ONLY);
+
+      expect(result.chains).toHaveLength(1);
+      expect(result.chains[0].conversions.map((c) => c.conversion_id)).toEqual(
+        expect.arrayContaining(['763322654', '555000111']),
+      );
+    });
+
+    it('says claims are unknown when a claims read fails, and still answers', async () => {
+      const { service } = setup({ claimsFail: true });
+
+      const result = await service.search('763322654', {}, HQ_ACCESS);
+
+      expect(result.claims_unavailable).toBe(true);
+      expect(result.chains[0].conversions[0].conversion_id).toBe('763322654');
+      expect(result.chains[0].claims).toEqual([]);
+    });
+
     it('escapes pattern characters in an order number', async () => {
       const { service, models } = setup();
 
@@ -492,6 +545,40 @@ describe('UniversalSearchService (#3132)', () => {
       );
 
       expect(result.chains[0].matched_by).toContain('claim');
+    });
+  });
+
+  describe('caps', () => {
+    it('says the list was cut when a linked read comes back full', async () => {
+      const extra = Array.from({ length: 25 }, (_, i) => ({
+        conversion_id: 800000000 + i,
+        offer_name: 'Lazada TH',
+        conversion_status: 'pending',
+        user_id: thMember,
+        market: 'TH',
+      }));
+      const { service } = setup({ extraConversions: extra });
+
+      const result = await service.search(
+        thMember.toHexString(),
+        {},
+        HQ_ACCESS,
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.chains[0].conversions.length).toBeLessThanOrEqual(10);
+    });
+
+    it('says nothing was cut when every read had room', async () => {
+      const { service } = setup();
+
+      const result = await service.search(
+        thMember.toHexString(),
+        {},
+        HQ_ACCESS,
+      );
+
+      expect(result.truncated).toBe(false);
     });
   });
 

@@ -30,7 +30,6 @@ import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
-  HQ_ACCESS,
   isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
@@ -86,9 +85,10 @@ export type UniversalSearchMatchKind =
  */
 export type UniversalSearchMember = {
   _id: string;
+  /** Masked like the email when it is the email's local part (email OTP sign-ups). */
   username?: string;
-  email: string;
-  mobile: string;
+  email?: string;
+  mobile?: string;
   market?: string;
 };
 
@@ -113,7 +113,6 @@ export type UniversalSearchClaim = {
   created_at?: string;
   /** #3115: the partner record's own status, when the sync found one. */
   partner_record_status?: string;
-  partner_record_conversion_ids?: string[];
 };
 
 export type UniversalSearchTap = {
@@ -154,10 +153,18 @@ export type UniversalSearchResult = {
   truncated: boolean;
   /** Present when the member tap read failed; taps are then unknown, not none. */
   taps_unavailable?: true;
+  /** Present when a claims read failed; claims are then unknown, not none. */
+  claims_unavailable?: true;
 };
 
 type Row = Record<string, unknown>;
-type Seeded<T> = { hit: T; userId?: string; seed?: UniversalSearchMatchKind };
+type Seeded<T> = {
+  hit: T;
+  userId?: string;
+  seed?: UniversalSearchMatchKind;
+  /** A claim's partner record ids (#3115): followed, never returned. */
+  recordIds?: string[];
+};
 
 /**
  * #3132 — one admin search box. A member, a partner record, a claim, a tap or
@@ -199,8 +206,8 @@ export class UniversalSearchService {
 
   async search(
     rawQuery: unknown,
-    options: { limit?: unknown } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    options: { limit?: unknown },
+    access: AdminGeoAccess,
   ): Promise<UniversalSearchResult> {
     const query = requireSearchQuery(rawQuery);
     const limit = clampLimit(options.limit);
@@ -212,7 +219,7 @@ export class UniversalSearchService {
     const hq = isHqCountrySet(access.countrySet);
 
     // 1. Seeds: rows the query itself names.
-    const [seedMembers, seedConversions, seedClaims, seedTaps, seedPayouts] =
+    const [seedMembers, seedConversions, seedClaimRead, seedTaps, seedPayouts] =
       await Promise.all([
         this.findMembers(query, kinds, limit, access),
         this.findConversionsById(query, kinds, limit, access),
@@ -220,6 +227,7 @@ export class UniversalSearchService {
         this.findTaps(query, kinds, limit),
         this.findPayoutsById(query, kinds, limit, access),
       ]);
+    const seedClaims = seedClaimRead ?? [];
 
     // 2. The members those rows belong to, inside this admin's scope.
     // Capped like every other read; rows of members past the cap are left
@@ -248,28 +256,46 @@ export class UniversalSearchService {
       .filter((row) => row.userId && members.has(row.userId))
       .slice(0, CLAIM_ORDER_TRACE_LIMIT);
     // A claim outside this admin's scope never leads to its partner records.
-    const partnerRecordIds = seedClaims
-      .filter((row) => hq || (row.userId && members.has(row.userId)))
-      .flatMap((row) => row.hit.partner_record_conversion_ids ?? []);
+    // A record with no member of its own (an untagged order) joins the
+    // claimant's chain.
+    const claimantByRecordId = new Map<string, string | undefined>();
+    for (const row of seedClaims) {
+      if (!hq && !(row.userId && members.has(row.userId))) continue;
+      for (const id of row.recordIds ?? []) {
+        if (!claimantByRecordId.has(id)) claimantByRecordId.set(id, row.userId);
+      }
+    }
     const [
       linkedConversions,
-      linkedClaims,
+      linkedClaimRead,
       memberTaps,
       linkedPayouts,
-      recordConversions,
+      recordRead,
       claimOrderConversions,
     ] = await Promise.all([
       this.conversionsForMembers(expandIds, access),
       this.claimsForMembers(expandIds),
       this.tapsForMembers(expandIds),
       this.payoutsForMembers(expandIds, access),
-      this.conversionsByIds(partnerRecordIds, access),
+      this.conversionsByIds([...claimantByRecordId.keys()], access),
       this.conversionsForClaimOrders(tracedClaims, access),
     ]);
+    const linkedClaims = linkedClaimRead ?? [];
+    const recordConversions = recordRead.map((row) => ({
+      ...row,
+      userId: row.userId ?? claimantByRecordId.get(row.hit.conversion_id),
+    }));
 
     // 4. Group by member. Claims and taps only reach the results through an
     // in-scope member; partner records and payouts are already market-scoped.
     const builder = new ChainBuilder(members, new Set(seedUserIds), hq);
+    if (
+      [linkedConversions, linkedClaims, memberTaps ?? [], linkedPayouts].some(
+        (rows) => rows.length >= EXPAND_LIMIT,
+      )
+    ) {
+      builder.markCut();
+    }
     for (const row of seedMembers) builder.member(row);
     for (const row of [
       ...seedConversions,
@@ -295,6 +321,9 @@ export class UniversalSearchService {
       chains,
       truncated,
       ...(memberTaps === null ? { taps_unavailable: true } : {}),
+      ...(seedClaimRead === null || linkedClaimRead === null
+        ? { claims_unavailable: true }
+        : {}),
     };
   }
 
@@ -457,7 +486,7 @@ export class UniversalSearchService {
     query: string,
     kinds: ReadonlySet<UniversalSearchQueryKind>,
     limit: number,
-  ): Promise<Seeded<UniversalSearchClaim>[]> {
+  ): Promise<Seeded<UniversalSearchClaim>[] | null> {
     const or: Row[] = [];
     if (kinds.has('claim_id')) {
       or.push({ _id: new Types.ObjectId(query) });
@@ -471,7 +500,7 @@ export class UniversalSearchService {
     }
     if (or.length === 0) return [];
     const rows = await this.readClaims({ $or: or }, limit);
-    return rows.map((row) => ({
+    return rows?.map((row) => ({
       ...row,
       seed: row.hit._id === query.toLowerCase() ? 'claim' : 'order_number',
     }));
@@ -479,7 +508,7 @@ export class UniversalSearchService {
 
   private async claimsForMembers(
     userIds: string[],
-  ): Promise<Seeded<UniversalSearchClaim>[]> {
+  ): Promise<Seeded<UniversalSearchClaim>[] | null> {
     if (userIds.length === 0) return [];
     return this.readClaims(
       { user_id: mongoIn(toObjectIds(userIds)) },
@@ -487,19 +516,33 @@ export class UniversalSearchService {
     );
   }
 
+  /**
+   * Null when the read fails (the claims reads are the unindexed ones and the
+   * likeliest to pass `maxTimeMS`): the result then says claims could not be
+   * read, and everything else still answers.
+   */
   private async readClaims(
     filter: Row,
     limit: number,
-  ): Promise<Seeded<UniversalSearchClaim>[]> {
-    const rows = (await this.claimModel
-      .find(mongoFilter(filter))
-      .select(CLAIM_PROJECTION)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
-    return rows.map(toClaim);
+  ): Promise<Seeded<UniversalSearchClaim>[] | null> {
+    try {
+      const rows = (await this.claimModel
+        .find(mongoFilter(filter))
+        .select(CLAIM_PROJECTION)
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .maxTimeMS(READ_MAX_TIME_MS)
+        .lean()
+        .exec()) as unknown as Row[];
+      return rows.map(toClaim);
+    } catch (error) {
+      this.logger.warn(
+        `universal search: claim read failed (${
+          error instanceof Error ? error.name : 'unknown'
+        })`,
+      );
+      return null;
+    }
   }
 
   private async findTaps(
@@ -757,16 +800,34 @@ function isoDate(value: unknown): string | undefined {
 
 function toMember(row: unknown): UniversalSearchMember {
   const data = row as Row;
+  const phone = text(data.mobile) ?? text(data.verified_phone_e164);
   return {
     _id: hexId(data._id) ?? '',
-    username: text(data.username),
-    email: maskSearchEmail(data.email),
-    mobile: maskTail(
-      (text(data.mobile) ?? text(data.verified_phone_e164)) as
-        string | undefined,
-    ),
+    username: maskSearchUsername(data.username, data.email),
+    email: text(data.email) ? maskSearchEmail(data.email) : undefined,
+    mobile: phone ? maskTail(phone) : undefined,
     market: text(data.market),
   };
+}
+
+/**
+ * Email OTP sign-ups get the email's local part as their username, which
+ * would undo the email mask next to it. Such a username, or one that is an
+ * email or a phone number itself, is masked the same way.
+ */
+function maskSearchUsername(
+  username: unknown,
+  email: unknown,
+): string | undefined {
+  const name = text(username);
+  if (!name) return undefined;
+  const local =
+    typeof email === 'string' ? email.split('@')[0]?.trim().toLowerCase() : '';
+  const revealing =
+    name.includes('@') ||
+    /^\+?[\d\s-]{6,}$/.test(name) ||
+    (Boolean(local) && name.toLowerCase() === local);
+  return revealing ? `${name.slice(0, 1)}***` : name;
 }
 
 function toConversion(row: Row): Seeded<UniversalSearchConversion> {
@@ -794,6 +855,7 @@ function toClaim(row: Row): Seeded<UniversalSearchClaim> {
     : undefined;
   return {
     userId: hexId(row.user_id),
+    recordIds,
     hit: {
       _id: hexId(row._id) ?? '',
       order_id: text(row.order_id) ?? text(row.orderId),
@@ -802,7 +864,6 @@ function toClaim(row: Row): Seeded<UniversalSearchClaim> {
       purchase_date: isoDate(row.purchase_date),
       created_at: isoDate(row.createdAt),
       partner_record_status: text(row.partner_record_status),
-      partner_record_conversion_ids: recordIds?.length ? recordIds : undefined,
     },
   };
 }
@@ -858,6 +919,11 @@ class ChainBuilder {
     private readonly lookedUp: ReadonlySet<string>,
     private readonly hq: boolean,
   ) {}
+
+  /** A capped read came back full, so rows past the cap may be missing. */
+  markCut(): void {
+    this.cut = true;
+  }
 
   member(row: Seeded<UniversalSearchMember>): void {
     const chain = this.chain(row.hit._id);

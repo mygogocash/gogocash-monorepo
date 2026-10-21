@@ -81,6 +81,7 @@ describe("GlobalSearchForm", () => {
             ],
             truncated: false,
             taps_unavailable: false,
+            claims_unavailable: false,
           },
         }}
         onSubmit={vi.fn()}

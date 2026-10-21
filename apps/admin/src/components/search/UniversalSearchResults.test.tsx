@@ -50,6 +50,7 @@ describe("UniversalSearchResults (#3132)", () => {
       ],
       truncated: false,
       taps_unavailable: false,
+      claims_unavailable: false,
     });
 
     render(<UniversalSearchResults query=" LZD-555 " />);
@@ -87,6 +88,7 @@ describe("UniversalSearchResults (#3132)", () => {
       chains: [],
       truncated: false,
       taps_unavailable: false,
+      claims_unavailable: false,
     });
 
     render(<UniversalSearchResults query="shopper" />);

@@ -105,6 +105,11 @@ function UniversalSearchResultsLoaded({ query }: { query: string }) {
       "Order numbers are matched on missing-order claims. To find an order nobody claimed, search its partner record (conversion) id or its member.",
     );
   }
+  if (result.claims_unavailable) {
+    notices.push(
+      "Claims could not be read just now; they are not shown. Try again in a moment.",
+    );
+  }
   if (result.taps_unavailable) {
     notices.push("Taps could not be read just now; they are not shown.");
   }
@@ -178,10 +183,16 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
           >
             Open member
           </Link>
-          {[member.email, member.mobile, member.market]
-            .filter(Boolean)
-            .map((part) => (
-              <span key={part}>· {part}</span>
+          {(
+            [
+              ["email", member.email],
+              ["mobile", member.mobile],
+              ["market", member.market],
+            ] as const
+          )
+            .filter(([, value]) => Boolean(value))
+            .map(([field, value]) => (
+              <span key={field}>· {value}</span>
             ))}
         </p>
       ) : null}

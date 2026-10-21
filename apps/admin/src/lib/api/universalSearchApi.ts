@@ -84,6 +84,7 @@ export type UniversalSearchResult = {
   chains: UniversalSearchChain[];
   truncated: boolean;
   taps_unavailable: boolean;
+  claims_unavailable: boolean;
 };
 
 const QUERY_KINDS: readonly UniversalSearchQueryKind[] = [
@@ -113,6 +114,7 @@ export function emptyUniversalSearchResult(query = ""): UniversalSearchResult {
     chains: [],
     truncated: false,
     taps_unavailable: false,
+    claims_unavailable: false,
   };
 }
 
@@ -236,7 +238,31 @@ export async function universalSearch(
     chains: listOf(body.chains, mapChain),
     truncated: body.truncated === true,
     taps_unavailable: body.taps_unavailable === true,
+    claims_unavailable: body.claims_unavailable === true,
   };
+}
+
+/**
+ * Whether the API could look this text up at all: a 24-hex id, `t_<id>`, an
+ * email, a phone number, a partner record id or an order-number shape. The
+ * header box skips the call (and its access-log row and rate budget) for
+ * anything else, such as a brand name. The API applies the same shapes.
+ */
+export function isLinkedSearchQuery(raw: string): boolean {
+  const q = raw.trim();
+  if (!q || q.length > 120) return false;
+  if (/^(t_)?[0-9a-f]{24}$/i.test(q)) return true;
+  if (q.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q);
+  const digits = q.replace(/\D/g, "").length;
+  if (/^\+?[\d\s-]+$/.test(q) && digits >= 8 && digits <= 15) return true;
+  if (/^\d{1,15}$/.test(q)) return true;
+  return (
+    q.length >= 4 &&
+    q.length <= 64 &&
+    /^[A-Za-z0-9._/-]+$/.test(q) &&
+    /\d/.test(q) &&
+    !/^\d{4}-\d{2}-\d{2}/.test(q)
+  );
 }
 
 /** True when the search found at least one linked record. */
