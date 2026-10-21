@@ -197,6 +197,59 @@ describe('ReferralProgrammeService > audit trail (#2598)', () => {
     ]);
   });
 
+  it('given the Referral bonus switch is turned on > records who did it, from off to on (#3101)', async () => {
+    const { prog, updateOne } = transactionalProgramme(null);
+    const audit = activity();
+
+    await build(prog, audit).save({ referral_bonus_enabled: true }, ACTOR);
+
+    const [event] = firstEvent(audit);
+    expect(event).toMatchObject({
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.co',
+      action: 'referral_programme.updated',
+    });
+    expect(event.occurred_at).toBeInstanceOf(Date);
+    expect(event.metadata.changes).toEqual([
+      { field: 'referral_bonus_enabled', from: false, to: true },
+    ]);
+    // Stored as a boolean, not run through the numeric branch.
+    expect(updateOne.mock.calls[0][1].$set).toMatchObject({
+      referral_bonus_enabled: true,
+    });
+  });
+
+  it('given the Referral bonus switch is turned off > records it, and stores false rather than dropping it (#3101)', async () => {
+    const { prog, updateOne } = transactionalProgramme({
+      referral_bonus_enabled: true,
+    });
+    const audit = activity();
+
+    await build(prog, audit).save({ referral_bonus_enabled: false }, ACTOR);
+
+    expect(firstEvent(audit)[0].metadata.changes).toEqual([
+      { field: 'referral_bonus_enabled', from: true, to: false },
+    ]);
+    expect(updateOne.mock.calls[0][1].$set).toMatchObject({
+      referral_bonus_enabled: false,
+    });
+  });
+
+  it('given a non-boolean switch value > stores nothing for it and audits nothing (#3101)', async () => {
+    const { prog, updateOne } = transactionalProgramme(null);
+    const audit = activity();
+
+    await build(prog, audit).save(
+      { referral_bonus_enabled: 'true' as never },
+      ACTOR,
+    );
+
+    expect(audit.appendRequired).not.toHaveBeenCalled();
+    expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+      'referral_bonus_enabled',
+    );
+  });
+
   it('given a wording-only save > the audit names the sentence, not a number', async () => {
     const { prog } = transactionalProgramme(null);
     const audit = activity();

@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { resolveMarketAvailability } from '@gogocash/contracts';
@@ -34,6 +34,11 @@ describe('AccountRegistrationService', () => {
       launchedMarkets?: readonly string[];
       /** Make the availability read fail, to prove placement is not guessed. */
       availabilityError?: Error;
+      /**
+       * The admin Referral bonus switch as the provider reports it (#3101).
+       * Absent: no provider is wired at all. An Error: the read fails.
+       */
+      bonusSwitch?: boolean | Error;
     } = {},
   ) {
     const session = {
@@ -118,6 +123,14 @@ describe('AccountRegistrationService', () => {
             ),
           ),
     };
+    const bonusSwitch = options.bonusSwitch;
+    const bonusSwitchProvider =
+      bonusSwitch === undefined
+        ? undefined
+        : jest.fn(async () => {
+            if (bonusSwitch instanceof Error) throw bonusSwitch;
+            return bonusSwitch;
+          });
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
@@ -129,9 +142,14 @@ describe('AccountRegistrationService', () => {
       topology as never,
       revisionFence as never,
       marketAvailability as never,
+      undefined,
+      undefined,
+      undefined,
+      bonusSwitchProvider,
     );
     return {
       service,
+      bonusSwitchProvider,
       marketAvailability,
       session,
       connection,
@@ -993,5 +1011,117 @@ describe('AccountRegistrationService', () => {
       source_event_id: `account:${refereeId.toHexString()}:created:v1`,
     });
     expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #3101 — the Referral bonus switch as it stands at sign-up is saved on the
+   * new account, in the same write that creates it. Every later payout for
+   * this friend is decided from that saved value, never from the live switch.
+   */
+  describe('saving the Referral bonus switch on the new account (#3101)', () => {
+    const createdDoc = (mocks: ReturnType<typeof makeService>) =>
+      mocks.userModel.create.mock.calls[0][0][0] as Record<string, unknown>;
+
+    it.each([true, false])(
+      'given the switch is %p > stamps that value on an invited friend, inside the transaction',
+      async (on) => {
+        process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+        const mocks = makeService({ bonusSwitch: on });
+
+        await mocks.service.registerVerified(input());
+
+        expect(mocks.userModel.create).toHaveBeenCalledWith(
+          [
+            expect.objectContaining({
+              referred_by: referrerId.toHexString(),
+              referral_bonus_eligible: on,
+            }),
+          ],
+          expect.objectContaining({ session: mocks.session }),
+        );
+      },
+    );
+
+    it('stamps an account nobody invited too, so a friend linked later keeps the sign-up day value', async () => {
+      // The nightly repair and an inviter's claim attach an inviter AFTER
+      // sign-up; the stamp they are judged by has to exist already.
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService({ bonusSwitch: true });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: undefined,
+      });
+
+      expect(createdDoc(mocks).referral_bonus_eligible).toBe(true);
+      expect(createdDoc(mocks).referred_by).toBeUndefined();
+    });
+
+    it('given no switch provider is wired > stamps false: no saved state means off', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await mocks.service.registerVerified(input());
+
+      expect(createdDoc(mocks).referral_bonus_eligible).toBe(false);
+    });
+
+    it('given the switch cannot be read > stamps false, still creates the account, and logs the account id for repair', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const mocks = makeService({ bonusSwitch: new Error('mongo down') });
+
+        await expect(
+          mocks.service.registerVerified(input()),
+        ).resolves.toMatchObject({ created: true });
+
+        expect(createdDoc(mocks).referral_bonus_eligible).toBe(false);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining(refereeId.toHexString()),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('stamps on the legacy-compatible upsert path too', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+      const mocks = makeService({ bonusSwitch: true });
+
+      await mocks.service.registerVerified(input());
+
+      expect(mocks.userModel.findOneAndUpdate.mock.calls[0][1]).toMatchObject({
+        referral_bonus_eligible: true,
+      });
+    });
+
+    it('never reads or rewrites the stamp of an existing account signing in', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService({
+        bonusSwitch: true,
+        existing: {
+          _id: refereeId,
+          id_firebase: 'firebase-new',
+          referral_bonus_eligible: false,
+          terms_version_accepted: '2.2',
+          terms_content_sha256_accepted: 'a'.repeat(64),
+          terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+          toObject() {
+            return this;
+          },
+        },
+      });
+
+      await expect(
+        mocks.service.registerVerified(input()),
+      ).resolves.toMatchObject({ created: false });
+
+      expect(mocks.bonusSwitchProvider).not.toHaveBeenCalled();
+      expect(mocks.userModel.create).not.toHaveBeenCalled();
+      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 });

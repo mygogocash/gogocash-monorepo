@@ -32,6 +32,7 @@ import {
 
 import {
   AccountRegistrationService,
+  REFERRAL_BONUS_SWITCH_PROVIDER,
   REFERRAL_FRIEND_JOINED_NOTIFY,
   REFERRAL_WINDOW_DAYS_PROVIDER,
   REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
@@ -200,6 +201,17 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
         resolveInviterRewardSettings(
           (await programmeModel.findOne().lean()) as never,
         ).friend_purchase_window_days,
+      inject: [getModelToken(ReferralProgramme.name)],
+    },
+    {
+      // #3101 — the admin Referral bonus switch, saved on every new account at
+      // registration. Same singleton and fallback chain as the window above:
+      // an absent record or field resolves to off.
+      provide: REFERRAL_BONUS_SWITCH_PROVIDER,
+      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
+        resolveInviterRewardSettings(
+          (await programmeModel.findOne().lean()) as never,
+        ).referral_bonus_enabled,
       inject: [getModelToken(ReferralProgramme.name)],
     },
     {

@@ -312,39 +312,39 @@ until someone closes the quest by hand.
 
 Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
 
-- `REFERRAL_VIEW_TRACKING_ENABLED` — the landing beacon on `gogocash-api` writes the
-  invite funnel only while this is on. The nightly referral reconcile runs on the cron
-  owner and reads this flag from **that service's own env**
-  (`user/referral-reconcile.service.ts`, via `isReferralViewTrackingEnabled()` in
-  `user/referral-view-id.ts`): set it on `gogocash-worker` as well, or the job
-  stays `off` while the api records visits.
+- `REFERRAL_VIEW_TRACKING_ENABLED` — **retired (#3101), read nowhere.** Invitation
+  tracking is always on: the landing beacon on `gogocash-api` always writes the invite
+  funnel, and the nightly referral reconcile on the cron owner always runs. Safe to
+  delete from every service.
 - `REFERRAL_RECONCILE_APPLY` — worker. Off: the job reports what it would credit
   (`dry`). `true`: for each credited friend it writes `referred_by`, queues the
-  inviter's join-points `quest_outbox` row, and records an audit claim.
-- `REFERRAL_BONUS_ENABLED` — inviter cash payouts. Scheduled payouts run in the nightly
-  pass on the cron owner; manual admin triggers on `gogocash-api` read the api's env. The
-  first boot or nightly pass that sees it on draws the programme start line
-  (`inviter_bonus_started_at`); once drawn it never moves, and purchases approved before
-  it never pay. Switching it off (or the admin `referral_bonus_paused` brake) defers
-  owed bonuses without spending a retry attempt; it does not forfeit them. Switching it
-  back on pays the deferred backlog through the nightly sweep (at most 200 per pass).
-  Both services also run the start-line check at boot, so keep the value identical on both.
+  inviter's join-points `quest_outbox` row, and records an audit claim. It pays no
+  money. Production's worker has had `true` since 2 Oct 2026 (#3101); keep it.
+- `REFERRAL_BONUS_ENABLED` — **retired (#3101), read by no payout code.** The bonus is
+  switched on the admin Referral page (`referral_bonus_enabled` on the
+  `referralprogrammes` singleton, default off) and saved on every new account at
+  sign-up; payouts follow the saved value, never a variable. The emergency hold
+  (`referral_bonus_paused`, same page) holds every payout without settling it, and the
+  held backlog is paid through the nightly sweep (at most 200 per pass) once it is
+  released. The start line (`inviter_bonus_started_at`) is drawn the first time the
+  admin switch is seen on and never moves. Safe to delete from every service; the
+  preview isolation attestation still echoes it as information only.
 - `REFERRAL_V2_ENABLED` — the referral quest-point rules approved on 2026-09-29 (#2586).
   Only the literal `true` enables them. The first boot or nightly pass that sees it on
   draws `referral_v2_started_at`; friends who joined before it stay on the old rules.
   Set it on `gogocash-api` and `gogocash-worker` together (the outbox consumer and the
   customer `GET /point/quest-progress` both read it). Off restores today's behaviour.
 
-Verify with the boot line on each service: `referral_bonus=on|off`,
-`referral_view_tracking=on|off`, `referral_reconcile=off|dry|apply` and
-`purchase_payout_repair=off|dry|apply`, each resolved the way its runtime gate resolves
-it. A value outside the documented spellings renders with `(invalid)`, e.g.
-`REFERRAL_BONUS_ENABLED=1` shows `referral_bonus=off(invalid)`. For
+Verify with the boot line on each service: `referral_bonus=admin` (the bonus is on the
+admin Referral page, so the boot line cannot know its value), `referral_view_tracking=on`
+(always), `referral_reconcile=off|dry|apply` and `purchase_payout_repair=off|dry|apply`,
+each resolved the way its runtime gate resolves it. A value outside the documented
+spellings renders with `(invalid)`, e.g. `REFERRAL_RECONCILE_APPLY=1` shows
+`referral_reconcile=dry(invalid)`. For
 `PURCHASE_PAYOUT_REPAIR` the gate treats any non-empty value other than `apply`
 as report mode, but only `dry` and `report` render clean; `true` shows
 `purchase_payout_repair=dry(invalid)`. `referral_reconcile` and
-`purchase_payout_repair` read `off` on any service with `CRON_ENABLED=false`. The bonus
-key shows the env switch only; the database brake can still stop payouts it reports as on.
+`purchase_payout_repair` read `off` on any service with `CRON_ENABLED=false`.
 
 Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separated exact-match
 origins merged into the API CORS allow-list at runtime — use for Railway preview hosts

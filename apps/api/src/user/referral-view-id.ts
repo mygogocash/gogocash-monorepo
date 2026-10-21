@@ -61,17 +61,8 @@ export function resolveReferralViewId(req: {
  */
 export const REFERRAL_VIEW_RETENTION_DAYS = 90;
 
-/**
- * Opt-in, by the same rule and for the same reason as `REFERRAL_BONUS_ENABLED`.
- *
- * This subsystem writes rows about people who have no account and have agreed
- * to nothing. The privacy notice has not caught up yet — founder's call to
- * build ahead of it on 2026-09-15 — so the machine ships complete and switched
- * off, and starts only when someone deliberately turns it on. A deploy must
- * never be the thing that begins recording strangers.
+/*
+ * There is deliberately no on/off switch here. Owner rule, 2 Oct 2026 (#3101):
+ * invitation tracking is always on, and no switch can turn it off. The
+ * `REFERRAL_VIEW_TRACKING_ENABLED` variable that used to gate it is retired.
  */
-export function isReferralViewTrackingEnabled(
-  raw: string | undefined = process.env.REFERRAL_VIEW_TRACKING_ENABLED,
-): boolean {
-  return raw?.trim().toLowerCase() === 'true';
-}

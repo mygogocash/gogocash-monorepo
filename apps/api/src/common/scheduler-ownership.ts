@@ -11,15 +11,19 @@
  * whether inviter cash moves (#2819). Each renders what its own runtime gate
  * resolves the value to — never the raw value — with `(invalid)` appended when
  * the value is not a spelling that gate or its docs name, so
- * `REFERRAL_BONUS_ENABLED=1` shows as `off(invalid)` instead of passing for a
- * switch someone turned on. New keys are appended only: operators grep the
+ * `REFERRAL_RECONCILE_APPLY=1` shows as `dry(invalid)` instead of passing for
+ * a switch someone turned on. New keys are appended only: operators grep the
  * existing ones (`quest_v2=on`) as they stand.
+ *
+ * Two of those keys no longer have a variable behind them (#3101).
+ * `referral_bonus=admin` says the bonus is switched on the admin Referral page
+ * (stored in the database, so a boot line cannot know its value), and
+ * `referral_view_tracking=on` says invitation tracking is always on. Both keep
+ * their place so existing greps still find them.
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
-import { isReferralBonusEnabled } from '../point/referral-bonus';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
-import { isReferralViewTrackingEnabled } from '../user/referral-view-id';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -90,31 +94,16 @@ export function describeSchedulerOwnership(
     ['1', 'true', 'yes'].includes(
       env.REVENUECAT_ENTITLEMENTS_ENABLED?.trim().toLowerCase() ?? '',
     );
-  // Opt-in, only the literal `true`. The bonus key is the env switch alone:
-  // the admin brake (`referral_bonus_paused`) lives in the database and can
-  // still stop payouts that this line reports as on.
-  const referralBonusRaw = env.REFERRAL_BONUS_ENABLED;
-  const referralBonus = withValidity(
-    onOff(isReferralBonusEnabled(referralBonusRaw ?? '')),
-    referralBonusRaw,
-    BOOLEAN_SPELLINGS,
-  );
-  const referralViewTrackingRaw = env.REFERRAL_VIEW_TRACKING_ENABLED;
-  const referralViewTrackingOn = isReferralViewTrackingEnabled(
-    referralViewTrackingRaw ?? '',
-  );
-  const referralViewTracking = withValidity(
-    onOff(referralViewTrackingOn),
-    referralViewTrackingRaw,
-    BOOLEAN_SPELLINGS,
-  );
+  // #3101 — fixed values, not variables: see the header. The bonus switch and
+  // the emergency hold are both on the admin Referral page.
+  const referralBonus = 'admin';
+  const referralViewTracking = 'on';
   // The same off/dry/apply the nightly jobs compute, so a web stack with
   // CRON_ENABLED=false reports off even when the flag is set to write.
   const referralReconcile = withValidity(
     referralReconcileMode({
       apply: env.REFERRAL_RECONCILE_APPLY,
       cronEnabled: legacyCrons,
-      trackingEnabled: referralViewTrackingOn,
     }),
     env.REFERRAL_RECONCILE_APPLY,
     BOOLEAN_SPELLINGS,

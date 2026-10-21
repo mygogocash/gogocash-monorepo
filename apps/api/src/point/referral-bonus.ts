@@ -8,6 +8,11 @@
  * and NOT the flat 50-point signup grant in `auth.service.updatePoint`. Those
  * two legacy paths are intentionally left untouched here and are tracked for a
  * later reconciliation; this engine is additive and gated OFF by default.
+ *
+ * Who earns is decided per friend (#3101): the admin Referral bonus switch is
+ * copied onto each account at sign-up as `User.referral_bonus_eligible`, and
+ * the payout hook reads that copy. The `REFERRAL_BONUS_ENABLED` environment
+ * variable that used to gate this engine is retired and read nowhere.
  */
 
 /** Ledger `action` for referrer bonus Point rows (distinct from 'referral'). */
@@ -29,17 +34,6 @@ export const REFERRAL_BONUS_ACTION = 'referral_bonus';
  * LESS than before the change.
  */
 export const REFERRAL_BONUS_DEFAULT_PERCENT = 15;
-
-/**
- * Kill-switch. OPT-IN: only the literal string 'true' enables payouts, so a
- * missing/typo'd variable can never silently start moving money. Mirrors the
- * QUEST_TASK_V2_ENABLED idiom (not the WITHDRAWALS_ENABLED default-on idiom).
- */
-export function isReferralBonusEnabled(
-  raw: string | undefined = process.env.REFERRAL_BONUS_ENABLED,
-): boolean {
-  return raw?.trim().toLowerCase() === 'true';
-}
 
 /**
  * The inviter's bonus: their percentage of what the friend actually earned,

@@ -100,10 +100,11 @@ export type ReferralBonusHook = (input: {
    * The hook needs both to work out what the friend actually received: the
    * cap only applies on or after the disclosure cutoff.
    *
-   * The cap is a thunk the hook calls only once payouts are on and not
-   * paused. Without the batch's offer index it throws to fail closed, and
-   * resolving it here would throw before the hook could answer 'disabled' —
-   * spending a retry attempt while payouts are off.
+   * The cap is a thunk the hook calls only once payouts are not on hold and
+   * the friend qualified at sign-up (#3101). Without the batch's offer index
+   * it throws to fail closed, and resolving it here would throw before the
+   * hook could answer 'disabled' — spending a retry attempt while payouts are
+   * held.
    */
   sourceMaxCap?: () => number | null;
   sourceDatetimeConversion?: Date | string | number | null;
@@ -336,13 +337,13 @@ export async function awardReconciledPurchaseConversion(
       /*
        * Exactly one definition of what settles, shared with the nightly sweep.
        *
-       * 'settled' is not 'paid': no inviter, a self-invite and a friend past
-       * their tenth paying purchase are all correct answers, and each has to
-       * be distinguishable from a bonus that failed. And 'disabled' settles
-       * NOTHING — it is the kill switch or the admin pause saying "not now",
-       * so it stays owed and comes back. Writing that one down as finished
-       * would mean switching payouts back on never pays the purchases made
-       * while they were off.
+       * 'settled' is not 'paid': no inviter, a self-invite, a friend who did
+       * not qualify at sign-up ('ineligible', #3101) and a friend past their
+       * tenth paying purchase are all correct answers, and each has to be
+       * distinguishable from a bonus that failed. And 'disabled' settles
+       * NOTHING — it is the emergency hold saying "not now", so it stays owed
+       * and comes back. Writing that one down as finished would mean
+       * releasing the hold never pays the purchases made while it was on.
        */
       await dependencies.conversionModel.updateOne(
         { _id: conversion._id },

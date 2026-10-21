@@ -37,8 +37,8 @@ Environment variables on `gogocash-api`. **Reach for these before debugging.**
 | `QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`                | Stops the provisional score worker and gap scanner without changing the Quest read pointer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `GOGOTRACK_ENABLED=false`                                       | Pauses GoGoTrack. `detect`, `activate`, `updateSettings`, and every agent controller route return 503 with code `GOTOTRACK_DISABLED`. `GOTOTRACK_ENABLED` (legacy typo) is honoured as an alias; primary wins.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `MYCASHBACK_ADJUDICATION_ENABLED` unset or not `true`           | Stops recording MyCashback ownership decisions: the admin "Link owner" action on Users → MyCashBack Contested (#2889) answers that it is switched off, and `scripts/adjudicate-mycashback-link.ts` refuses to write. **Opt-in**: only the literal `true` enables it, because linking an owner moves who can withdraw the account's funds. Previews and the contested list still work with it off. |
-| `REFERRAL_BONUS_ENABLED` unset or not `true`                    | Stops referral bonus point payouts. **Opt-in**, not default-on: only the literal `true` pays out, so a typo'd or missing variable can never silently start moving money. Same idiom as `QUEST_TASK_V2_ENABLED`, deliberately not the `WITHDRAWALS_ENABLED` default-on idiom. **Switching it ON is not reversible.** The first boot that observes `true` permanently stamps the programme's start line onto the `referralprogrammes` singleton, and nothing in the app can move or clear it — see [one-way door](#switching-the-referral-bonus-on-is-a-one-way-door) before setting it anywhere.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `REFERRAL_VIEW_TRACKING_ENABLED` unset or not `true`            | Stops the threaded referral visit funnel (`ReferralVisit`, `ReferralFunnelDay`) writing from the public landing beacon. **Opt-in**, same idiom as `REFERRAL_BONUS_ENABLED`: these rows describe non-members who have consented to nothing, so only the literal `true` starts recording them. The link-open count (`ReferralLinkOpen`) is unaffected and keeps running. |
+| `REFERRAL_BONUS_ENABLED` — **RETIRED (#3101)**                  | **The payout engine no longer reads this.** Setting it does nothing to who earns or what is paid. The referral bonus is switched on the admin Referral page (`referral_bonus_enabled` on the `referralprogrammes` singleton) and saved on every new account at sign-up; the emergency hold is `referral_bonus_paused` beside it. See [referral payouts](#referral-payouts--one-switch-for-new-sign-ups-and-one-emergency-hold). The boot line reports `referral_bonus=admin`. The preview isolation attestation still echoes the raw variable as information only. |
+| `REFERRAL_VIEW_TRACKING_ENABLED` — **RETIRED (#3101)**          | **The API no longer reads this.** Owner rule, 2 Oct 2026: invitation tracking is always on and no switch can turn it off. The threaded referral visit funnel (`ReferralVisit`, `ReferralFunnelDay`) writes on every environment; what a row may carry about a visitor is still decided by their consent. The boot line reports `referral_view_tracking=on`. |
 | `REFERRAL_V2_ENABLED` unset or not `true` | Keeps friend-referral quest points on the pre-#2586 rules. **Opt-in, default off**: only the literal `true` enables the rules the owner approved on 2026-09-29 (`TRUE`, ` true` and `1` stay off). **When on**, for friends who joined at or after the start line: the inviter's join half waits for the friend's verified phone (the phone-verified rescue pays it later, into the quest the friend joined in); each half pays once per friend across quests; the cap, the two halves, the ledger keys and reversal are unchanged. The app is told through `referral_rules: 'v2'` on `GET /point/quest-progress`. **Turning it off** returns every friend to the old rules on the next event; points already paid never move. The first boot or nightly run that sees `true` stamps `referral_v2_started_at` on the `referralprogrammes` singleton once, and it is never moved: friends who joined before it stay on the old rules even while the switch is on. Set on `gogocash-api` and `gogocash-worker` together. The 15% cash bonus is untouched. See `apps/api/src/quest-task-engine/referral-v2.ts` (#2586). |
 | `UPSIZE_MAX_CAP_ENFORCE_FROM` unset or invalid                  | Turns the #2845 upsize Max cap **off**: every purchase is capped at the offer's base `max_cap` exactly as before #2845 (main's rule: a base cap of 0 still caps at 0), and ingest stops saving upsize decisions (`upsize_window_matched` / `upsize_max_cap_snapshot`). **Opt-in** with no default: only an ISO instant with an offset (e.g. `2026-10-01T03:00:00Z`) enforces it, for purchases at or after that time; the owner sets it to the production release time. Unsetting it also stops honouring snapshots already saved, so balances return to the base cap; setting it again restores them. Set the same value on `gogocash-api` and `gogocash-worker`. Needs a redeploy/restart to take effect. |
 | `LEGACY_EMAIL_OTP_ENABLED` leftover                             | **Retired in #2216.** `POST /auth/send-otp` and `POST /auth/verify-otp` are gone, along with the UserOtp collection. A leftover `true` in Railway does nothing — it cannot reopen the door. Live email codes are `POST /auth/email/request-otp` and `POST /auth/email/verify-otp`. Delete the variable when convenient.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -103,40 +103,43 @@ two). When you add a switch that disables an admin control, add it to
 too. This view shows state only; switching is still an engineering step with
 the prerequisites in the table above.
 
-## Referral payouts — two gates, and only one can start them
+## Referral payouts — one switch for new sign-ups and one emergency hold
 
-Referral bonus payouts are gated **twice**. Both must allow a payout; either
-alone stops one.
+Owner rules, 2 Oct 2026 (#3101): invitation tracking is always on; the referral
+bonus is switched on and off from admin; switching the bonus off never stops
+tracking. Both controls live on the `referralprogrammes` singleton, are set on
+the admin Referral page (superadmin), take effect without a deploy, and every
+change is written to the admin activity log with who, from, to and when.
 
-| Gate | Where | Can stop payouts | Can start payouts | Reversible |
-| --- | --- | --- | --- | --- |
-| `REFERRAL_BONUS_ENABLED` | environment, needs a deploy | yes | **yes — the only one that can** | stopping yes, **starting no** |
-| `referral_bonus_paused` | `referralprogrammes` singleton, admin screen, immediate | yes | no | yes |
+| Control | What it decides | Effect on a friend who already signed up |
+| --- | --- | --- |
+| `referral_bonus_enabled` ("Referral bonus", default **off**) | Whether a friend who signs up **now** earns their inviter a bonus. Saved on each new account as `User.referral_bonus_eligible` in the write that creates it. | **None.** A friend saved as eligible keeps earning their inviter a bonus after the switch is turned off; one saved as not eligible never does, even after it is turned on. No saved value reads as not eligible. |
+| `referral_bonus_paused` ("Payouts", emergency hold) | Holds **every** referral bonus payment, the "pay later" button. | Payments are held, never settled: each held purchase stays owed and is paid on the first nightly pass after the hold is released. Does not change who is eligible. |
 
-The database field is a **brake, not a switch**, and it is named `paused` rather
-than `enabled` for that reason. The environment variable is deliberately opt-in —
-only the literal `true` pays out — so that a missing or mistyped variable can
-never silently start moving money. A database field that could turn payouts ON
-would quietly destroy that property, and it would be an easy one to add by
-accident while "making the kill switch editable". It only ever subtracts.
+Only the literal `true` turns either on, so a fresh database, a missing field or
+an unreadable value never starts qualifying friends and never holds payments.
+`REFERRAL_BONUS_ENABLED` is retired and read by neither.
 
-The point of it is response time: `REFERRAL_BONUS_ENABLED` needs a release to
-change, which makes it a poor emergency stop. An operator who needs payouts to
-end now sets the brake and does not wait for CI.
+Friends linked to an inviter after sign-up (the nightly referral matcher, an
+inviter's claim) are judged by the value saved on their own account, never by
+the live switch. A purchase whose friend is not eligible settles with the
+outcome `ineligible` and is never reconsidered.
 
-It does not appear in the table above because that table and its inventory guard
-cover environment `*_ENABLED` flags, and this is stored state rather than a
-variable. It is documented here because it stops a money path, which is what
-this runbook is for.
+Accounts created before the stamp existed carry none and read as not eligible.
+The owner's backfill for the window the bonus was on in production (22 Sep 2026
+14:27 UTC to 2 Oct 2026 06:53 UTC) is
+`apps/api/scripts/backfill-referral-bonus-eligible.ts`, dry run by default.
 
-Enforced in `apps/api/src/point/referral-bonus-hook.ts`; the "an unpaused brake
-cannot start payouts" property is pinned by a test in
-`referral-bonus-hook.spec.ts` rather than left to the comment.
+Enforced in `apps/api/src/point/referral-bonus-hook.ts` and stamped in
+`apps/api/src/quest-task-engine/account-registration.service.ts`; both
+properties are pinned by tests in `referral-bonus-hook.spec.ts` and
+`account-registration.service.spec.ts`.
 
 ## Switching the referral bonus on is a one-way door
 
-`REFERRAL_BONUS_ENABLED` stops payouts reversibly and starts them exactly once.
-The first boot on which a service observes the literal `true` stamps
+The Referral bonus switch stops qualifying new friends reversibly, and draws the
+programme's start line exactly once. The first time it is seen on (the save that
+turns it on, or else the next boot or nightly pass) stamps
 `inviter_bonus_started_at` on the `referralprogrammes` singleton with that
 instant, and that date is the programme's **start line**: only a purchase
 approved on or after it can ever pay an inviter a bonus. A purchase approved
@@ -150,13 +153,13 @@ There is no admin control for it, and the settings save path does not accept
 it.
 
 **Reverting the code does not remove the stamp.** It is stored data, not
-configuration: rolling back the release, deleting the Railway variable, or
-pulling the `referral_bonus_paused` brake all leave the date exactly where it
-was written, and the next release that reads it draws the same conclusion.
+configuration: rolling back the release, turning the switch off, or pulling
+the `referral_bonus_paused` hold all leave the date exactly where it was
+written, and the next release that reads it draws the same conclusion.
 Undoing it means a deliberate edit to the money-path database, which is a
 founder decision — not a rollback.
 
-Three consequences worth naming before anyone sets the variable:
+Three consequences worth naming before anyone turns the switch on:
 
 - **A non-production service still stamps whatever database it points at.** The
   line belongs to the database, not to the service, so a preview or worker
@@ -168,14 +171,16 @@ Three consequences worth naming before anyone sets the variable:
   refuses bonuses that were owed, and those can still be settled by hand; a
   line earlier than intended cannot be taken back.
 
-**State as of 2026-09-22:** `REFERRAL_BONUS_ENABLED` is already `true` on both
-`gogocash-api` and `gogocash-worker`, and the `referralprogrammes` collection
-holds no document — so no line has been drawn yet, and the first boot of either
-service on start-line code draws it at that moment.
+**History:** until #3101 the line was drawn by the first boot that saw
+`REFERRAL_BONUS_ENABLED=true`. That variable was `true` on `gogocash-api` and
+`gogocash-worker` from 22 Sep 2026 and set to `false` on 2 Oct 2026, so a
+production line drawn in that period stays where it is; turning the admin
+switch on later does not move it.
 
 Implemented in `apps/api/src/point/referral-bonus-launch.ts`
 (`planStartLineStamp`) and `apps/api/src/point/referral-programme.service.ts`
-(`ensureStartLine`, called from `onModuleInit` and again on the nightly pass).
+(`ensureStartLine`, called after a save that leaves the switch on, from
+`onModuleInit`, and again on the nightly pass).
 
 ## GoGoPass rollout controls
 

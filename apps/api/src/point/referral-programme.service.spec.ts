@@ -103,6 +103,22 @@ describe('ReferralProgrammeService > what the app is served', () => {
     expect(out.friend_purchase_window_days).toBe(45);
   });
 
+  it('tells the app whether a friend signing up now earns their inviter a bonus (#3101)', async () => {
+    // Off with nothing stored, so a fresh environment never promises a bonus.
+    expect(
+      (await build(feeRateModel(15), programmeModel(null)).getForApp())
+        .referral_bonus_enabled,
+    ).toBe(false);
+    expect(
+      (
+        await build(
+          feeRateModel(15),
+          programmeModel({ referral_bonus_enabled: true }),
+        ).getForApp()
+      ).referral_bonus_enabled,
+    ).toBe(true);
+  });
+
   it('withholds a stored sentence that would fail the rule today', async () => {
     const service = build(
       feeRateModel(15),
@@ -488,19 +504,28 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
   });
 
-  it('given the programme is switched off > draws nothing', async () => {
-    // A service that boots while the bonus is off must not start a clock
-    // nobody launched, and must not create the record either.
-    process.env.REFERRAL_BONUS_ENABLED = 'false';
-    const docs: StoredDoc[] = [];
-    const prog = racingProgrammeModel(docs);
+  it.each([
+    ['nothing is stored', []],
+    ['the switch is stored off', [{ referral_bonus_enabled: false }]],
+  ])(
+    'given the Referral bonus switch is off because %s > draws nothing, whatever REFERRAL_BONUS_ENABLED says (#3101)',
+    async (_label, initial) => {
+      // A service that boots while the bonus is off must not start a clock
+      // nobody launched, and must not create the record either. The retired
+      // environment variable is set to `true` to prove it no longer counts.
+      const docs: StoredDoc[] = (initial as StoredDoc[]).map((d) => ({ ...d }));
+      const before = docs.length;
+      const prog = racingProgrammeModel(docs);
 
-    const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
+      const line = await build(feeRateModel(15), prog).ensureStartLine(
+        API_BOOT,
+      );
 
-    expect(line).toBeNull();
-    expect(prog.updateOne).not.toHaveBeenCalled();
-    expect(docs).toHaveLength(0);
-  });
+      expect(line).toBeNull();
+      expect(prog.updateOne).not.toHaveBeenCalled();
+      expect(docs).toHaveLength(before);
+    },
+  );
 
   it('given a line already exists > leaves it alone', async () => {
     // Pausing and restarting the programme must not move the line that decides
@@ -509,6 +534,7 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     const docs: StoredDoc[] = [
       {
         singleton_key: 'referral-programme',
+        referral_bonus_enabled: true,
         inviter_bonus_started_at: drawnAt,
       },
     ];
@@ -521,14 +547,69 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     expect(docs).toHaveLength(1);
   });
 
-  it('given an empty collection and two concurrent boots > leaves exactly one document and one agreed line', async () => {
-    /*
-     * Production's state on the day this ships: the collection is empty and
-     * both services boot at once. A second document here is not cosmetic —
-     * every read in this service takes the FIRST document it finds, so the
-     * inviter numbers and the start line could come from different records.
-     */
+  it('given an operator turns the switch on for the first time > the save draws the line at once (#3101)', async () => {
+    // The switch is a database field now, so no restart follows the change;
+    // the save itself is the moment the programme is switched on.
     const docs: StoredDoc[] = [];
+    const prog = racingProgrammeModel(docs);
+    const before = Date.now();
+
+    await build(feeRateModel(15), prog).save(
+      { referral_bonus_enabled: true },
+      'ops@gogocash.co',
+    );
+
+    expect(docs).toHaveLength(1);
+    expect(docs[0].referral_bonus_enabled).toBe(true);
+    expect(docs[0].inviter_bonus_started_at).toBeInstanceOf(Date);
+    expect(
+      (docs[0].inviter_bonus_started_at as Date).getTime(),
+    ).toBeGreaterThanOrEqual(before);
+  });
+
+  it('given the switch is turned on again later > the save keeps the original line (#3101)', async () => {
+    const drawnAt = new Date('2026-09-22T14:27:00.000Z');
+    const docs: StoredDoc[] = [
+      {
+        singleton_key: 'referral-programme',
+        referral_bonus_enabled: false,
+        inviter_bonus_started_at: drawnAt,
+      },
+    ];
+    const prog = racingProgrammeModel(docs);
+
+    await build(feeRateModel(15), prog).save(
+      { referral_bonus_enabled: true },
+      'ops@gogocash.co',
+    );
+
+    expect(docs).toHaveLength(1);
+    expect(docs[0].referral_bonus_enabled).toBe(true);
+    expect(docs[0].inviter_bonus_started_at).toEqual(drawnAt);
+  });
+
+  it('given a save that leaves the switch off > draws no line (#3101)', async () => {
+    const docs: StoredDoc[] = [];
+    const prog = racingProgrammeModel(docs);
+
+    await build(feeRateModel(15), prog).save(
+      { inviter_max_conversions: 10 },
+      'ops@gogocash.co',
+    );
+
+    expect(docs[0]?.inviter_bonus_started_at).toBeUndefined();
+  });
+
+  it('given the switch is on, no line yet and two concurrent boots > leaves exactly one document and one agreed line', async () => {
+    /*
+     * Both services boot at once against a record whose switch an operator
+     * turned on. A second document here is not cosmetic — every read in this
+     * service takes the FIRST document it finds, so the inviter numbers and
+     * the start line could come from different records.
+     */
+    const docs: StoredDoc[] = [
+      { singleton_key: 'referral-programme', referral_bonus_enabled: true },
+    ];
     const gate = arrivalBarrier(2);
     const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
     const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
@@ -549,7 +630,9 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
      * exists because somebody saved wording, and it has no start line and no
      * key. The write has to recognise it, not step around it.
      */
-    const docs: StoredDoc[] = [{ cash_tag_en: 'Always earning' }];
+    const docs: StoredDoc[] = [
+      { cash_tag_en: 'Always earning', referral_bonus_enabled: true },
+    ];
     const gate = arrivalBarrier(2);
     const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
     const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
@@ -574,7 +657,8 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
      * winner's document is readable, which is the whole answer.
      */
     const winnersLine = new Date('2026-09-22T02:59:59.000Z');
-    const docs: StoredDoc[] = [];
+    // The switch is on; the record has no key and no line yet.
+    const docs: StoredDoc[] = [{ referral_bonus_enabled: true }];
     let firstWrite = true;
     const prog = {
       findOne: jest.fn(() => ({ lean: async () => docs[0] ?? null })),
@@ -586,7 +670,7 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
         ) => {
           if (firstWrite) {
             firstWrite = false;
-            docs.push({
+            Object.assign(docs[0], {
               singleton_key: 'referral-programme',
               inviter_bonus_started_at: winnersLine,
             });
@@ -610,7 +694,9 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     // This runs during startup. A programme that cannot record its own start
     // line must not stop the application from serving.
     const prog = {
-      findOne: jest.fn(() => ({ lean: async () => null })),
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_enabled: true }),
+      })),
       updateOne: jest.fn(async () => {
         throw new Error('no primary available');
       }),

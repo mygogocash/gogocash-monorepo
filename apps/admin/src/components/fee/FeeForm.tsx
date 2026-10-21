@@ -520,8 +520,8 @@ export default function FeeForm() {
                 receives — 15 means 15% of a 70 cashback, paying 10.50. It comes
                 out of GoGoCash&apos;s own fee, so the friend&apos;s cashback is
                 unchanged. Paid as cash on that friend&apos;s first 10 approved
-                conversions and nothing after, and still gated by
-                REFERRAL_BONUS_ENABLED.
+                conversions and nothing after, and only for friends who signed
+                up while the Referral bonus switch on the Referral page was on.
               </p>
               <p className="text-head-sm mt-1 font-medium text-amber-600">
                 This number is quoted to members word for word on the referral

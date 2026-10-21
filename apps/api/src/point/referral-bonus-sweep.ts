@@ -44,10 +44,11 @@ export function planReferralBonusSweep(input: {
 }): ReferralSweepPlan {
   const attempts = Math.max(0, Math.floor(input.attempts));
   /*
-   * 'disabled' is not a failure and not a settlement — it is the kill switch or
-   * the admin pause saying "not now". Spending an attempt on it would let an
-   * operator who switches payouts off for a week come back to find real money
-   * marked permanently unpayable. A pause costs time, never budget.
+   * 'disabled' is not a failure and not a settlement — it is the emergency
+   * hold saying "not now". Spending an attempt on it would let an operator who
+   * holds payouts for a week come back to find real money marked permanently
+   * unpayable. A hold costs time, never budget. ('ineligible', a friend who
+   * did not qualify at sign-up, is a settlement and falls through below.)
    */
   if (input.outcome === 'disabled') {
     return {

@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off',
     );
   });
 
@@ -28,46 +28,44 @@ describe('describeSchedulerOwnership', () => {
         PURCHASE_PAYOUT_REPAIR: 'apply',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
     );
   });
 
-  // Same reading as isReferralBonusEnabled / isReferralViewTrackingEnabled:
-  // opt-in, only the literal `true` (trimmed, any case) turns them on.
-  describe.each(['REFERRAL_BONUS_ENABLED', 'REFERRAL_VIEW_TRACKING_ENABLED'])(
-    '%s',
-    (name) => {
-      const key =
-        name === 'REFERRAL_BONUS_ENABLED'
-          ? 'referral_bonus'
-          : 'referral_view_tracking';
+  /*
+   * #3101 retired both variables. The bonus is switched from the admin
+   * Referral page (stored in the database, so the boot line names where to
+   * look), and invitation tracking is always on. Whatever either variable
+   * still holds on a service, the line reports what the code does.
+   */
+  it.each([undefined, '', 'true', 'false', 'TRUE', '1', 'nonsense'])(
+    'given REFERRAL_BONUS_ENABLED=%p > then reports referral_bonus=admin (#3101)',
+    (raw) => {
+      expect(
+        field(
+          raw === undefined ? {} : { REFERRAL_BONUS_ENABLED: raw },
+          'referral_bonus',
+        ),
+      ).toBe('admin');
+    },
+  );
 
-      it.each([
-        ['unset', undefined, 'off'],
-        ['blank', '   ', 'off'],
-        ['true', 'true', 'on'],
-        ['padded upper-case TRUE', ' TRUE ', 'on'],
-        ['false', 'false', 'off'],
-        ['FALSE', 'FALSE', 'off'],
-      ])('given %s > then reports %s', (_label, raw, expected) => {
-        expect(field(raw === undefined ? {} : { [name]: raw }, key)).toBe(
-          expected,
-        );
-      });
-
-      it.each(['1', 'yes', 'on', 'enabled', 'ture'])(
-        'given the malformed value %j > then reports off(invalid), which is what the runtime does with it',
-        (raw) => {
-          expect(field({ [name]: raw }, key)).toBe('off(invalid)');
-        },
-      );
+  it.each([undefined, '', 'true', 'false', 'FALSE', '1', 'nonsense'])(
+    'given REFERRAL_VIEW_TRACKING_ENABLED=%p > then reports referral_view_tracking=on (#3101)',
+    (raw) => {
+      expect(
+        field(
+          raw === undefined ? {} : { REFERRAL_VIEW_TRACKING_ENABLED: raw },
+          'referral_view_tracking',
+        ),
+      ).toBe('on');
     },
   );
 
   describe('REFERRAL_RECONCILE_APPLY', () => {
-    // referralReconcileMode: off unless this stack owns crons AND the funnel is
-    // being written; then only the literal `true` writes, anything else reports.
-    const tracking = { REFERRAL_VIEW_TRACKING_ENABLED: 'true' };
+    // referralReconcileMode: off unless this stack owns crons; then only the
+    // literal `true` writes, anything else reports. Tracking is always on.
+    const tracking = {};
 
     it.each([
       ['unset', undefined, 'dry'],
@@ -101,19 +99,19 @@ describe('describeSchedulerOwnership', () => {
       },
     );
 
-    it('given referral view tracking off > then off, whatever the apply flag says', () => {
+    it('given the retired view-tracking variable is unset or off > then the matcher still runs (#3101)', () => {
       expect(
         field({ REFERRAL_RECONCILE_APPLY: 'true' }, 'referral_reconcile'),
-      ).toBe('off');
+      ).toBe('apply');
       expect(
         field(
           {
-            REFERRAL_VIEW_TRACKING_ENABLED: '1',
+            REFERRAL_VIEW_TRACKING_ENABLED: 'false',
             REFERRAL_RECONCILE_APPLY: 'true',
           },
           'referral_reconcile',
         ),
-      ).toBe('off');
+      ).toBe('apply');
     });
 
     it('given CRON_ENABLED=false > then off, because this stack does not run the sweep', () => {
@@ -131,7 +129,10 @@ describe('describeSchedulerOwnership', () => {
 
     it('given a malformed value on a stack where the sweep is off > then off(invalid)', () => {
       expect(
-        field({ REFERRAL_RECONCILE_APPLY: 'apply' }, 'referral_reconcile'),
+        field(
+          { CRON_ENABLED: 'false', REFERRAL_RECONCILE_APPLY: 'apply' },
+          'referral_reconcile',
+        ),
       ).toBe('off(invalid)');
     });
   });
@@ -210,14 +211,12 @@ describe('describeSchedulerOwnership', () => {
       const line = describeSchedulerOwnership({});
       expect(line).toContain('legacy_crons=on ');
       expect(line).toContain(
-        'referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
+        'referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off',
       );
     });
 
-    it('then an injected tracking switch is read against the injected cron owner, not the ambient one', () => {
-      expect(
-        field({ REFERRAL_VIEW_TRACKING_ENABLED: 'true' }, 'referral_reconcile'),
-      ).toBe('dry');
+    it('then the matcher is read against the injected cron owner, not the ambient one', () => {
+      expect(field({}, 'referral_reconcile')).toBe('dry');
     });
   });
 

@@ -1,26 +1,15 @@
+import * as referralBonus from './referral-bonus';
 import {
   REFERRAL_BONUS_ACTION,
   calculateReferralBonusPoints,
-  isReferralBonusEnabled,
   referralBonusPayoutKey,
 } from './referral-bonus';
 
-describe('isReferralBonusEnabled', () => {
-  it('is OFF by default (unset env)', () => {
-    expect(isReferralBonusEnabled(undefined)).toBe(false);
-  });
-
-  it('is OFF for any non-"true" value (fail closed)', () => {
-    expect(isReferralBonusEnabled('false')).toBe(false);
-    expect(isReferralBonusEnabled('1')).toBe(false);
-    expect(isReferralBonusEnabled('yes')).toBe(false);
-    expect(isReferralBonusEnabled('')).toBe(false);
-  });
-
-  it('is ON for "true" (case-insensitive, trimmed — matches repo env idiom)', () => {
-    expect(isReferralBonusEnabled('true')).toBe(true);
-    expect(isReferralBonusEnabled(' true ')).toBe(true);
-    expect(isReferralBonusEnabled('TRUE')).toBe(true);
+describe('the retired REFERRAL_BONUS_ENABLED gate (#3101)', () => {
+  it('is no longer exported, so nothing can gate a payout on it again', () => {
+    // The admin Referral bonus switch, copied onto each account at sign-up,
+    // decides who earns. An environment reader here would be a second answer.
+    expect(referralBonus).not.toHaveProperty('isReferralBonusEnabled');
   });
 });
 

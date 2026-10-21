@@ -785,10 +785,8 @@ export async function getReferralInsights(params: {
 /**
  * The invite funnel: where an invited friend stops.
  *
- * Reads zeros until the API's REFERRAL_VIEW_TRACKING_ENABLED is switched on.
- * That is the screen working, not failing — the reporting shipped before the
- * recording started, deliberately, because these rows describe people who have
- * no account and have agreed to nothing.
+ * Recording is always on since #3101, so zeros mean nobody opened an invite
+ * link in the range, not that recording was switched off.
  */
 export async function getReferralClaims(params: {
   status?: string;

@@ -6,9 +6,9 @@
  * standing rule for this work was "build it, not launch it"; a cron that starts
  * crediting members the moment it ships is a launch nobody approved.
  *
- *  - `off`   this stack does not own scheduled work, or nothing is filling the
- *            funnel it reads. Running then would credit nobody and log a
- *            reassuring zero every night, which is worse than not running.
+ *  - `off`   this stack does not own scheduled work. (Whether the funnel it
+ *            reads is being filled is no longer a question: invitation
+ *            tracking is always on since #3101.)
  *  - `dry`   the default. It does the whole read and reports what it WOULD
  *            credit. Somebody sees real numbers before any money moves.
  *  - `apply` it writes.
@@ -22,9 +22,8 @@ export type ReferralReconcileMode = 'off' | 'dry' | 'apply';
 
 export function referralReconcileMode(input: {
   cronEnabled: boolean;
-  trackingEnabled: boolean;
   apply?: string;
 }): ReferralReconcileMode {
-  if (!input.cronEnabled || !input.trackingEnabled) return 'off';
+  if (!input.cronEnabled) return 'off';
   return input.apply?.trim().toLowerCase() === 'true' ? 'apply' : 'dry';
 }

@@ -1,7 +1,7 @@
 import { __resetAnalyticsActorSecretCacheForTests } from '../analytics/actor-key';
+import * as referralViewId from './referral-view-id';
 import {
   REFERRAL_VIEW_RETENTION_DAYS,
-  isReferralViewTrackingEnabled,
   resolveReferralViewId,
 } from './referral-view-id';
 
@@ -117,23 +117,13 @@ describe('resolveReferralViewId', () => {
   });
 });
 
-describe('isReferralViewTrackingEnabled', () => {
+describe('the retired REFERRAL_VIEW_TRACKING_ENABLED gate (#3101)', () => {
   /*
-   * Opt-in by the same rule as REFERRAL_BONUS_ENABLED. This subsystem records
-   * strangers who have no account and, until the privacy notice catches up,
-   * must not start doing that because a deploy happened.
+   * Owner rule, 2 Oct 2026: invitation tracking is always on and no switch can
+   * turn it off. The reader is gone, so nothing can gate tracking on it again.
    */
-  it('given the literal string true > then enabled', () => {
-    expect(isReferralViewTrackingEnabled('true')).toBe(true);
-    expect(isReferralViewTrackingEnabled(' TRUE ')).toBe(true);
-  });
-
-  it('given anything else > then disabled', () => {
-    expect(isReferralViewTrackingEnabled(undefined)).toBe(false);
-    expect(isReferralViewTrackingEnabled('')).toBe(false);
-    expect(isReferralViewTrackingEnabled('1')).toBe(false);
-    expect(isReferralViewTrackingEnabled('yes')).toBe(false);
-    expect(isReferralViewTrackingEnabled('false')).toBe(false);
+  it('is no longer exported', () => {
+    expect(referralViewId).not.toHaveProperty('isReferralViewTrackingEnabled');
   });
 });
 

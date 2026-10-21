@@ -12,10 +12,7 @@ import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import {
-  REFERRAL_BONUS_DEFAULT_PERCENT,
-  isReferralBonusEnabled,
-} from './referral-bonus';
+import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import { planStartLineStamp, readStoredDate } from './referral-bonus-launch';
 import { isReferralV2Enabled } from 'src/quest-task-engine/referral-v2';
 import {
@@ -48,19 +45,31 @@ export interface ReferralProgrammeForApp {
    */
   inviter_max_conversions: number;
   friend_purchase_window_days: number;
+  /**
+   * Whether a friend who signs up NOW earns their inviter a bonus (#3101).
+   * The app must not promise a bonus to a new friend while this is off.
+   */
+  referral_bonus_enabled: boolean;
   copy: ReferralProgrammeOverrides;
 }
 
-/** The numeric fields an operator edits, as stored. */
+/** The fields an operator edits, as stored. */
 const REFERRAL_REWARD_FIELDS = [
   'inviter_reward_percent',
   'inviter_max_cap',
   'inviter_max_conversions',
   'friend_purchase_window_days',
-  // Not a number, unlike its neighbours — see the save path, which must not
-  // coerce it. A brake read through Number() would be 0, i.e. never paused.
+  // Not numbers, unlike their neighbours — see the save path, which must not
+  // coerce them. A switch read through Number() would be 0, i.e. always off.
+  'referral_bonus_enabled',
   'referral_bonus_paused',
 ] as const;
+
+/** The two switches among the fields above, which are stored as booleans. */
+const REFERRAL_REWARD_BOOLEAN_FIELDS = new Set<string>([
+  'referral_bonus_enabled',
+  'referral_bonus_paused',
+]);
 
 /**
  * The campaign's own fields, kept apart from the everyday numbers above.
@@ -161,7 +170,7 @@ export class ReferralProgrammeService implements OnModuleInit {
     const out: Record<string, unknown> = {};
     for (const field of REFERRAL_REWARD_FIELDS) {
       const value = row[field];
-      if (field === 'referral_bonus_paused') {
+      if (REFERRAL_REWARD_BOOLEAN_FIELDS.has(field)) {
         if (typeof value === 'boolean') out[field] = value;
         continue;
       }
@@ -218,19 +227,21 @@ export class ReferralProgrammeService implements OnModuleInit {
   /**
    * Draw the programme's start line if it has never been drawn, and report it.
    *
-   * Called at boot and again on the nightly run. On Railway, changing
-   * `REFERRAL_BONUS_ENABLED` restarts the service, so boot IS the moment an
-   * operator switches the programme on — which is the line the owner asked
-   * for. The nightly call covers a service that was already running.
+   * The admin Referral bonus switch (#3101) is what arms the programme, and a
+   * save that turns it on calls this straight away, so the save IS the moment
+   * an operator switches the programme on — the line the owner asked for. Boot
+   * and the nightly run call it too, which covers a switch turned on by a
+   * write that did not come through the save path.
    *
    * NEVER THROWS. This runs during startup, and a programme that cannot record
    * its own start line must not stop the application from serving.
    */
   async ensureStartLine(now: Date): Promise<Date | null> {
     try {
-      const current = (await this.rewardSettings()).inviter_bonus_started_at;
+      const settings = await this.rewardSettings();
+      const current = settings.inviter_bonus_started_at;
       const stamp = planStartLineStamp({
-        enabled: isReferralBonusEnabled(),
+        enabled: settings.referral_bonus_enabled,
         storedStartedAt: current,
         now,
       });
@@ -416,6 +427,7 @@ export class ReferralProgrammeService implements OnModuleInit {
       referral_bonus_percent: reward.inviter_reward_percent,
       inviter_max_conversions: reward.inviter_max_conversions,
       friend_purchase_window_days: reward.friend_purchase_window_days,
+      referral_bonus_enabled: reward.referral_bonus_enabled,
       copy: resolveReferralProgrammeOverrides(stored),
     };
   }
@@ -529,10 +541,10 @@ export class ReferralProgrammeService implements OnModuleInit {
     const mergedRewardFields = mergedReward as Record<string, unknown>;
     for (const field of REFERRAL_REWARD_FIELDS) {
       const value = input[field];
-      // The brake is a boolean and must be taken as one. Through the numeric
-      // branch it would never be stored, so pausing the programme would appear
-      // to save and change nothing.
-      if (field === 'referral_bonus_paused') {
+      // The switches are booleans and must be taken as booleans. Through the
+      // numeric branch they would never be stored, so flipping one would
+      // appear to save and change nothing.
+      if (REFERRAL_REWARD_BOOLEAN_FIELDS.has(field)) {
         if (typeof value === 'boolean') mergedRewardFields[field] = value;
         continue;
       }
@@ -647,6 +659,16 @@ export class ReferralProgrammeService implements OnModuleInit {
       ...actor,
       label: updatedBy.trim(),
     });
+    /*
+     * #3101 — the switch lives in this record now, so no restart follows a
+     * change to it. The first save that turns it on draws the programme's
+     * start line at once; any later save finds the line drawn and leaves it.
+     * Never throws, so a line that cannot be drawn here is drawn on the next
+     * boot or nightly run instead of failing a save that already committed.
+     */
+    if (mergedRewardFields.referral_bonus_enabled === true) {
+      await this.ensureStartLine(new Date());
+    }
     return this.getForAdmin();
   }
 

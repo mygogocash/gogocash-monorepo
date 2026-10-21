@@ -35,13 +35,27 @@ export interface InviterRewardSettings {
    */
   friend_purchase_window_days: number;
   /**
-   * The operator brake. `true` stops referral bonus payouts immediately.
+   * The Referral bonus switch on the admin Referral page (#3101): whether a
+   * friend who signs up NOW earns their inviter a bonus.
    *
-   * Deliberately a brake and not a switch. `REFERRAL_BONUS_ENABLED` is opt-in —
-   * only the literal 'true' pays — so a missing or mistyped variable can never
-   * silently start moving money. A database field called `enabled` would read
-   * as a second way to turn payouts ON and would quietly undo that guarantee.
-   * Both must allow a payout; either alone can stop one.
+   * It is copied onto every new account as `User.referral_bonus_eligible`, and
+   * payouts are decided from that copy, never from this live value. Turning it
+   * off therefore never stops paying for friends who signed up while it was
+   * on, and turning it on never pays for friends who signed up while it was
+   * off.
+   *
+   * It replaced the `REFERRAL_BONUS_ENABLED` environment variable and keeps
+   * that variable's opt-in rule: only the literal `true` is on, so a fresh
+   * database or an unreadable value never starts qualifying friends.
+   */
+  referral_bonus_enabled: boolean;
+  /**
+   * The emergency hold, the "pay later" button (#2598, kept by #3101).
+   *
+   * `true` holds EVERY referral bonus payment without settling any of them:
+   * a held purchase stays owed and is paid on the first nightly pass after
+   * the hold is released. It does not change who qualifies; that is
+   * `referral_bonus_enabled`.
    */
   referral_bonus_paused: boolean;
   /**
@@ -100,6 +114,8 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   // The number the customer copy already promises, so introducing the setting
   // changes nothing a member was told.
   friend_purchase_window_days: 90,
+  // Off until an operator turns it on: no new sign-up qualifies by default.
+  referral_bonus_enabled: false,
   referral_bonus_paused: false,
   // No line until the programme is switched on for the first time, and no line
   // means no launch gate — which is exactly the behaviour that shipped before
@@ -257,8 +273,11 @@ export function resolveInviterRewardSettings(
       isNumber(windowDays) && Number.isInteger(windowDays) && windowDays >= 1
         ? windowDays
         : REFERRAL_REWARD_DEFAULTS.friend_purchase_window_days,
-    // Exactly `true` pauses; everything else leaves payouts running. The
-    // inverse of the env var's idiom, for the same reason — the unclear case
+    // Exactly `true` is on. Anything else is off, so an unreadable value never
+    // starts qualifying new sign-ups for a payout (#3101).
+    referral_bonus_enabled: stored?.referral_bonus_enabled === true,
+    // Exactly `true` holds; everything else leaves payouts running. The
+    // inverse of the switch's idiom, for the same reason — the unclear case
     // must be the one that does not change what is already happening.
     referral_bonus_paused: stored?.referral_bonus_paused === true,
     inviter_bonus_started_at: readStoredDate(stored?.inviter_bonus_started_at),

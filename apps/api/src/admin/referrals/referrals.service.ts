@@ -405,9 +405,8 @@ export class ReferralsService {
    * offer. An empty country assignment gets an empty funnel rather than a
    * filtered-looking one.
    *
-   * EXPECT ZERO until REFERRAL_VIEW_TRACKING_ENABLED is switched on. That is
-   * the screen working, not failing: the reporting goes in before the recording
-   * starts, not after.
+   * Recording is always on since #3101, so a zero means nobody opened an
+   * invite link in the range, not that recording was switched off.
    */
   async getFunnel(
     query: { range?: string } = {},

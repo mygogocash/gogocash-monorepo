@@ -228,6 +228,24 @@ export class User {
   @Prop({ type: Number, required: false, min: 1 })
   referral_window_days?: number;
 
+  /**
+   * The admin Referral bonus switch as it stood the day THIS account was
+   * created (#3101). Written once, in the same write that creates the
+   * account, and decides whether this account's purchases earn its inviter a
+   * bonus:
+   *
+   *  - `true`: the inviter earns on this friend's first counting purchases,
+   *    even after the switch is turned off;
+   *  - `false` or absent: the inviter never earns from this friend, even
+   *    after the switch is turned on. No saved state means off.
+   *
+   * Stamped on every new account, invited or not, so a friend linked to an
+   * inviter after sign-up (the nightly repair, an inviter's claim) is judged
+   * by the value saved on their own account. Nothing in the app rewrites it.
+   */
+  @Prop({ type: Boolean, required: false })
+  referral_bonus_eligible?: boolean;
+
   @Prop({ type: String, required: false })
   referral_code: string;
 

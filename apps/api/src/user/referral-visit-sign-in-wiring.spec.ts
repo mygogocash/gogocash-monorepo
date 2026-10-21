@@ -6,7 +6,7 @@ import { UserService } from './user.service';
  * #2819 — the visit conversion reads the member's creation time to refuse
  * links tapped by people who were already members. It reads it through the
  * user model its caller hands it, and converts nothing without one, so the one
- * production caller must pass it. Without this, turning tracking on would stop
+ * production caller must pass it. Without this, invitation tracking would stop
  * every invite-link referral from being credited, silently.
  */
 describe('UserService.convertReferralVisitOnSignIn', () => {
@@ -14,7 +14,9 @@ describe('UserService.convertReferralVisitOnSignIn', () => {
   const previous = process.env.REFERRAL_VIEW_TRACKING_ENABLED;
 
   beforeEach(() => {
-    process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'true';
+    // Retired by #3101: tracking is always on. Held at 'false' to prove the
+    // conversion no longer reads it.
+    process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'false';
   });
 
   afterAll(() => {

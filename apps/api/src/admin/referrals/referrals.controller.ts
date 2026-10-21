@@ -120,8 +120,8 @@ export class ReferralsController {
    * Read-only, so `viewer` — the same bar as everything else on this
    * controller. Thailand-only, enforced in the service.
    *
-   * Expect zeros until REFERRAL_VIEW_TRACKING_ENABLED is switched on. That is
-   * the screen working: the reporting goes in before the recording starts.
+   * Recording is always on since #3101, so a zero here means nobody opened an
+   * invite link in the range, not that recording was switched off.
    */
   @Roles('viewer')
   @Get('referral-funnel')

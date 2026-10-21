@@ -45,9 +45,10 @@ const FIXED_RULES = [
     where: "Set in the quest task engine. Changing it needs a release.",
   },
   {
-    label: "Payouts",
-    value: "Switched off",
-    where: "REFERRAL_BONUS_ENABLED, set per environment.",
+    label: "Referral bonus",
+    value: "On or off for new sign-ups",
+    where:
+      "The Referral bonus switch on the Referral page. Friends who already signed up keep the setting they joined under.",
   },
 ] as const;
 

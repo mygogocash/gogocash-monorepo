@@ -31,6 +31,8 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       inviter_max_cap: 0,
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
+      // Off until an operator turns it on: new sign-ups do not qualify (#3101).
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       // No line until the programme is first switched on, so a fresh install
       // gates nothing — the behaviour that shipped before the line existed.
@@ -179,6 +181,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_cap: 250,
       inviter_max_conversions: 5,
       friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
@@ -194,6 +197,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_cap: 250,
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
@@ -284,13 +288,58 @@ describe('inviter reward settings > the friend purchase window', () => {
 });
 
 /**
- * The operator brake (#2598).
+ * The admin Referral bonus switch (#3101).
  *
- * Named `paused` rather than `enabled` on purpose. `REFERRAL_BONUS_ENABLED` is
- * deliberately OPT-IN — only the literal 'true' pays — so that a missing or
- * mistyped variable can never silently start moving money. A database field
- * called `enabled` would read as a second way to turn payouts ON, which would
- * quietly undo that. This one can only ever stop them.
+ * It decides whether a friend who signs up NOW earns their inviter a bonus,
+ * and it is copied onto each account at sign-up. It replaced the
+ * `REFERRAL_BONUS_ENABLED` environment variable, and keeps that variable's
+ * opt-in rule: only the literal `true` is on, so a fresh database, a missing
+ * field or a mistyped value never starts qualifying friends.
+ */
+describe('inviter reward settings > the Referral bonus switch for new sign-ups', () => {
+  it('defaults to off', () => {
+    expect(REFERRAL_REWARD_DEFAULTS.referral_bonus_enabled).toBe(false);
+    expect(resolveInviterRewardSettings(null)).toMatchObject({
+      referral_bonus_enabled: false,
+    });
+  });
+
+  it('reads a stored on', () => {
+    expect(
+      resolveInviterRewardSettings({ referral_bonus_enabled: true }),
+    ).toMatchObject({ referral_bonus_enabled: true });
+  });
+
+  it.each([undefined, null, false, 'true', 1])(
+    'treats %p as off rather than guessing',
+    (stored) => {
+      expect(
+        resolveInviterRewardSettings({
+          referral_bonus_enabled: stored as never,
+        }),
+      ).toMatchObject({ referral_bonus_enabled: false });
+    },
+  );
+
+  it('is independent of the emergency hold', () => {
+    expect(
+      resolveInviterRewardSettings({
+        referral_bonus_enabled: true,
+        referral_bonus_paused: true,
+      }),
+    ).toMatchObject({
+      referral_bonus_enabled: true,
+      referral_bonus_paused: true,
+    });
+  });
+});
+
+/**
+ * The emergency hold (#2598, kept by #3101 as the "pay later" button).
+ *
+ * It holds every referral bonus payment without settling any of them, so
+ * nothing owed is lost and the held payments go out once it is released. It
+ * never changes who qualifies; that is the Referral bonus switch above.
  */
 describe('inviter reward settings > the operator brake', () => {
   it('defaults to not paused, so introducing it changes no payout', () => {

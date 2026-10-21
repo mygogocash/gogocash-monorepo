@@ -2,29 +2,27 @@ import { referralReconcileMode } from './referral-reconcile-gate';
 
 describe('deciding whether the reconciler runs, and whether it writes', () => {
   /*
-   * Two switches, and the order matters. The first says whether this stack owns
-   * scheduled work at all; the second says whether the funnel it reads is even
-   * being written. Running against a funnel nobody is filling would credit
-   * nobody and log a reassuring zero every night.
+   * One ownership question, then one write question. The first says whether
+   * this stack owns scheduled work at all. Invitation tracking is not a third
+   * question: it is always on (#3101), so the funnel this job reads is always
+   * being written.
    */
   it('given the cron owner gate is off > then it does not run', () => {
     expect(
       referralReconcileMode({
         cronEnabled: false,
-        trackingEnabled: true,
         apply: 'true',
       }),
     ).toBe('off');
   });
 
-  it('given route tracking is off > then it does not run', () => {
+  it('given this stack owns the crons > then it runs, with no tracking switch to consult (#3101)', () => {
     expect(
       referralReconcileMode({
         cronEnabled: true,
-        trackingEnabled: false,
         apply: 'true',
       }),
-    ).toBe('off');
+    ).toBe('apply');
   });
 
   /*
@@ -34,16 +32,13 @@ describe('deciding whether the reconciler runs, and whether it writes', () => {
    * switch.
    */
   it('given no apply switch > then it runs but only reports', () => {
-    expect(
-      referralReconcileMode({ cronEnabled: true, trackingEnabled: true }),
-    ).toBe('dry');
+    expect(referralReconcileMode({ cronEnabled: true })).toBe('dry');
   });
 
   it('given the apply switch is exactly true > then it writes', () => {
     expect(
       referralReconcileMode({
         cronEnabled: true,
-        trackingEnabled: true,
         apply: 'true',
       }),
     ).toBe('apply');
@@ -59,7 +54,6 @@ describe('deciding whether the reconciler runs, and whether it writes', () => {
       expect(
         referralReconcileMode({
           cronEnabled: true,
-          trackingEnabled: true,
           apply,
         }),
       ).toBe('dry');
@@ -70,7 +64,6 @@ describe('deciding whether the reconciler runs, and whether it writes', () => {
     expect(
       referralReconcileMode({
         cronEnabled: true,
-        trackingEnabled: true,
         apply: '  TRUE  ',
       }),
     ).toBe('apply');

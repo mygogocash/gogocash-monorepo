@@ -92,6 +92,56 @@ describe('resolveReferee', () => {
       ).referrerId,
     ).toBeNull();
   });
+
+  /*
+   * #3101 — the Referral bonus switch as it stood on the day this friend
+   * signed up, copied onto their account. Read in the same single lookup.
+   */
+  it('reads the friend sign-up bonus stamp in the same lookup', async () => {
+    const captured: any = {};
+    const userModel = {
+      findById: jest.fn((_id: any, projection: any) => {
+        captured.projection = projection;
+        return {
+          lean: async () => ({
+            referred_by: 'x',
+            referral_bonus_eligible: true,
+          }),
+        };
+      }),
+    };
+
+    const result = await resolveReferee(
+      userModel as any,
+      new Types.ObjectId().toHexString(),
+    );
+
+    expect(result.bonusEligible).toBe(true);
+    expect(String(captured.projection)).toContain('referral_bonus_eligible');
+    expect(userModel.findById).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, null, false, 'true', 1])(
+    'treats a stamp of %p as not eligible: no saved state means off',
+    async (stamp) => {
+      const userModel = {
+        findById: jest.fn(() => ({
+          lean: async () => ({
+            referred_by: 'x',
+            referral_bonus_eligible: stamp,
+          }),
+        })),
+      };
+      expect(
+        (
+          await resolveReferee(
+            userModel as any,
+            new Types.ObjectId().toHexString(),
+          )
+        ).bonusEligible,
+      ).toBe(false);
+    },
+  );
 });
 
 describe('resolveReferralBonusPercent', () => {
@@ -122,7 +172,8 @@ describe('buildReferralBonusHook notify', () => {
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
 
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
 
   afterEach(() => {
@@ -133,7 +184,10 @@ describe('buildReferralBonusHook notify', () => {
   const deps = (notify?: jest.Mock) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -230,11 +284,12 @@ describe('the bonus row records the friend purchase that earned it', () => {
   const REFERRER = new Types.ObjectId();
   const REFEREE = new Types.ObjectId().toHexString();
 
-  // The whole path is behind the kill switch; without this the hook returns
-  // `disabled` and never reaches the conversion write.
+  // The whole path is behind the friend's sign-up stamp (#3101); without it
+  // the hook settles `ineligible` and never reaches the conversion write.
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -246,7 +301,10 @@ describe('the bonus row records the friend purchase that earned it', () => {
   const depsWith = (conversions: { updateOne: jest.Mock }) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -360,7 +418,8 @@ describe('buildReferralBonusHook onAttributed', () => {
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
 
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
 
   afterEach(() => {
@@ -381,7 +440,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -437,7 +499,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -486,7 +551,8 @@ describe('the referral bonus stops at one link (#2352)', () => {
 
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -511,7 +577,10 @@ describe('the referral bonus stops at one link (#2352)', () => {
           findById: jest.fn((id: unknown) => {
             lookedUp.push(String(id));
             return {
-              lean: async () => ({ referred_by: chain[String(id)] ?? null }),
+              lean: async () => ({
+                referred_by: chain[String(id)] ?? null,
+                referral_bonus_eligible: true,
+              }),
             };
           }),
         } as never,
@@ -594,7 +663,8 @@ describe('the referral bonus stops at one link (#2352)', () => {
 describe('the bonus is a share of what the friend actually receives', () => {
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -612,7 +682,10 @@ describe('the bonus is a share of what the friend actually receives', () => {
   const deps = (fee: Record<string, unknown>) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -763,12 +836,11 @@ describe('the bonus is a share of what the friend actually receives', () => {
 });
 
 /**
- * The operator brake (#2598).
+ * The emergency hold (#2598, kept by #3101 as the "pay later" button).
  *
- * `REFERRAL_BONUS_ENABLED` is opt-in and deploy-gated, which makes it a poor
- * emergency stop: turning payouts off needs a release. The database brake gives
- * an operator an immediate one WITHOUT becoming a second way to turn payouts
- * on — both must allow a payout, and either alone can stop one.
+ * It holds every payment without settling any, so a held purchase stays owed
+ * and is paid once the hold is released. It is the only stored setting that
+ * stops a payout for a friend who qualified at sign-up.
  */
 describe('the operator can stop referral payouts without a deploy', () => {
   const REFERRER = new Types.ObjectId();
@@ -776,7 +848,8 @@ describe('the operator can stop referral payouts without a deploy', () => {
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
 
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -786,7 +859,10 @@ describe('the operator can stop referral payouts without a deploy', () => {
   const deps = (paused: boolean) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -813,10 +889,11 @@ describe('the operator can stop referral payouts without a deploy', () => {
     sourcePayoutKey: 'legacy:purchase:conversion:42',
   };
 
-  it('given the brake is on > then the friend purchase pays nothing', async () => {
+  it('given the brake is on > then the friend purchase pays nothing and stays owed', async () => {
+    // 'disabled' is the one answer the writer and the sweep keep pending.
     const result = await buildReferralBonusHook(deps(true))(purchase);
 
-    expect(result.status).not.toBe('paid');
+    expect(result).toEqual({ status: 'disabled' });
   });
 
   it('given the brake is off > then payouts run exactly as before', async () => {
@@ -824,18 +901,138 @@ describe('the operator can stop referral payouts without a deploy', () => {
 
     expect(result.status).toBe('paid');
   });
+});
 
-  /**
-   * The property that must never be lost. The env var is opt-in precisely so a
-   * missing or mistyped value cannot start moving money; a database brake set
-   * to "not paused" must not be able to override that.
-   */
-  it('given the env kill-switch is off > then an unpaused brake cannot start payouts', async () => {
-    process.env.REFERRAL_BONUS_ENABLED = '';
+/**
+ * Who earns is decided on the day the friend creates their account (#3101).
+ *
+ * The admin Referral bonus switch is copied onto every new account as
+ * `referral_bonus_eligible`, and every payout is decided from that copy, never
+ * from the live switch or from `REFERRAL_BONUS_ENABLED`:
+ *
+ *  - case 1: a friend who signed up while the bonus was on keeps earning their
+ *    inviter a bonus after the switch is turned off;
+ *  - case 2: a friend who signed up while it was off never does, even after it
+ *    is turned on again.
+ */
+describe('buildReferralBonusHook > who earns is decided at sign-up (#3101)', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
 
-    const result = await buildReferralBonusHook(deps(false))(purchase);
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
 
-    expect(result.status).not.toBe('paid');
+  function harness(friend: Record<string, unknown>, liveSwitch: boolean) {
+    const conversionModel = { updateOne: jest.fn(async () => ({})) };
+    const referralPayoutModel = {
+      updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+      countDocuments: jest.fn(async () => 0),
+    };
+    const feeRateModel = {
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_percent: 10 }),
+      })),
+    };
+    const hook = buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({ lean: async () => friend })),
+      } as never,
+      feeRateModel: feeRateModel as never,
+      referralPayoutModel: referralPayoutModel as never,
+      conversionModel: conversionModel as never,
+      rewardSettings: async () => ({
+        ...REFERRAL_REWARD_DEFAULTS,
+        referral_bonus_enabled: liveSwitch,
+      }),
+    });
+    return { hook, conversionModel, referralPayoutModel, feeRateModel };
+  }
+
+  const purchase = (sourceMaxCap?: () => number | null) => ({
+    refereeUserId: REFEREE,
+    sourceRawPayout: 200,
+    sourceCurrency: 'THB',
+    sourceConversionId: 42,
+    sourcePayoutKey: 'legacy:purchase:conversion:42',
+    ...(sourceMaxCap ? { sourceMaxCap } : {}),
+  });
+
+  it('case 1: stamped eligible, switch since turned off > the inviter is still paid', async () => {
+    const { hook, conversionModel } = harness(
+      { referred_by: REFERRER.toHexString(), referral_bonus_eligible: true },
+      false,
+    );
+
+    const result = await hook(purchase());
+
+    expect(result).toMatchObject({
+      status: 'paid',
+      referrerId: REFERRER.toHexString(),
+    });
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('case 2: stamped not eligible, switch since turned on > settles ineligible and credits nobody', async () => {
+    const cap = jest.fn((): number | null => 0);
+    const { hook, conversionModel, referralPayoutModel, feeRateModel } =
+      harness(
+        { referred_by: REFERRER.toHexString(), referral_bonus_eligible: false },
+        true,
+      );
+
+    await expect(hook(purchase(cap))).resolves.toEqual({
+      status: 'ineligible',
+    });
+    // Nothing about the purchase is worked out for a friend who cannot pay,
+    // so a cap that would fail closed cannot spend a retry on them.
+    expect(cap).not.toHaveBeenCalled();
+    expect(feeRateModel.findOne).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given an account with no stamp at all > treats it as off: ineligible, nothing credited', async () => {
+    const { hook, conversionModel } = harness(
+      { referred_by: REFERRER.toHexString() },
+      true,
+    );
+
+    await expect(hook(purchase())).resolves.toEqual({ status: 'ineligible' });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given REFERRAL_BONUS_ENABLED=true and no stamp > the retired variable cannot start a payout', async () => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    const { hook, conversionModel } = harness(
+      { referred_by: REFERRER.toHexString() },
+      false,
+    );
+
+    await expect(hook(purchase())).resolves.toEqual({ status: 'ineligible' });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given REFERRAL_BONUS_ENABLED is unset and the friend is stamped eligible > the retired variable cannot stop a payout', async () => {
+    delete process.env.REFERRAL_BONUS_ENABLED;
+    const { hook } = harness(
+      { referred_by: REFERRER.toHexString(), referral_bonus_eligible: true },
+      false,
+    );
+
+    await expect(hook(purchase())).resolves.toMatchObject({ status: 'paid' });
+  });
+
+  it('given a stamped friend nobody invited > settles no_referrer: a stamp never invents an inviter', async () => {
+    const { hook, conversionModel } = harness(
+      { referred_by: null, referral_bonus_eligible: true },
+      true,
+    );
+
+    await expect(hook(purchase())).resolves.toEqual({ status: 'no_referrer' });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
   });
 });
 
@@ -843,7 +1040,8 @@ describe('the operator can stop referral payouts without a deploy', () => {
  * The purchase's cap arrives unresolved. Choosing a partner shop's cap needs
  * the batch's offers read, and without it the choice throws to fail closed
  * (#2847). That throw belongs only where a payout is possible: with payouts
- * switched off or paused the answer is 'disabled', which spends no retry.
+ * paused the answer is 'disabled', which spends no retry, and a friend who did
+ * not qualify at sign-up settles 'ineligible' before the cap is asked for.
  */
 describe('buildReferralBonusHook > the cap is resolved only once a payout is possible', () => {
   const REFERRER = new Types.ObjectId();
@@ -851,7 +1049,8 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
 
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -867,7 +1066,10 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -900,23 +1102,16 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
     sourceMaxCap,
   });
 
-  it.each([
-    ['switched off', '', false],
-    ['paused by an operator', 'true', true],
-  ])(
-    'given payouts are %s > then it answers disabled without asking for the cap',
-    async (_label, flag, paused) => {
-      process.env.REFERRAL_BONUS_ENABLED = flag;
-      const cap = unreadableCap();
-      const { hook, conversionModel } = harness(paused);
+  it('given payouts are paused by an operator > then it answers disabled without asking for the cap', async () => {
+    const cap = unreadableCap();
+    const { hook, conversionModel } = harness(true);
 
-      await expect(hook(purchase(cap) as never)).resolves.toEqual({
-        status: 'disabled',
-      });
-      expect(cap).not.toHaveBeenCalled();
-      expect(conversionModel.updateOne).not.toHaveBeenCalled();
-    },
-  );
+    await expect(hook(purchase(cap) as never)).resolves.toEqual({
+      status: 'disabled',
+    });
+    expect(cap).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
 
   it('given payouts are on > then an unreadable cap fails closed and credits nobody', async () => {
     const cap = unreadableCap();
@@ -967,7 +1162,8 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
 
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -978,7 +1174,10 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
     buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -1047,7 +1246,8 @@ describe("buildReferralBonusHook > what the friend's ten counts", () => {
 
   const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
   beforeEach(() => {
-    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    // Retired by #3101. Held at 'false' to prove payouts no longer read it.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
   });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -1062,6 +1262,7 @@ describe("buildReferralBonusHook > what the friend's ten counts", () => {
         findById: jest.fn(() => ({
           lean: async () => ({
             referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
             createdAt: new Date('2026-11-03T00:00:00.000Z'),
           }),
         })),

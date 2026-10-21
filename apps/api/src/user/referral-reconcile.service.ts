@@ -10,7 +10,6 @@ import {
 } from './referral-reconcile-gate';
 import { reconcileReferralAttribution } from './referral-reconcile';
 import { advanceReferralMemberSteps } from './referral-step-advance';
-import { isReferralViewTrackingEnabled } from './referral-view-id';
 import {
   QuestOutbox,
   QuestOutboxDocument,
@@ -69,7 +68,6 @@ export class ReferralReconcileService {
     return referralReconcileMode({
       apply: process.env.REFERRAL_RECONCILE_APPLY,
       cronEnabled: isLegacyCronEnabled(),
-      trackingEnabled: isReferralViewTrackingEnabled(),
     });
   }
 

@@ -91,12 +91,19 @@ export class ReferralProgramme {
   friend_purchase_window_days?: number;
 
   /**
-   * The operator brake. `true` stops referral bonus payouts immediately.
-   *
-   * Deliberately NOT named `enabled`. `REFERRAL_BONUS_ENABLED` is opt-in, so a
-   * missing or mistyped variable can never silently start moving money; a field
-   * here that could turn payouts ON would undo that. Both must allow a payout,
-   * and either alone can stop one.
+   * The Referral bonus switch (#3101): whether a friend who signs up now earns
+   * their inviter a bonus. Copied onto each new account as
+   * `User.referral_bonus_eligible`; the live value never re-decides a friend
+   * who already signed up. Absent or anything but `true` is off. Replaces the
+   * retired `REFERRAL_BONUS_ENABLED` environment variable.
+   */
+  @Prop({ type: Boolean, required: false })
+  referral_bonus_enabled?: boolean;
+
+  /**
+   * The emergency hold, the "pay later" button. `true` holds every referral
+   * bonus payment without settling it; held purchases are paid after it is
+   * released. It never changes who qualifies.
    */
   @Prop({ type: Boolean, required: false })
   referral_bonus_paused?: boolean;

@@ -2452,6 +2452,12 @@ describe('UserService account deletion', () => {
       // describes a deadline, not a person.
       referral_window_days:
         "decides the INVITER's deadline, says nothing about this person",
+      // The Referral bonus switch as it stood the day this account was made
+      // (#3101). It decides whether THIS account's purchases earn their inviter
+      // a bonus; blanking it would read as "off" and withdraw a bonus the
+      // inviter qualified for. A yes/no about the programme, not a person.
+      referral_bonus_eligible:
+        "decides the INVITER's bonus eligibility, says nothing about this person",
 
       // Non-identifying account state.
       country: 'coarse geography, not identifying alone',

@@ -67,8 +67,9 @@ describe("FeeForm — referral bonus %", () => {
       expect(formSource).toMatch(/first\s+10\s+approved/i);
     });
 
-    it("still names the kill switch", () => {
-      expect(formSource).toContain("REFERRAL_BONUS_ENABLED");
+    it("names the admin Referral bonus switch, not the retired variable (#3101)", () => {
+      expect(formSource).toMatch(/Referral\s+bonus\s+switch/);
+      expect(formSource).not.toContain("REFERRAL_BONUS_ENABLED");
     });
   });
 

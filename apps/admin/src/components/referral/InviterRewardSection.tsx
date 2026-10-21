@@ -48,16 +48,24 @@ interface RewardSettings {
    */
   friend_purchase_window_days: number;
   /**
-   * Stops referral payouts immediately, without waiting for a deploy (#2598).
-   *
-   * A brake, not a switch. `REFERRAL_BONUS_ENABLED` remains the only thing that
-   * can turn payouts ON — this can only ever stop them.
+   * The Referral bonus switch (#3101): whether a friend who signs up NOW earns
+   * their inviter a bonus. Saved on each new account at sign-up, so changing
+   * it never moves a friend who already signed up. Default off.
+   */
+  referral_bonus_enabled: boolean;
+  /**
+   * The emergency hold, the "pay later" button (#2598, kept by #3101). Holds
+   * every referral bonus payment without settling it; held bonuses are paid
+   * once it is released. Never changes who qualifies.
    */
   referral_bonus_paused: boolean;
 }
 
 /** The numeric fields, which share one parse-and-set path. */
-type RewardNumberField = Exclude<keyof RewardSettings, "referral_bonus_paused">;
+type RewardNumberField = Exclude<
+  keyof RewardSettings,
+  "referral_bonus_enabled" | "referral_bonus_paused"
+>;
 
 interface ProgrammeResponse {
   reward?: Partial<RewardSettings>;
@@ -69,11 +77,27 @@ const FALLBACK: RewardSettings = {
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
   friend_purchase_window_days: 90,
+  referral_bonus_enabled: false,
   referral_bonus_paused: false,
 };
 
 function num(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+/** The system-drawn start line from a programme response, or null. */
+function startLineFrom(res: ProgrammeResponse | undefined): Date | null {
+  const started = (res?.reward as { inviter_bonus_started_at?: unknown })
+    ?.inviter_bonus_started_at;
+  const parsed =
+    typeof started === "string" || started instanceof Date
+      ? new Date(started as string)
+      : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
 }
 
 export default function InviterRewardSection() {
@@ -91,6 +115,12 @@ export default function InviterRewardSection() {
   const [saved, setSaved] = useState<RewardSettings>(FALLBACK);
   const [draft, setDraft] = useState<RewardSettings>(FALLBACK);
   const [loading, setLoading] = useState(true);
+  /*
+   * A failed load leaves the fallback values in the form. Saving from there
+   * would send them as the operator's choice — the Referral bonus switch off
+   * and the emergency hold released — so Edit stays shut until a load works.
+   */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
 
@@ -121,19 +151,15 @@ export default function InviterRewardSection() {
             res?.reward?.friend_purchase_window_days,
             FALLBACK.friend_purchase_window_days,
           ),
+          referral_bonus_enabled: res?.reward?.referral_bonus_enabled === true,
           referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
         };
         setSaved(next);
         setDraft(next);
-        const started = (res?.reward as { inviter_bonus_started_at?: unknown })
-          ?.inviter_bonus_started_at;
-        const parsed =
-          typeof started === "string" || started instanceof Date
-            ? new Date(started as string)
-            : null;
-        setStartedAt(parsed && !Number.isNaN(parsed.getTime()) ? parsed : null);
+        setStartedAt(startLineFrom(res));
       } catch (error) {
         if (cancelled) return;
+        setLoadFailed(true);
         devError("inviter reward load failed", error);
         toast.error(getApiErrorMessage(error));
       } finally {
@@ -151,6 +177,7 @@ export default function InviterRewardSection() {
       draft.inviter_max_cap !== saved.inviter_max_cap ||
       draft.inviter_max_conversions !== saved.inviter_max_conversions ||
       draft.friend_purchase_window_days !== saved.friend_purchase_window_days ||
+      draft.referral_bonus_enabled !== saved.referral_bonus_enabled ||
       draft.referral_bonus_paused !== saved.referral_bonus_paused,
     [draft, saved],
   );
@@ -163,8 +190,11 @@ export default function InviterRewardSection() {
     }));
   };
 
-  // The brake is a boolean, so it cannot go through `set`, which parses a
+  // The switches are booleans, so they cannot go through `set`, which parses a
   // number and would turn every toggle into 0.
+  const setBonusEnabled = (enabled: boolean) => {
+    setDraft((current) => ({ ...current, referral_bonus_enabled: enabled }));
+  };
   const setPaused = (paused: boolean) => {
     setDraft((current) => ({ ...current, referral_bonus_paused: paused }));
   };
@@ -200,7 +230,14 @@ export default function InviterRewardSection() {
           res?.reward?.friend_purchase_window_days,
           draft.friend_purchase_window_days,
         ),
-        referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
+        referral_bonus_enabled: bool(
+          res?.reward?.referral_bonus_enabled,
+          draft.referral_bonus_enabled,
+        ),
+        referral_bonus_paused: bool(
+          res?.reward?.referral_bonus_paused,
+          draft.referral_bonus_paused,
+        ),
         inviter_max_conversions: num(
           res?.reward?.inviter_max_conversions,
           draft.inviter_max_conversions,
@@ -208,6 +245,9 @@ export default function InviterRewardSection() {
       };
       setSaved(next);
       setDraft(next);
+      // The first save that turns the bonus on draws the start line (#3101),
+      // so the banner reads it back from the same response.
+      setStartedAt((current) => startLineFrom(res) ?? current);
       setEditing(false);
       toast.success("Inviter reward saved");
     } catch (error) {
@@ -241,7 +281,10 @@ export default function InviterRewardSection() {
           </p>
         </div>
         {!canManage ? null : !editing ? (
-          <SecondaryButton onClick={() => setEditing(true)} disabled={loading}>
+          <SecondaryButton
+            onClick={() => setEditing(true)}
+            disabled={loading || loadFailed}
+          >
             Edit
           </SecondaryButton>
         ) : (
@@ -282,9 +325,8 @@ export default function InviterRewardSection() {
         </p>
       </div>
 
-      {/* Six columns, not three: five tiles in a three-column grid leave a
-          third of the second row empty, which reads as a tile that failed to
-          load. Three spans of two, then two spans of three, fills both rows. */}
+      {/* Six columns: six tiles at two spans each fill two rows of three, so
+          no row ends in a gap that reads as a tile that failed to load. */}
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Inviter Reward</p>
@@ -347,7 +389,7 @@ export default function InviterRewardSection() {
           <p className={footClass}>First approved conversion(s)</p>
         </div>
 
-        <div className={`${tileClass} lg:col-span-3`}>
+        <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Friend purchase window</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
@@ -374,7 +416,37 @@ export default function InviterRewardSection() {
           </p>
         </div>
 
-        <div className={`${tileClass} lg:col-span-3`}>
+        <div className={`${tileClass} lg:col-span-2`}>
+          <p className={labelClass}>Referral bonus</p>
+          {editing ? (
+            /*
+             * #3101 — the one switch for who earns. It is saved on each new
+             * account at sign-up, so it never reaches back to a friend who
+             * already signed up, in either direction.
+             */
+            <div className="mt-1">
+              <Switch
+                label={draft.referral_bonus_enabled ? "On" : "Off"}
+                ariaLabel="Referral bonus for new sign-ups"
+                checked={draft.referral_bonus_enabled}
+                onChange={setBonusEnabled}
+              />
+            </div>
+          ) : (
+            <p className={valueClass}>
+              {saved.referral_bonus_enabled ? "On" : "Off"}
+            </p>
+          )}
+          {/* Says plainly that this is forward-only, because the obvious
+              reading of an on/off switch is that it applies to everyone. */}
+          <p className={footClass}>
+            For friends who sign up from now on. Friends who already signed up
+            keep the setting they joined under, and invitations are tracked
+            either way.
+          </p>
+        </div>
+
+        <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Payouts</p>
           {editing ? (
             /*
@@ -385,7 +457,7 @@ export default function InviterRewardSection() {
              */
             <div className="mt-1">
               <Switch
-                label={draft.referral_bonus_paused ? "Paused" : "Running"}
+                label={draft.referral_bonus_paused ? "On hold" : "Running"}
                 ariaLabel="Referral payouts"
                 checked={!draft.referral_bonus_paused}
                 onChange={(on) => setPaused(!on)}
@@ -393,14 +465,16 @@ export default function InviterRewardSection() {
             </div>
           ) : (
             <p className={valueClass}>
-              {saved.referral_bonus_paused ? "Paused" : "Running"}
+              {saved.referral_bonus_paused ? "On hold" : "Running"}
             </p>
           )}
-          {/* An operator who pauses will eventually want to un-pause, and the
-              honest answer is that clearing this may not be enough on its own. */}
+          {/* The emergency hold, the owner's "pay later" button (#3101). The
+              foot says what is held and what is not, because an operator
+              reaching for this needs to know nothing owed is lost. */}
           <p className={footClass}>
-            Stops new referral bonuses immediately. Resuming also needs
-            REFERRAL_BONUS_ENABLED to be on.
+            Emergency hold. Holds every referral bonus payment until switched
+            back on; nothing owed is lost, and held bonuses are paid then. Does
+            not change who qualifies.
           </p>
         </div>
       </div>

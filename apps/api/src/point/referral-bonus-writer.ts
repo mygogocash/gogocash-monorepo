@@ -126,7 +126,11 @@ interface ReferralPayoutAuditModel {
 }
 
 export interface ReferralBonusDeps {
-  /** Kill-switch resolved by the caller (isReferralBonusEnabled()). */
+  /**
+   * Whether a payout may happen at all, resolved by the caller. The payout
+   * hook passes `true` only after the emergency hold and the friend's sign-up
+   * stamp (#3101) have both allowed one.
+   */
   enabled: boolean;
   /** Resolve the referrer's user id for a referee, or null when none. */
   referrerLookup: (refereeUserId: string) => Promise<string | null>;
@@ -178,6 +182,12 @@ export interface ReferralBonusDeps {
 
 export type ReferralBonusResult =
   | { status: 'disabled' }
+  /**
+   * The friend signed up while the Referral bonus switch was off, or before
+   * accounts carried the stamp (#3101). Settles; their inviter never earns
+   * from this friend, even after the switch is turned on.
+   */
+  | { status: 'ineligible' }
   | { status: 'no_referrer' }
   | { status: 'self_referral' }
   | { status: 'zero_bonus' }

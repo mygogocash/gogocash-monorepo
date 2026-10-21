@@ -119,7 +119,17 @@ export class SaveReferralProgrammeDto {
   @ApiPropertyOptional({
     example: false,
     description:
-      'Stops referral payouts immediately. A brake only — REFERRAL_BONUS_ENABLED remains the only thing that can turn payouts on.',
+      'Referral bonus switch: whether friends who sign up from now on earn their inviter a bonus. ' +
+      'Saved on each new account; friends who already signed up keep the value they joined under.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  referral_bonus_enabled?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Emergency hold ("pay later"). Holds every referral bonus payment without settling it; held bonuses are paid once the hold is released. Does not change who qualifies.',
   })
   @IsOptional()
   @IsBoolean()

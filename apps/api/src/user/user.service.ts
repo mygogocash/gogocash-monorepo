@@ -66,7 +66,6 @@ import {
   type ReferralMemberStep,
   recordReferralMemberStep,
 } from './referral-member-step';
-import { isReferralViewTrackingEnabled } from './referral-view-id';
 import {
   type ClientReportableReferralStep,
   isClientReportableReferralStep,
@@ -519,9 +518,9 @@ export class UserService {
    * in the wild therefore shows up as a cliff between the two, on the funnel,
    * without anyone having to go looking for it.
    *
-   * Off unless `REFERRAL_VIEW_TRACKING_ENABLED` is literally "true": this
-   * writes rows about people who have no account, and a deploy must never be
-   * the thing that starts doing that.
+   * Always on (#3101, owner rule 2 Oct 2026): invitation tracking has no
+   * switch. What a row may carry about a visitor is still decided by their
+   * consent, below.
    */
   private async recordReferralVisitArrival(input: {
     value?: string | null;
@@ -532,7 +531,6 @@ export class UserService {
     resolved: boolean;
   }): Promise<void> {
     if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
-    if (!isReferralViewTrackingEnabled()) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
@@ -576,7 +574,6 @@ export class UserService {
     userAgent?: string | null;
   }): Promise<void> {
     if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
-    if (!isReferralViewTrackingEnabled()) return;
     if (!isClientReportableReferralStep(input.step)) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
@@ -611,7 +608,6 @@ export class UserService {
     userAgent?: string | null;
   }): Promise<void> {
     if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
-    if (!isReferralViewTrackingEnabled()) return;
 
     await convertReferralVisitToMember(
       {
@@ -650,7 +646,6 @@ export class UserService {
     step: ReferralMemberStep,
   ): Promise<void> {
     if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
-    if (!isReferralViewTrackingEnabled()) return;
 
     const id =
       userId instanceof Types.ObjectId
