@@ -50,6 +50,7 @@ import {
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
+import { MoneyApproval } from 'src/admin/money-approval';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
@@ -355,6 +356,7 @@ export class WithdrawController {
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
   @RequirePermission('withdraw:approve')
+  @MoneyApproval()
   @ApiBody({ type: MarkWithdrawPaidDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -380,6 +382,7 @@ export class WithdrawController {
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
   @RequirePermission('withdraw:approve')
+  @MoneyApproval()
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id/approve')
@@ -590,8 +593,13 @@ export class WithdrawController {
   // Reward minting is superadmin-only. `AuthAdminGuard` alone authenticates but
   // never authorizes, and `RolesGuard` fails open without `@Roles`, so omitting
   // either line here reopens all three routes to every admin down to `viewer`.
+  //
+  // #3113: the grants (not create-reward-list, which edits the reward table
+  // and grants nothing) are money approvals. `@MoneyApproval()` makes them
+  // Accountant-only once WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1.
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
+  @MoneyApproval()
   @Patch('admin/add-reward-conversion')
   async adminAddRewardConversion(@Req() req: Request) {
     return this.withdrawService.adminAddRewardConversionForQuest(
@@ -615,6 +623,7 @@ export class WithdrawController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
+  @MoneyApproval()
   @Post('create-conversion-reward')
   @ApiBody({ type: RequestCreateConversionReward })
   @ApiHeader({
@@ -647,6 +656,7 @@ export class WithdrawController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
+  @MoneyApproval()
   @Post('distribute-quest-rank')
   @ApiBody({ type: RequestDistributeQuestRank })
   @ApiHeader({

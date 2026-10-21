@@ -73,12 +73,16 @@ const APPROVAL_TIER_KINDS = new Set<string>(['withdrawal_pending']);
  * invites write `super_admin`/`admin`, API-created accounts write
  * `superadmin`/`approver`, and matching only one vocabulary would hide the
  * queue from half the people entitled to it — with no error to show for it.
+ *
+ * `accountant` (#3113) is the role that approves withdrawals, so the queue is
+ * theirs; it has one spelling.
  */
 const APPROVAL_TIER_ROLE_SPELLINGS = new Set([
   'superadmin',
   'super_admin',
   'approver',
   'admin',
+  'accountant',
 ]);
 
 /**

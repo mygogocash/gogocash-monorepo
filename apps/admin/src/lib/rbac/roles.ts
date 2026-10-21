@@ -3,7 +3,18 @@
  * imported from client components, server route handlers, and middleware alike.
  */
 
-export const ROLES = ["super_admin", "admin", "editor", "viewer"] as const;
+/**
+ * `accountant` (#3113, founder decision 2026-10-03) is the only built-in that
+ * holds `withdraw:approve`. It is the same id in both vocabularies and reads
+ * like a viewer everywhere else.
+ */
+export const ROLES = [
+  "super_admin",
+  "admin",
+  "accountant",
+  "editor",
+  "viewer",
+] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Least-privilege fallback when a session/token has no role yet. */
@@ -12,6 +23,7 @@ export const DEFAULT_ROLE: Role = "viewer";
 export const ROLE_LABELS: Record<Role, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
+  accountant: "Accountant",
   editor: "Editor",
   viewer: "Viewer",
 };
@@ -21,6 +33,8 @@ export const ROLE_BADGE_CLASSES: Record<Role, string> = {
   super_admin:
     "bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200",
   admin: "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200",
+  accountant:
+    "bg-amber-100 text-amber-950 dark:bg-amber-900/40 dark:text-amber-600",
   editor:
     "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
   viewer: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
@@ -66,6 +80,52 @@ const API_ROLE_TO_FRONTEND: Record<string, Role> = {
 export function fromApiRole(apiRole: unknown): string {
   if (typeof apiRole !== "string" || !apiRole) return DEFAULT_ROLE;
   return API_ROLE_TO_FRONTEND[apiRole] ?? apiRole;
+}
+
+/** The API's built-in tiers, lowest first, as named by `@Roles(...)`. */
+export type ApiRoleFloor = "viewer" | "support" | "approver" | "superadmin";
+
+const API_ROLE_RANK: Record<ApiRoleFloor, number> = {
+  viewer: 0,
+  support: 1,
+  approver: 2,
+  superadmin: 3,
+};
+
+/** Both vocabularies of the built-in tiers, mapped onto the API names. */
+const BUILT_IN_ROLE_TO_API: Record<string, ApiRoleFloor> = {
+  viewer: "viewer",
+  support: "support",
+  approver: "approver",
+  superadmin: "superadmin",
+  editor: "support",
+  admin: "approver",
+  super_admin: "superadmin",
+  // Ranks as viewer on every API `@Roles` floor; it approves money through the
+  // API's `@MoneyApproval()` routes, which check `withdraw:approve` instead.
+  accountant: "viewer",
+};
+
+/**
+ * True when the signed-in admin passes an API `@Roles(floor)` guard, so a
+ * control is shown only when its save would be accepted.
+ *
+ * Mirrors the API's RolesGuard: a built-in role (either vocabulary) passes on
+ * rank alone; a missing role counts as viewer. A custom role passes only when
+ * the route also declares `@RequirePermission(...)` and the role holds every
+ * one of those permissions, which the caller checks through `hasPermissions`.
+ * Without that callback a custom role is refused, as the API refuses it.
+ */
+export function meetsApiRoleFloor(
+  apiRole: unknown,
+  floor: ApiRoleFloor,
+  hasPermissions?: () => boolean,
+): boolean {
+  const role =
+    typeof apiRole === "string" && apiRole !== "" ? apiRole : "viewer";
+  const builtIn = BUILT_IN_ROLE_TO_API[role];
+  if (builtIn) return API_ROLE_RANK[builtIn] >= API_ROLE_RANK[floor];
+  return hasPermissions ? hasPermissions() : false;
 }
 
 /**

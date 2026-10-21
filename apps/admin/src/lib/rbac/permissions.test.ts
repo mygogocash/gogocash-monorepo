@@ -181,6 +181,10 @@ describe("asRole", () => {
     expect(asRole("superadmin")).toBe("super_admin");
     expect(asRole("ops_lead")).toBe(DEFAULT_ROLE);
   });
+
+  it("keeps the Accountant as its own built-in tier", () => {
+    expect(asRole("accountant")).toBe("accountant");
+  });
 });
 
 describe("built-in role catalog lock", () => {
@@ -200,6 +204,34 @@ describe("built-in role catalog lock", () => {
     expect(BUILT_IN_ADMIN_ROLE_PERMISSIONS.viewer).not.toContain(
       "notification:approve",
     );
+  });
+
+  // #3113, founder decision Q1 (2026-10-03): only the built-in Accountant
+  // holds withdraw:approve; it is otherwise read-only.
+  it("grants withdraw:approve to the Accountant and no other built-in", () => {
+    for (const role of ["super_admin", "admin", "editor", "viewer"] as const) {
+      expect(can(role, "withdraw:approve")).toBe(false);
+    }
+    expect(can("accountant", "withdraw:approve")).toBe(true);
+    expect(can("accountant", "withdraw:view")).toBe(true);
+    expect(can("accountant", "quest:view")).toBe(true);
+    expect(can("accountant", "users:manage")).toBe(false);
+    expect(can("accountant", "adminUsers:manage")).toBe(false);
+    expect(
+      ROLE_PERMISSIONS.accountant.filter(
+        (p) => !ROLE_PERMISSIONS.viewer.includes(p),
+      ),
+    ).toEqual(["withdraw:manage", "withdraw:approve"]);
+    expect(BUILT_IN_ADMIN_ROLE_IDS).toContain("accountant");
+  });
+
+  it("does not grant withdraw:approve to stale built-in sessions via the static fallback", () => {
+    expect(
+      canWithDynamicPermissions("super_admin", "withdraw:approve", []),
+    ).toBe(false);
+    expect(
+      canWithDynamicPermissions("accountant", "withdraw:approve", []),
+    ).toBe(true);
   });
 
   it("matches the shared API/UI permission snapshot", () => {
