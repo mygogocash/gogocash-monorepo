@@ -1080,3 +1080,150 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
     );
   });
 });
+
+/**
+ * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
+ * what to do. Counts and shop names only, never a member (PDPA).
+ */
+describe('ops.daily.report', () => {
+  const FULL = {
+    unsentClaims: '4',
+    unsentClaimsOldest: '20-09-2026 (10:12)',
+    refreshPairs: '14',
+    refreshLinks: '21',
+    refreshOk: '19',
+    refreshFailed: '1',
+    refreshNotRun: '1',
+    failedTaps: 'Not available yet',
+  };
+
+  it('given work to do > then the subject says how many of each, and the body lists every count', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', FULL, [
+      ['Claim not sent', 'Shopee TH - CPS', 'Involve Asia', '—', '3 claims'],
+    ]);
+
+    expect(rendered.subject).toBe(
+      'Daily ops report — 4 claim(s) not sent to a partner, 2 partner link(s) not refreshed',
+    );
+    expect(rendered.text).toContain(
+      'This email only reports. It changes nothing.',
+    );
+    for (const line of [
+      'Claims not sent to a partner : 4',
+      'Oldest waiting since : 20-09-2026 (10:12)',
+      'Shops with more than one partner link : 14 shop and country pairs',
+      'Links checked : 21',
+      'Refreshed at 05:00 : 19',
+      'Failed : 1',
+      'Not refreshed today : 1',
+      'Failed taps yesterday : Not available yet',
+    ]) {
+      expect(rendered.text).toContain(line);
+    }
+    expect(rendered.tableHeader).toEqual([
+      'Section',
+      'Shop',
+      'Partner',
+      'Country',
+      'Result',
+    ]);
+    expect(rendered.text).toContain(
+      '1. Claim not sent — Shopee TH - CPS — Involve Asia — — — 3 claims',
+    );
+  });
+
+  it('given unsent claims and failed links > then it says what to do about each', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', FULL);
+
+    expect(rendered.closingLines).toEqual([
+      'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Submit".',
+      "Links that failed or were not refreshed may show an out-of-date rate. Check the rate on the partner's dashboard. If the same link fails two days in a row, send this email to a developer.",
+      'Failed taps cannot be counted yet: tap recording has not started. This line fills in on its own once it has.',
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Open Missing Orders',
+      href: 'https://admin.gogocash.co/missing-orders',
+    });
+  });
+
+  it('given no link refreshed at all > then it says the 05:00 refresh did not run', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      refreshLinks: '21',
+      refreshOk: '0',
+      refreshFailed: '0',
+      refreshNotRun: '21',
+    });
+    expect(rendered.closingLines).toContain(
+      'No link was refreshed today, so the 05:00 refresh did not run. Send this email to a developer.',
+    );
+  });
+
+  it('given failed taps are recorded > then it counts them in the subject and says what to do', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '7',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 7 failed tap(s) yesterday',
+    );
+    expect(rendered.closingLines).toEqual([
+      'Failed taps: customers tapped "Shop now" and did not get a working link. If one shop or partner has many, open its link yourself and tell the partner if it does not reach the shop.',
+    ]);
+    expect(rendered.cta).toBeUndefined();
+  });
+
+  it('given a quiet day > then it says nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '0',
+    });
+    expect(rendered.subject).toBe('Daily ops report — nothing needs action');
+    expect(rendered.closingLines).toEqual(['Nothing needs action today.']);
+  });
+
+  it('given a section that could not be read > then it asks for a developer instead of reading as zero', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: 'Could not be read',
+      unsentClaimsOldest: '',
+    });
+    expect(rendered.text).toContain(
+      'Claims not sent to a partner : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+    );
+  });
+
+  it('given a trimmed table > then it says how many rows are not listed', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      overflowCount: '10',
+    });
+    expect(rendered.text).toContain(
+      'Showing the first 60 rows. 10 more are not listed.',
+    );
+  });
+
+  it('names its switch, so the reader knows how to stop it', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', FULL);
+    expect(rendered.text).toContain(
+      'To stop this email : set OPS_DAILY_REPORT_ENABLED to 0 on the worker service',
+    );
+  });
+
+  it('keeps internal codes and member data out', () => {
+    const { text } = renderOpsAlertEvent('ops.daily.report', FULL);
+    expect(text).not.toMatch(
+      /provider_|partner_last_sync|missionorders|pending|CRON_ENABLED/,
+    );
+    expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});

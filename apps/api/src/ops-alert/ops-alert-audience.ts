@@ -57,6 +57,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
   'ops.account.erasure_incomplete': ['superadmin'],
+  // #2878 — the morning queue: Admins send claims to partners, so they get it
+  // with the super admins.
+  'ops.daily.report': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(

@@ -64,6 +64,8 @@ describe('audienceForOpsAlert', () => {
       // #3093 — an approval held back as a possible repeat order: the same
       // conversion operators.
       'ops.conversion.merchant_order_identity_conflict',
+      // #2878 — the daily report is the same people's morning queue.
+      'ops.daily.report',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

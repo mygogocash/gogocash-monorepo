@@ -20,6 +20,12 @@ import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
+import {
+  FAILED_TAPS_READER,
+  TrackingTapsFailedTapsReader,
+} from './failed-taps.reader';
+import { OpsDailyReportCron } from './ops-daily-report.cron';
+import { OpsDailyReportService } from './ops-daily-report.service';
 import { ReferralDebtReportService } from './referral-debt-report.service';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OpsAlertService } from './ops-alert.service';
@@ -108,6 +114,12 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     OnHoldConversionDigestService,
     ReferralDebtReportService,
     OnHoldConversionDigestCron,
+    // #2878 daily 06:00 report. Read-only: claims and tap records are reached
+    // through the Offer model's connection by collection name, so no new
+    // model is registered here and TrackingTapModule is not imported.
+    { provide: FAILED_TAPS_READER, useClass: TrackingTapsFailedTapsReader },
+    OpsDailyReportService,
+    OpsDailyReportCron,
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
     SchedulerHeartbeatWriter,

@@ -1,0 +1,456 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
+import {
+  MULTI_LINK_PARTNER_SOURCES,
+  multiLinkBrands,
+  type MultiLinkCandidate,
+} from 'src/affiliate/multi-link-brands';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
+import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import {
+  FAILED_TAPS_READER,
+  type FailedTapsReader,
+  type FailedTapsReport,
+} from './failed-taps.reader';
+import {
+  DAILY_REPORT_COULD_NOT_READ as COULD_NOT_READ,
+  DAILY_REPORT_NOT_AVAILABLE as NOT_AVAILABLE_YET,
+  type OpsAlertVars,
+} from './ops-alert-event.catalog';
+import { OpsAlertService } from './ops-alert.service';
+
+/**
+ * Rows listed in the email. The counts above the table are never trimmed.
+ * The catalog copy says "the first 60 rows"; change both together.
+ */
+const MAX_TABLE_ROWS = 60;
+
+/** Bangkok is UTC+7 all year (no daylight saving). */
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * What the brand page's country and liveness rules read (`multiLinkBrands`),
+ * plus what the 05:00 refresh writes on each link. The same field set as the
+ * post-release partner sync check, which reads the same links.
+ */
+const REFRESH_FIELDS = [
+  '_id',
+  'brand_id',
+  'source',
+  'offer_id',
+  'offer_name',
+  'offer_name_display',
+  'countries',
+  'countries_iso',
+  'is_global',
+  'disabled',
+  'status',
+  'partner_availability',
+  'cashback_allowed',
+  'partner_last_synced_at',
+  'partner_last_sync_state',
+  'partner_last_sync_error',
+  'updatedAt',
+].join(' ');
+
+/** Refresh failure codes (#2834) in words the reader can act on. */
+const REFRESH_REASON: Readonly<Record<string, string>> = {
+  provider_not_configured: 'Failed: the partner connection is not set up',
+  provider_no_confirmed_commercial_data:
+    'Failed: the partner sent no rate for this link',
+  provider_request_failed: 'Failed: the partner did not answer',
+  save_failed: 'Failed: the new rate could not be saved',
+};
+
+export interface ClaimShop {
+  readonly shop: string;
+  readonly source: string;
+  readonly count: number;
+  readonly oldest?: Date;
+}
+
+export interface ClaimsSection {
+  readonly total: number;
+  readonly oldest?: Date;
+  readonly shops: readonly ClaimShop[];
+}
+
+export type RefreshResult = 'refreshed' | 'failed' | 'not_run';
+
+export interface RefreshRow {
+  readonly linkId: string;
+  readonly shop: string;
+  readonly source: string;
+  readonly country: string;
+  readonly result: RefreshResult;
+  readonly code?: string;
+}
+
+export interface RefreshSection {
+  /** Shop-and-country pairs with more than one live partner link. */
+  readonly pairs: number;
+  readonly rows: readonly RefreshRow[];
+}
+
+export interface OpsDailyReportInput {
+  /** `null` when the section could not be read. */
+  readonly claims: ClaimsSection | null;
+  readonly refresh: RefreshSection | null;
+  readonly failedTaps: FailedTapsReport | null;
+}
+
+interface ClaimGroupRow {
+  _id: unknown;
+  count: number;
+  oldest?: Date | null;
+  snapshotName?: string | null;
+  snapshotSource?: string | null;
+  offerName?: string | null;
+  offerSource?: string | null;
+}
+
+interface RefreshCandidate extends MultiLinkCandidate {
+  partner_last_synced_at?: Date | null;
+  partner_last_sync_state?: string | null;
+  partner_last_sync_error?: string | null;
+  updatedAt?: Date | null;
+}
+
+function isOnOrAfter(value: unknown, start: Date): boolean {
+  return value instanceof Date && value.getTime() >= start.getTime();
+}
+
+/**
+ * How today's 05:00 refresh left one link. The refresh stamps
+ * `partner_last_synced_at` on SUCCESS only (#2881); a failure saves its state
+ * and code and nothing else, so a failure is dated by `updatedAt`, the same
+ * rule the post-release partner sync check uses. Anything else was not
+ * refreshed today.
+ */
+function refreshResultOf(
+  link: RefreshCandidate,
+  todayStart: Date,
+): RefreshResult {
+  if (
+    link.partner_last_sync_state === 'succeeded' &&
+    isOnOrAfter(link.partner_last_synced_at, todayStart)
+  ) {
+    return 'refreshed';
+  }
+  if (
+    link.partner_last_sync_state === 'failed' &&
+    isOnOrAfter(link.updatedAt, todayStart)
+  ) {
+    return 'failed';
+  }
+  return 'not_run';
+}
+
+/** dd-MM-yyyy (HH:mm) on the Bangkok clock, the shape every ops alert uses. */
+function bangkokStamp(value?: Date | null): string {
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) return '';
+  const b = new Date(value.getTime() + BANGKOK_OFFSET_MS);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${two(b.getUTCDate())}-${two(b.getUTCMonth() + 1)}-${b.getUTCFullYear()} ` +
+    `(${two(b.getUTCHours())}:${two(b.getUTCMinutes())})`
+  );
+}
+
+/** Today and yesterday as Bangkok calendar days, in UTC instants. */
+export function bangkokDayWindow(now: Date): {
+  day: string;
+  todayStart: Date;
+  yesterdayStart: Date;
+  yesterdayLabel: string;
+} {
+  const shifted = now.getTime() + BANGKOK_OFFSET_MS;
+  const todayStart = new Date(
+    shifted - (((shifted % DAY_MS) + DAY_MS) % DAY_MS) - BANGKOK_OFFSET_MS,
+  );
+  const yesterdayStart = new Date(todayStart.getTime() - DAY_MS);
+  return {
+    day: bangkokStamp(todayStart).split(' ')[0],
+    todayStart,
+    yesterdayStart,
+    yesterdayLabel: bangkokStamp(yesterdayStart).split(' ')[0],
+  };
+}
+
+/** The brand page's partner names; an unknown source prints as itself. */
+function partnerName(source?: string | null): string {
+  const s = String(source ?? '').trim();
+  return s ? partnerLabel(s) : '—';
+}
+
+function refreshResultText(row: RefreshRow): string {
+  if (row.result === 'refreshed') return 'Refreshed';
+  if (row.result === 'not_run') return 'Not refreshed today';
+  return REFRESH_REASON[row.code ?? ''] ?? 'Failed: reason not recorded';
+}
+
+const RESULT_ORDER: Record<RefreshResult, number> = {
+  failed: 0,
+  not_run: 1,
+  refreshed: 2,
+};
+
+/**
+ * Pure: turns the three sections into the catalog vars and one table.
+ * Exported so the email content is testable without Mongo.
+ */
+export function buildOpsDailyReport(input: OpsDailyReportInput): {
+  vars: OpsAlertVars;
+  table: string[][];
+} {
+  const table: string[][] = [];
+  const vars: Record<string, string> = {};
+
+  // 1. Missing-order claims still at New.
+  if (input.claims) {
+    vars.unsentClaims = String(input.claims.total);
+    vars.unsentClaimsOldest = bangkokStamp(input.claims.oldest);
+    for (const shop of input.claims.shops) {
+      const oldest = bangkokStamp(shop.oldest);
+      table.push([
+        'Claim not sent',
+        shop.shop,
+        partnerName(shop.source),
+        '—',
+        `${shop.count} claim${shop.count === 1 ? '' : 's'}` +
+          (oldest ? `, oldest ${oldest}` : ''),
+      ]);
+    }
+  } else {
+    vars.unsentClaims = COULD_NOT_READ;
+  }
+
+  // 2. The 05:00 multi-partner rate refresh.
+  if (input.refresh) {
+    const byLink = new Map<string, RefreshResult>();
+    for (const row of input.refresh.rows) byLink.set(row.linkId, row.result);
+    const count = (r: RefreshResult) =>
+      [...byLink.values()].filter((v) => v === r).length;
+    vars.refreshPairs = String(input.refresh.pairs);
+    vars.refreshLinks = String(byLink.size);
+    vars.refreshOk = String(count('refreshed'));
+    vars.refreshFailed = String(count('failed'));
+    vars.refreshNotRun = String(count('not_run'));
+    const rows = [...input.refresh.rows].sort(
+      (a, b) =>
+        RESULT_ORDER[a.result] - RESULT_ORDER[b.result] ||
+        a.country.localeCompare(b.country) ||
+        a.shop.localeCompare(b.shop),
+    );
+    for (const row of rows) {
+      table.push([
+        'Rate refresh',
+        row.shop,
+        partnerName(row.source),
+        row.country || '—',
+        refreshResultText(row),
+      ]);
+    }
+  } else {
+    vars.refreshLinks = COULD_NOT_READ;
+  }
+
+  // 3. Yesterday's failed taps (#2873).
+  if (!input.failedTaps) {
+    vars.failedTaps = COULD_NOT_READ;
+  } else if (!input.failedTaps.available) {
+    vars.failedTaps = NOT_AVAILABLE_YET;
+  } else {
+    vars.failedTaps = String(input.failedTaps.total);
+    for (const g of input.failedTaps.groups) {
+      table.push([
+        'Failed taps',
+        g.shop,
+        partnerName(g.source),
+        g.country || '—',
+        `${g.failed} failed` +
+          (g.topReason ? `, most often: ${g.topReason}` : ''),
+      ]);
+    }
+  }
+
+  if (table.length > MAX_TABLE_ROWS) {
+    vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
+  }
+  return { vars, table: table.slice(0, MAX_TABLE_ROWS) };
+}
+
+/**
+ * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
+ * claims, offers and tap records, and writes nothing but the delivery ledger
+ * row `OpsAlertService` keeps for every alert.
+ *
+ * PDPA: counts and shop names only. No member id, name, email or phone is read
+ * into the email, the same rule as the stuck-mint alert.
+ *
+ * Each section is read on its own: one failing query prints "Could not be
+ * read" in its place and the other two still go out.
+ */
+@Injectable()
+export class OpsDailyReportService {
+  private readonly logger = new Logger(OpsDailyReportService.name);
+
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
+    private readonly opsAlerts: OpsAlertService,
+    @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
+  ) {}
+
+  async sendDailyReport(
+    now: Date = new Date(),
+  ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
+    const window = bangkokDayWindow(now);
+    const [claims, refresh, failedTaps] = await Promise.all([
+      this.section('unsent claims', () => this.readUnsentClaims()),
+      this.section('multi-partner refresh', () =>
+        this.readRefresh(window.todayStart),
+      ),
+      this.section('failed taps', () =>
+        this.taps.failedTaps({
+          from: window.yesterdayStart,
+          to: window.todayStart,
+        }),
+      ),
+    ]);
+
+    const { vars, table } = buildOpsDailyReport({
+      claims,
+      refresh,
+      failedTaps,
+    });
+    // Sent every day, including a quiet one: the report arriving is how the
+    // team knows the worker and the 05:00 refresh are alive.
+    const result = await this.opsAlerts.dispatch({
+      event: 'ops.daily.report',
+      occurrenceId: `ops-daily-report:${window.day}`,
+      vars,
+      table,
+      batchSize: table.length,
+    });
+    if (result.status === 'sent') return { status: 'sent' };
+    if (result.status === 'skipped_duplicate') return { status: 'skipped' };
+    this.logger.warn(`Daily ops report not sent (${result.status}).`);
+    return { status: 'failed' };
+  }
+
+  private async section<T>(
+    name: string,
+    read: () => Promise<T>,
+  ): Promise<T | null> {
+    try {
+      return await read();
+    } catch (error) {
+      this.logger.error(
+        `Daily ops report: ${name} could not be read.`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
+  }
+
+  /** Claims at New (`pending`), grouped per shop. Never a member field. */
+  private async readUnsentClaims(): Promise<ClaimsSection> {
+    const rows = (await this.offerModel.db
+      .collection(MISSION_ORDER_COLLECTION)
+      .aggregate([
+        { $match: { status: 'pending' } },
+        {
+          $group: {
+            _id: '$offer_id',
+            count: { $sum: 1 },
+            oldest: { $min: '$createdAt' },
+            snapshotName: { $first: '$offer_snapshot.name' },
+            snapshotSource: { $first: '$offer_snapshot.source' },
+          },
+        },
+        {
+          $lookup: {
+            from: this.offerModel.collection.name,
+            localField: '_id',
+            foreignField: '_id',
+            as: 'offer',
+          },
+        },
+        {
+          $project: {
+            count: 1,
+            oldest: 1,
+            snapshotName: 1,
+            snapshotSource: 1,
+            offerName: {
+              $ifNull: [
+                { $arrayElemAt: ['$offer.offer_name_display', 0] },
+                { $arrayElemAt: ['$offer.offer_name', 0] },
+              ],
+            },
+            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+          },
+        },
+        { $sort: { count: -1, oldest: 1 } },
+      ])
+      .toArray()) as unknown as ClaimGroupRow[];
+
+    const shops: ClaimShop[] = rows.map((r) => ({
+      shop:
+        String(r.snapshotName || r.offerName || '').trim() || 'Unknown shop',
+      source: String(r.snapshotSource || r.offerSource || ''),
+      count: r.count,
+      oldest: r.oldest ?? undefined,
+    }));
+    const oldest = shops
+      .map((s) => s.oldest)
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    return {
+      total: shops.reduce((sum, s) => sum + s.count, 0),
+      oldest,
+      shops,
+    };
+  }
+
+  /**
+   * Reads what the 05:00 refresh (#2834) saved on each link it owns. The links
+   * are found with the refresh's own query and grouping (`multiLinkBrands`
+   * over live, grouped partner links), so the report covers exactly the links
+   * the job refreshes. Today starts at Bangkok midnight.
+   */
+  private async readRefresh(todayStart: Date): Promise<RefreshSection> {
+    const offers = (await this.offerModel
+      .find({
+        ...ACTIVE_OFFER_FILTER,
+        source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
+        brand_id: { $ne: null },
+      })
+      .select(REFRESH_FIELDS)
+      .lean()
+      .exec()) as unknown as RefreshCandidate[];
+
+    const brands = multiLinkBrands(offers);
+    const rows: RefreshRow[] = brands.flatMap((brand) =>
+      (brand.offers as RefreshCandidate[]).map((link) => {
+        const result = refreshResultOf(link, todayStart);
+        return {
+          linkId: String(link._id),
+          shop: String(link.offer_name_display || link.offer_name || '').trim(),
+          source: String(link.source ?? ''),
+          country: brand.country,
+          result,
+          ...(result === 'failed'
+            ? { code: String(link.partner_last_sync_error ?? '') }
+            : {}),
+        };
+      }),
+    );
+    return { pairs: brands.length, rows };
+  }
+}

@@ -1,0 +1,517 @@
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { renderOpsAlertEvent } from './ops-alert-event.catalog';
+import { OpsAlertService } from './ops-alert.service';
+import { type FailedTapsReader } from './failed-taps.reader';
+import {
+  OpsDailyReportService,
+  bangkokDayWindow,
+  buildOpsDailyReport,
+} from './ops-daily-report.service';
+
+/** What the reader answers while #2873 tap recording is not live. */
+const NOT_RECORDED_YET: FailedTapsReader = {
+  failedTaps: async () => ({ available: false }),
+};
+
+// 06:00 Bangkok on 28 Sep 2026 is 23:00 UTC on 27 Sep.
+const NOW = new Date('2026-09-27T23:00:00.000Z');
+// 05:00 Bangkok today: the multi-link refresh.
+const REFRESHED_AT = new Date('2026-09-27T22:00:10.000Z');
+// Yesterday afternoon, Bangkok: stale for a daily refresh.
+const STALE_AT = new Date('2026-09-27T08:00:00.000Z');
+// A week ago: the last time a link that keeps failing was refreshed.
+const WEEK_AGO = new Date('2026-09-20T22:00:10.000Z');
+
+function offer(over: Record<string, unknown>) {
+  return {
+    source: 'involve',
+    countries_iso: ['TH'],
+    partner_availability: 'available',
+    ...over,
+  };
+}
+
+// Main's grouping is the Brand (`brand_id`, #2875), the same rule the 05:00
+// refresh uses to pick the links it owns.
+const LAZADA_INVOLVE = offer({
+  _id: 'a1',
+  brand_id: 'brand-lazada',
+  offer_name: 'Lazada TH - CPS',
+  partner_last_synced_at: REFRESHED_AT,
+  partner_last_sync_state: 'succeeded',
+  updatedAt: REFRESHED_AT,
+});
+// #2881: a failure records only its state and code. `partner_last_synced_at`
+// stays the last SUCCESS, so a failure is dated by `updatedAt`.
+const LAZADA_OPTIMISE = offer({
+  _id: 'a2',
+  brand_id: 'brand-lazada',
+  source: 'optimise',
+  offer_name: 'Lazada Thailand',
+  partner_last_synced_at: WEEK_AGO,
+  partner_last_sync_state: 'failed',
+  partner_last_sync_error: 'provider_request_failed',
+  updatedAt: REFRESHED_AT,
+});
+const SHOPEE_A = offer({
+  _id: 'b1',
+  brand_id: 'brand-shopee',
+  offer_name: 'Shopee TH (KOL) - CPS',
+  partner_last_synced_at: STALE_AT,
+  partner_last_sync_state: 'succeeded',
+  updatedAt: STALE_AT,
+});
+const SHOPEE_B = offer({
+  _id: 'b2',
+  brand_id: 'brand-shopee',
+  offer_name: 'Shopee TH - CPS',
+  partner_last_synced_at: REFRESHED_AT,
+  partner_last_sync_state: 'succeeded',
+  updatedAt: REFRESHED_AT,
+});
+// A single-link brand: not part of the multi-partner section.
+const SOLO = offer({
+  _id: 'c1',
+  brand_id: 'brand-adidas',
+  offer_name: 'Adidas TH',
+});
+
+const CLAIM_GROUPS = [
+  {
+    _id: 'o1',
+    count: 3,
+    oldest: new Date('2026-09-20T03:12:00.000Z'),
+    snapshotName: 'Shopee TH - CPS',
+    snapshotSource: 'involve',
+  },
+  {
+    _id: 'o2',
+    count: 1,
+    oldest: new Date('2026-09-26T10:00:00.000Z'),
+    snapshotName: null,
+    snapshotSource: null,
+    offerName: 'Banana IT',
+    offerSource: 'accesstrade',
+  },
+];
+
+function harness(opts?: {
+  offers?: unknown[];
+  claims?: unknown[];
+  claimsError?: Error;
+  failedTaps?: FailedTapsReader;
+  dispatchStatus?: string;
+  opsAlerts?: OpsAlertService;
+}) {
+  const aggregate = jest.fn(() => ({
+    toArray: async () => {
+      if (opts?.claimsError) throw opts.claimsError;
+      return opts?.claims ?? CLAIM_GROUPS;
+    },
+  }));
+  const collection = jest.fn(() => ({ aggregate }));
+  const select = jest.fn(() => ({
+    lean: () => ({
+      exec: async () =>
+        opts?.offers ?? [
+          LAZADA_INVOLVE,
+          LAZADA_OPTIMISE,
+          SHOPEE_A,
+          SHOPEE_B,
+          SOLO,
+        ],
+    }),
+  }));
+  const find = jest.fn(() => ({ select }));
+  const offerModel = {
+    find,
+    updateOne: jest.fn(),
+    updateMany: jest.fn(),
+    collection: { name: 'offers' },
+    db: { collection },
+  };
+  const dispatch = jest
+    .fn()
+    .mockResolvedValue({ status: opts?.dispatchStatus ?? 'sent' });
+  const service = new OpsDailyReportService(
+    offerModel as never,
+    opts?.opsAlerts ?? ({ dispatch } as never),
+    opts?.failedTaps ?? NOT_RECORDED_YET,
+  );
+  return { service, dispatch, offerModel, collection, aggregate, find, select };
+}
+
+describe('bangkokDayWindow', () => {
+  it('gives today and yesterday as Bangkok calendar days', () => {
+    const w = bangkokDayWindow(NOW);
+    expect(w.day).toBe('28-09-2026');
+    expect(w.todayStart.toISOString()).toBe('2026-09-27T17:00:00.000Z');
+    expect(w.yesterdayStart.toISOString()).toBe('2026-09-26T17:00:00.000Z');
+    expect(w.yesterdayLabel).toBe('27-09-2026');
+  });
+
+  it('keeps one day identity from Bangkok midnight to the next midnight', () => {
+    expect(bangkokDayWindow(new Date('2026-09-27T17:00:00.000Z')).day).toBe(
+      '28-09-2026',
+    );
+    expect(bangkokDayWindow(new Date('2026-09-28T16:59:59.999Z')).day).toBe(
+      '28-09-2026',
+    );
+    expect(bangkokDayWindow(new Date('2026-09-28T17:00:00.000Z')).day).toBe(
+      '29-09-2026',
+    );
+  });
+});
+
+describe('OpsDailyReportService.sendDailyReport', () => {
+  it('sends one report per Bangkok day with all three sections', async () => {
+    const { service, dispatch } = harness();
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const input = dispatch.mock.calls[0][0];
+    expect(input.event).toBe('ops.daily.report');
+    expect(input.occurrenceId).toBe('ops-daily-report:28-09-2026');
+    expect(input.vars).toMatchObject({
+      unsentClaims: '4',
+      unsentClaimsOldest: '20-09-2026 (10:12)',
+      refreshPairs: '2',
+      refreshLinks: '4',
+      refreshOk: '2',
+      refreshFailed: '1',
+      refreshNotRun: '1',
+      failedTaps: 'Not available yet',
+    });
+  });
+
+  it('lists claims per shop with the partner name, never a member', async () => {
+    const { service, dispatch, aggregate } = harness();
+    await service.sendDailyReport(NOW);
+    const { table } = dispatch.mock.calls[0][0];
+
+    expect(table).toEqual(
+      expect.arrayContaining([
+        [
+          'Claim not sent',
+          'Shopee TH - CPS',
+          'Involve Asia',
+          '—',
+          '3 claims, oldest 20-09-2026 (10:12)',
+        ],
+        [
+          'Claim not sent',
+          'Banana IT',
+          'AccessTrade',
+          '—',
+          '1 claim, oldest 26-09-2026 (17:00)',
+        ],
+      ]),
+    );
+    // PDPA: the claim query never reaches for the member or their contact.
+    expect(JSON.stringify(aggregate.mock.calls)).not.toMatch(
+      /customer|user_id|email|phone/,
+    );
+  });
+
+  it('reads only claims still at New, and never writes', async () => {
+    const { service, collection, aggregate, offerModel } = harness();
+    await service.sendDailyReport(NOW);
+
+    expect(collection).toHaveBeenCalledWith('missionorders');
+    const pipeline = (aggregate.mock.calls[0] as unknown[])[0] as Array<
+      Record<string, unknown>
+    >;
+    expect(pipeline[0]).toEqual({ $match: { status: 'pending' } });
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+    expect(offerModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('finds the multi-partner links with the 05:00 refresh rule: live, a partner source, and grouped under a brand', async () => {
+    const { service, find, select } = harness();
+    await service.sendDailyReport(NOW);
+
+    expect(find).toHaveBeenCalledWith({
+      ...ACTIVE_OFFER_FILTER,
+      source: { $in: ['involve', 'optimise', 'accesstrade'] },
+      brand_id: { $ne: null },
+    });
+    // The fields the brand page's country and liveness rules read, plus the
+    // three the refresh writes and the time a failure is dated by.
+    const fields = String((select.mock.calls[0] as unknown[])[0]).split(/\s+/);
+    for (const field of [
+      'brand_id',
+      'countries',
+      'countries_iso',
+      'is_global',
+      'cashback_allowed',
+      'partner_last_synced_at',
+      'partner_last_sync_state',
+      'partner_last_sync_error',
+      'updatedAt',
+    ]) {
+      expect(fields).toContain(field);
+    }
+  });
+
+  it('reports each multi-partner link as refreshed, failed with a reason, or not refreshed today', async () => {
+    const { service, dispatch } = harness();
+    await service.sendDailyReport(NOW);
+    const { table } = dispatch.mock.calls[0][0];
+
+    expect(table).toEqual(
+      expect.arrayContaining([
+        [
+          'Rate refresh',
+          'Lazada Thailand',
+          'Optimise',
+          'TH',
+          'Failed: the partner did not answer',
+        ],
+        ['Rate refresh', 'Lazada TH - CPS', 'Involve Asia', 'TH', 'Refreshed'],
+        [
+          'Rate refresh',
+          'Shopee TH (KOL) - CPS',
+          'Involve Asia',
+          'TH',
+          'Not refreshed today',
+        ],
+      ]),
+    );
+    // The single-link brand is not a multi-partner brand.
+    expect(JSON.stringify(table)).not.toContain('Adidas');
+  });
+
+  it('dates a failure by when it was saved, so a failure from an earlier day reads as not refreshed today', async () => {
+    const { service, dispatch } = harness({
+      offers: [LAZADA_INVOLVE, { ...LAZADA_OPTIMISE, updatedAt: STALE_AT }],
+    });
+    await service.sendDailyReport(NOW);
+    const input = dispatch.mock.calls[0][0];
+
+    expect(input.vars).toMatchObject({
+      refreshLinks: '2',
+      refreshOk: '1',
+      refreshFailed: '0',
+      refreshNotRun: '1',
+    });
+    expect(input.table).toEqual(
+      expect.arrayContaining([
+        [
+          'Rate refresh',
+          'Lazada Thailand',
+          'Optimise',
+          'TH',
+          'Not refreshed today',
+        ],
+      ]),
+    );
+  });
+
+  it('lists failures before successes so the rows that need a person come first', async () => {
+    const { service, dispatch } = harness();
+    await service.sendDailyReport(NOW);
+    const refreshRows = (dispatch.mock.calls[0][0].table as string[][]).filter(
+      (r) => r[0] === 'Rate refresh',
+    );
+    expect(refreshRows.map((r) => r[4])).toEqual([
+      'Failed: the partner did not answer',
+      'Not refreshed today',
+      'Refreshed',
+      'Refreshed',
+    ]);
+  });
+
+  it('says failed taps are not available yet while tap recording does not exist', async () => {
+    const { service, dispatch } = harness();
+    await service.sendDailyReport(NOW);
+    const input = dispatch.mock.calls[0][0];
+    const rendered = renderOpsAlertEvent(input.event, input.vars, input.table);
+
+    expect(rendered.text).toContain(
+      'Failed taps yesterday : Not available yet',
+    );
+    expect(JSON.stringify(input.table)).not.toContain('Failed tap');
+  });
+
+  it('asks the reader for yesterday, Bangkok time, and lists failed taps per shop and partner once they exist', async () => {
+    const failedTaps = jest.fn().mockResolvedValue({
+      available: true,
+      total: 7,
+      groups: [
+        {
+          shop: 'Shopee TH - CPS',
+          source: 'involve',
+          country: 'TH',
+          failed: 5,
+          topReason: 'Partner error 503',
+        },
+        {
+          shop: 'Lazada Thailand',
+          source: 'optimise',
+          country: 'TH',
+          failed: 2,
+        },
+      ],
+    });
+    const { service, dispatch } = harness({ failedTaps: { failedTaps } });
+    await service.sendDailyReport(NOW);
+
+    expect(failedTaps).toHaveBeenCalledWith({
+      from: new Date('2026-09-26T17:00:00.000Z'),
+      to: new Date('2026-09-27T17:00:00.000Z'),
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars.failedTaps).toBe('7');
+    expect(input.table).toEqual(
+      expect.arrayContaining([
+        [
+          'Failed taps',
+          'Shopee TH - CPS',
+          'Involve Asia',
+          'TH',
+          '5 failed, most often: Partner error 503',
+        ],
+        ['Failed taps', 'Lazada Thailand', 'Optimise', 'TH', '2 failed'],
+      ]),
+    );
+  });
+
+  it('still sends the other sections when one cannot be read', async () => {
+    const { service, dispatch } = harness({
+      claimsError: new Error('mongo timeout'),
+    });
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars.unsentClaims).toBe('Could not be read');
+    expect(input.vars.refreshLinks).toBe('4');
+  });
+
+  it('reports a duplicate dispatch as skipped and a transport failure as failed', async () => {
+    await expect(
+      harness({ dispatchStatus: 'skipped_duplicate' }).service.sendDailyReport(
+        NOW,
+      ),
+    ).resolves.toEqual({ status: 'skipped' });
+    await expect(
+      harness({ dispatchStatus: 'failed' }).service.sendDailyReport(NOW),
+    ).resolves.toEqual({ status: 'failed' });
+  });
+
+  it('sends even on a quiet day, because a missing report is how a broken worker shows', async () => {
+    const { service, dispatch } = harness({ offers: [SOLO], claims: [] });
+    await service.sendDailyReport(NOW);
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars).toMatchObject({
+      unsentClaims: '0',
+      refreshPairs: '0',
+      refreshLinks: '0',
+    });
+  });
+});
+
+/**
+ * At most one email per Bangkok day, through the REAL dispatcher: the Bangkok
+ * date is the occurrence id, and the delivery ledger's unique key turns a
+ * re-run or a second worker into a duplicate instead of a second email.
+ */
+describe('OpsDailyReportService > one email per Bangkok day', () => {
+  function realDispatcher() {
+    const claimed = new Set<string>();
+    const deliveryModel = {
+      create: jest.fn(async (row: { idempotency_key: string }) => {
+        if (claimed.has(row.idempotency_key)) {
+          throw Object.assign(new Error('E11000 duplicate key'), {
+            code: 11000,
+          });
+        }
+        claimed.add(row.idempotency_key);
+        return row;
+      }),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    const sendEmail = jest
+      .fn()
+      .mockResolvedValue({ providerMessageId: 'msg-1' });
+    const opsAlerts = new OpsAlertService(
+      deliveryModel as never,
+      { sendEmail } as never,
+      { renderOpsAlert: jest.fn().mockResolvedValue('<html></html>') } as never,
+      {
+        recipientsFor: jest.fn().mockResolvedValue(['ops@example.com']),
+      } as never,
+      { get: () => 'ops@example.com' } as never,
+    );
+    return { opsAlerts, sendEmail, deliveryModel };
+  }
+
+  it('sends once when two workers run the same morning at the same time', async () => {
+    const { opsAlerts, sendEmail } = realDispatcher();
+    const first = harness({ opsAlerts }).service;
+    const second = harness({ opsAlerts }).service;
+
+    const results = await Promise.all([
+      first.sendDailyReport(NOW),
+      second.sendDailyReport(NOW),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual(['sent', 'skipped']);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send again on a re-run later the same Bangkok day, and sends the next day', async () => {
+    const { opsAlerts, sendEmail } = realDispatcher();
+    const { service } = harness({ opsAlerts });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    // 15:00 Bangkok the same day.
+    await expect(
+      service.sendDailyReport(new Date('2026-09-28T08:00:00.000Z')),
+    ).resolves.toEqual({ status: 'skipped' });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+
+    // 06:00 Bangkok the next day.
+    await expect(
+      service.sendDailyReport(new Date('2026-09-28T23:00:00.000Z')),
+    ).resolves.toEqual({ status: 'sent' });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('buildOpsDailyReport', () => {
+  it('trims a long table and says how many rows are not listed', () => {
+    const shops = Array.from({ length: 70 }, (_, i) => ({
+      shop: `Shop ${i}`,
+      source: 'involve',
+      count: 1,
+    }));
+    const { vars, table } = buildOpsDailyReport({
+      claims: { total: 70, shops },
+      refresh: { pairs: 0, rows: [] },
+      failedTaps: { available: false },
+    });
+    expect(table).toHaveLength(60);
+    expect(vars.overflowCount).toBe('10');
+  });
+
+  it('names an unknown partner as itself and an empty one as a dash', () => {
+    const { table } = buildOpsDailyReport({
+      claims: {
+        total: 2,
+        shops: [
+          { shop: 'Manual shop', source: 'manual', count: 1 },
+          { shop: 'No partner', source: '', count: 1 },
+        ],
+      },
+      refresh: { pairs: 0, rows: [] },
+      failedTaps: { available: false },
+    });
+    expect(table.map((r) => r[2])).toEqual(['Manual link', '—']);
+  });
+});

@@ -76,6 +76,10 @@ railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gog
 # gogocash-worker (stuck-mint sweep owner; CRON_ENABLED=true). #2160.
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-worker
+# 06:00 Bangkok daily ops report (#2878). Opt-in, fail-closed (only the literal `1`
+# sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
+# it off loses the email. Off until the owner approves the email; then run:
+# railway variables --set 'OPS_DAILY_REPORT_ENABLED=1' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
