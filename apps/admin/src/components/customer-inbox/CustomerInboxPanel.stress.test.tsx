@@ -174,8 +174,7 @@ afterEach(() => {
 });
 
 describe("Customer Inbox stress — 500 threads", () => {
-  it("pages through all 500 threads with no duplicate or missing row, inside a time budget", async () => {
-    const started = performance.now();
+  it("pages through all 500 threads with no duplicate or missing row, fetching each page once", async () => {
     renderPanel();
     await screen.findByRole("list", { name: "Threads" });
     for (
@@ -201,7 +200,19 @@ describe("Customer Inbox stress — 500 threads", () => {
     // No in-app member id is ever shown as a name, even at scale.
     const list = screen.getByRole("list", { name: "Threads" });
     expect(list.textContent).not.toMatch(/66f6a1b2c3d4e5f6a7b8\d{4}/);
-    expect(performance.now() - started).toBeLessThan(15_000);
+    // The work bound, counted rather than timed: each later page is fetched
+    // exactly once, in order, and every other call is a first-page read (the
+    // 15 s poll may add some on a slow machine). A wall-clock budget here
+    // failed on loaded machines while the panel did the same work.
+    const cursors = api.listCustomerInboxThreads.mock.calls
+      .map(([query]) => (query as CustomerInboxListQuery).cursor)
+      .filter((cursor): cursor is string => Boolean(cursor));
+    const pages = Math.ceil(ALL.length / CUSTOMER_INBOX_PAGE_SIZE);
+    expect(cursors).toEqual(
+      Array.from({ length: pages - 1 }, (_, index) =>
+        String((index + 1) * CUSTOMER_INBOX_PAGE_SIZE),
+      ),
+    );
   });
 
   it("with all 17 pages loaded, one poll makes one list call (the first page) and merges it", async () => {
