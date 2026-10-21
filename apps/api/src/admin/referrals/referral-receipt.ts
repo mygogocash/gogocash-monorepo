@@ -14,6 +14,8 @@
  * gap to the next nightly run, and the screen labels what it shows.
  */
 
+import { sumMoneyLines } from 'src/withdraw/cut-money';
+
 export interface ReferralReceiptLine {
   /** Printed and copyable. A string because newer networks namespace theirs. */
   conversion_id: string;
@@ -69,11 +71,6 @@ function when(value: unknown): string | null {
   return null;
 }
 
-/** Two places is past the smallest unit either supported currency has. */
-function round(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
 /** Newest first — the run of a payout is read backwards from the latest. */
 export function buildReferralReceipt(
   rows: Record<string, unknown>[],
@@ -94,10 +91,11 @@ export function buildReferralReceipt(
     lines,
     totals: {
       conversions: lines.length,
-      friend_received: round(
-        lines.reduce((sum, line) => sum + (line.friend_received ?? 0), 0),
+      // #3106: totals add the lines in whole satang and are never rounded.
+      friend_received: sumMoneyLines(
+        lines.map((line) => line.friend_received ?? 0),
       ),
-      earned: round(lines.reduce((sum, line) => sum + line.bonus, 0)),
+      earned: sumMoneyLines(lines.map((line) => line.bonus)),
     },
   };
 }

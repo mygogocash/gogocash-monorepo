@@ -26,6 +26,11 @@ describe("formatProfileWalletAmountTHB", () => {
     expect(formatProfileWalletAmountTHB(12.5)).toBe("12.50");
   });
 
+  it("#3106 > cuts to 2 decimals, never rounds a balance up", () => {
+    expect(formatProfileWalletAmountTHB(3180.249)).toBe("3,180.24");
+    expect(formatProfileWalletAmountTHB(1249.999)).toBe("1,249.99");
+  });
+
   it("given a stale session wallet string of 0.00 > then normalizes to 0", () => {
     expect(resolveProfileWalletAmount("backend", "0.00", undefined)).toBe("0");
     expect(resolveProfileWalletAmount("backend", "125.00", undefined)).toBe("125");
@@ -227,6 +232,11 @@ describe("resolveProfileCashbackTotalTHB", () => {
     // 0.1 + 0.2 === 0.30000000000000004. A displayed balance must not gain a
     // trailing-noise digit, and must never be rounded UP past what is payable.
     expect(resolveProfileCashbackTotalTHB(0.1, 0.2)).toBe(0.3);
+  });
+
+  it("#3106 > cuts each part to the satang, never rounds one up", () => {
+    // 85.539 + 675.005: a round would show 761.55; cut parts are 85.53 + 675.00.
+    expect(resolveProfileCashbackTotalTHB(85.539, 675.005)).toBe(760.53);
   });
 });
 

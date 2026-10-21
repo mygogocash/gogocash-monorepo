@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type { CheckWithdrawResponse } from "@mobile/api/walletTypes";
 import { isListCheckResponse } from "@mobile/api/walletTransactions";
 
@@ -62,8 +63,9 @@ export type WalletMetricExtras = {
   myCashbackWithdrawableTHB?: number;
 };
 
+/** #3106: money is shown cut to 2 decimals, never rounded up. */
 function formatThb(amount: number): string {
-  const safe = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  const safe = Number.isFinite(amount) && amount > 0 ? cutMoney2(amount) : 0;
   return safe.toLocaleString("en-US", {
     maximumFractionDigits: 2,
     minimumFractionDigits: 2,

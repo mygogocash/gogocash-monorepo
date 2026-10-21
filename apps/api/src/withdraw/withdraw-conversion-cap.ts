@@ -18,6 +18,14 @@
 //
 // Quest rewards (`reward_conversion_quest`) are uncapped and fee-exempt and are
 // handled by the caller, not here.
+//
+// #3106: a purchase stored with its brand terms (`terms_fee_percent`,
+// `terms_max_cap`, written once at first ingest) is paid on those terms and
+// cut to 2 decimals (`purchaseTermsNet`), so a later Fee Structure or Max cap
+// edit cannot re-price it. A purchase without them keeps the formula above,
+// uncut, so nothing already earned moves.
+
+import { cutMoney2 } from './cut-money';
 
 /** #955 / PR #960 merge — Max cap first shown on customer shop detail. */
 export const DEFAULT_MAX_CAP_ENFORCE_FROM = new Date(
@@ -117,4 +125,75 @@ export function cappedConversionNet(
   // Infinity (pre-cutoff / uncapped) is not finite → leave at payoutAfterFee.
   const cap = Number.isFinite(maxCap) ? maxCap : payoutAfterFee;
   return Math.min(payoutAfterFee, cap);
+}
+
+/**
+ * #3106 — the brand terms saved on a purchase when it was first stored
+ * (`stampPurchaseTermsSnapshot`): the Fee Structure % and the Max cap that
+ * applied then. `maxCap` is Infinity when that purchase had no cap. A cap of
+ * 0 is a cap, exactly as in `effectiveMaxCap` (#2844 is undecided).
+ */
+export type PurchaseTerms = { feeSystemPercent: number; maxCap: number };
+
+/** The two stored fields the terms are read from. */
+export type PurchaseTermsFields = {
+  terms_fee_percent?: unknown;
+  terms_max_cap?: unknown;
+};
+
+/** Projection for the fields `storedPurchaseTerms` reads. */
+export const PURCHASE_TERMS_NET_FIELDS = [
+  'terms_fee_percent',
+  'terms_max_cap',
+] as const;
+
+/**
+ * Just the saved-terms fields of a stored row, to hand to another module;
+ * undefined for a row stored before #3106, which carries neither.
+ */
+export function purchaseTermsFieldsOf(
+  row: PurchaseTermsFields | null | undefined,
+): PurchaseTermsFields | undefined {
+  if (
+    !row ||
+    (row.terms_fee_percent === undefined && row.terms_max_cap === undefined)
+  ) {
+    return undefined;
+  }
+  return {
+    terms_fee_percent: row.terms_fee_percent,
+    terms_max_cap: row.terms_max_cap,
+  };
+}
+
+/**
+ * The saved terms of a purchase, or null when it has none: a purchase stored
+ * before #3106, or one whose snapshot was never written. Those keep the live
+ * Fee Structure and Max cap and are never cut, exactly as before.
+ */
+export function storedPurchaseTerms(
+  row: PurchaseTermsFields | null | undefined,
+): PurchaseTerms | null {
+  const fee = row?.terms_fee_percent;
+  if (typeof fee !== 'number' || !Number.isFinite(fee)) return null;
+  const cap = row?.terms_max_cap;
+  return {
+    feeSystemPercent: fee,
+    maxCap:
+      typeof cap === 'number' && Number.isFinite(cap)
+        ? cap
+        : Number.POSITIVE_INFINITY,
+  };
+}
+
+/**
+ * #3106 — what a purchase with saved terms pays the member: payout x (1 -
+ * fee) -> Max cap -> cut to 2 decimals, per order line. Balances add these
+ * lines and never cut the total again. The MongoDB twin is the terms branch of
+ * `buildConversionPayoutStages`.
+ */
+export function purchaseTermsNet(payout: number, terms: PurchaseTerms): number {
+  return cutMoney2(
+    cappedConversionNet(payout, terms.feeSystemPercent, terms.maxCap),
+  );
 }

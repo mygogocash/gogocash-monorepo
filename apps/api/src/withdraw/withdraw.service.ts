@@ -166,7 +166,9 @@ import { buildConversionPayoutStages } from './conversion-payout-stages';
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  purchaseTermsNet,
   resolveMaxCapEnforceFrom,
+  storedPurchaseTerms,
 } from './withdraw-conversion-cap';
 import {
   mongoEq,
@@ -1771,6 +1773,9 @@ export class WithdrawService {
           datetime_conversion?: Date | string | null;
           createdAt?: Date | string | null;
           conversion_id?: string | number | null;
+          // #3106 saved purchase-time terms (storedPurchaseTerms).
+          terms_fee_percent?: unknown;
+          terms_max_cap?: unknown;
           [key: string]: unknown;
         }>([
           { $match: buildApprovedUserConversionsFilter(user._id) },
@@ -1846,12 +1851,17 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
+        const terms = storedPurchaseTerms(item);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the
           // brand cashback that funded them, so charging it here takes it
           // twice and the member receives less than they were promised.
           acc[currency] += item.payout;
+        } else if (terms) {
+          // #3106: a purchase stored with its brand terms pays on those terms,
+          // cut to 2 decimals per line — the terms branch of payoutNew.
+          acc[currency] += purchaseTermsNet(item.payout, terms);
         } else {
           // prod-readiness F7 + #998: fee first, then Max cap only on/after
           // disclosure cutoff. Pre-cutoff → Infinity cap → fee-only net

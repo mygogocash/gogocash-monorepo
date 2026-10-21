@@ -182,6 +182,33 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   upsize_snapshot_at?: Date;
 
+  /*
+   * #3106 — the brand terms in force when this purchase was first stored,
+   * written ONCE by `stampPurchaseTermsSnapshot` and never changed, so a later
+   * Fee Structure or Max cap edit cannot re-price it. The wallet, the
+   * withdrawal gate and the referral bonus pay a purchase that has them on
+   * these terms, cut to 2 decimals. A purchase stored before #3106 has none
+   * and keeps the live terms, uncut, exactly as before.
+   */
+
+  /** Fee Structure `system` % GoGoCash kept on this purchase. */
+  @Prop({ type: Number, required: false })
+  terms_fee_percent?: number;
+
+  /**
+   * The Max cap this purchase was paid under. Absent when it had no cap
+   * (bought before the cap was shown). A cap of 0 is a cap.
+   */
+  @Prop({ type: Number, required: false })
+  terms_max_cap?: number;
+
+  /** The member-facing cashback rate (%) shown for the offer, when known. */
+  @Prop({ type: Number, required: false })
+  terms_member_rate?: number;
+
+  @Prop({ type: Date, required: false })
+  terms_snapshot_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
 

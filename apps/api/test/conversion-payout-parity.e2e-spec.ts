@@ -12,7 +12,9 @@ import { isFeeExemptConversion } from '../src/withdraw/synthetic-payout-conversi
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  purchaseTermsNet,
   resolveMaxCapEnforceFrom,
+  storedPurchaseTerms,
 } from '../src/withdraw/withdraw-conversion-cap';
 import { friendNetCashbackFrom } from '../src/point/referral-bonus-hook';
 
@@ -64,6 +66,9 @@ type Row = ConversionCapIdentity & {
   currency?: string;
   datetime_conversion?: Date;
   createdAt?: Date;
+  /** #3106 saved purchase-time terms. */
+  terms_fee_percent?: number;
+  terms_max_cap?: number;
 };
 
 /*
@@ -387,6 +392,37 @@ const ROWS: Row[] = [
     payout: 2000,
     datetime_conversion: U_INSIDE,
   },
+  // #3106: saved purchase-time terms win over the live fee and cap, cut.
+  {
+    _id: 'terms-no-cap-cut',
+    offer_id: 101,
+    terms_fee_percent: 30,
+    payout: 50.935,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'terms-cap-wins-over-live',
+    offer_id: 101,
+    terms_fee_percent: 25,
+    terms_max_cap: 80,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'terms-zero-cap',
+    offer_id: 101,
+    terms_fee_percent: 30,
+    terms_max_cap: 0,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'terms-float-noise',
+    offer_id: 101,
+    terms_fee_percent: 30,
+    payout: 9.1,
+    datetime_conversion: POST,
+  },
 ].map((row) => ({ currency: 'THB', ...row }));
 
 /**
@@ -408,6 +444,8 @@ const MANUAL_WITHOUT_SNAPSHOT: Row = {
 function jsPayout(row: Row, index: OfferMaxCapIndex): number {
   const payout = Number(row.payout);
   if (isFeeExemptConversion(row)) return payout;
+  const terms = storedPurchaseTerms(row);
+  if (terms) return purchaseTermsNet(payout, terms);
   return cappedConversionNet(
     payout,
     FEE.system,
@@ -521,6 +559,7 @@ suite('conversion payoutNew parity — real Mongo', () => {
           }),
           sourceDatetimeConversion: row.datetime_conversion as Date | undefined,
           sourceFirstStoredAt: row.createdAt,
+          sourcePurchaseTerms: row,
         }),
       ).toBe(staged.get(_id)?.payoutNew);
     },
@@ -535,6 +574,11 @@ suite('conversion payoutNew parity — real Mongo', () => {
     expect(pay('cap-positive-1ms-before-cutoff')).toBe(1400);
     expect(pay('cap-positive-no-datetime')).toBe(50);
     expect(pay('cap-positive-no-datetime-stored-pre-cutoff')).toBe(1400);
+    // #3106: saved terms, cut — 50.935 x 0.7 = 35.6545 → 35.65.
+    expect(pay('terms-no-cap-cut')).toBe(35.65);
+    expect(pay('terms-cap-wins-over-live')).toBe(80);
+    expect(pay('terms-zero-cap')).toBe(0);
+    expect(pay('terms-float-noise')).toBe(6.37);
     // Main's rule: a cap of 0 caps the net at 0 (#2844 is undecided).
     expect(pay('cap-zero')).toBe(0);
     expect(pay('cap-negative')).toBe(-5);

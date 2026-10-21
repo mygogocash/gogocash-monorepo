@@ -732,6 +732,34 @@ describe('the bonus is a share of what the friend actually receives', () => {
       ...over,
     } as never);
 
+  it('#3106 > pays on the purchase saved terms, cut, without asking for the live cap', async () => {
+    // Saved terms: 30% fee, no cap. Live: 40% and a 10 cap, which would make
+    // the friend's line 10. The friend is paid cut(50.935 x 0.7) = 35.65 and
+    // the inviter 15% of that: 5.3475 → 5.34.
+    const sourceMaxCap = jest.fn(() => {
+      throw new Error('the live cap must not be read for saved terms');
+    });
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 40, max_cap: 10 },
+      {
+        sourceRawPayout: 50.935,
+        sourceMaxCap,
+        sourcePurchaseTerms: { terms_fee_percent: 30 },
+      },
+    );
+    expect(paidBonus(result)).toBe(5.34);
+    expect(sourceMaxCap).not.toHaveBeenCalled();
+  });
+
+  it('#3106 > keeps the live terms for a purchase stored before saved terms existed', async () => {
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 40, max_cap: 10 },
+      { sourcePurchaseTerms: undefined },
+    );
+    // 200 x 0.6 = 120, capped at 10; 15% of 10 = 1.5.
+    expect(paidBonus(result)).toBe(1.5);
+  });
+
   it('pays on the cashback left after our fee, not on the brand payout', async () => {
     // 200 raw, 30% fee -> the friend receives 140. 15% of that is 21.
     // 15% of the raw 200 would be 30 — the number this rule replaces.

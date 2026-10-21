@@ -166,6 +166,42 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
   });
 
+  it('#3106 > hands the referral hook the purchase saved terms, and only those', async () => {
+    const conversion = readyConversion({
+      currency: 'THB',
+      sale_amount: 200,
+      payout: 100,
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+    });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        Object.assign(state, update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const referralBonus = jest.fn(
+      async (_input: Parameters<ReferralBonusHook>[0]) => ({
+        status: 'paid' as const,
+      }),
+    );
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      thbPerUsd: 35,
+      referralBonus,
+      offerMaxCaps: new Map(),
+    });
+
+    expect(referralBonus.mock.calls[0][0].sourcePurchaseTerms).toEqual({
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+    });
+  });
+
   it('hands the referral hook the BRAND raw payout, not the friend’s credited amount', async () => {
     // Deliberately different numbers. The inviter's share comes out of
     // GoGoCash's fee, so it is a percentage of the brand's whole cashback —

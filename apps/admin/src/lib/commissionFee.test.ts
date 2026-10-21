@@ -21,7 +21,7 @@ describe("applyThirtyPercentFee", () => {
     expect(applyThirtyPercentFee(5)).toBe(3.5);
   });
 
-  it("given 3.33 > then 2.33 (rounded to 2 decimals)", () => {
+  it("given 3.33 > then 2.33 (cut to 2 decimals)", () => {
     expect(applyThirtyPercentFee(3.33)).toBe(2.33);
   });
 });
@@ -44,6 +44,9 @@ describe("formatPercentAmount", () => {
   it("keeps at most 2 decimal digits", () => {
     expect(formatPercentAmount(0.29)).toBe("0.29");
     expect(formatPercentAmount(0.294)).toBe("0.29");
+    // #3106: cut, never rounded up.
+    expect(formatPercentAmount(0.299)).toBe("0.29");
+    expect(formatPercentAmount(6.369999999999999)).toBe("6.37");
     expect(formatPercentAmount(5.6)).toBe("5.6");
     expect(formatPercentAmount(7)).toBe("7");
   });
@@ -63,9 +66,12 @@ describe("applyPlatformFee", () => {
     expect(applyPlatformFee(12.34, 0)).toBe(12.34);
   });
 
-  it("rounds the net to 2 decimals", () => {
+  it("cuts the net to 2 decimals, never rounds (#3106)", () => {
     expect(applyPlatformFee(3.33, 30)).toBe(2.33);
-    expect(applyPlatformFee(1.234, 20)).toBe(0.99);
+    // 1.234 × 0.8 = 0.9872 → 0.98 (a round would store 0.99).
+    expect(applyPlatformFee(1.234, 20)).toBe(0.98);
+    // 9.1 × 0.7 = 6.369999999999999 in binary: the float guard keeps 6.37.
+    expect(applyPlatformFee(9.1, 30)).toBe(6.37);
   });
 
   it("given non-finite or out-of-range fee > then falls back to the 30% default", () => {
@@ -92,6 +98,24 @@ describe("reversePlatformFee", () => {
   it("given non-finite or out-of-range fee > then falls back to the 30% default", () => {
     expect(reversePlatformFee(7, NaN)).toBe(10);
     expect(reversePlatformFee(7, 100)).toBe(10);
+  });
+
+  it("#3106 > shows the smallest raw whose cut net is the stored net", () => {
+    // 8 / 0.9 = 8.888…: a cut raw of 8.88 would net 7.99 if re-typed.
+    expect(reversePlatformFee(8, 10)).toBe(8.89);
+    expect(applyPlatformFee(8.89, 10)).toBe(8);
+    // 0.99 / 0.7 = 1.414…: a rounded raw of 1.41 would net 0.98 under the cut.
+    expect(reversePlatformFee(0.99, 30)).toBe(1.42);
+    expect(applyPlatformFee(1.42, 30)).toBe(0.99);
+  });
+
+  it("#3106 > re-typing the shown raw never changes a stored net", () => {
+    for (const fee of [0, 10, 20, 25, 30, 33, 45]) {
+      for (let cents = 0; cents <= 3000; cents += 7) {
+        const net = cents / 100;
+        expect(applyPlatformFee(reversePlatformFee(net, fee), fee)).toBe(net);
+      }
+    }
   });
 
   it("round-trips apply → reverse for clean raw values", () => {

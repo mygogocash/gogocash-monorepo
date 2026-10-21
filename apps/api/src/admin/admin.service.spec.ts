@@ -3141,7 +3141,12 @@ describe('AdminService', () => {
       const payoutNew = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.payoutNew,
       ).$addFields.payoutNew;
-      const capLet = payoutNew.$cond[2].$let;
+      // #3106: purchases with saved terms branch off first; the live rule is
+      // the else branch, unchanged.
+      expect(payoutNew.$cond[2].$cond[0]).toEqual({
+        $isNumber: '$terms_fee_percent',
+      });
+      const capLet = payoutNew.$cond[2].$cond[2].$let;
       // SEC-9: the same purchase-time rule the wallet judges the cutoff by.
       expect(capLet.vars.conversionAt).toEqual(conversionCapTimeExpression());
       expect(capLet.in.$cond[0]).toEqual({

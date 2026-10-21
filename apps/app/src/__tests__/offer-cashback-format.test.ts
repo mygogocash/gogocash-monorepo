@@ -67,7 +67,14 @@ describe("offerCashbackFormat", () => {
     ).toBe("4.2%");
   });
 
-  it("formatPercentValue > given more than 2 decimals > then rounds to 2 digits", () => {
+  it("formatPercentValue > #3106 > cuts a shown rate, never rounds it up", () => {
+    expect(formatPercentValue(0.299)).toBe("0.29%");
+    expect(formatPercentValue("2.958%")).toBe("2.95%");
+    // 9.1 x 0.7 = 6.369999999999999 in binary: the float guard keeps 6.37.
+    expect(formatPercentValue(9.1 * 0.7)).toBe("6.37%");
+  });
+
+  it("formatPercentValue > given more than 2 decimals > then keeps 2 digits", () => {
     expect(formatPercentValue(0.294)).toBe("0.29%");
     expect(formatPercentValue("0.294")).toBe("0.29%");
     expect(formatPercentValue(0.29)).toBe("0.29%");

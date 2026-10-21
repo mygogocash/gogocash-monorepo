@@ -17,6 +17,8 @@
  * row. It can never over-count.
  */
 
+import { sumMoneyLines } from 'src/withdraw/cut-money';
+
 export interface FriendEarnings {
   /** Purchases by this friend that actually paid the inviter. */
   conversions: number;
@@ -56,20 +58,22 @@ export function summariseFriendEarnings(
     out.set(id, { conversions: 0, earned: 0 });
   }
 
+  const earnedLines = new Map<FriendEarnings, number[]>();
   for (const row of payoutRows) {
     const entry = out.get(idOf(row.referee_id));
     // A row for someone outside this page is not an error — the caller is free
     // to over-fetch — it simply belongs to no row being rendered.
     if (!entry) continue;
     entry.conversions += 1;
-    entry.earned += amountOf(row.bonus_amount);
+    const lines = earnedLines.get(entry) ?? [];
+    lines.push(amountOf(row.bonus_amount));
+    earnedLines.set(entry, lines);
   }
 
-  // Money is summed, so the usual binary-fraction dust applies the moment a
-  // fractional per-payout cap produces a fractional bonus. Two places is past
-  // the smallest unit either supported currency has.
-  for (const entry of out.values()) {
-    entry.earned = Math.round(entry.earned * 100) / 100;
+  // #3106: each bonus is already cut to the satang; the total adds them in
+  // whole satang, so no binary-fraction dust, and is never rounded.
+  for (const [entry, lines] of earnedLines) {
+    entry.earned = sumMoneyLines(lines);
   }
 
   return out;

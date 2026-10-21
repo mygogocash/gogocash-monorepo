@@ -120,6 +120,13 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
     }
     case '$isNumber':
       return typeof evaluate(arg, doc, vars) === 'number';
+    // #3106: the cut (`cutMoney2Expression`).
+    case '$round': {
+      const [value, place] = args() as number[];
+      return Number(value.toFixed(place));
+    }
+    case '$trunc':
+      return Math.trunc(evaluate(arg, doc, vars) as number);
     case '$toUpper':
       return String(evaluate(arg, doc, vars) ?? '').toUpperCase();
     case '$let': {
@@ -271,5 +278,41 @@ export const PAYOUT_PARITY_CASES: readonly {
     name: 'undated purchase with no stored time',
     conversion: { payout: 2000, offer: { max_cap: 50 } },
     wallet: 50,
+  },
+  {
+    // #3106: paid on the terms saved at purchase, not the live cap of 5;
+    // 50.935 x 0.7 = 35.6545 is cut to 35.65.
+    name: 'purchase with saved terms and no saved cap',
+    conversion: {
+      payout: 50.935,
+      datetime_conversion: POST,
+      terms_fee_percent: 30,
+      offer: { max_cap: 5 },
+    },
+    wallet: 35.65,
+  },
+  {
+    // #3106: the saved cap and fee win over the live ones.
+    name: 'purchase with a saved fee and Max cap',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      terms_fee_percent: 25,
+      terms_max_cap: 80,
+      offer: { max_cap: 50 },
+    },
+    wallet: 80,
+  },
+  {
+    // #3106: a saved cap of 0 still pays nothing (#2844 is undecided).
+    name: 'purchase with a saved Max cap of 0',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      terms_fee_percent: 30,
+      terms_max_cap: 0,
+      offer: { max_cap: 50 },
+    },
+    wallet: 0,
   },
 ];

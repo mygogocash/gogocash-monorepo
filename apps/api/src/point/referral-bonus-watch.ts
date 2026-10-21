@@ -7,6 +7,11 @@ import {
   type ConversionCapIdentity,
   type OfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
+import {
+  purchaseTermsFieldsOf,
+  type PurchaseTermsFields,
+} from 'src/withdraw/withdraw-conversion-cap';
+import { referralBonusSatang } from './referral-bonus';
 
 /**
  * Deciding which unpaid inviter bonuses are actually money owed.
@@ -107,19 +112,15 @@ export function classifyBonusDebt(
 }
 
 /**
- * What an inviter is owed for one purchase, in satang, before any rounding.
+ * What an inviter is owed for one purchase, in whole satang.
  *
- * This deliberately does NOT reuse the payment engine's own maths. The engine
- * floors the bonus to whole baht, and that flooring is precisely what this step
- * exists to make visible: a friend who earned under about ฿6.67 of cashback
- * leaves their inviter ฿0, recorded as a perfectly correct settlement. A member
- * can earn ฿0.15 of cashback in their own right, so ฿0.15 of bonus is exactly
- * as real.
+ * The payment's own arithmetic (`referralBonusSatang`: cut to the satang,
+ * never rounded, #3106), so the report values a debt exactly as it would be
+ * paid. A member can earn ฿0.15 of cashback in their own right, so ฿0.15 of
+ * bonus is exactly as real; nothing here is floored to whole baht.
  *
  * Satang, not baht, because this gets summed across thousands of rows and baht
- * would carry a fraction into every addition. A percentage of a baht figure is
- * already a whole number of satang, so there is no division here at all and
- * only one rounding, at the end.
+ * would carry a fraction into every addition.
  */
 export function bonusOwedSatang(netCashback: number, percent: number): number {
   /*
@@ -141,7 +142,8 @@ export function bonusOwedSatang(netCashback: number, percent: number): number {
    */
   if (netCashback <= 0) return 0;
   const clampedPercent = Math.min(100, Math.max(0, percent));
-  return Math.round(netCashback * clampedPercent);
+  // #3106: cut, never round — the same arithmetic the payment uses.
+  return referralBonusSatang(netCashback, clampedPercent);
 }
 
 export type BonusHeartbeat = {
@@ -285,16 +287,17 @@ export function summariseBonusDebt(input: {
  */
 export function bonusDebtRowFrom(
   fee: FeeSingleton,
-  doc: ConversionCapIdentity & {
-    payout?: number;
-    datetime_conversion?: Date | string | null;
-    createdAt?: Date | string | null;
-    referral_bonus_dispatch_status?: string;
-    referral_bonus_dispatch_outcome?: string;
-    referral_bonus_dispatch_next_attempt_at?: Date;
-    referral_bonus_dispatch_percent?: number;
-    updatedAt?: Date;
-  },
+  doc: ConversionCapIdentity &
+    PurchaseTermsFields & {
+      payout?: number;
+      datetime_conversion?: Date | string | null;
+      createdAt?: Date | string | null;
+      referral_bonus_dispatch_status?: string;
+      referral_bonus_dispatch_outcome?: string;
+      referral_bonus_dispatch_next_attempt_at?: Date;
+      referral_bonus_dispatch_percent?: number;
+      updatedAt?: Date;
+    },
   offerMaxCaps: OfferMaxCapIndex,
 ): BonusDebtRow {
   return {
@@ -311,6 +314,8 @@ export function bonusDebtRowFrom(
       sourceMaxCap: conversionConfiguredMaxCap(doc, offerMaxCaps),
       sourceDatetimeConversion: doc.datetime_conversion,
       sourceFirstStoredAt: doc.createdAt,
+      // #3106: a purchase with saved terms is valued on them, as it is paid.
+      sourcePurchaseTerms: purchaseTermsFieldsOf(doc),
     }),
   };
 }
