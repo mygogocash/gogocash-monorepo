@@ -3983,18 +3983,29 @@ describe('OfferService', () => {
       expect(missionOrderModel.find.mock.calls[0][0].status).toBe('approved');
     });
 
-    it('getMissingOrder > given Pending > then it also returns claims already sent to the partner', async () => {
-      // Owner call 2026-09-26: a claim sent to the partner (under_review) still
-      // reads "Pending" to the customer, so the Pending filter must include it.
+    it('#3115 > getMissingOrder > given Submitted (pending) > then it returns only claims not yet sent to the partner', async () => {
+      // Owner decision 2 Oct 2026 (#3115): the member sees Submitted (filed)
+      // and Reviewing (sent to the partner) as two statuses, so each filter
+      // returns its own claims.
       const userId = new Types.ObjectId().toHexString();
 
       await service.getMissingOrder(1, 10, '', userId, {
         status: 'pending',
       });
 
-      expect(missionOrderModel.find.mock.calls[0][0].status).toEqual({
-        $in: ['pending', 'under_review'],
+      expect(missionOrderModel.find.mock.calls[0][0].status).toBe('pending');
+    });
+
+    it('#3115 > getMissingOrder > given Reviewing (under_review) > then it returns claims sent to the partner', async () => {
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        status: 'under_review',
       });
+
+      expect(missionOrderModel.find.mock.calls[0][0].status).toBe(
+        'under_review',
+      );
     });
 
     it('getMissingOrder > given an unknown status > then it is ignored rather than queried', async () => {
@@ -5537,6 +5548,45 @@ describe('OfferService', () => {
       expect(offerModel.findById).not.toHaveBeenCalled();
       expect(storedMediaService.upload).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
+    });
+
+    /*
+     * #3115 — filing closes on day 85, five days before Involve's 90-day
+     * limit, so the team can still send the last claims to the partner.
+     */
+    it('#3115 > saveMissingOrder > given a purchase 86 days ago > then refuses it before Involve deadline day 90', async () => {
+      const { save } = wireMissionOrderCtor();
+      const day86 = new Date(
+        Date.now() - 86 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await expect(
+        service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: day86 },
+          [],
+        ),
+      ).rejects.toThrow('Purchase date must be within the last 85 days.');
+
+      expect(offerModel.findById).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('#3115 > saveMissingOrder > given a purchase 84 days ago > then it is accepted', async () => {
+      const { save } = wireMissionOrderCtor();
+      const day84 = new Date(
+        Date.now() - 84 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await expect(
+        service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: day84 },
+          [],
+        ),
+      ).resolves.toBeDefined();
+
+      expect(save).toHaveBeenCalledTimes(1);
     });
 
     it('#1433 > saveMissingOrder > given a future purchase date > then rejects it too', async () => {

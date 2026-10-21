@@ -53,6 +53,8 @@ import { WalletsService } from './wallets/wallets.service';
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
+import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
+import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
 
 // Phase 3B: Referrals
 import { ReferralsController } from './referrals/referrals.controller';
@@ -461,6 +463,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WalletsService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
+    MissingOrderPartnerRecordSync,
+    MissingOrderPartnerRecordCron,
     ReferralsService,
     ReferralAttributionRepairService,
     MembershipService,

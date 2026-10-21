@@ -39,8 +39,10 @@ describe("claimStatusLabel", () => {
     expect(claimStatusLabel("pending")).toBe("new");
   });
 
-  it("given a claim sent to the partner > then it reads submitted", () => {
-    expect(claimStatusLabel("under_review")).toBe("submitted");
+  // #3115: "Submitted" is the member's word for their own filing; the team's
+  // status for a claim sent to the partner is "Sent to partner".
+  it("given a claim sent to the partner > then it reads sent to partner", () => {
+    expect(claimStatusLabel("under_review")).toBe("sent to partner");
   });
 
   it("given the partner's answer > then it keeps the partner status", () => {
@@ -133,10 +135,11 @@ describe("partnerOfferLabel", () => {
 });
 
 describe("sendPackText", () => {
-  it("given a traced claim > then lists the four fields the partner tool asks for", () => {
+  it("given a traced claim > then lists the fields the partner tool asks for, member tag included", () => {
     expect(
       sendPackText(
         {
+          userId: "507f1f77bcf86cd799439011",
           orderId: "250918QK7XT3MB",
           purchaseDate: "2026-09-18T00:00:00.000Z",
           orderAmount: 1250,
@@ -149,20 +152,23 @@ describe("sendPackText", () => {
         "Order ID: 250918QK7XT3MB",
         "Purchase date: 18/09/2026",
         "Sale amount: 1,250 THB",
+        // #3115: Sub ID 1 is the member tag the partner reports back, so the
+        // partner's answer can be linked to the claimant automatically.
+        "Member tag (Sub ID 1): user_id:507f1f77bcf86cd799439011",
       ].join("\n"),
     );
   });
 });
 
 describe("submittedLine", () => {
-  it("given a claim with no submission record > then still says it was submitted", () => {
+  it("given a claim with no submission record > then still says it was sent to the partner", () => {
     expect(
       submittedLine({
         partnerSubmittedTo: null,
         partnerSubmittedAt: null,
         partnerSubmittedByName: null,
       }),
-    ).toBe("Submitted");
+    ).toBe("Sent to partner");
   });
 
   it("given who sent it and where > then names the partner and the admin", () => {
@@ -172,9 +178,7 @@ describe("submittedLine", () => {
       partnerSubmittedByName: "Ploy",
     });
 
-    expect(line.startsWith("Submitted to Involve Asia · 19/09/2026 ")).toBe(
-      true,
-    );
+    expect(line.startsWith("Sent to Involve Asia · 19/09/2026 ")).toBe(true);
     expect(line.endsWith(" · by Ploy")).toBe(true);
   });
 });

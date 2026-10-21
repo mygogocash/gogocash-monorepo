@@ -9,6 +9,10 @@ import {
   type MultiLinkCandidate,
 } from 'src/affiliate/multi-link-brands';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  missingOrderDeadlineAlertPurchaseRange,
+  missingOrderPartnerDeadline,
+} from 'src/offer/missing-order-claim-window';
 import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
@@ -80,6 +84,24 @@ export interface ClaimsSection {
   readonly shops: readonly ClaimShop[];
 }
 
+/**
+ * #3115 — claims still at New whose partner deadline (Involve: 90 days after
+ * the purchase) is at most `MISSING_ORDER_DEADLINE_ALERT_DAYS` away, per shop.
+ */
+export interface ClaimDueShop {
+  readonly shop: string;
+  readonly source: string;
+  readonly count: number;
+  /** The nearest partner deadline among this shop's claims. */
+  readonly firstDeadline?: Date;
+}
+
+export interface ClaimsDueSection {
+  readonly total: number;
+  readonly firstDeadline?: Date;
+  readonly shops: readonly ClaimDueShop[];
+}
+
 export type RefreshResult = 'refreshed' | 'failed' | 'not_run';
 
 export interface RefreshRow {
@@ -100,6 +122,8 @@ export interface RefreshSection {
 export interface OpsDailyReportInput {
   /** `null` when the section could not be read. */
   readonly claims: ClaimsSection | null;
+  /** #3115. Optional so a caller that predates it reads as "not handed". */
+  readonly claimsDue?: ClaimsDueSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
 }
@@ -108,6 +132,16 @@ interface ClaimGroupRow {
   _id: unknown;
   count: number;
   oldest?: Date | null;
+  snapshotName?: string | null;
+  snapshotSource?: string | null;
+  offerName?: string | null;
+  offerSource?: string | null;
+}
+
+interface ClaimDueGroupRow {
+  _id: unknown;
+  count: number;
+  firstPurchase?: Date | null;
   snapshotName?: string | null;
   snapshotSource?: string | null;
   offerName?: string | null;
@@ -160,6 +194,11 @@ function bangkokStamp(value?: Date | null): string {
     `${two(b.getUTCDate())}-${two(b.getUTCMonth() + 1)}-${b.getUTCFullYear()} ` +
     `(${two(b.getUTCHours())}:${two(b.getUTCMinutes())})`
   );
+}
+
+/** dd-MM-yyyy on the Bangkok clock. */
+function bangkokDay(value?: Date | null): string {
+  return bangkokStamp(value).split(' ')[0] ?? '';
 }
 
 /** Today and yesterday as Bangkok calendar days, in UTC instants. */
@@ -228,6 +267,25 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   } else {
     vars.unsentClaims = COULD_NOT_READ;
+  }
+
+  // 1b. #3115 — of those, the ones the partner refuses within the alert days.
+  if (input.claimsDue) {
+    vars.claimsDueSoon = String(input.claimsDue.total);
+    vars.claimsDueFirst = bangkokDay(input.claimsDue.firstDeadline);
+    for (const shop of input.claimsDue.shops) {
+      const first = bangkokDay(shop.firstDeadline);
+      table.push([
+        'Claim deadline',
+        shop.shop,
+        partnerName(shop.source),
+        '—',
+        `${shop.count} claim${shop.count === 1 ? '' : 's'} due` +
+          (first ? `, first deadline ${first}` : ''),
+      ]);
+    }
+  } else if (input.claimsDue === null) {
+    vars.claimsDueSoon = COULD_NOT_READ;
   }
 
   // 2. The 05:00 multi-partner rate refresh.
@@ -310,8 +368,11 @@ export class OpsDailyReportService {
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const [claims, claimsDue, refresh, failedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
+      this.section('claims near the partner deadline', () =>
+        this.readClaimsDue(now),
+      ),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
       ),
@@ -325,6 +386,7 @@ export class OpsDailyReportService {
 
     const { vars, table } = buildOpsDailyReport({
       claims,
+      claimsDue,
       refresh,
       failedTaps,
     });
@@ -414,6 +476,81 @@ export class OpsDailyReportService {
     return {
       total: shops.reduce((sum, s) => sum + s.count, 0),
       oldest,
+      shops,
+    };
+  }
+
+  /**
+   * #3115 — claims still at New (`pending`) whose partner deadline falls
+   * within the next `MISSING_ORDER_DEADLINE_ALERT_DAYS` days, grouped per
+   * shop. A claim whose order the partner already reported (a linked partner
+   * record) is left out: it must not be sent again. Never a member field.
+   */
+  private async readClaimsDue(now: Date): Promise<ClaimsDueSection> {
+    const range = missingOrderDeadlineAlertPurchaseRange(now);
+    const rows = (await this.offerModel.db
+      .collection(MISSION_ORDER_COLLECTION)
+      .aggregate([
+        {
+          $match: {
+            status: 'pending',
+            purchase_date: { $gte: range.from, $lt: range.to },
+            partner_record_status: null,
+          },
+        },
+        {
+          $group: {
+            _id: '$offer_id',
+            count: { $sum: 1 },
+            firstPurchase: { $min: '$purchase_date' },
+            snapshotName: { $first: '$offer_snapshot.name' },
+            snapshotSource: { $first: '$offer_snapshot.source' },
+          },
+        },
+        {
+          $lookup: {
+            from: this.offerModel.collection.name,
+            localField: '_id',
+            foreignField: '_id',
+            as: 'offer',
+          },
+        },
+        {
+          $project: {
+            count: 1,
+            firstPurchase: 1,
+            snapshotName: 1,
+            snapshotSource: 1,
+            offerName: {
+              $ifNull: [
+                { $arrayElemAt: ['$offer.offer_name_display', 0] },
+                { $arrayElemAt: ['$offer.offer_name', 0] },
+              ],
+            },
+            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+          },
+        },
+        { $sort: { firstPurchase: 1, count: -1 } },
+      ])
+      .toArray()) as unknown as ClaimDueGroupRow[];
+
+    const shops: ClaimDueShop[] = rows.map((r) => ({
+      shop:
+        String(r.snapshotName || r.offerName || '').trim() || 'Unknown shop',
+      source: String(r.snapshotSource || r.offerSource || ''),
+      count: r.count,
+      firstDeadline:
+        r.firstPurchase instanceof Date
+          ? missingOrderPartnerDeadline(r.firstPurchase)
+          : undefined,
+    }));
+    const firstDeadline = shops
+      .map((s) => s.firstDeadline)
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    return {
+      total: shops.reduce((sum, s) => sum + s.count, 0),
+      firstDeadline,
       shops,
     };
   }

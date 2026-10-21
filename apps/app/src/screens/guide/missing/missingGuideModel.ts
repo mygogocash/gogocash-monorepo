@@ -1,4 +1,4 @@
-import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
+import { formatMissingOrderStatus, type CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
 import { GUIDE, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { walletLongDate, type WalletGuideLocale } from "@mobile/screens/guide/wallet/walletGuideModel";
 import { cutThb } from "@mobile/screens/guide/withdraw/withdrawGuideModel";
@@ -7,20 +7,23 @@ type ClaimStatus = CustomerMissingOrderClaim["status"];
 
 /**
  * The status as a coloured 12 word, as the Wallet rows draw it (owner, 2026-10-14).
- * Sent on to the partner still reads "Pending" to the member (owner, 2026-09-26).
+ * #3115 (owner decision 2 Oct 2026): Submitted → Reviewing → Confirmed / Rejected,
+ * the same words as the claim list (formatMissingOrderStatus).
  */
 export function missingStatus(status: ClaimStatus, g: GuidePalette = GUIDE): { color: string; word: string } {
-  if (status === "approved") return { color: g.greenText, word: "Approved" };
-  if (status === "rejected") return { color: g.red, word: "Rejected" };
-  return { color: g.amber, word: "Pending" };
+  const word = formatMissingOrderStatus(status);
+  if (status === "approved") return { color: g.greenText, word };
+  if (status === "rejected") return { color: g.red, word };
+  return { color: g.amber, word };
 }
 
-/** The list's status chips; the server reads "pending" as both waiting statuses. */
+/** The list's status chips, one per status the member reads (#3115). */
 export const MISSING_GUIDE_STATUS_FILTERS: ReadonlyArray<{ label: string; value: string }> = [
   { label: "All", value: "all" },
-  { label: "Pending", value: "pending" },
-  { label: "Approved", value: "approved" },
-  { label: "Rejected", value: "rejected" },
+  { label: formatMissingOrderStatus("pending"), value: "pending" },
+  { label: formatMissingOrderStatus("under_review"), value: "under_review" },
+  { label: formatMissingOrderStatus("approved"), value: "approved" },
+  { label: formatMissingOrderStatus("rejected"), value: "rejected" },
 ];
 
 function localDay(year: number, month: number, day: number): number | null {
@@ -114,7 +117,7 @@ export function missingClaimSteps(
   return [
     sent,
     step(g, "now", "Partner is checking", "You are here", { explain: true, metaColor: g.amber, metaIsWords: true }),
-    step(g, "todo", "Result", "Approved or rejected", { metaIsWords: true }),
+    step(g, "todo", "Result", "Confirmed or rejected", { metaIsWords: true }),
   ];
 }
 

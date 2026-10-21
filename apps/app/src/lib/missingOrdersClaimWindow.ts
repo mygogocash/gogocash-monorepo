@@ -14,11 +14,15 @@
  * the API accepts whatever it is sent, so the same window is enforced in
  * `offer.service.ts` on submission.
  *
- * 90 days is the practical ceiling for partner-network investigation — beyond
- * it the conversion data the claim would be checked against no longer exists,
- * so accepting the claim only promises the member an answer nobody can give.
+ * #3115 (owner decision 2 Oct 2026): the window is the partner's own limit.
+ * Involve accepts a claim up to 90 days after the purchase, and the team sends
+ * each claim by hand, so in-app filing closes five days earlier, on day 85.
+ * Only Involve's limit is on record; every partner uses it until another is.
+ * Mirrors apps/api/src/offer/missing-order-claim-window.ts (pinned by tests on
+ * both sides).
  */
-export const MISSING_ORDER_CLAIM_MAX_AGE_DAYS = 90;
+export const MISSING_ORDER_PARTNER_DEADLINE_DAYS = 90;
+export const MISSING_ORDER_CLAIM_MAX_AGE_DAYS = 85;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 

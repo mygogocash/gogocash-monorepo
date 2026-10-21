@@ -252,7 +252,7 @@ describe("/wallet/support — LINE landing and context links", () => {
     expect(state.setParams).toHaveBeenCalledWith({ context: undefined });
     const pinned = await screen.findByTestId("support-thread-pinned-context");
     expect(within(pinned).getByText("Shopee")).toBeTruthy();
-    expect(within(pinned).getByText("Pending")).toBeTruthy();
+    expect(within(pinned).getByText("Reviewing")).toBeTruthy();
     expect(state.track).toHaveBeenCalledWith("support_chat_opened", {
       entry_point: "missing_order_detail",
       has_context: true,

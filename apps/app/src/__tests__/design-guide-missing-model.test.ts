@@ -18,16 +18,28 @@ import {
  */
 describe("Missing orders guide · model", () => {
   it("status > given each claim status > the word and colour the Wallet rows use", () => {
-    expect(missingStatus("pending")).toEqual({ color: GUIDE.amber, word: "Pending" });
-    // Sent on to the partner: still "Pending" to the member (owner, 2026-09-26).
-    expect(missingStatus("under_review")).toEqual({ color: GUIDE.amber, word: "Pending" });
-    expect(missingStatus("approved")).toEqual({ color: GUIDE.greenText, word: "Approved" });
+    // #3115 (owner decision 2 Oct 2026): Submitted → Reviewing → Confirmed / Rejected.
+    expect(missingStatus("pending")).toEqual({ color: GUIDE.amber, word: "Submitted" });
+    expect(missingStatus("under_review")).toEqual({ color: GUIDE.amber, word: "Reviewing" });
+    expect(missingStatus("approved")).toEqual({ color: GUIDE.greenText, word: "Confirmed" });
     expect(missingStatus("rejected")).toEqual({ color: GUIDE.red, word: "Rejected" });
   });
 
   it("filters > given the status chips > All first, then the three words, never under_review", () => {
-    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.value)).toEqual(["all", "pending", "approved", "rejected"]);
-    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.label)).toEqual(["All", "Pending", "Approved", "Rejected"]);
+    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.value)).toEqual([
+      "all",
+      "pending",
+      "under_review",
+      "approved",
+      "rejected",
+    ]);
+    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.label)).toEqual([
+      "All",
+      "Submitted",
+      "Reviewing",
+      "Confirmed",
+      "Rejected",
+    ]);
   });
 
   it("dates > given a purchase date > reads as the guide's sheet date in the member's language", () => {
@@ -57,7 +69,7 @@ describe("Missing orders guide · model", () => {
     ]);
     expect(steps[0].meta).toBe("20 ก.ย. 2026");
     expect(steps[1]).toMatchObject({ explain: true, meta: "You are here", metaColor: GUIDE.amber });
-    expect(steps[2].meta).toBe("Approved or rejected");
+    expect(steps[2].meta).toBe("Confirmed or rejected");
   });
 
   it("steps > given an approved claim > every step done and the result names the day, in Green text", () => {
@@ -68,7 +80,7 @@ describe("Missing orders guide · model", () => {
     expect(steps.map((step) => [step.state, step.title])).toEqual([
       ["done", "Claim sent"],
       ["done", "Partner has checked"],
-      ["now", "Approved"],
+      ["now", "Confirmed"],
     ]);
     expect(steps[2]).toMatchObject({ dotColor: GUIDE.green, explain: false, meta: "28 ก.ย. 2026", metaColor: GUIDE.greenText });
   });

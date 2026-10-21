@@ -4103,7 +4103,7 @@ export const webMissingOrdersPage = {
   submitNotice: {
     title: "Before you submit",
     rules: [
-      "Submit within 90 days of purchase.",
+      "Submit within 85 days of purchase.",
       "Wait 3 days after purchase before you report.",
       "Not available for CPC, CPO, CPI, CPUC and CPIO commissions.",
     ],
@@ -4177,7 +4177,7 @@ export const webMissingOrdersPage = {
     },
   ],
   bullets: [
-    "Claims must be submitted within 90 days of purchase.",
+    "Claims must be submitted within 85 days of purchase.",
     "Missing conversions can only be reported 3 days after purchase.",
     "We cannot track missing conversions for CPC, CPO, CPI, CPUC, CPIO commission models.",
   ],

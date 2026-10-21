@@ -1,0 +1,339 @@
+import { Types } from 'mongoose';
+
+import {
+  MissingOrderPartnerRecordSync,
+  decidePartnerRecord,
+  partnerRecordSyncMode,
+} from './missing-order-partner-record.sync';
+
+const CLAIMANT = new Types.ObjectId('507f1f77bcf86cd799439011');
+const OTHER_MEMBER = new Types.ObjectId('507f1f77bcf86cd799439099');
+const NOW = new Date('2026-10-21T05:00:00.000Z');
+
+function claim(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: new Types.ObjectId('507f1f77bcf86cd799439010'),
+    user_id: CLAIMANT,
+    order_id: 'order-9',
+    status: 'under_review',
+    ...overrides,
+  };
+}
+
+/** One Shopee order line as Involve reports it (#3093): order in adv_sub1. */
+function shopeeLine(overrides: Record<string, unknown> = {}) {
+  return {
+    user_id: CLAIMANT,
+    merchant_id: 101,
+    conversion_id: 676970821,
+    conversion_status: 'approved',
+    offer_name: 'Shopee TH - CPS',
+    adv_sub1: '112233445566 | ORDER-9',
+    adv_sub2: 'Popular phone case',
+    datetime_conversion: new Date('2026-09-24T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function chain(result: unknown) {
+  const query: Record<string, jest.Mock> = {};
+  for (const method of ['select', 'sort', 'limit', 'lean']) {
+    query[method] = jest.fn(() => query);
+  }
+  query.exec = jest.fn(async () => result);
+  return query;
+}
+
+/** The claimant-scoped conversion read, filtered like Mongo would. */
+function conversionStore(rows: Record<string, unknown>[]) {
+  return {
+    find: jest.fn((filter: Record<string, any>) =>
+      chain(
+        rows.filter(
+          (row) =>
+            String(row.user_id) === String(filter.user_id) &&
+            (filter.$or as Record<string, any>[]).some((clause) => {
+              const [field, value] = Object.entries(clause)[0];
+              return (
+                typeof row[field] === 'string' &&
+                new RegExp(value.$regex, value.$options).test(
+                  row[field] as string,
+                )
+              );
+            }),
+        ),
+      ),
+    ),
+  };
+}
+
+function claimStore(rows: Record<string, unknown>[]) {
+  return {
+    find: jest.fn(() => chain(rows)),
+    updateOne: jest.fn(() => ({
+      exec: jest.fn(async () => ({ matchedCount: 1, modifiedCount: 1 })),
+    })),
+  };
+}
+
+function makeSync(
+  claims: Record<string, unknown>[],
+  conversions: Record<string, unknown>[],
+) {
+  const claimModel = claimStore(claims);
+  const conversionModel = conversionStore(conversions);
+  const sync = new MissingOrderPartnerRecordSync(
+    claimModel as never,
+    conversionModel as never,
+  );
+  return { sync, claimModel, conversionModel };
+}
+
+describe('partnerRecordSyncMode (#3115)', () => {
+  it.each([
+    ['1', 'apply'],
+    ['dry-run', 'dry-run'],
+    [undefined, 'off'],
+    ['', 'off'],
+    ['0', 'off'],
+    ['true', 'off'],
+    [' 1 ', 'off'],
+  ])('given %p > then %s', (raw, mode) => {
+    expect(partnerRecordSyncMode(raw)).toBe(mode);
+  });
+});
+
+describe('decidePartnerRecord (#3115)', () => {
+  it('given no partner record > then there is nothing to decide', () => {
+    expect(decidePartnerRecord([])).toBeNull();
+  });
+
+  it('given an approved (or paid) order line > then the claim is Confirmed', () => {
+    expect(
+      decidePartnerRecord([
+        { conversion_id: 2, conversion_status: 'rejected' },
+        { conversion_id: 1, conversion_status: 'paid' },
+      ]),
+    ).toEqual({
+      conversionIds: ['1', '2'],
+      recordStatus: 'approved',
+      outcome: 'approved',
+    });
+  });
+
+  it('given every order line rejected > then the claim is Rejected', () => {
+    expect(
+      decidePartnerRecord([
+        { conversion_id: 7, conversion_status: 'reversed' },
+      ]),
+    ).toEqual({
+      conversionIds: ['7'],
+      recordStatus: 'rejected',
+      outcome: 'rejected',
+    });
+  });
+
+  it('given a record still pending at the partner > then the claim waits', () => {
+    expect(
+      decidePartnerRecord([{ conversion_id: 7, conversion_status: 'pending' }]),
+    ).toEqual({
+      conversionIds: ['7'],
+      recordStatus: 'pending',
+      outcome: null,
+    });
+  });
+});
+
+describe('MissingOrderPartnerRecordSync (#3115)', () => {
+  it('reads only claims still waiting for the partner', async () => {
+    const { sync, claimModel } = makeSync([], []);
+
+    await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.find).toHaveBeenCalledWith({
+      status: { $in: ['pending', 'under_review', 'investigating'] },
+    });
+  });
+
+  it('given the claimant’s own approved record for the order > then the claim is Confirmed by the partner record', async () => {
+    const { sync, claimModel } = makeSync([claim()], [shopeeLine()]);
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = claimModel.updateOne.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      { $set: Record<string, unknown> },
+    ];
+    // Compare-and-set on the status read: a claim an admin moved meanwhile,
+    // or one another tick already decided, is left alone.
+    expect(filter).toEqual({ _id: claim()._id, status: 'under_review' });
+    expect(update).toEqual({
+      $set: {
+        status: 'approved',
+        resolved_at: NOW,
+        resolved_by: 'partner_record',
+        partner_record_status: 'approved',
+        partner_record_conversion_ids: ['676970821'],
+        partner_record_linked_at: NOW,
+      },
+    });
+    // A claim never moves money: nothing but the claim's own fields.
+    expect(JSON.stringify(update)).not.toMatch(
+      /\$inc|wallet|cashback|point|payout/i,
+    );
+    expect(result).toMatchObject({
+      checked: 1,
+      linked: 1,
+      confirmed: 1,
+      rejected: 0,
+    });
+  });
+
+  it('given the claimant’s own rejected record > then the claim is Rejected by the partner record', async () => {
+    const { sync, claimModel } = makeSync(
+      [claim()],
+      [shopeeLine({ conversion_status: 'rejected' })],
+    );
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    const update = (claimModel.updateOne.mock.calls[0] as unknown[])[1] as {
+      $set: Record<string, unknown>;
+    };
+    expect(update.$set).toMatchObject({
+      status: 'rejected',
+      resolved_by: 'partner_record',
+      partner_record_status: 'rejected',
+    });
+    expect(result).toMatchObject({ confirmed: 0, rejected: 1 });
+  });
+
+  it('given a record for the order tagged to another member > then it is never read or linked', async () => {
+    const { sync, claimModel, conversionModel } = makeSync(
+      [claim()],
+      [shopeeLine({ user_id: OTHER_MEMBER })],
+    );
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    const filter = conversionModel.find.mock.calls[0][0] as {
+      user_id: Types.ObjectId;
+    };
+    expect(String(filter.user_id)).toBe(String(CLAIMANT));
+    expect(claimModel.updateOne).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ checked: 1, linked: 0 });
+  });
+
+  it('given a conversion whose merchant order is another order > then it is not the partner record', async () => {
+    // The typed number is this checkout's id, not its order (#3093).
+    const { sync, claimModel } = makeSync(
+      [claim({ order_id: '112233445566' })],
+      [shopeeLine()],
+    );
+
+    await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given a record still pending at the partner > then it is linked and the claim status stays as it is', async () => {
+    const { sync, claimModel } = makeSync(
+      [claim({ status: 'pending' })],
+      [shopeeLine({ conversion_status: 'pending' })],
+    );
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.updateOne).toHaveBeenCalledWith(
+      { _id: claim()._id, status: 'pending' },
+      {
+        $set: {
+          partner_record_status: 'pending',
+          partner_record_conversion_ids: ['676970821'],
+          partner_record_linked_at: NOW,
+        },
+      },
+    );
+    expect(result).toMatchObject({ linked: 1, confirmed: 0, rejected: 0 });
+  });
+
+  it('given a link already recorded and nothing new > then a retry writes nothing', async () => {
+    const { sync, claimModel } = makeSync(
+      [
+        claim({
+          partner_record_status: 'pending',
+          partner_record_conversion_ids: ['676970821'],
+          partner_record_linked_at: new Date('2026-10-20T05:00:00.000Z'),
+        }),
+      ],
+      [shopeeLine({ conversion_status: 'pending' })],
+    );
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.updateOne).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ checked: 1, linked: 0, unchanged: 1 });
+  });
+
+  it('given a link recorded earlier > then the first link time is kept when the partner answers', async () => {
+    const { sync, claimModel } = makeSync(
+      [
+        claim({
+          partner_record_status: 'pending',
+          partner_record_conversion_ids: ['676970821'],
+          partner_record_linked_at: new Date('2026-10-20T05:00:00.000Z'),
+        }),
+      ],
+      [shopeeLine()],
+    );
+
+    await sync.run({ apply: true, now: NOW });
+
+    const update = (claimModel.updateOne.mock.calls[0] as unknown[])[1] as {
+      $set: Record<string, unknown>;
+    };
+    expect(update.$set).not.toHaveProperty('partner_record_linked_at');
+    expect(update.$set.status).toBe('approved');
+  });
+
+  it('given dry-run > then it counts what would change and writes nothing', async () => {
+    const { sync, claimModel } = makeSync([claim()], [shopeeLine()]);
+
+    const result = await sync.run({ apply: false, now: NOW });
+
+    expect(claimModel.updateOne).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ checked: 1, linked: 1, confirmed: 1 });
+  });
+
+  it('given a claim with no order number the partner could report > then it is skipped', async () => {
+    const { sync, claimModel, conversionModel } = makeSync(
+      [claim({ order_id: '  ' })],
+      [shopeeLine()],
+    );
+
+    await sync.run({ apply: true, now: NOW });
+
+    expect(conversionModel.find).not.toHaveBeenCalled();
+    expect(claimModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given one claim fails to read > then the others are still decided', async () => {
+    const { sync, claimModel, conversionModel } = makeSync(
+      [claim({ _id: new Types.ObjectId() }), claim()],
+      [shopeeLine()],
+    );
+    conversionModel.find
+      .mockImplementationOnce(() => {
+        throw new Error('read failed');
+      })
+      .mockImplementation(
+        conversionStore([shopeeLine()]).find as unknown as () => never,
+      );
+
+    const result = await sync.run({ apply: true, now: NOW });
+
+    expect(claimModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ checked: 2, failed: 1, confirmed: 1 });
+  });
+});

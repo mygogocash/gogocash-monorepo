@@ -635,6 +635,10 @@ describe('API route inventory', () => {
     //   release, HQ-only. Attaches the member who filed a missing-order claim
     //   to one held `unattributed_manual_link` Involve row; preview, confirm,
     //   idempotent apply. Mints nothing.
+    // 2026-10-21 (#3115): PUT /admin/missing-orders/{id}/approve and PUT
+    //   .../{id}/reject are deleted (-2 paths, -2 total, -2 role_gated). Owner
+    //   decision 2 Oct 2026: admin never decides a claim; the partner's own
+    //   record does, through MissingOrderPartnerRecordSync.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -670,12 +674,14 @@ describe('API route inventory', () => {
       // /involve/import-offer, described above.
       // +2 paths / +2 total / +2 role_gated 2026-10-21 (#3103): the
       // claim-attach preview and attach, described above.
-      total: 631,
+      // -2 paths / -2 total / -2 role_gated 2026-10-21 (#3115): the missing-
+      // order approve and reject routes, described above.
+      total: 629,
       controllers: 100,
-      paths: 545,
+      paths: 543,
       public: 100,
       authenticated: 145,
-      role_gated: 379,
+      role_gated: 377,
       partner_scoped: 1,
       internal: 6,
     });

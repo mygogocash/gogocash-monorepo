@@ -148,6 +148,18 @@ export interface MissingOrderTrackedConversion {
   convertedAt: string | null;
 }
 
+/**
+ * Admin only (#3115): the partner's own record for a claim's order, linked
+ * automatically because the record's member tag is the claimant. Its status
+ * decides the claim: approved makes the claim approved (the member reads
+ * "Confirmed"), rejected makes it rejected, pending leaves it waiting.
+ */
+export interface MissingOrderPartnerRecord {
+  status: MissingOrderTrackedStatus;
+  conversionIds: string[];
+  linkedAt: string | null;
+}
+
 export interface MissingOrderClaim {
   id: string;
   userId: string;
@@ -186,4 +198,8 @@ export interface MissingOrderClaim {
    * the claim as a repeat.
    */
   trackedConversions?: MissingOrderTrackedConversion[];
+  /** Admin only (#3115): the partner record linked to this claim, if any. */
+  partnerRecord?: MissingOrderPartnerRecord | null;
+  /** Admin only (#3115): `partner_record` when that record decided the claim. */
+  resolvedBy?: string | null;
 }

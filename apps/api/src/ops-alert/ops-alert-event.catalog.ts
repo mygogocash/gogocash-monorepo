@@ -116,6 +116,12 @@ export interface OpsAlertVars {
   readonly unsentClaims?: string;
   /** Bangkok time the oldest of those claims was filed. */
   readonly unsentClaimsOldest?: string;
+  /**
+   * #3115 — of those, the claims whose partner deadline is 7 days away or
+   * less, and the Bangkok day of the nearest deadline.
+   */
+  readonly claimsDueSoon?: string;
+  readonly claimsDueFirst?: string;
   /** Brand-and-country pairs with more than one live partner link. */
   readonly refreshPairs?: string;
   /** Distinct links in those pairs, and how the 05:00 refresh left each. */
@@ -303,15 +309,21 @@ function countOf(value?: string): number {
 
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => (v?.trim() ?? '') !== '',
-  );
+  return [
+    vars.unsentClaims,
+    vars.claimsDueSoon,
+    vars.refreshLinks,
+    vars.failedTaps,
+  ].some((v) => (v?.trim() ?? '') !== '');
 }
 
 function dailyReportUnreadable(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ,
-  );
+  return [
+    vars.unsentClaims,
+    vars.claimsDueSoon,
+    vars.refreshLinks,
+    vars.failedTaps,
+  ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -321,7 +333,8 @@ function staleLinks(vars: OpsAlertVars): number {
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
- *  1. missing-order claims not yet sent to a partner (still at New);
+ *  1. missing-order claims not yet sent to a partner (still at New), and
+ *     (#3115) the ones whose partner deadline is 7 days away or less;
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873).
@@ -337,6 +350,8 @@ const dailyOpsReport: OpsAlertEventDefinition = {
   // What a phone preview shows: the counts that need a person, or that none do.
   subject: (vars) => {
     const parts: string[] = [];
+    const due = countOf(vars.claimsDueSoon);
+    if (due > 0) parts.push(`${due} claim(s) due to a partner within 7 days`);
     const claims = countOf(vars.unsentClaims);
     if (claims > 0) parts.push(`${claims} claim(s) not sent to a partner`);
     const stale = staleLinks(vars);
@@ -363,6 +378,12 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Claims not sent to a partner', vars.unsentClaims, 1),
     ...optionalRow('Oldest waiting since', vars.unsentClaimsOldest, 1),
     ...optionalRow(
+      'Claims due to the partner within 7 days',
+      vars.claimsDueSoon,
+      1,
+    ),
+    ...optionalRow('First partner deadline', vars.claimsDueFirst, 1),
+    ...optionalRow(
       'Shops with more than one partner link',
       vars.refreshPairs?.trim()
         ? `${vars.refreshPairs.trim()} shop and country pairs`
@@ -379,9 +400,15 @@ const dailyOpsReport: OpsAlertEventDefinition = {
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
   closingLines: (vars) => {
     const out: string[] = [];
+    if (countOf(vars.claimsDueSoon) > 0) {
+      out.push(
+        'Claims due within 7 days: the partner refuses a claim after its deadline (Involve: 90 days after the purchase). ' +
+          'Send these first: open Missing Orders, send each to the partner\'s claim tool, then press "Mark sent to partner".',
+      );
+    }
     if (countOf(vars.unsentClaims) > 0) {
       out.push(
-        'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Submit".',
+        'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Mark sent to partner".',
       );
     }
     const links = countOf(vars.refreshLinks);
@@ -425,7 +452,7 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     },
   ],
   cta: (vars) =>
-    countOf(vars.unsentClaims) > 0
+    countOf(vars.unsentClaims) > 0 || countOf(vars.claimsDueSoon) > 0
       ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
       : undefined,
 };

@@ -615,8 +615,9 @@ describe('member support chat (SupportChatService)', () => {
       expect(answer).toMatchObject({
         kind: 'auto_reply',
         direction: 'outbound',
-        body: 'Claim for Shopee on 20 Sept 2026: Pending.',
-        system_vars: { context_type: 'missing_order', status_key: 'pending' },
+        // #3115: a claim sent to the partner reads Reviewing.
+        body: 'Claim for Shopee on 20 Sept 2026: Reviewing.',
+        system_vars: { context_type: 'missing_order', status_key: 'reviewing' },
       });
       // No ack: nothing was put in the staff queue.
       expect(fake.messages.some((row) => row.system_code === 'ack')).toBe(

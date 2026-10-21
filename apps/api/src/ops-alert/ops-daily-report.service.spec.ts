@@ -98,14 +98,17 @@ const CLAIM_GROUPS = [
 function harness(opts?: {
   offers?: unknown[];
   claims?: unknown[];
+  /** #3115: rows for the near-deadline read (its $match has purchase_date). */
+  claimsDue?: unknown[];
   claimsError?: Error;
   failedTaps?: FailedTapsReader;
   dispatchStatus?: string;
   opsAlerts?: OpsAlertService;
 }) {
-  const aggregate = jest.fn(() => ({
+  const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
       if (opts?.claimsError) throw opts.claimsError;
+      if (pipeline[0]?.$match?.purchase_date) return opts?.claimsDue ?? [];
       return opts?.claims ?? CLAIM_GROUPS;
     },
   }));
@@ -227,6 +230,69 @@ describe('OpsDailyReportService.sendDailyReport', () => {
     expect(pipeline[0]).toEqual({ $match: { status: 'pending' } });
     expect(offerModel.updateOne).not.toHaveBeenCalled();
     expect(offerModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #3115 — the daily deadline alert. Involve accepts a claim up to 90 days
+   * after the purchase; claims still at New within 7 days of that are listed
+   * per shop with the nearest deadline.
+   */
+  it('#3115 > reads claims at New whose partner deadline is 7 days away or less, and leaves out orders the partner already reported', async () => {
+    const { service, aggregate } = harness();
+    await service.sendDailyReport(NOW);
+
+    const pipelines = aggregate.mock.calls.map(
+      (call) => (call as unknown[])[0] as Array<Record<string, any>>,
+    );
+    const due = pipelines.find((p) => p[0]?.$match?.purchase_date);
+    // NOW is 06:00 Bangkok on 28-09-2026: deadlines from now to 7 days on are
+    // purchases from 90 to 83 days ago.
+    expect(due?.[0]).toEqual({
+      $match: {
+        status: 'pending',
+        purchase_date: {
+          $gte: new Date(NOW.getTime() - 90 * 86_400_000),
+          $lt: new Date(NOW.getTime() - 83 * 86_400_000),
+        },
+        partner_record_status: null,
+      },
+    });
+    expect(JSON.stringify(due)).not.toMatch(/customer|user_id|email|phone/);
+  });
+
+  it('#3115 > lists the near-deadline claims per shop with the nearest deadline', async () => {
+    const { service, dispatch } = harness({
+      claimsDue: [
+        {
+          _id: 'o1',
+          count: 2,
+          firstPurchase: new Date('2026-07-01T00:00:00.000Z'),
+          snapshotName: 'Shopee TH - CPS',
+          snapshotSource: 'involve',
+        },
+      ],
+    });
+    await service.sendDailyReport(NOW);
+    const { vars, table } = dispatch.mock.calls[0][0];
+
+    expect(vars).toMatchObject({
+      claimsDueSoon: '2',
+      claimsDueFirst: '29-09-2026',
+    });
+    expect(table).toContainEqual([
+      'Claim deadline',
+      'Shopee TH - CPS',
+      'Involve Asia',
+      '—',
+      '2 claims due, first deadline 29-09-2026',
+    ]);
+  });
+
+  it('#3115 > given no claim near its deadline > then it reports zero', async () => {
+    const { service, dispatch } = harness();
+    await service.sendDailyReport(NOW);
+
+    expect(dispatch.mock.calls[0][0].vars.claimsDueSoon).toBe('0');
   });
 
   it('finds the multi-partner links with the 05:00 refresh rule: live, a partner source, and grouped under a brand', async () => {

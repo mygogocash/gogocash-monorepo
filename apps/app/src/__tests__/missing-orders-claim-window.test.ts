@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { translateCopy } from "@mobile/i18n/messages";
+
 import {
   MISSING_ORDER_CLAIM_MAX_AGE_DAYS,
+  MISSING_ORDER_PARTNER_DEADLINE_DAYS,
   earliestClaimablePurchaseDate,
   isClaimablePurchaseDate,
 } from "@mobile/lib/missingOrdersClaimWindow";
@@ -22,8 +25,17 @@ import {
 describe("missing orders claim window (#1433)", () => {
   const NOW = new Date("2026-08-03T12:00:00.000Z");
 
-  it("#1433 > given the claim window > then it is a documented number of days", () => {
-    expect(MISSING_ORDER_CLAIM_MAX_AGE_DAYS).toBe(90);
+  // #3115 (owner decision 2 Oct 2026): filing closes on day 85, five days
+  // before Involve's own 90-day limit, so the team can still send the claim.
+  // Pinned against apps/api/src/offer/missing-order-claim-window.ts.
+  it("#3115 > given the claim window > then filing closes on day 85, before the partner's 90-day limit", () => {
+    expect(MISSING_ORDER_CLAIM_MAX_AGE_DAYS).toBe(85);
+    expect(MISSING_ORDER_PARTNER_DEADLINE_DAYS).toBe(90);
+  });
+
+  it("#3115 > given a purchase 86 days ago > then it is refused", () => {
+    const day86 = new Date(NOW.getTime() - 86 * 24 * 60 * 60 * 1000);
+    expect(isClaimablePurchaseDate(day86, NOW)).toBe(false);
   });
 
   it("#1433 > given today > then the earliest claimable purchase is the window ago", () => {
@@ -65,5 +77,22 @@ describe("missing orders claim window (#1433)", () => {
 
   it("#1433 > given an unparseable date > then it is refused rather than defaulting open", () => {
     expect(isClaimablePurchaseDate(new Date("nonsense"), NOW)).toBe(false);
+  });
+});
+
+describe("missing orders claim copy (#3115)", () => {
+  it.each([
+    ["Submit within 85 days of purchase.", "ส่งคำขอภายใน 85 วันหลังการซื้อ", "Gửi trong vòng 85 ngày kể từ khi mua."],
+    ["Claims must be submitted within 85 days of purchase.", "ต้องส่งเคลมภายใน 85 วันนับจากวันซื้อ", "Yêu cầu phải được gửi trong vòng 85 ngày kể từ ngày mua."],
+    ["Send within 85 days of purchase", "ส่งคำขอภายใน 85 วันหลังการซื้อ", "Gửi trong vòng 85 ngày kể từ khi mua"],
+    ["Report 3 days after purchase, within 85 days", "แจ้งได้หลังซื้อ 3 วัน และภายใน 85 วัน", "Báo sau 3 ngày kể từ khi mua, trong vòng 85 ngày"],
+    ["Submitted", "ส่งแล้ว", "Đã gửi"],
+    ["Reviewing", "กำลังตรวจสอบ", "Đang xem xét"],
+    ["Confirmed", "ยืนยันแล้ว", "Đã xác nhận"],
+    ["Rejected", "ปฏิเสธ", "Bị từ chối"],
+    ["Confirmed or rejected", "ยืนยัน หรือ ปฏิเสธ", "Được xác nhận hoặc bị từ chối"],
+  ])("%s > reads in Thai and Vietnamese", (english, thai, vietnamese) => {
+    expect(translateCopy(english, "th")).toBe(thai);
+    expect(translateCopy(english, "vi")).toBe(vietnamese);
   });
 });

@@ -1428,20 +1428,6 @@ export function tryMockAdminFeaturesRequest(
       const c = missingClaims.find((x) => x.id === path[2]);
       return c ? ok(c) : jsonErr(404, { message: "Not found" });
     }
-    if (m === "PUT" && path[2] && path[3] === "approve") {
-      missingClaims = missingClaims.map((c) =>
-        c.id === path[2] ? { ...c, status: "approved" as const } : c,
-      );
-      return ok({ success: true });
-    }
-    if (m === "PUT" && path[2] && path[3] === "reject") {
-      missingClaims = missingClaims.map((c) =>
-        c.id === path[2]
-          ? { ...c, status: "rejected" as const, rejectionReason: "Other" }
-          : c,
-      );
-      return ok({ success: true });
-    }
     if (m === "PUT" && path[2] && path[3] === "assign") {
       const b = body as { assignee?: string };
       missingClaims = missingClaims.map((c) =>

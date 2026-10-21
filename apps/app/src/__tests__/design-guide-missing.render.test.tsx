@@ -158,7 +158,7 @@ describe("Missing orders guide · fill", () => {
     fireEvent.click(screen.getByRole("button", { name: /Before you submit/ }));
     const sheet = screen.getByTestId("missing-guide-rules");
     for (const rule of [
-      "Send within 90 days of purchase",
+      "Send within 85 days of purchase",
       "Wait 3 days after purchase to report",
       "Some commission types aren't covered",
       "Start shopping from GoGoCash",
@@ -317,10 +317,10 @@ describe("Missing orders guide · under review", () => {
     const pending = screen.getByTestId("missing-guide-claim-claim-1042");
     expect(within(pending).getByText("Shopee")).toBeTruthy();
     expect(within(pending).getByText("240915ABCD1234 · Sep 15, 2026 · 1,250.00 THB")).toBeTruthy();
-    expect(within(pending).getByText("Pending")).toBeTruthy();
+    expect(within(pending).getByText("Submitted")).toBeTruthy();
     const approved = screen.getByTestId("missing-guide-claim-claim-2");
     expect(within(approved).getByText("LZ8812230011 · Sep 15, 2026 · 640.00 THB")).toBeTruthy();
-    expect(within(approved).getByText("Approved")).toBeTruthy();
+    expect(within(approved).getByText("Confirmed")).toBeTruthy();
   });
 
   it("filters > given the search and the status chips > they are passed on", () => {
@@ -381,7 +381,7 @@ describe("Missing orders guide · under review", () => {
     fireEvent.click(screen.getByRole("button", { name: /Lazada/ }));
     const sheet = screen.getByTestId("missing-guide-details");
     expect(within(sheet).getByText("Partner has checked")).toBeTruthy();
-    expect(within(sheet).getAllByText("Approved").length).toBeGreaterThan(0);
+    expect(within(sheet).getAllByText("Confirmed").length).toBeGreaterThan(0);
     expect(within(sheet).getByText("Sep 10, 2026")).toBeTruthy();
   });
 

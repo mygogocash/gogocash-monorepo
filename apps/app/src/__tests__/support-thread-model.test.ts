@@ -323,8 +323,11 @@ describe("chips and panels", () => {
 });
 
 describe("source status (product truth)", () => {
-  it("shows the source state only; under review reads Pending; anything else is unavailable", () => {
-    expect(supportSourceStatus("missing_order", "under_review")).toEqual({ label: "Pending", tone: "pending" });
+  it("#3115 > shows the source state only; a claim reads its own word; anything else is unavailable", () => {
+    expect(supportSourceStatus("missing_order", "pending")).toEqual({ label: "Submitted", tone: "pending" });
+    expect(supportSourceStatus("missing_order", "under_review")).toEqual({ label: "Reviewing", tone: "pending" });
+    expect(supportSourceStatus("missing_order", "approved")).toEqual({ label: "Confirmed", tone: "success" });
+    expect(supportSourceStatus("missing_order", "rejected")).toEqual({ label: "Rejected", tone: "danger" });
     expect(supportSourceStatus("missing_order", "paid")).toEqual({ label: "Status unavailable", tone: "neutral" });
     expect(supportSourceStatus("withdrawal", "PAID")).toEqual({ label: "Paid", tone: "success" });
     expect(supportSourceStatus("withdrawal", "awaiting_payout_details")).toEqual({ label: "Payout details needed", tone: "pending" });

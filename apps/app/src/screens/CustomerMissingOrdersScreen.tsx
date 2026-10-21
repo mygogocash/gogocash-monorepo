@@ -248,7 +248,7 @@ const MISSING_ORDER_STATUS_TONE: Record<
   StatusPillTone
 > = {
   pending: "pending",
-  // Owner call 2026-09-26: reads "Pending" to the customer, so same tone.
+  // #3115: Reviewing is still waiting for the partner's answer, so same tone.
   under_review: "pending",
   approved: "success",
   rejected: "failed",
@@ -1730,10 +1730,11 @@ function MissingOrdersClaimHistory({ guide }: { guide?: MissingGuideShell }) {
 
   const statusOptions: ListFilterOption[] = [
     { label: tc("All statuses"), value: MISSING_ORDER_STATUS_ANY },
-    // "Pending" also returns claims already sent to the partner (under_review).
-    { label: tc("Pending"), value: "pending" },
-    { label: tc("Approved"), value: "approved" },
-    { label: tc("Rejected"), value: "rejected" },
+    // #3115: one choice per status the member reads (the API filters each).
+    { label: tc(formatMissingOrderStatus("pending")), value: "pending" },
+    { label: tc(formatMissingOrderStatus("under_review")), value: "under_review" },
+    { label: tc(formatMissingOrderStatus("approved")), value: "approved" },
+    { label: tc(formatMissingOrderStatus("rejected")), value: "rejected" },
   ];
   // Strings because ListFilterBar takes one value type for all filters; converted back to
   // the number this state actually holds in `onSelect`.

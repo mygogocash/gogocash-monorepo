@@ -48,13 +48,6 @@ export class MissingOrderQueryDto {
   offerId?: string;
 }
 
-export class ApproveRejectDto {
-  @ApiPropertyOptional({ description: 'Resolution note' })
-  @IsOptional()
-  @IsString()
-  note?: string;
-}
-
 export class AssignDto {
   @ApiProperty({ description: 'Admin ID to assign to' })
   @IsString()

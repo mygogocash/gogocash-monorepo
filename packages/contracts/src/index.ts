@@ -205,6 +205,7 @@ export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
+  MissingOrderPartnerRecord,
   MissingOrderPartnerTap,
   MissingOrderPartnerTracking,
   MissingOrderStatus,

@@ -20,11 +20,7 @@ import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MissingOrdersService } from './missing-orders.service';
-import {
-  MissingOrderQueryDto,
-  ApproveRejectDto,
-  AddNoteDto,
-} from './dto/missing-order.dto';
+import { MissingOrderQueryDto, AddNoteDto } from './dto/missing-order.dto';
 
 @ApiTags('Admin Missing Orders')
 @Controller('admin/missing-orders')
@@ -65,36 +61,9 @@ export class MissingOrdersController {
     return this.missingOrdersService.findOne(id, await this.resolveAccess(req));
   }
 
-  // Approval is workflow-only. It never posts cashback, wallet, or points.
-  @Roles('approver')
-  @RequirePermission('brands:manage')
-  @Put(':id/approve')
-  async approve(
-    @Param('id') id: string,
-    @Body() dto: ApproveRejectDto,
-    @Req() req?: Request,
-  ) {
-    return this.missingOrdersService.approve(
-      id,
-      dto.note,
-      await this.resolveAccess(req),
-    );
-  }
-
-  @Roles('approver')
-  @RequirePermission('brands:manage')
-  @Put(':id/reject')
-  async reject(
-    @Param('id') id: string,
-    @Body() dto: ApproveRejectDto,
-    @Req() req?: Request,
-  ) {
-    return this.missingOrdersService.reject(
-      id,
-      dto.note,
-      await this.resolveAccess(req),
-    );
-  }
+  // #3115 (owner decision 2 Oct 2026): there is no approve or reject route.
+  // Admin never decides a claim; the partner's own record does, through
+  // MissingOrderPartnerRecordSync.
 
   @Roles('approver')
   @RequirePermission('brands:manage')
