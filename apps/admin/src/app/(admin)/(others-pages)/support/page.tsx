@@ -191,8 +191,9 @@ export default async function SupportPage(props: DefaultAppPageProps) {
                 use “View user info” to go to that user on the Users page.
               </li>
               <li>
-                <strong>Add conversion</strong> — Manually add a conversion when
-                needed (e.g. offline or reconciled sales).
+                Orders come only from partner records, so conversions cannot be
+                added by hand. To pay a member by hand, use{" "}
+                <strong>Create Reward</strong> under Quest Management.
               </li>
             </ul>
           </section>

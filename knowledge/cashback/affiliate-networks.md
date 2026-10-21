@@ -3,7 +3,7 @@ type: Entity
 title: Affiliate networks (Asia)
 description: Inventory of Asia affiliate platforms in code — env names only; credentials live in the team password manager.
 tags: [audience:internal, cashback]
-timestamp: 2026-09-08T00:00:00Z
+timestamp: 2026-10-21T00:00:00Z
 ---
 
 # Affiliate networks (Asia)
@@ -29,6 +29,18 @@ is display-only and is not proof the API can mint.
 
 `manual` is not a partner network. Do not invent a fifth live network to
 make a pasted tracking URL mintable.
+
+## Member tag on every link (#3111)
+
+A link that cannot carry the member's id is never handed out: an order made
+through it can never be credited. Involve, Optimise and Impact tag every link
+they mint. AccessTrade tags a link only as a custom creative (`subIds` uid),
+which needs a landing page, so a general Shop Now tap lands on the shop's home
+page: `https://<reviewed merchant domain>/`, preferring the shop's root domain
+(`lazada.co.th` over `pages.lazada.co.th`), never a URL from the request. An AccessTrade offer with no reviewed domain refuses general taps with
+422 `AFFILIATE_MEMBER_TAG_UNAVAILABLE`. Never mint through AccessTrade's
+quicklink (it carries no member tag); old quicklink rows (no
+`destination_url`) are never reused or listed in `POST /offer/my-offers`.
 
 ## Env names only
 

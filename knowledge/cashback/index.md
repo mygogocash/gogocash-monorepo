@@ -33,6 +33,7 @@ and order-ID claim backstop ([order-id-claim](./order-id-claim.md)).
 - [sponsor-subid-map](./sponsor-subid-map.md) — sponsored `/go` click_id overlay; never overwrite mint identity slots
 - [sponsor-mvp-e-quest-board](./sponsor-mvp-e-quest-board.md) — Quest-board SponsoredMission cards + badge live gate (#2465)
 - [sponsor-mvp-s-openquok-webhook](./sponsor-mvp-s-openquok-webhook.md) — OpenQuok `POST /v1/partner/events` Bearer+HMAC + SY-7 (#2467)
+- [rejection-reason-types](./rejection-reason-types.md) — six reason types on rejected orders; members get the type, never the partner's note (#3131)
 
 Wallet / withdrawable nets (fee + Max-cap gate) live in
 [conversion-net](../ledger/conversion-net.md), not here.

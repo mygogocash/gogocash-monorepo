@@ -103,7 +103,10 @@ import {
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
-import { AddConversionAdminDto } from './dto/add-conversion.dto';
+import {
+  addConversionFrozen,
+  addConversionRefusedActivity,
+} from './add-conversion-frozen';
 import { Public } from './public.decorator';
 import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -1581,26 +1584,29 @@ export class AdminController {
   }
 
   /**
-   * Record a manual conversion.
+   * Record a manual conversion — FROZEN (#3114 S1, owner decision
+   * 2 Oct 2026, epic #3127). Orders come only from partner records, so this
+   * answers 410 ADD_CONVERSION_FROZEN for every body and never calls
+   * `AdminService.addManualConversion`. It takes no @Body() on purpose: the
+   * refusal must not depend on whether the old form's DTO would have passed.
    *
-   * @Roles('superadmin') matches the other conversion-MINTING route
+   * Every refused attempt is written to admin activity
+   * (`conversion.create_refused`) before the 410, so a stale client or a
+   * script still calling this route is visible. If that write fails, the
+   * request fails with it; nothing is created either way.
+   *
+   * @Roles('superadmin') stays, so the freeze opens nothing to other roles:
+   * it matched the other conversion-MINTING route
    * (POST /withdraw/create-conversion-reward, "Reward minting is
    * superadmin-only") rather than the 'approver' tier used for status edits —
    * creating value from nothing is a strictly larger authority than moving an
    * existing row between states.
-   *
-   * Replaces a Next.js mock that returned success and wrote nothing.
    */
   @Roles('superadmin')
   @Post('add-conversion')
-  async addConversion(
-    @Body() body: AddConversionAdminDto,
-    @Req() request: Request,
-  ) {
+  async addConversion(@Req() request: Request): Promise<never> {
     const actor = requireAdminActor(request);
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(request)
-      : HQ_ACCESS;
-    return this.adminService.addManualConversion(body, actor, access);
+    await this.adminActivity.append(addConversionRefusedActivity(actor));
+    throw addConversionFrozen();
   }
 }

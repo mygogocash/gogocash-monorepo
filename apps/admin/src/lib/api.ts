@@ -2953,34 +2953,6 @@ class ApiClient {
       headers,
     });
   }
-
-  /**
-   * Record a manual conversion. `POST /admin/add-conversion`, superadmin-only.
-   *
-   * Replaces the /api/mock/admin/add-conversion route this form used to call,
-   * which fabricated a success response and created nothing. The server owns
-   * identity and forces `pending` — there is no conversion_status parameter on
-   * purpose, because an approved row is immediately withdrawable.
-   */
-  async addManualConversion(body: {
-    offer_id: number;
-    user: string;
-    sale_amount: number;
-    payout: number;
-    currency?: string;
-    order_id: string;
-    remark?: string;
-  }): Promise<{
-    provider_conversion_id: string;
-    conversion_id: number;
-    conversion_status: string;
-    offer_name: string;
-  }> {
-    return this.request(`/admin/add-conversion`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-  }
 }
 
 // Export singleton instance

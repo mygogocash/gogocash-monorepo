@@ -73,6 +73,7 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
+import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
@@ -2362,6 +2363,8 @@ export class WithdrawService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — the stored type; the member fields are built below.
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -2404,6 +2407,13 @@ export class WithdrawService {
         },
       ])
       .exec();
+    // #3131 — the server decides why a store turned an order down: a reason
+    // type and the shop name, on ended purchases only (null otherwise). The
+    // partner's note is never copied into them. Amounts and statuses are not
+    // read or changed here.
+    for (const item of allConversions) {
+      Object.assign(item, resolveMemberRejectionFields(item));
+    }
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }

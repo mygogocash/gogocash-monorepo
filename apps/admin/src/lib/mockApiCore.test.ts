@@ -1385,9 +1385,15 @@ describe("PUT offer/user persistence", () => {
 });
 
 describe("add-conversion contract parity", () => {
-  it("accepts the real API field names, forces pending, and exposes the row in both readers", async () => {
+  // #3114 S1: the real POST /admin/add-conversion answers 410
+  // ADD_CONVERSION_FROZEN for every body, so the mock must not keep creating
+  // rows a production admin can no longer create.
+  it("refuses like the real endpoint: 410 ADD_CONVERSION_FROZEN, and no row appears", async () => {
     const orderId = `mock-contract-${Date.now()}`;
-    const created = await call("POST", ["admin", "add-conversion"], {
+    const before = await call("GET", ["admin", "created-conversions"], {
+      query: { limit: "1000" },
+    });
+    const refused = await call("POST", ["admin", "add-conversion"], {
       body: {
         offer_id: 1001,
         user: "u1",
@@ -1395,44 +1401,26 @@ describe("add-conversion contract parity", () => {
         sale_amount: 500,
         payout: 25,
         currency: "THB",
-        conversion_status: "approved",
         remark: "review me",
       },
     });
 
-    expect(created.status).toBe(200);
-    expect(created.body).toEqual(
+    expect(refused.status).toBe(410);
+    expect(refused.body).toEqual(
       expect.objectContaining({
-        aff_sub1: "u1",
-        adv_sub2: orderId,
-        conversion_status: "pending",
+        code: "ADD_CONVERSION_FROZEN",
+        message: expect.stringMatching(/partner records/i),
       }),
     );
-    const conversionId = (created.body as { conversion_id: number })
-      .conversion_id;
-
-    const [createdList, allList] = await Promise.all([
-      call("GET", ["admin", "created-conversions"], {
-        query: { limit: "1000" },
-      }),
-      call("GET", ["admin", "conversion-all"], {
-        query: { limit: "1000" },
-      }),
-    ]);
-    expect(
-      (createdList.body as { data: Array<{ conversion_id: number }> }).data,
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ conversion_id: conversionId }),
-      ]),
-    );
-    expect(
-      (allList.body as { data: Array<{ conversion_id: number }> }).data,
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ conversion_id: conversionId }),
-      ]),
-    );
+    const after = await call("GET", ["admin", "created-conversions"], {
+      query: { limit: "1000" },
+    });
+    const ids = (body: unknown) =>
+      (body as { data: Array<{ adv_sub2?: string }> }).data.map(
+        (row) => row.adv_sub2,
+      );
+    expect(ids(after.body)).not.toContain(orderId);
+    expect(ids(after.body)).toEqual(ids(before.body));
   });
 
   it("does not invent editable status fields on the provider refresh route", async () => {
@@ -1473,7 +1461,7 @@ describe("add-conversion contract parity", () => {
     expect(rowAfter.payout).toBe(rowBefore.payout);
   });
 
-  it("requires the same user and order fields as the real endpoint", async () => {
+  it("gives the same refusal for an incomplete body, not a validation error", async () => {
     const missingUser = await call("POST", ["admin", "add-conversion"], {
       body: { order_id: "order-without-user" },
     });
@@ -1481,8 +1469,8 @@ describe("add-conversion contract parity", () => {
       body: { user: "u1" },
     });
 
-    expect(missingUser.status).toBe(400);
-    expect(missingOrder.status).toBe(400);
+    expect(missingUser.status).toBe(410);
+    expect(missingOrder.status).toBe(410);
   });
 });
 

@@ -43,6 +43,15 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { RejectionReasonService } from './rejection-reason.service';
+import {
+  RejectionReasonNoteMap,
+  RejectionReasonNoteMapSchema,
+} from './schemas/rejection-reason-note-map.schema';
+import {
+  UnmappedRejectionNote,
+  UnmappedRejectionNoteSchema,
+} from './schemas/unmapped-rejection-note.schema';
 
 @Module({
   imports: [
@@ -92,6 +101,16 @@ import {
         name: GototrackActivationEvent.name,
         schema: GototrackActivationEventSchema,
       },
+      // #3131 — the team list of unsorted rejection notes and the team's
+      // note-to-type mappings, both read by RejectionReasonService.
+      {
+        name: UnmappedRejectionNote.name,
+        schema: UnmappedRejectionNoteSchema,
+      },
+      {
+        name: RejectionReasonNoteMap.name,
+        schema: RejectionReasonNoteMapSchema,
+      },
     ]),
   ],
   controllers: [InvolveController],
@@ -105,6 +124,9 @@ import {
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
     ConversionIngestService,
+    // #3131 — injected @Optional() into ConversionIngestService, so
+    // involve.module.spec asserts it stays registered here.
+    RejectionReasonService,
     JwtService,
     RateLimitGuard,
   ],
@@ -113,6 +135,8 @@ import {
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     ConversionIngestService,
+    // #3131 — the admin rejection-reasons controller (AdminModule) reads it.
+    RejectionReasonService,
   ],
 })
 export class InvolveModule {}

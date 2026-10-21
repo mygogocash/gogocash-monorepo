@@ -3682,6 +3682,47 @@ describe('OfferService', () => {
       expect(row).not.toHaveProperty('deeplink');
     });
 
+    /*
+     * #3111 — AccessTrade links minted through its quicklink (the old general
+     * Shop Now mint) carry no member tag, and those rows are still stored. A
+     * row minted as a custom creative carries the member's uid and always
+     * stores its landing page; a row without one is the untagged quicklink and
+     * must not be served for the member to copy.
+     */
+    it('findMyOffer > given an AccessTrade quicklink row with no landing page > then the untagged link is left out', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 520,
+            merchant_id: 520,
+            user_id: userId,
+            source: 'accesstrade',
+            deeplink: 'https://atth.me/untagged-quicklink',
+          },
+          {
+            offer_id: 520,
+            merchant_id: 520,
+            user_id: userId,
+            source: 'accesstrade',
+            destination_url: 'https://lazada.co.th/',
+            deeplink: 'https://atth.me/tagged-creative',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeQuery([]));
+
+      const [quicklink, creative] = await service.findMyOffer(
+        userId.toHexString(),
+        { page: 1, limit: 10 },
+      );
+
+      expect(quicklink).toMatchObject({ offer_id: 520, source: 'accesstrade' });
+      expect(quicklink).not.toHaveProperty('deeplink');
+      expect(creative.deeplink).toBe('https://atth.me/tagged-creative');
+    });
+
     it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
       const userId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userId });

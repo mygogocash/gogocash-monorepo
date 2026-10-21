@@ -212,6 +212,16 @@ export class Conversion {
   @Prop({ required: false })
   affiliate_remarks: string;
 
+  /**
+   * #3131 — why the store turned the order down, as one of
+   * `CONVERSION_REJECTION_REASON_TYPES` (src/common/conversion-rejection-reason.ts).
+   * Set at ingest on rejected orders only, by RejectionReasonService; a feed
+   * can never set it. Bookkeeping: no status, amount or payout reads it. The
+   * partner's own note stays in `affiliate_remarks` (admin only).
+   */
+  @Prop({ type: String, required: false })
+  rejection_reason_type?: string;
+
   // Financial
   @Prop({ required: true, default: 'THB' })
   currency: string;

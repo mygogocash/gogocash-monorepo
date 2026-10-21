@@ -4,7 +4,11 @@
 // of rows the wallet screen renders. Pure + defensive: unknown/partial docs
 // coerce to safe values so a malformed row can never crash the wallet.
 
-import { cutMoney2 } from "@gogocash/contracts";
+import {
+  cutMoney2,
+  isConversionRejectionReasonType,
+  type ConversionRejectionReasonType,
+} from "@gogocash/contracts";
 
 export type WalletTxKind = "earn" | "withdraw";
 export type WalletTxStatus = "success" | "pending" | "failed";
@@ -42,7 +46,8 @@ export type WalletTxRow = {
   infoValues?: Readonly<Record<string, string | number>>;
   /**
    * Failed earn rows only: why the store did not pay, in English for `tc()`.
-   * Derived from the partner's note on the conversion, never the note itself
+   * From the server's `rejection_reason_type` (#3131), or on an older API
+   * from the partner's note on the conversion, never the note itself
    * (#3052). The design-guide Wallet list shows its short form in place of
    * `info` and its detail sheet the full reason; the legacy list, which has no
    * sheet, gives the full reason its own line. `info` keeps naming the product
@@ -177,7 +182,13 @@ function mapStatus(raw: string): WalletTxStatus {
   if (s === "approved" || s === "paid" || s === "completed") return "success";
   // UX-12-AC03 — a network reversal claws the cashback back: it must read as
   // a ended state ("Order cancelled"), never as "Awaiting store confirmation".
-  if (s === "rejected" || s === "failed" || s === "cancelled" || s === "reversed") return "failed";
+  if (
+    s === "rejected" ||
+    s === "failed" ||
+    s === "cancelled" ||
+    s === "reversed"
+  )
+    return "failed";
   // #1874 leftover — quarantined cashback cannot become withdrawable. Map to
   // the Failed filter (no fourth status) and label separately below.
   if (s === "quarantined") return "failed";
@@ -238,6 +249,25 @@ const FAILED_ORDER_REASON_BY_NOTE: Readonly<Record<string, string>> = {
 /** The whole reason when the note is unknown; the short form lists show. */
 const FAILED_ORDER_REASON_FALLBACK = "The store did not confirm this order";
 
+/**
+ * What the server's reason type on a rejected order means (#3131). The API
+ * decides the type from the partner's note, so the note itself never has to
+ * be read here. `shop_cant_find` is the type of the Involve note #3052 was
+ * written for, so it keeps that reviewed reason; `other` is the fallback.
+ */
+const FAILED_ORDER_REASON_BY_TYPE: Readonly<
+  Record<ConversionRejectionReasonType, string>
+> = {
+  cancelled_or_returned: "Order was cancelled or returned",
+  another_link: "Bought through another link or not tracked to us",
+  item_no_earn: "This item does not earn cashback",
+  shop_cant_find:
+    FAILED_ORDER_REASON_BY_NOTE["not match with advertiser report"] ??
+    FAILED_ORDER_REASON_FALLBACK,
+  repeat: "Repeat order",
+  other: FAILED_ORDER_REASON_FALLBACK,
+};
+
 /** A partner note in the form FAILED_ORDER_REASON_BY_NOTE is keyed by. */
 function partnerNoteKey(note: string): string {
   return note.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
@@ -253,7 +283,9 @@ function isEndedPurchase(conversion: Record<string, unknown>): boolean {
   if (mapStatus(status) !== "failed") return false;
   return (
     !isQuarantinedConversionStatus(status) ||
-    isRejectedOriginalConversionStatus(str(conversion.original_conversion_status))
+    isRejectedOriginalConversionStatus(
+      str(conversion.original_conversion_status),
+    )
   );
 }
 
@@ -360,9 +392,7 @@ export function resolveConversionIdentifiers(
   const minted = payoutBrand(conversion);
   if (minted) {
     const source = referralBonusSourceConversionId(conversion);
-    return source
-      ? [{ title: "Friend's Conversion ID", value: source }]
-      : [];
+    return source ? [{ title: "Friend's Conversion ID", value: source }] : [];
   }
   const identifiers: WalletTxIdentifier[] = [];
   const conversionId = idStr(conversion.conversion_id);
@@ -488,19 +518,33 @@ export function resolveEarnInfo(
 
 /**
  * Why the store turned a purchase down, in plain English for `tc()`, or null
- * when the row carries no partner note (#3052).
+ * when there is nothing to say.
  *
  * Only an ended purchase gets one. A hold is our own review, not the store's
- * answer, and a minted payout was never the store's to refuse. An order code in
- * the remark is data (it already shows as the Order ID), not a note.
+ * answer, and a minted payout was never the store's to refuse.
+ *
+ * The server's reason type wins (#3131); a type this build does not know (one
+ * added later) gets the plain fallback. Without a type (an API from before
+ * #3131) the partner's note is mapped as in #3052: a known note gets its
+ * reason, any other note the fallback, and an order code in the remark is data
+ * (it already shows as the Order ID), not a note.
  */
 export function resolveFailedOrderReason(
   conversion: Record<string, unknown>,
 ): string | null {
   if (payoutBrand(conversion) || !isEndedPurchase(conversion)) return null;
+  const serverType = str(conversion.rejection_reason_type).trim();
+  if (serverType) {
+    return isConversionRejectionReasonType(serverType)
+      ? FAILED_ORDER_REASON_BY_TYPE[serverType]
+      : FAILED_ORDER_REASON_FALLBACK;
+  }
   const note = str(conversion.affiliate_remarks).trim();
   if (!note || looksLikeOrderId(note)) return null;
-  return FAILED_ORDER_REASON_BY_NOTE[partnerNoteKey(note)] ?? FAILED_ORDER_REASON_FALLBACK;
+  return (
+    FAILED_ORDER_REASON_BY_NOTE[partnerNoteKey(note)] ??
+    FAILED_ORDER_REASON_FALLBACK
+  );
 }
 
 /** Render helper for the wallet info line — keeps Order ID label i18n-safe. */
@@ -509,7 +553,10 @@ export function formatWalletTxInfo(
     WalletTxRow,
     "info" | "infoIsOrderId" | "infoIsStatusFallback" | "infoValues"
   >,
-  tc: (english: string, values?: Readonly<Record<string, string | number>>) => string,
+  tc: (
+    english: string,
+    values?: Readonly<Record<string, string | number>>,
+  ) => string,
 ): string {
   if (!row.info) return "";
   if (row.infoIsOrderId) {
@@ -537,11 +584,20 @@ export function formatWalletTxFailureReason(
 export function formatWalletTxListInfo(
   row: Pick<
     WalletTxRow,
-    "failureReason" | "info" | "infoIsOrderId" | "infoIsStatusFallback" | "infoValues"
+    | "failureReason"
+    | "info"
+    | "infoIsOrderId"
+    | "infoIsStatusFallback"
+    | "infoValues"
   >,
-  tc: (english: string, values?: Readonly<Record<string, string | number>>) => string,
+  tc: (
+    english: string,
+    values?: Readonly<Record<string, string | number>>,
+  ) => string,
 ): string {
-  return row.failureReason ? tc(FAILED_ORDER_REASON_FALLBACK) : formatWalletTxInfo(row, tc);
+  return row.failureReason
+    ? tc(FAILED_ORDER_REASON_FALLBACK)
+    : formatWalletTxInfo(row, tc);
 }
 
 /**
@@ -591,7 +647,6 @@ export function formatWalletTxBrand(
 ): string {
   return row.brandIsLabel ? tc(row.brand) : row.brand;
 }
-
 
 function mapConversion(raw: unknown, i: number): WalletTxRow {
   const c = (raw ?? {}) as Record<string, unknown>;

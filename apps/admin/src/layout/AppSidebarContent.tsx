@@ -376,13 +376,8 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "conversion:view",
       },
-      {
-        name: "Add conversion",
-        path: "/conversion/add",
-        pro: false,
-        permission: "conversion:view",
-        requireSuperadmin: true,
-      },
+      // No "Add conversion" row (#3114): orders come only from partner
+      // records, and the API refuses a hand-made one with 410.
       {
         name: "Transactions",
         path: "/transactions",
