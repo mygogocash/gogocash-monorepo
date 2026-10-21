@@ -82,8 +82,10 @@ For Shopee TH product URLs that embed `i.{shopId}.{itemId}`,
 `/product/{shopId}/{itemId}`, or `/{username}/{shopId}/{itemId}` (the shape
 short links expand to), resolution also queries
 `GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
-Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via an
-awaited `registerXtraClick` (no `/deeplink/generate` mint). That authenticated
+Xtra shop: boosted `cashbackRate`, Shop Now via an awaited `registerXtraClick`
+keyed on `xtraShopId` (no `/deeplink/generate` mint). The public explore
+projection carries no `trackingLink` (#3130): coverage is the row's shop
+identity, and the API loads the shop's pre-minted link itself. That authenticated
 endpoint writes the receipt and returns the exact server-decorated member link;
 the client does not construct `aff_sub`. The merchant opens only after the
 receipt write succeeds. Xtra rows without a

@@ -107,8 +107,13 @@ describe('GET /brand/resolve/:slug > public Brand shape', () => {
       expect.objectContaining({
         _id: String(variant._id),
         offer_id: 42,
-        tracking_link: 'https://affiliate.example/track',
       }),
+    );
+    // #3130: the raw partner link carries no member tag, so it never leaves
+    // the server; the app starts a tracked activation instead.
+    expect(json.variant).not.toHaveProperty('tracking_link');
+    expect(JSON.stringify(json)).not.toContain(
+      'https://affiliate.example/track',
     );
   });
 

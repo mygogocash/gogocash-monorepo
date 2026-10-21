@@ -449,7 +449,7 @@ describe('OfferService', () => {
       });
     });
 
-    it('findAll > projects linked Brand R2 presentation without changing the Offer tracking contract', async () => {
+    it('findAll > projects linked Brand R2 presentation and never returns the raw partner link (#3130)', async () => {
       offerModel.find.mockReturnValue(
         makeQuery([
           {
@@ -483,13 +483,13 @@ describe('OfferService', () => {
       expect(result.data).toEqual([
         expect.objectContaining({
           _id: 'offer-acme',
-          tracking_link: 'https://partner.example/track',
           logo: 'https://media.gogocash.co/brands/acme.png',
           logo_desktop: 'https://media.gogocash.co/brands/acme.png',
           logo_mobile: 'https://media.gogocash.co/brands/acme.png',
         }),
       ]);
-      expect(JSON.stringify(result.data)).not.toContain('partner.example/acme');
+      expect(result.data[0]).not.toHaveProperty('tracking_link');
+      expect(JSON.stringify(result.data)).not.toContain('partner.example');
     });
 
     // #2839 — customers see the shop's name, not the partner programme text.
@@ -1117,8 +1117,9 @@ describe('OfferService', () => {
         logo_desktop: LOGO,
         logo_circle: LOGO,
         banner: COVER,
-        tracking_link: 'https://partner.example/track',
       });
+      // #3130 — never the raw partner link.
+      expect(offer).not.toHaveProperty('tracking_link');
     }
 
     it('GET /offer > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
@@ -1197,7 +1198,6 @@ describe('OfferService', () => {
       'logo_circle',
       'banner',
       'banner_mobile',
-      'tracking_link',
       'extra_store',
       'disabled',
       'status',
@@ -1205,6 +1205,9 @@ describe('OfferService', () => {
 
     /** Stored today, never read by the app from a list, and not public. */
     const PRIVATE_FIELDS = {
+      // #3130 — the raw partner link carries no member tag.
+      tracking_link: 'https://partner.example/track',
+      shop_now_url: 'https://partner.example/shop-now',
       brand_id: 'brand-acme',
       description: 'Partner feed description',
       preview_url: 'https://partner.example/preview',
@@ -1270,7 +1273,6 @@ describe('OfferService', () => {
         logo_circle: `${MEDIA}/circle.webp`,
         banner: `${MEDIA}/banner.webp`,
         banner_mobile: `${MEDIA}/banner.webp`,
-        tracking_link: 'https://partner.example/track',
         extra_store: true,
         extra_point: 5,
         disabled: false,
@@ -1996,7 +1998,9 @@ describe('OfferService', () => {
       expect(result[0]).toMatchObject({ code: '', code_enabled: false });
     });
 
-    it('getCouponId > publishes only the verified offer tracking destination', async () => {
+    // #3130 — the coupon says whether Use can open, never the partner URL: the
+    // offer's tracking link carries no member tag, and Use mints a tagged one.
+    it('getCouponId > given a verified offer tracking link > then answers link_available and never the link', async () => {
       const offerId = new Types.ObjectId().toHexString();
       couponModel.find.mockReturnValue(
         makeQuery([
@@ -2023,11 +2027,13 @@ describe('OfferService', () => {
       );
 
       expect(result[0]).toMatchObject({
-        destination_url: 'https://track.example/exact?aff=1',
+        link_available: true,
         offer_id: { _id: offerId, offer_name: 'Merchant' },
       });
+      expect(result[0]).not.toHaveProperty('destination_url');
       expect(result[0].offer_id).not.toHaveProperty('tracking_link');
       expect(result[0]).not.toHaveProperty('link');
+      expect(JSON.stringify(result)).not.toContain('track.example');
     });
 
     it.each([
@@ -2060,6 +2066,7 @@ describe('OfferService', () => {
           new Date('2026-07-15T12:00:00.000Z'),
         );
 
+        expect(coupon).toHaveProperty('link_available', false);
         expect(coupon).not.toHaveProperty('destination_url');
       },
     );
@@ -2089,6 +2096,7 @@ describe('OfferService', () => {
         new Date('2026-07-15T12:00:00.000Z'),
       );
 
+      expect(coupon).toHaveProperty('link_available', false);
       expect(coupon).not.toHaveProperty('destination_url');
       expect(coupon).not.toHaveProperty('discount_type');
       expect(coupon).not.toHaveProperty('discount_currency');
@@ -2098,12 +2106,16 @@ describe('OfferService', () => {
   });
 
   describe('findOne (public detail)', () => {
-    it('findOne > given a live offer id > then it returns customer-safe fields including tracking_link', async () => {
+    it('findOne > given a live offer id > then it returns customer-safe fields and no raw partner link (#3130)', async () => {
       const offerId = new Types.ObjectId().toHexString();
       const query = makeQuery({
         _id: offerId,
         offer_name: 'Nike',
         tracking_link: 'https://track.example/nike',
+        directory_page: 'https://track.example/nike-directory',
+        preview_url: 'https://track.example/nike-preview',
+        shop_now_url: 'https://track.example/nike-shop-now',
+        app_deeplink: 'https://track.example/nike-app',
         is_platform: true,
         offer_display_tags: {
           brand_category_enabled: true,
@@ -2131,9 +2143,17 @@ describe('OfferService', () => {
         offer_id: { $type: 'number', $gt: 0 },
         merchant_id: { $type: 'number', $gt: 0 },
       });
-      expect(query.select).toHaveBeenCalledWith(
-        expect.stringContaining('tracking_link'),
-      );
+      // #3130 — the raw partner links are not even read for this route.
+      const selected = String(query.select.mock.calls[0][0]).split(/\s+/);
+      for (const field of [
+        'tracking_link',
+        'directory_page',
+        'preview_url',
+        'shop_now_url',
+        'app_deeplink',
+      ]) {
+        expect(selected).not.toContain(field);
+      }
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('offer_display_tags'),
       );
@@ -2148,7 +2168,6 @@ describe('OfferService', () => {
         expect.objectContaining({
           _id: offerId,
           offer_name: 'Nike',
-          tracking_link: 'https://track.example/nike',
           is_platform: true,
           offer_display_tags: {
             brand_category_enabled: true,
@@ -2163,6 +2182,7 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('reviewed_by');
       expect(result).not.toHaveProperty('reviewed_at');
       expect(result).not.toHaveProperty('rejection_reason');
+      expect(JSON.stringify(result)).not.toContain('track.example');
     });
 
     // #2839 — the shop page shows the same customer name as the list card.
@@ -2185,9 +2205,9 @@ describe('OfferService', () => {
         expect.objectContaining({
           offer_name_display: 'Gother',
           offer_name: 'Gother (TH) - CPS',
-          tracking_link: 'https://track.example/gother',
         }),
       );
+      expect(result).not.toHaveProperty('tracking_link');
     });
 
     it('findOne > given an invalid offer id > then it returns null without querying Mongo', async () => {
@@ -3589,6 +3609,77 @@ describe('OfferService', () => {
       expect(result).toEqual([
         { offer_id: 7, user_id: userId, offer_name: 'Shopee' },
       ]);
+    });
+
+    /*
+     * #3130 — the profile's My offers screen shows each link and lets the
+     * member copy it. An Xtra click row stores the shop's shared pre-minted
+     * link WITHOUT the member tag (registerXtraClick adds the tag only to its
+     * own response), so it must never be served as stored.
+     */
+    it('findMyOffer > given an Xtra click row storing the untagged shop link > then the link carries the member tag', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 7,
+            merchant_id: 70,
+            user_id: userId,
+            source: 'involve_xtra_click',
+            deeplink: 'https://invl.me/xtra-shop?shop=2422275',
+          },
+          {
+            offer_id: 9,
+            merchant_id: 90,
+            user_id: userId,
+            source: 'involve',
+            deeplink: 'https://invl.me/minted-for-member',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeQuery([]));
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      const xtra = new URL(String(result[0].deeplink));
+      expect(`${xtra.origin}${xtra.pathname}`).toBe(
+        'https://invl.me/xtra-shop',
+      );
+      expect(xtra.searchParams.get('shop')).toBe('2422275');
+      expect(xtra.searchParams.get('aff_sub')).toBe(
+        `user_id:${userId.toHexString()}`,
+      );
+      // A minted row is already the provider's member-tagged link.
+      expect(result[1].deeplink).toBe('https://invl.me/minted-for-member');
+    });
+
+    it('findMyOffer > given an Xtra click row whose stored link is not a safe URL > then the row carries no link', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 7,
+            merchant_id: 70,
+            user_id: userId,
+            source: 'involve_xtra_click',
+            deeplink: 'javascript:alert(1)',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeQuery([]));
+
+      const [row] = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(row).toMatchObject({ offer_id: 7, source: 'involve_xtra_click' });
+      expect(row).not.toHaveProperty('deeplink');
     });
 
     it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
@@ -6183,6 +6274,35 @@ describe('OfferService', () => {
         offer_name_display: 'Brand One Display',
         logo_circle: 'https://cdn.example.com/brand-one-circle.png',
       });
+    });
+
+    // #3130 — signed-out browse: whether Use can open, never the partner URL.
+    it('given a brand with a raw partner tracking link > then the response says link_available and carries no link', async () => {
+      const query = makeQuery([
+        {
+          _id: 'live',
+          name: 'Live coupon',
+          code_enabled: false,
+          offer_id: {
+            _id: 'brand-1',
+            offer_name: 'Brand One',
+            tracking_link: 'https://invl.me/raw-brand-one',
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+
+      const result = await service.getPublicCoupons(NOW);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ _id: 'live', link_available: true });
+      expect(result[0]).not.toHaveProperty('destination_url');
+      expect(result[0].offer_id).not.toHaveProperty('tracking_link');
+      expect(JSON.stringify(result)).not.toContain('invl.me');
     });
 
     it('given mixed coupon states > then applies the same eligibility rules as the shop page', async () => {

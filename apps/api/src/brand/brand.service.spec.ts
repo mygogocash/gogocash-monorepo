@@ -1077,7 +1077,6 @@ describe('BrandService', () => {
       expect(resolved.variant).toMatchObject({
         _id: variant._id,
         offer_id: 42,
-        tracking_link: 'https://affiliate.example/track',
       });
       for (const field of [
         'tracking_liveness_applied_by_label',
@@ -1089,6 +1088,75 @@ describe('BrandService', () => {
         expect(resolved.variant).not.toHaveProperty(field);
       }
     });
+
+    // #3130 — the variant is served signed-out. A raw partner link carries no
+    // member tag, so a purchase through it credits no member; Shop Now mints a
+    // member-tagged link instead.
+    it.each(['default', 'route-priority'] as const)(
+      'resolveVariant > given a %s variant storing raw partner links > then the unauthenticated response carries none of them',
+      async (routeMode) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Agoda',
+            brand_slug: 'agoda',
+            default_country: 'Thailand',
+            disabled: false,
+            ...(routeMode === 'route-priority'
+              ? { route_mode: 'route-priority' }
+              : {}),
+          }),
+        );
+        brandRouteModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: new Types.ObjectId(),
+              brand_id: brandId,
+              integration_id: integrationId,
+              country: 'Thailand',
+              priority: 0,
+              enabled: true,
+            },
+          ]),
+        );
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: integrationId,
+              offer_id: 42,
+              brand_id: brandId,
+              countries_iso: ['TH'],
+              status: 'approved',
+              disabled: false,
+              tracking_link: 'https://invl.me/raw-track',
+              directory_page: 'https://invl.me/raw-directory',
+              preview_url: 'https://invl.me/raw-preview',
+              shop_now_url: 'https://invl.me/raw-shop-now',
+              app_deeplink: 'https://invl.me/raw-app',
+            },
+          ]),
+        );
+
+        const resolved = await service.resolveVariant('agoda', 'TH');
+
+        expect(resolved.variant).toMatchObject({
+          _id: integrationId,
+          offer_id: 42,
+        });
+        for (const field of [
+          'tracking_link',
+          'directory_page',
+          'preview_url',
+          'shop_now_url',
+          'app_deeplink',
+        ]) {
+          expect(resolved.variant).not.toHaveProperty(field);
+        }
+        expect(JSON.stringify(resolved)).not.toContain('invl.me');
+      },
+    );
 
     it('resolveVariant > given Brand and variant media assets as stored > then the unauthenticated response carries no storage, owner or token field', async () => {
       // Follow-up to #2842: the Brand half of GET /brand/resolve/:slug spread
@@ -1140,11 +1208,11 @@ describe('BrandService', () => {
       });
       expect(resolved.variant).toMatchObject({
         offer_id: 42,
-        tracking_link: 'https://affiliate.example/track',
         logo,
         logo_circle: circle,
         banner: cover,
       });
+      expect(resolved.variant).not.toHaveProperty('tracking_link');
     });
 
     it('resolveVariant > given a variant stored under the comma-containing "Korea, Republic of" spelling > then country=KR still matches it', async () => {

@@ -104,7 +104,7 @@ export class GototrackController {
   @ApiBearerAuth()
   @Get('timeline')
   getTimeline(@Req() req: Request) {
-    return this.gototrackService.getTimeline(getRequestUserId(req));
+    return this.gototrackService.getMemberTimeline(getRequestUserId(req));
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

@@ -116,10 +116,10 @@ describe("mapPublicShopCoupons", () => {
         endDate: "2026-07-22",
         endTime: "22:15",
         eligibility: "members",
-        destinationUrl: "https://tracking.example.test/godaddy?aff=1",
-        link: "https://example.test/godaddy",
-        // Design-mix coupon cards read this; it follows destinationUrl exactly.
+        // #3130 — an old API's `destination_url` still means "a link exists",
+        // but the URL itself never reaches the app model.
         linkAvailable: true,
+        link: "https://example.test/godaddy",
         maxCap: 500,
         maxCapCurrency: "THB",
         minimumSpend: "100",
@@ -185,7 +185,7 @@ describe("mapPublicShopCoupons", () => {
     ]);
 
     expect(coupon).toMatchObject({
-      destinationUrl: null,
+      linkAvailable: false,
       discountCurrency: null,
       discountType: null,
       link: null,
@@ -197,18 +197,56 @@ describe("mapPublicShopCoupons", () => {
   });
 
   it.each([
-    [
-      " https://track.example/exact?aff=1 ",
-      "https://track.example/exact?aff=1",
-    ],
-    ["javascript:alert(1)", null],
-    ["/relative", null],
-    ["https://coupon-user@track.example/exact", null],
-    ["https://:coupon-secret@track.example/exact", null],
-  ])("maps only a verified HTTP destination %p", (destination, expected) => {
+    [" https://track.example/exact?aff=1 ", true],
+    ["javascript:alert(1)", false],
+    ["/relative", false],
+    ["https://coupon-user@track.example/exact", false],
+    ["https://:coupon-secret@track.example/exact", false],
+  ])(
+    "given only an old API destination_url %p > then a link counts as available only when it is a verified HTTP URL",
+    (destination, expected) => {
+      const [coupon] = mapPublicShopCoupons([
+        { _id: "destination", name: "Destination", destination_url: destination },
+      ]);
+      expect(coupon.linkAvailable).toBe(expected);
+    },
+  );
+});
+
+/**
+ * #3130 — the public coupon read no longer hands out the partner tracking
+ * link. The API answers `link_available`; the app keeps only that boolean and
+ * the Use button always asks the signed-in mint for a member-tagged link.
+ */
+describe("mapPublicShopCoupons link availability (#3130)", () => {
+  const base = { _id: "coupon-link", name: "Link deal", code_enabled: false };
+
+  it("given link_available: true > then the coupon can be used", () => {
+    const [coupon] = mapPublicShopCoupons([{ ...base, link_available: true }]);
+    expect(coupon.linkAvailable).toBe(true);
+  });
+
+  it("given link_available: false > then the server's answer wins over a stale destination_url", () => {
     const [coupon] = mapPublicShopCoupons([
-      { _id: "destination", name: "Destination", destination_url: destination },
+      {
+        ...base,
+        link_available: false,
+        destination_url: "https://invl.me/stale",
+      },
     ]);
-    expect(coupon.destinationUrl).toBe(expected);
+    expect(coupon.linkAvailable).toBe(false);
+  });
+
+  it("given neither field > then no link is available", () => {
+    const [coupon] = mapPublicShopCoupons([base]);
+    expect(coupon.linkAvailable).toBe(false);
+  });
+
+  it("given an old API destination_url > then the raw partner URL never reaches the app model", () => {
+    const [coupon] = mapPublicShopCoupons([
+      { ...base, link_available: true, destination_url: "https://invl.me/raw" },
+    ]);
+    expect(coupon).not.toHaveProperty("destinationUrl");
+    expect(JSON.stringify(coupon)).not.toMatch(/invl\.(me|us)|invol\.co/);
   });
 });

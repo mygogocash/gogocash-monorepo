@@ -26,19 +26,19 @@ const DEFAULT_COUNTRY = 'Thailand';
 const DEFAULT_LIMIT = 20;
 
 // REQ-API-3 — display-safe projection only (no source/hash/raw-rate/internal ids
-// beyond what the app renders). trackingLink is a public affiliate URL, not a secret.
+// beyond what the app renders). #3130 — and no `trackingLink`: the raw partner
+// link carries no member tag, so anyone could buy through it and no member
+// would be credited. Shop Now goes through `POST /involve/xtra-click`, which
+// reads the link from the database and adds the member tag. The same fields
+// serve `/explore/shops` and saved shops (`GET /saved/shops`).
 const PUBLIC_SHOP_FIELDS =
   'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
-  'trackingLink categoryKey country periodEnd offerId parentOfferName';
-// Saved shops (`GET /saved/shops`): the same display fields without the raw
-// partner `trackingLink`. A saved row is opened through the tracked mint like
-// any shop, so the response never needs the link itself.
-const SAVED_SHOP_FIELDS =
-  'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
   'categoryKey country periodEnd offerId parentOfferName';
+// #3130 — no `trackingLink` here either: a deal opens through its parent
+// offer's shop page, never the raw partner link.
 const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
-  'bannerImageUrl trackingLink categoryKey withBanner dateEnd offerId country';
+  'bannerImageUrl categoryKey withBanner dateEnd offerId country';
 
 export interface Envelope<T> {
   page: number;
@@ -164,7 +164,7 @@ export class ExploreService {
    * ids, in the order given (the member's saved order). The same servable
    * filter as `listShops` applies, so a shop that is no longer live, or is
    * outside the country, is simply absent. The display fields only: never
-   * `trackingLink` (SAVED_SHOP_FIELDS).
+   * `trackingLink` (PUBLIC_SHOP_FIELDS).
    */
   async listShopsByIds(
     shopIds: readonly number[],
@@ -178,7 +178,7 @@ export class ExploreService {
     };
     const rows = (await this.shopModel
       .find(filter as never)
-      .select(SAVED_SHOP_FIELDS)
+      .select(PUBLIC_SHOP_FIELDS)
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
     const byShopId = new Map<unknown, Record<string, unknown>>();

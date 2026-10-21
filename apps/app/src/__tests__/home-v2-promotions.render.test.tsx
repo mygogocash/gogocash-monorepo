@@ -38,7 +38,7 @@ const coupon = (overrides: Partial<ShopCoupon>): ShopCoupon => ({
   code: "SIAM100",
   codeEnabled: true,
   description: null,
-  destinationUrl: null,
+  linkAvailable: false,
   discount: 100,
   discountCurrency: "THB",
   discountType: "cash",

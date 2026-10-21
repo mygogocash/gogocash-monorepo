@@ -14,7 +14,6 @@ export type ExploreShopRow = {
   shopLink?: string;
   shopImage?: string;
   cashbackRate?: number;
-  trackingLink?: string;
   categoryKey?: string | null;
   country?: string;
   offerId?: string | null;
@@ -66,20 +65,14 @@ export function mapExploreShopsToDirectoryStores(
     const cashback = formatXtraCashback(row.cashbackRate);
     if (!shopName || !cashback) return; // skip unusable rows
     // Prefer the internal shop-detail route (keeps the cashback/terms UX,
-    // REQ-APP-5 / REQ-DM-5) when the parent Offer resolved. The `?xtra=1` marker
-    // tells the shop-detail screen this is an Involve Xtra shop, so "Shop Now"
-    // reuses the pre-minted `trackingLink` + a per-user `aff_sub` instead of
-    // minting a fresh per-user link — the `/deeplink/generate` cap stays untouched
-    // (#711 / REQ-ATTR-1). For an ORPHAN shop (no parent Offer) exit via the
-    // pre-minted affiliate `trackingLink` (attributed), NOT the raw `shopLink` — a
-    // raw Shopee URL carries no affiliate params, so those exits were silently
-    // unattributed (#711 / REQ-ATTR-2). The orphan click leaves the app directly
-    // (no shop-detail screen), so the per-user `aff_sub` is appended to the
-    // affiliate `trackingLink` HERE. Fall back to `shopLink` only when no
-    // trackingLink exists — aff_sub would be meaningless noise on a raw URL.
-    // Orphan rows have no internal offer id, so the API cannot durably register
-    // their user-owned click. Hide them until the feed resolves a parent offer;
-    // exposing either trackingLink or shopLink would create an unreceipted exit.
+    // REQ-APP-5 / REQ-DM-5). The `?xtra=1&xtraShopId=` marker tells the
+    // shop-detail screen this is an Involve Xtra shop, so "Shop Now" calls
+    // registerXtraClick and the API loads that shop's pre-minted link and adds
+    // the member tag — no fresh per-user mint, so the `/deeplink/generate` cap
+    // stays untouched (#711 / REQ-ATTR-1). The public feed carries no raw
+    // partner link (#3130). Orphan rows (no parent Offer) cannot have their
+    // click durably registered, so they stay hidden until the feed resolves a
+    // parent offer.
     if (!row.offerId) return;
     const href = `/shop/${row.offerId}?xtra=1&xtraShopId=${encodeURIComponent(String(row.shopId))}`;
     stores.push({

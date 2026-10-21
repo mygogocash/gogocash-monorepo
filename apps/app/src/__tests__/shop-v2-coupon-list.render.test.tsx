@@ -54,8 +54,6 @@ const socialCoupon: ShopCoupon = {
   code: "GOTRAVEL2026",
   codeEnabled: true,
   description: "Cannot be combined with other coupons.",
-  // Production's coupon still carries its destination (the v2 ticket reads linkAvailable).
-  destinationUrl: null,
   linkAvailable: true,
   discount: 8,
   discountCurrency: null,

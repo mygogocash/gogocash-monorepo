@@ -61,11 +61,15 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
   const usagePerUser = optionalNumber(row.usage_per_user);
   const maxCap = optionalNumber(row.max_cap);
   const maxCapEnabled = optionalBoolean(row.max_cap_enabled);
-  // Present only when the API populated the offer (#2611). `verifiedHttpUrl`
-  // is reused for the logo for the same reason it guards `destination_url`:
-  // the value reaches an <Image src>, so a non-http(s) scheme must not survive.
+  // Present only when the API populated the offer (#2611). The logo reaches
+  // an <Image src>, so a non-http(s) scheme must not survive.
   const brand = asRecord(row.offer_id);
-  const destinationUrl = verifiedHttpUrl(row.destination_url);
+  // #3130 — the API answers `link_available`; an older API sends the raw
+  // partner link as `destination_url` instead. Either way only the boolean is
+  // kept: the URL itself carries no member tag and must never be opened.
+  const linkAvailable =
+    optionalBoolean(row.link_available) ??
+    verifiedHttpUrl(row.destination_url) !== null;
   return {
     brandId: brand ? optionalText(brand._id) : null,
     brandLogoUri: brand ? verifiedHttpUrl(brand.logo_circle) : null,
@@ -76,7 +80,6 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
     code,
     codeEnabled: optionalBoolean(row.code_enabled) ?? Boolean(code),
     description: optionalText(row.description),
-    destinationUrl,
     discount: optionalNumber(row.discount),
     discountCurrency:
       discountType === "cash" ? optionalText(row.discount_currency) : null,
@@ -86,8 +89,7 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
     eligibility: optionalText(row.eligibility),
     id,
     link: optionalText(row.link),
-    // Same gate as the shop page's coupon hand-off (`!coupon.destinationUrl`).
-    linkAvailable: destinationUrl !== null,
+    linkAvailable,
     maxCap: maxCapEnabled === true ? maxCap : null,
     maxCapCurrency:
       maxCapEnabled === true ? optionalText(row.max_cap_currency) : null,

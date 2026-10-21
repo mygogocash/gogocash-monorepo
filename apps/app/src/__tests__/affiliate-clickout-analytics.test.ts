@@ -275,7 +275,6 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
   };
   const offer: GoLinkOfferLike = {
     _id: "offer-mongo-1",
-    tracking_link: "https://invl.me/aff_m?offer_id=1",
     merchant_id: 11,
     offer_id: 22,
     offer_name: "Shopee Thailand",
@@ -392,6 +391,8 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
       {
         ...offer,
         isXtra: true,
+        // #3130 — the Xtra branch keys on the row identity, not a client link.
+        xtraShopId: 2422275,
       },
       PASTED_URL,
       CALL_ARGS,
@@ -413,7 +414,8 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
   it("given mint failure and an invalid shared fallback > never opens any target", async () => {
     const { capture } = makeAdapter();
     mintUserTrackingLink.mockResolvedValueOnce(null);
-    const badOffer: GoLinkOfferLike = {
+    // #3130 — an older API may still send `tracking_link`; it is never opened.
+    const badOffer: GoLinkOfferLike & { tracking_link?: string } = {
       tracking_link: "javascript:alert(1)",
       merchant_id: 1,
       offer_id: 2,

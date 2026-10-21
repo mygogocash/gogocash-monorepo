@@ -1,9 +1,27 @@
 /**
+ * Raw partner links (#3130): stored on the Offer and never public. None of them
+ * carries a member tag, so a purchase through one credits no member, and a
+ * signed-out caller could pass it on outside GoGoCash. `preview_url` and
+ * `directory_page` hold the affiliate link on admin-created rows;
+ * `shop_now_url` and `app_deeplink` are admin-writable to any URL. Shop Now
+ * asks the signed-in mint (or `POST /involve/xtra-click`) for a member-tagged
+ * link instead. `public-offer.contract.spec.ts` keeps them out of every
+ * allowlist below.
+ */
+export const RAW_PARTNER_LINK_FIELDS = [
+  'tracking_link',
+  'directory_page',
+  'preview_url',
+  'shop_now_url',
+  'app_deeplink',
+] as const;
+
+/**
  * The public Offer contract: the only fields an unauthenticated response may
  * carry. `GET /offer/:id` and `GET /brand/resolve/:slug` both serve offers to
  * anonymous callers, so both filter through this allowlist rather than
  * stripping known-internal fields — a new admin-only field stays private by
- * default.
+ * default. No raw partner link (`RAW_PARTNER_LINK_FIELDS`, #3130).
  */
 export const PUBLIC_OFFER_DETAIL_FIELDS = [
   '_id',
@@ -11,16 +29,13 @@ export const PUBLIC_OFFER_DETAIL_FIELDS = [
   'merchant_id',
   'offer_name',
   'description',
-  'preview_url',
   'currency',
   'logo',
   'categories',
   'countries',
   'commissions',
-  'tracking_link',
   'commission_tracking',
   'tracking_type',
-  'directory_page',
   'logo_desktop',
   'logo_mobile',
   'offer_name_display',
@@ -69,16 +84,16 @@ export function pickPublicOfferDetail(offer: Record<string, any> | null) {
  * `public-offer.contract.spec.ts` keeps the lists in step.
  *
  * Kept although no current app reader was found, and listed in the PR:
- * - `tracking_link`: typed on `GoLinkOfferLike`; also public on the detail.
  * - `extra_store`: typed on `OfferRecord` (no longer drives the Grab Coupon pill).
  * - `logo_asset`, `banner_asset`: already reduced to `toPublicMediaAsset` by
  *   the Brand presentation projection (#3741).
  *
  * `disabled` and `status` stay because the app's defensive visibility filter
  * reads them; the query itself only returns live offers. Everything else
- * (partner terms, upsize and max-cap economics, policy, provider and sync
- * state, audit timestamps, and any field added to the schema later) stays
- * server-side. The detail route keeps its own, wider allowlist above.
+ * (raw partner links, #3130; partner terms, upsize and max-cap economics,
+ * policy, provider and sync state, audit timestamps, and any field added to
+ * the schema later) stays server-side. The detail route keeps its own, wider
+ * allowlist above.
  */
 export const PUBLIC_OFFER_LIST_FIELDS = [
   '_id',
@@ -102,7 +117,6 @@ export const PUBLIC_OFFER_LIST_FIELDS = [
   'banner_mobile',
   'logo_asset',
   'banner_asset',
-  'tracking_link',
   'extra_store',
   'disabled',
   'status',

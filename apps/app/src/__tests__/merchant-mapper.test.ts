@@ -24,7 +24,6 @@ const fixtureShop = {
   productRates: [{ name: "Groceries", rate: "0%" }],
   note: "fixture merchant campaign note",
   shopNowLabel: "Shop Now",
-  trackingUrl: "https://fixture.example/must-not-leak",
   disclaimer: "static legal copy",
   // Grocery Galaxy fixture prose — must not leak onto live-mapped shops (#955).
   maxPerTransaction: "Cashback maximum up to 50 THB per transaction.",
@@ -95,7 +94,9 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.brand).toBe("Lazada TH");
     expect(shop.category).toBe("Fashion");
     expect(shop.cashback).toBe("5.6%");
-    expect(shop.trackingUrl).toBe("https://tracking.example/lazada");
+    // #3130 — the raw partner link never reaches the shop model; Shop Now
+    // always mints a member-tagged link server-side.
+    expect(shop).not.toHaveProperty("trackingUrl");
     // Network ids ride through so Shop Now can mint a per-user tracked link.
     expect(shop.offerId).toBe(1024);
     expect(shop.merchantId).toBe(2048);
@@ -129,25 +130,24 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.source).toBe("impact");
   });
 
-  it("given a live offer without tracking_link > never inherits a fixture destination", () => {
-    const shop = mapMerchantOfferToShopDetail(
-      { ...liveOffer, tracking_link: undefined },
-      fixtureShop,
-    );
+  // #3130 — an older API still sends `tracking_link` on GET /offer/:id. Valid
+  // or hostile, it must not become a field the screen could open: the raw
+  // partner link carries no member tag.
+  it.each([
+    ["a valid", "https://invl.me/aff_m?offer_id=1024"],
+    ["an intent://", "intent://evil#Intent;scheme=http;end"],
+    ["a javascript:", "javascript:alert(1)"],
+    ["no", undefined],
+  ])(
+    "given %s tracking_link > then the shop model carries no raw partner link",
+    (_label, trackingLink) => {
+      const offer = { ...liveOffer, tracking_link: trackingLink };
+      const shop = mapMerchantOfferToShopDetail(offer, fixtureShop);
 
-    expect(shop.trackingUrl).toBeUndefined();
-  });
-
-  // #6 — a hostile tracking_link must never surface as trackingUrl, since
-  // that value is handed straight to Linking.openURL on the fallback path.
-  it("given an intent:// tracking_link > then trackingUrl is undefined, not the raw hostile value", () => {
-    const shop = mapMerchantOfferToShopDetail(
-      { ...liveOffer, tracking_link: "intent://evil#Intent;scheme=http;end" },
-      fixtureShop,
-    );
-
-    expect(shop.trackingUrl).toBeUndefined();
-  });
+      expect(shop).not.toHaveProperty("trackingUrl");
+      expect(JSON.stringify(shop)).not.toMatch(/invl\.me|intent:|javascript:/);
+    },
+  );
 
   it("given Shopee-style 0.29 store and fixture 0% summary > starting from and up to are 0.29%", () => {
     const shop = mapMerchantOfferToShopDetail(
@@ -181,15 +181,6 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
 
     expect(shop.rateSummary).toEqual({ from: "0.7%", upTo: "3.92%" });
-  });
-
-  it("given a javascript: tracking_link > then trackingUrl is undefined, not the raw hostile value", () => {
-    const shop = mapMerchantOfferToShopDetail(
-      { ...liveOffer, tracking_link: "javascript:alert(1)" },
-      fixtureShop,
-    );
-
-    expect(shop.trackingUrl).toBeUndefined();
   });
 
   it("#310 > given the custom-writing sentinel > then no category policy endpoint is requested", () => {

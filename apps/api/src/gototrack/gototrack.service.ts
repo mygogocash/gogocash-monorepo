@@ -1029,6 +1029,22 @@ export class GototrackService {
     return { detections, activations };
   }
 
+  /**
+   * `GET /gototrack/timeline`: the member's history without any stored
+   * activation link (#3130). A manual offer's row stores the offer's raw
+   * partner link without the member tag (the tagged copy goes only to the
+   * activate response). The history is read-only; a member reopens a shop
+   * through Shop Now, which mints a tagged link. The agent timeline keeps
+   * reading `getTimeline`, which only uses the link's presence.
+   */
+  async getMemberTimeline(userId: string) {
+    const { detections, activations } = await this.getTimeline(userId);
+    return {
+      detections,
+      activations: activations.map(({ deeplink: _storedLink, ...row }) => row),
+    };
+  }
+
   async createScreenshotJob(userId: string) {
     const validatedUserId = this.validatedUserId(userId);
     const settings = await this.userSettingsModel
