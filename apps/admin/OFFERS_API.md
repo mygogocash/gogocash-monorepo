@@ -253,6 +253,23 @@ as entered and flagged in the activity log as
 `GET /admin/offer/:id/member-rate-check` (`viewer` + `brands:view`, read
 only) to show the warning.
 
+Programme rules (#3130 slice D). Going live also needs the programme's
+promotion rules, recorded by a Super Admin from the partner's terms with a
+source link and the date checked. The same go-live writes answer 409 with
+`code: "PROGRAMME_RULES_MISSING"` when there is no record, and
+`code: "PROGRAMME_RULES_PROHIBIT_CASHBACK"` when the record prohibits cashback,
+or when the partner's terms changed after it and now read as prohibiting
+cashback. A live programme is never blocked or switched off. Records are
+append-only:
+
+- `GET /admin/programme-rules/offer/:id` (`viewer` + `brands:view`, country
+  scoped): status, current record, partner terms reading, history.
+- `POST /admin/programme-rules/offer/:id` (`superadmin`): `{ allowed_methods,
+prohibited_methods, cashback: "allowed" | "prohibited", source_url (https),
+checked_on: "YYYY-MM-DD", note? }`. Audited as `programme_rules.recorded`.
+- `GET /admin/programme-rules/report` (`viewer` + `brands:view`, country
+  scoped): programmes live now, read only.
+
 ### 5. Delete Offer (Superadmin or Approver, `brands:manage`)
 
 `DELETE /offer/:id` is guarded by `AuthAdminGuard` + `RolesGuard` with `@Roles('superadmin', 'approver')` and `@RequirePermission('brands:manage')`; an authenticated viewer is rejected with 403.

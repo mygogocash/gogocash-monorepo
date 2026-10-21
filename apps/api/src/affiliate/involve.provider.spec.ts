@@ -1,4 +1,7 @@
-import { InvolveAffiliateProvider } from './involve.provider';
+import {
+  InvolveAffiliateProvider,
+  involveTermsObservations,
+} from './involve.provider';
 
 describe('InvolveAffiliateProvider', () => {
   let involveService: {
@@ -6,6 +9,7 @@ describe('InvolveAffiliateProvider', () => {
     createAffiliate: jest.Mock;
     findOfferByOfferId: jest.Mock;
   };
+  let programmeRules: { recordPartnerTerms: jest.Mock };
   let provider: InvolveAffiliateProvider;
   const originalSecret = process.env.INVOLVE_SECRET;
 
@@ -15,7 +19,13 @@ describe('InvolveAffiliateProvider', () => {
       createAffiliate: jest.fn(),
       findOfferByOfferId: jest.fn(),
     };
-    provider = new InvolveAffiliateProvider(involveService as never);
+    programmeRules = {
+      recordPartnerTerms: jest.fn().mockResolvedValue({ failed: false }),
+    };
+    provider = new InvolveAffiliateProvider(
+      involveService as never,
+      programmeRules as never,
+    );
   });
 
   afterEach(() => {
@@ -63,6 +73,58 @@ describe('InvolveAffiliateProvider', () => {
       const result = await provider.syncOffers();
 
       expect(result).toEqual({ upserted: 0 });
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledWith(
+        'involve',
+        [],
+      );
+    });
+
+    it('syncOffers > #3130 slice D > records each programme terms text after the sync', async () => {
+      involveService.findAll.mockResolvedValue([
+        {
+          offer_id: 4648,
+          offer_name: 'Lazada TH',
+          description: 'Prohibited Promotion Methods: Cashback',
+        },
+        { offer_id: 'not-a-number', description: 'x' },
+        { offer_id: 3337, offer_name: 'B2S' },
+      ]);
+
+      await expect(provider.syncOffers()).resolves.toEqual({ upserted: 3 });
+
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledTimes(1);
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledWith(
+        'involve',
+        [
+          {
+            programme_id: '4648',
+            programme_name: 'Lazada TH',
+            text: 'Prohibited Promotion Methods: Cashback',
+          },
+          { programme_id: '3337', programme_name: 'B2S', text: '' },
+        ],
+      );
+    });
+
+    it('syncOffers > given the sync fails > then no terms are recorded', async () => {
+      involveService.findAll.mockRejectedValue(new Error('upstream down'));
+
+      await expect(provider.syncOffers()).rejects.toThrow('upstream down');
+      expect(programmeRules.recordPartnerTerms).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('involveTermsObservations', () => {
+    it('skips rows without a usable offer id and non-object rows', () => {
+      expect(
+        involveTermsObservations([
+          null,
+          'x',
+          { offer_id: 0 },
+          { offer_id: -1, description: 'a' },
+          { offer_id: '12', description: 'b' },
+        ]),
+      ).toEqual([{ programme_id: '12', programme_name: null, text: 'b' }]);
     });
   });
 

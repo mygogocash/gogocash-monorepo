@@ -241,6 +241,12 @@ export const navItems: NavItem[] = [
         permission: "brands:view",
       },
       {
+        name: "Programme rules",
+        path: "/brands/programme-rules",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
         name: "Top brands",
         path: "/brands?tab=top-brands",
         pro: false,

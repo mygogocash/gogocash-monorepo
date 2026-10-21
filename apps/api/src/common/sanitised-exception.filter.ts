@@ -21,6 +21,10 @@ import {
   CASHBACK_ALLOWED_UNANSWERED,
 } from '../offer/cashback-allowed';
 import { MEMBER_RATE_MISSING } from '../offer/member-rate-rule';
+import {
+  PROGRAMME_RULES_MISSING,
+  PROGRAMME_RULES_PROHIBIT_CASHBACK,
+} from '../programme-rules/programme-rules.policy';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
@@ -151,6 +155,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code until the programme has a member rate (Cashback). Only the code
   // passes.
   MEMBER_RATE_MISSING,
+  // Programme rules (#3130 slice D): the same go-live writes answer 409 with
+  // these codes until an operator records the programme's rules, or while
+  // its rules prohibit cashback. Only the code passes.
+  PROGRAMME_RULES_MISSING,
+  PROGRAMME_RULES_PROHIBIT_CASHBACK,
   // Returned bank transfer (#3113): the app words "fix the bank details
   // first" and the ambiguous-correction way out from these codes. Only the
   // code passes; no account details ride with it.

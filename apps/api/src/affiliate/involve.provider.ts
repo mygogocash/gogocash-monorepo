@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InvolveService } from 'src/involve/involve.service';
 import {
+  ProgrammeRulesService,
+  type PartnerTermsObservation,
+} from 'src/programme-rules/programme-rules.service';
+import {
   seedOnlyPartnerPreviewUrl,
   seedOnlyPartnerTrackingLink,
 } from './affiliate-commercial-sync';
@@ -21,7 +25,10 @@ import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'involve';
 
-  constructor(private readonly involveService: InvolveService) {}
+  constructor(
+    private readonly involveService: InvolveService,
+    private readonly programmeRules: ProgrammeRulesService,
+  ) {}
 
   isEnabled(): boolean {
     // Match the whitespace-tolerant check every other INVOLVE_SECRET consumer
@@ -32,7 +39,15 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
 
   async syncOffers(): Promise<{ upserted: number }> {
     const result = await this.involveService.findAll();
-    return { upserted: Array.isArray(result) ? result.length : 0 };
+    const rows = Array.isArray(result) ? result : [];
+    // #3130 slice D: the offer description is where Involve states a
+    // programme's allowed and prohibited promotion methods. Record it when it
+    // changes (append-only; never touches the offer rows). Never throws.
+    await this.programmeRules.recordPartnerTerms(
+      'involve',
+      involveTermsObservations(rows),
+    );
+    return { upserted: rows.length };
   }
 
   async mintTrackingLink(req: {
@@ -135,4 +150,28 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     }
     return Object.keys(patch).length === 0 ? null : patch;
   }
+}
+
+/**
+ * #3130 slice D: the terms text of each Involve feed row, keyed by the
+ * partner's offer id. Rows without a usable id are skipped, as the sync
+ * itself skips them.
+ */
+export function involveTermsObservations(
+  rows: readonly unknown[],
+): PartnerTermsObservation[] {
+  const out: PartnerTermsObservation[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const record = row as Record<string, unknown>;
+    const offerId = Number(record.offer_id);
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) continue;
+    out.push({
+      programme_id: String(offerId),
+      programme_name:
+        typeof record.offer_name === 'string' ? record.offer_name : null,
+      text: typeof record.description === 'string' ? record.description : '',
+    });
+  }
+  return out;
 }

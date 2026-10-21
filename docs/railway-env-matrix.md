@@ -100,6 +100,12 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # Off until the email alert plan names recipients; then run both:
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-worker
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-api
+# Programme rules changed (#3130 slice D). Opt-in, fail-closed (only the literal
+# `1` sends). The dated programme_rules records are written either way. Run
+# `npm run migrate:programme-rules-indexes` first. Set on both services: the
+# worker runs the monthly sync, the API runs admin records and the manual sync.
+# railway variables --set 'PROGRAMME_RULES_ALERT_ENABLED=1' --service gogocash-worker
+# railway variables --set 'PROGRAMME_RULES_ALERT_ENABLED=1' --service gogocash-api
 # #3115 missing-order claims decided by the partner's own record. Opt-in,
 # fail-closed (only the literal `1` writes; `dry-run` only logs counts); worker
 # only. Run `dry-run` for a day, read the `missing_order_partner_record_sync`

@@ -21,6 +21,7 @@ import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { BackupPartnerResolver } from './backup-partner';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 
 /**
  * The affiliate provider seam.
@@ -42,6 +43,8 @@ import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
     AccesstradeModule,
     ImpactModule,
     TrackingTapModule,
+    // #3130 slice D: the Involve sync records programme terms changes.
+    ProgrammeRulesModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },

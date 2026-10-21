@@ -59,6 +59,11 @@ import { CountriesService } from 'src/countries/countries.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
+import {
+  programmeRulesConflict,
+  programmeRulesGoLiveBlock,
+} from 'src/programme-rules/programme-rules.policy';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -142,6 +147,8 @@ describe('AdminService', () => {
   let policyMediaWrite: { execute: jest.Mock };
   let policyMediaRegistry: { touchAttachInSession: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
+  let programmeRules: { assertGoLiveAllowed: jest.Mock };
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
   let withdrawMethodModel: any;
@@ -199,6 +206,9 @@ describe('AdminService', () => {
     };
     goGoPassBenefitRedemptionModel = {
       findOneAndDelete: jest.fn().mockReturnValue(makeQuery(null)),
+    };
+    programmeRules = {
+      assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined),
     };
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
@@ -463,6 +473,7 @@ describe('AdminService', () => {
           useValue: policyMediaRegistry,
         },
         { provide: AdminActivityService, useValue: adminActivity },
+        { provide: ProgrammeRulesService, useValue: programmeRules },
         {
           provide: CountriesService,
           useValue: {
@@ -5774,6 +5785,132 @@ describe('AdminService', () => {
       );
     });
 
+    describe('programme rules gate (#3130 slice D)', () => {
+      const ready = {
+        cashback_allowed: true,
+        commission_store: 2.8,
+        countries_iso: ['TH'],
+      };
+      const missing = () =>
+        programmeRulesConflict(
+          programmeRulesGoLiveBlock({ operator: null, partnerTerms: null })!,
+        );
+
+      it('given an answered switched-off row with a member rate but no rules record > then switching it on is refused with 409 PROGRAMME_RULES_MISSING and nothing is saved', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, ...ready }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
+
+        const failure = await service
+          .updateOffer(offerId, { disabled: false })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_MISSING',
+        });
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offerId,
+        );
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(storedMediaService.replace).not.toHaveBeenCalled();
+      });
+
+      it('given the integrity write path > then switching on is refused the same way', async () => {
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, ...ready }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
+
+        const failure = await service
+          .updateOffer(offerId, { disabled: false })
+          .catch((error: unknown) => error);
+
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given a row waiting for review that the save keeps on, put in Top Brands > then it is refused before Top Brands is synced', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            status: 'pending_review',
+            disabled: false,
+            ...ready,
+          }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
+
+        const failure = await service
+          .updateOffer(offerId, { lookup_value: 'brand_th', extra_store: true })
+          .catch((error: unknown) => error);
+
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given a row that is already live > then editing or switching it off never asks for rules, so no live programme is taken offline', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: false, status: 'approved' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
+
+        await service.updateOffer(offerId, { lookup_value: 'brand_th' });
+        await service.updateOffer(offerId, { disabled: true });
+
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(2);
+      });
+
+      it('given rules that allow cashback > then switching on saves', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, ...ready }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { disabled: false });
+
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offerId,
+        );
+        expect(
+          offerModel.findByIdAndUpdate.mock.calls[0][1].$set.disabled,
+        ).toBe(false);
+      });
+    });
+
     describe('member rate rule (#3112 S4)', () => {
       const actor = { id: 'admin-7', label: 'ops@gogocash.co' };
       const answered = { cashback_allowed: true, countries_iso: ['TH'] };
@@ -7922,6 +8059,76 @@ describe('AdminService', () => {
 
         await service.approveOffer(offerId, 'admin-1');
 
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+    });
+
+    describe('programme rules gate (#3130 slice D)', () => {
+      it('given an answered row with a member rate that is switched on > then approving it is refused when its rules prohibit cashback', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            status: 'pending_review',
+            disabled: false,
+            cashback_allowed: true,
+            commission_store: 2.8,
+          }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(
+          programmeRulesConflict(
+            programmeRulesGoLiveBlock({
+              operator: {
+                sequence: 1,
+                cashback: 'prohibited',
+                allowed_methods: [],
+                prohibited_methods: ['cashback'],
+                source_url: 'https://app.involve.asia/offers/4648',
+                checked_on: new Date('2026-10-02T00:00:00Z'),
+                recorded_at: new Date('2026-10-02T03:00:00Z'),
+                recorded_by_label: 'ops',
+                note: null,
+                against_terms_hash: null,
+              },
+              partnerTerms: null,
+            })!,
+          ),
+        );
+
+        const failure = await service
+          .approveOffer(offerId, 'admin-1')
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_PROHIBIT_CASHBACK',
+        });
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offerId,
+        );
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('given a switched-off row > then "Approve only" does not ask for rules (it does not put the row live)', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            status: 'pending_review',
+            disabled: true,
+            cashback_allowed: true,
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await service.approveOffer(offerId, 'admin-1');
+
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
     });

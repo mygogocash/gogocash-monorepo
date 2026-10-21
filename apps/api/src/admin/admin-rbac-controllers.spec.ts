@@ -32,6 +32,7 @@ import { FeatureStatusController } from './feature-status/feature-status.control
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -80,6 +81,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     RejectionReasonsAdminController,
     UniversalSearchController,
     UntaggedOrdersAdminController,
+    ProgrammeRulesController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -218,6 +220,20 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = UntaggedOrdersAdminController;
     expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3130 slice D: a programme's rules record decides whether it may go live,
+  // so recording one is superadmin (the "Partner allows cashback" tier) with
+  // no catalog permission. The report and one programme's rules are reads.
+  it('programme rules: reads are viewer + brands:view, recording is superadmin', () => {
+    const C = ProgrammeRulesController;
+    expect(rolesOnMethod(C, 'report')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'report')).toEqual(['brands:view']);
+    expect(rolesOnMethod(C, 'viewForOffer')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'viewForOffer')).toEqual(['brands:view']);
+    expect(rolesOnMethod(C, 'record')).toEqual(['superadmin']);
+    expect(permissionsOnMethod(C, 'record')).toEqual([]);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

@@ -43,6 +43,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.scheduler.heartbeat_healthy',
   'ops.account.erasure_incomplete',
   'ops.daily.report',
+  'ops.affiliate.programme_rules_changed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -171,6 +172,12 @@ export interface OpsAlertVars {
    */
   readonly threshold?: string;
   readonly week?: string;
+  /**
+   * #3130 slice D: what a programme's rules say about cashback after the
+   * change, already worded (`Prohibited`, `Allowed`, `Not clear from the
+   * text`). Programme data only, never a member.
+   */
+  readonly cashbackRule?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -1229,6 +1236,58 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   'ops.daily.report': dailyOpsReport,
+  /**
+   * #3130 slice D. Raised once per programme per change (the occurrence is the
+   * programme's record sequence) when the partner's terms text changes, or
+   * when an admin records rules that differ from the programme's last record.
+   * OPT-IN via `PROGRAMME_RULES_ALERT_ENABLED=1`. Programme data only.
+   */
+  'ops.affiliate.programme_rules_changed': {
+    key: 'ops.affiliate.programme_rules_changed',
+    label: 'Partner programme rules changed (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const shop = vars.shop?.trim() || vars.offerId?.trim() || 'a programme';
+      return vars.reason?.trim() === 'rules_record_changed'
+        ? `Promotion rules updated for ${shop}`
+        : `Partner terms changed for ${shop}`;
+    },
+    lines: (vars) =>
+      vars.reason?.trim() === 'rules_record_changed'
+        ? [
+            "An admin recorded new promotion rules for this programme. They differ from the programme's last record.",
+          ]
+        : [
+            "The partner's terms text for this programme changed since we last saw it. The promotion methods it allows may have changed.",
+          ],
+    rows: (vars) => [
+      ...optionalRow('Programme', vars.shop, 1),
+      ...optionalRow('Partner', vars.partner, 1),
+      ...optionalRow('Partner offer id', vars.offerId, 1),
+      ...optionalRow('Cashback', vars.cashbackRule, 2),
+      ...optionalRow('Changed at', bangkokDateTime(vars.occurredAt), 2),
+      ...optionalRow('Record', vars.reference, 2),
+    ],
+    items: (vars) =>
+      (vars.items ?? '')
+        .split('|')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+    itemsLabel: 'Methods:',
+    closingLines: (vars) =>
+      vars.reason?.trim() === 'rules_record_changed'
+        ? [
+            'Nothing was switched off by this. A programme whose rules prohibit cashback cannot be put live again until its rules allow it.',
+          ]
+        : [
+            "Check the partner's programme page and record the rules again in admin.",
+            'Nothing was switched off by this. If the new terms prohibit cashback, the programme cannot be put live again until its rules are recorded.',
+          ],
+    cta: () => ({
+      label: 'Open programme rules',
+      href: adminUrl('/brands/programme-rules'),
+    }),
+  },
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

@@ -77,6 +77,8 @@ const AUDIENCE_BY_EVENT: Record<
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],
+  // #3130 slice D: the people who approve and switch programmes on.
+  'ops.affiliate.programme_rules_changed': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(

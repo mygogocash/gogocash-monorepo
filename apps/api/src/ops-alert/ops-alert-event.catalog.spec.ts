@@ -1231,6 +1231,54 @@ describe('ops.conversion.overdue_confirmation', () => {
  * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
  * what to do. Counts and shop names only, never a member (PDPA).
  */
+describe('ops.affiliate.programme_rules_changed (#3130 slice D)', () => {
+  it('names the programme, the partner, the cashback rule and the methods, and links to the report', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.programme_rules_changed',
+      {
+        reason: 'partner_terms_changed',
+        shop: 'Lazada TH',
+        partner: 'Involve Asia',
+        offerId: '4648',
+        cashbackRule: 'Prohibited',
+        occurredAt: '2026-10-21T05:00:00.000Z',
+        reference: '#2',
+        items:
+          'Prohibited: Cashback, Incentivised traffic / Loyalty | Allowed: Social media',
+      },
+    );
+
+    expect(rendered.subject).toBe('Partner terms changed for Lazada TH');
+    expect(rendered.items).toEqual([
+      'Prohibited: Cashback, Incentivised traffic / Loyalty',
+      'Allowed: Social media',
+    ]);
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Cashback', value: 'Prohibited' }),
+        expect.objectContaining({ label: 'Partner offer id', value: '4648' }),
+        expect.objectContaining({
+          label: 'Changed at',
+          value: '21-10-2026 (12:00)',
+        }),
+      ]),
+    );
+    expect(rendered.cta?.href).toMatch(/\/brands\/programme-rules$/);
+    expect(rendered.text).toContain('Nothing was switched off');
+  });
+
+  it('words an admin record change differently', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.programme_rules_changed',
+      { reason: 'rules_record_changed', shop: 'B2S' },
+    );
+    expect(rendered.subject).toBe('Promotion rules updated for B2S');
+    expect(rendered.lines[0]).toContain(
+      'An admin recorded new promotion rules',
+    );
+  });
+});
+
 describe('ops.daily.report', () => {
   const FULL = {
     unsentClaims: '4',

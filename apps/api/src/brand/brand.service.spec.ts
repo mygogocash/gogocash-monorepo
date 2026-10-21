@@ -76,6 +76,8 @@ describe('BrandService', () => {
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   let affiliateProviders: { providerFor: jest.Mock };
   let feeRateModel: { findOne: jest.Mock };
+  /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
+  let programmeRules: { assertGoLiveAllowed: jest.Mock };
   let priorBrandAffiliateIndexesReady: string | undefined;
 
   beforeEach(() => {
@@ -121,6 +123,9 @@ describe('BrandService', () => {
       appendRequired: jest.fn().mockResolvedValue(undefined),
     };
     affiliateProviders = { providerFor: jest.fn() };
+    programmeRules = {
+      assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined),
+    };
     feeRateModel = {
       findOne: jest.fn().mockReturnValue({
         select: jest.fn().mockReturnValue(makeLeanQuery({ system: 30 })),
@@ -140,6 +145,7 @@ describe('BrandService', () => {
       adminActivity as never,
       affiliateProviders as never,
       brandGroupingModel as never,
+      programmeRules as never,
     );
   });
 
@@ -2997,6 +3003,141 @@ describe('BrandService', () => {
           partner_last_sync_error: 'provider_not_configured',
         }),
       );
+    });
+  });
+
+  describe('programme rules gate (#3130 slice D)', () => {
+    const actor = { id: 'admin-1', label: 'Admin' };
+    const refusal = () =>
+      new ConflictException({
+        statusCode: 409,
+        code: 'PROGRAMME_RULES_MISSING',
+        message: 'Record this programme rules first.',
+      });
+
+    it('attachIntegration > a ready managed candidate with no rules record > refuses with 409 before claiming it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          source: 'optimise',
+          offer_id: 42,
+          sync_mode: 'managed',
+          status: 'pending_review',
+          partner_availability: 'available',
+          tracking_link: 'https://partner.example/track',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+      programmeRules.assertGoLiveAllowed.mockRejectedValue(refusal());
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'optimise',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'PROGRAMME_RULES_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        integrationId,
+      );
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'switching on an approved off link',
+        { enabled: true },
+        { status: 'approved', disabled: true },
+      ],
+      [
+        'approving a pending link that is on',
+        { approved: true },
+        { status: 'pending_review', disabled: false },
+      ],
+    ])(
+      'updateIntegration > %s with no rules record > refuses with 409 and saves nothing',
+      async (_label, dto, stored) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: integrationId,
+            brand_id: brandId,
+            cashback_allowed: true,
+            commission_store: 2.8,
+            ...stored,
+          }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(refusal());
+
+        const failure = await service
+          .updateIntegration(
+            String(brandId),
+            String(integrationId),
+            dto as never,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_MISSING',
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > switching a live link off > never asks for rules', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: true,
+      });
+      programmeRules.assertGoLiveAllowed.mockRejectedValue(refusal());
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: false } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 

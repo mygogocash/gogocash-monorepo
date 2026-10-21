@@ -63,6 +63,7 @@ const BRANDS_SIBLING_PAGES = [
   "/brands/create-brand",
   "/brands/pending",
   "/brands/tracking-liveness",
+  "/brands/programme-rules",
   "/brands/parents",
   "/brands/parent/",
   "/brands/bulk-attach-tracking",
