@@ -657,6 +657,214 @@ describe('ConversionIngestService', () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
 
+    /**
+     * #3133 C1/F3 — every Involve order notice is noted in the notice log.
+     * The log is bookkeeping: it is started and not awaited, and nothing it
+     * does (fail, hang, throw) can change what the postback saves or answers.
+     */
+    describe('order-notice log (#3133)', () => {
+      function withNotices(
+        service: ConversionIngestService,
+        record: jest.Mock,
+      ): void {
+        (service as unknown as { partnerNotices?: unknown }).partnerNotices = {
+          record,
+        };
+      }
+
+      it('notes a saved notice with its saved status', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(service, record);
+
+        await expect(service.upsertFromPostback(query)).resolves.toBe(
+          'upserted',
+        );
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'involve',
+          outcome: 'saved',
+          reason: 'approved',
+          conversion_id: 999,
+          offer_id: 1,
+          conversion_status: 'approved',
+        });
+      });
+
+      it('notes a held notice with the hold reason', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(false);
+        withNotices(service, record);
+
+        await service.upsertFromPostback(query);
+
+        expect(captured[0].conversion_status).toBe('quarantined');
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'involve',
+            outcome: 'held',
+            reason: 'unmatched_attribution',
+          }),
+        );
+      });
+
+      it('notes an unreadable notice as dropped and still answers skipped', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromPostback({ ...query, conversion_id: undefined }),
+        ).resolves.toBe('skipped');
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'involve',
+            outcome: 'dropped',
+            reason: 'unmappable_payload',
+          }),
+        );
+      });
+
+      it('notes a refused save as save_failed and still answers skipped', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        jest.spyOn(service, 'upsertConversion').mockResolvedValue(null);
+
+        await expect(service.upsertFromPostback(query)).resolves.toBe(
+          'skipped',
+        );
+
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'refused',
+            conversion_id: 999,
+          }),
+        );
+      });
+
+      it('notes a thrown save as save_failed and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('write failed');
+        jest.spyOn(service, 'upsertConversion').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'ingest_exception',
+            conversion_id: 999,
+          }),
+        );
+      });
+
+      it('saves and answers exactly the same when the notice log fails', async () => {
+        const baseline = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        await expect(baseline.service.upsertFromPostback(query)).resolves.toBe(
+          'upserted',
+        );
+
+        const failing = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(
+          failing.service,
+          jest.fn().mockRejectedValue(new Error('notice log down')),
+        );
+        await expect(failing.service.upsertFromPostback(query)).resolves.toBe(
+          'upserted',
+        );
+        // Let the rejected note settle: it must not surface anywhere.
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(failing.captured).toEqual(baseline.captured);
+      });
+
+      it('answers without waiting for a notice log that never finishes', async () => {
+        const { service } = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(
+          service,
+          jest.fn(() => new Promise<void>(() => undefined)),
+        );
+
+        await expect(service.upsertFromPostback(query)).resolves.toBe(
+          'upserted',
+        );
+      });
+
+      it('answers when the notice log throws before it starts', async () => {
+        const { service } = buildService(false);
+        withNotices(
+          service,
+          jest.fn(() => {
+            throw new Error('not wired');
+          }),
+        );
+
+        await expect(service.upsertFromPostback(query)).resolves.toBe(
+          'upserted',
+        );
+      });
+
+      it('never hands the log the query string, the token or the member tag', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(false);
+        withNotices(service, record);
+
+        await service.upsertFromPostback({
+          ...query,
+          token: 'postback-secret-value',
+        });
+
+        const noted = JSON.stringify(record.mock.calls);
+        expect(noted).not.toContain('postback-secret-value');
+        expect(noted).not.toContain(USER_HEX);
+        expect(noted).not.toMatch(/aff_sub|token|payout|sale_amount/);
+      });
+
+      it('leaves the partner re-read alone: it never notes a notice, even when the log would fail', async () => {
+        const record = jest
+          .fn()
+          .mockRejectedValue(new Error('notice log down'));
+        const { service, captured } = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromAuthoritativePull(
+            {
+              conversion_id: 999,
+              offer_id: 1,
+              conversion_status: 'approved',
+              aff_sub1: `user_id:${USER_HEX}`,
+              payout: 5000,
+              sale_amount: 5000,
+            },
+            'involve',
+          ),
+        ).resolves.not.toBeNull();
+
+        expect(captured).toHaveLength(1);
+        // A re-read is our own pull, not an Involve notice: counting it would
+        // hide a postback stop from the 24-hour silence check.
+        expect(record).not.toHaveBeenCalled();
+      });
+    });
+
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
       const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
       const { service, captured } = buildService(

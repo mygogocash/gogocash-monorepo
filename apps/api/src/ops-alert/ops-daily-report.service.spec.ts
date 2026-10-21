@@ -14,6 +14,16 @@ const NOT_RECORDED_YET: FailedTapsReader = {
   droppedTaps: async () => 0,
 };
 
+/** #3133 C1 — yesterday's Involve order notices, as the notice log counts them. */
+const NOTICE_TOTALS = {
+  partner: 'involve',
+  total: 12,
+  saved: 10,
+  held: 1,
+  dropped: 0,
+  save_failed: 1,
+};
+
 // 06:00 Bangkok on 28 Sep 2026 is 23:00 UTC on 27 Sep.
 const NOW = new Date('2026-09-27T23:00:00.000Z');
 // 05:00 Bangkok today: the multi-link refresh.
@@ -105,6 +115,7 @@ function harness(opts?: {
   failedTaps?: FailedTapsReader;
   dispatchStatus?: string;
   opsAlerts?: OpsAlertService;
+  noticeTotals?: jest.Mock;
 }) {
   const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
@@ -137,12 +148,24 @@ function harness(opts?: {
   const dispatch = jest
     .fn()
     .mockResolvedValue({ status: opts?.dispatchStatus ?? 'sent' });
+  const noticeTotals =
+    opts?.noticeTotals ?? jest.fn().mockResolvedValue(NOTICE_TOTALS);
   const service = new OpsDailyReportService(
     offerModel as never,
     opts?.opsAlerts ?? ({ dispatch } as never),
     opts?.failedTaps ?? NOT_RECORDED_YET,
+    { totalsBetween: noticeTotals } as never,
   );
-  return { service, dispatch, offerModel, collection, aggregate, find, select };
+  return {
+    service,
+    dispatch,
+    offerModel,
+    collection,
+    aggregate,
+    find,
+    select,
+    noticeTotals,
+  };
 }
 
 describe('bangkokDayWindow', () => {
@@ -518,6 +541,41 @@ describe('OpsDailyReportService.sendDailyReport', () => {
     ).resolves.toEqual({ status: 'failed' });
   });
 
+  it("#3133 > counts yesterday's Involve order notices by outcome, Bangkok day", async () => {
+    const { service, dispatch, noticeTotals } = harness();
+    await service.sendDailyReport(NOW);
+
+    expect(noticeTotals).toHaveBeenCalledWith(
+      'involve',
+      new Date('2026-09-26T17:00:00.000Z'),
+      new Date('2026-09-27T17:00:00.000Z'),
+    );
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      involveNotices: '12',
+      involveNoticesSaved: '10',
+      involveNoticesHeld: '1',
+      involveNoticesDropped: '0',
+      involveNoticesSaveFailed: '1',
+    });
+    // Counts only: the notice section adds no rows, so no conversion id.
+    expect(JSON.stringify(dispatch.mock.calls[0][0].table)).not.toMatch(
+      /notice/i,
+    );
+  });
+
+  it('#3133 > still sends the other sections when the notice log cannot be read', async () => {
+    const { service, dispatch } = harness({
+      noticeTotals: jest.fn().mockRejectedValue(new Error('mongo timeout')),
+    });
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const { vars } = dispatch.mock.calls[0][0];
+    expect(vars.involveNotices).toBe('Could not be read');
+    expect(vars.involveNoticesSaved).toBeUndefined();
+    expect(vars.unsentClaims).toBe('4');
+  });
+
   it('sends even on a quiet day, because a missing report is how a broken worker shows', async () => {
     const { service, dispatch } = harness({ offers: [SOLO], claims: [] });
     await service.sendDailyReport(NOW);
@@ -614,6 +672,19 @@ describe('buildOpsDailyReport', () => {
     });
     expect(table).toHaveLength(60);
     expect(vars.overflowCount).toBe('10');
+  });
+
+  it('#3133 > leaves the notice section out when it is not handed, and marks it when it could not be read', () => {
+    const base = {
+      claims: { total: 0, shops: [] },
+      refresh: { pairs: 0, rows: [] },
+      failedTaps: { available: false as const },
+    };
+    expect(buildOpsDailyReport(base).vars.involveNotices).toBeUndefined();
+    expect(
+      buildOpsDailyReport({ ...base, involveNotices: null }).vars
+        .involveNotices,
+    ).toBe('Could not be read');
   });
 
   it('names an unknown partner as itself and an empty one as a dash', () => {

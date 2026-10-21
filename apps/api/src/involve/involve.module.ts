@@ -52,11 +52,11 @@ import {
     // cashback.tracked postback email. Optional means a missing import fails
     // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
     NotificationModule,
-    // Same shape for the #1874 monitoring signal: ConversionIngestService
-    // injects OpsAlertService @Optional() to alert when an ATTRIBUTED
-    // conversion is quarantined at ingest. A missing import fails silently
-    // (stuck money nobody hears about — the exact months-long blind spot the
-    // alert exists to end), so involve.module.spec asserts this too.
+    // Same shape for #3133: ConversionIngestService injects
+    // PartnerOrderNoticeService @Optional() to log every Involve order notice
+    // and alert on a failed save, and the tracking-hop hidden-shop alert needs
+    // OpsAlertService. A missing import fails silently (notices nobody counts,
+    // losses nobody hears about), so involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
     QuestTaskEngineModule,

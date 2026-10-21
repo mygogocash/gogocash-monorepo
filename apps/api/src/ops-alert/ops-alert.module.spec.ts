@@ -22,6 +22,10 @@ import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
 import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
+import { PartnerOrderNotice } from './schemas/partner-order-notice.schema';
+import { PartnerOrderNoticeService } from './partner-order-notice.service';
+import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
+import { OverdueConfirmationService } from './overdue-confirmation.service';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -57,11 +61,30 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ db: { collection: jest.fn() } })
       .overrideProvider(getModelToken(SchedulerHeartbeat.name))
       .useValue(schedulerHeartbeatModelStub())
+      .overrideProvider(getModelToken(PartnerOrderNotice.name))
+      .useValue({ create: jest.fn(), findOne: jest.fn(), aggregate: jest.fn() })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
 
     expect(moduleRef.get(OpsAlertService)).toBeInstanceOf(OpsAlertService);
+    // #3133 — the notice log and the two notice-health alerts resolve too.
+    expect(moduleRef.get(PartnerOrderNoticeService)).toBeInstanceOf(
+      PartnerOrderNoticeService,
+    );
+    expect(moduleRef.get(InvolveNoticeSilenceService)).toBeInstanceOf(
+      InvolveNoticeSilenceService,
+    );
+    expect(moduleRef.get(OverdueConfirmationService)).toBeInstanceOf(
+      OverdueConfirmationService,
+    );
+  });
+
+  it('exports PartnerOrderNoticeService so the Involve postback can log notices (#3133)', () => {
+    const exports =
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
+        unknown[] | undefined) ?? [];
+    expect(exports).toContain(PartnerOrderNoticeService);
   });
 
   /**
@@ -97,6 +120,12 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ db: { collection: jest.fn() } })
         .overrideProvider(getModelToken(SchedulerHeartbeat.name))
         .useValue(schedulerHeartbeatModelStub())
+        .overrideProvider(getModelToken(PartnerOrderNotice.name))
+        .useValue({
+          create: jest.fn(),
+          findOne: jest.fn(),
+          aggregate: jest.fn(),
+        })
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

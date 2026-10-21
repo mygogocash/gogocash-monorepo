@@ -124,6 +124,7 @@
     "migrate:sponsor-indexes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-sponsor-indexes.ts",
     "migrate:tracking-tap-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-tracking-tap-indexes.ts",
     "migrate:shop-link-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-shop-link-indexes.ts",
+    "migrate:partner-order-notice-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-partner-order-notice-indexes.ts",
     "operate:quest-conversion-score": "node -r ./scripts/register-swc-runtime.cjs scripts/operate-quest-conversion-score.ts",
     "operate:quest-conversion-score:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/operate-quest-conversion-score.ts --dry-run",
     "reconcile:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-legacy-mycashback-companions.ts",

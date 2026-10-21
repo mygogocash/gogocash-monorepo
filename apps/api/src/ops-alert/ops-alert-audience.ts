@@ -53,6 +53,12 @@ const AUDIENCE_BY_EVENT: Record<
   // #3097 — orders waiting for an exchange rate; same audience as the other
   // conversion alerts until a dedicated FX on-call list exists.
   'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],
+  // #3133 — notice silence, notices not saved, orders past their confirmation
+  // time. The same people as the other conversion alerts until the email
+  // alert plan names each audience.
+  'ops.conversion.involve_notice_silence': ['superadmin', 'approver'],
+  'ops.conversion.save_failed': ['superadmin', 'approver'],
+  'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.

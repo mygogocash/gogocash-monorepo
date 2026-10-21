@@ -66,6 +66,10 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.merchant_order_identity_conflict',
       // #2878 — the daily report is the same people's morning queue.
       'ops.daily.report',
+      // #3133 — notice silence, notices not saved, overdue confirmations.
+      'ops.conversion.involve_notice_silence',
+      'ops.conversion.save_failed',
+      'ops.conversion.overdue_confirmation',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

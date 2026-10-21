@@ -80,6 +80,14 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
 # railway variables --set 'OPS_DAILY_REPORT_ENABLED=1' --service gogocash-worker
+# #3133 order-notice health alerts. Opt-in, fail-closed (only the literal `1`
+# sends). The notice log writes either way. Silence and overdue run on the worker
+# (CRON_ENABLED owner); the save-failure alert fires on the postback service. Run
+# `npm run migrate:partner-order-notice-indexes` first. Off until the email alert
+# plan names recipients; then run:
+# railway variables --set 'INVOLVE_NOTICE_SILENCE_ALERT_ENABLED=1' --service gogocash-worker
+# railway variables --set 'OVERDUE_CONFIRMATION_ALERT_ENABLED=1' --service gogocash-worker
+# railway variables --set 'CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1' --service gogocash-api
 # #3115 missing-order claims decided by the partner's own record. Opt-in,
 # fail-closed (only the literal `1` writes; `dry-run` only logs counts); worker
 # only. Run `dry-run` for a day, read the `missing_order_partner_record_sync`

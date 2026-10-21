@@ -77,6 +77,11 @@ import {
   MEMBER_CLAIM_ATTRIBUTION_SOURCE,
   type ClaimAttachRecord,
 } from './claim-attach-unattributed';
+import {
+  PartnerOrderNoticeService,
+  type RecordPartnerNoticeInput,
+} from 'src/ops-alert/partner-order-notice.service';
+import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -592,6 +597,10 @@ export class ConversionIngestService {
     // update; the order is ingested exactly the same either way.
     @Optional()
     private readonly trackingTaps?: TrackingTapService,
+    // #3133 C1 — the order-notice log and save-failure alert (OpsAlertModule).
+    // Bookkeeping only, started and not awaited: see `noteInvolveNotice`.
+    @Optional()
+    private readonly partnerNotices?: PartnerOrderNoticeService,
   ) {}
 
   /**
@@ -1234,6 +1243,14 @@ export class ConversionIngestService {
 
     const payload = mapPostbackQueryToConversion(sanitized, merchantId);
     if (!payload) {
+      // #3133 C1 — logged too, so a run of unreadable notices is visible and
+      // still counts as Involve being alive for the 24-hour silence check.
+      this.noteInvolveNotice({
+        outcome: 'dropped',
+        reason: 'unmappable_payload',
+        conversion_id: firstQueryValue(sanitized, 'conversion_id'),
+        offer_id: providerOfferId,
+      });
       return 'skipped';
     }
 
@@ -1320,13 +1337,48 @@ export class ConversionIngestService {
     // old `?? guarded` fallback was telling the member "we tracked your
     // purchase" and emitting conversion_recorded about a row that does not
     // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
-    const finalized = await this.upsertConversion(guarded, {
-      adapter: 'postback',
-      authoritative: false,
-    });
+    //
+    // #3133 — each outcome is also noted in the order-notice log. The note
+    // never changes what is saved or returned: a thrown save is rethrown
+    // unchanged (the 5xx makes Involve send the notice again).
+    let finalized: Record<string, unknown> | null;
+    try {
+      finalized = await this.upsertConversion(guarded, {
+        adapter: 'postback',
+        authoritative: false,
+      });
+    } catch (error) {
+      this.noteInvolveNotice({
+        outcome: 'save_failed',
+        reason: 'ingest_exception',
+        conversion_id: payload.conversion_id,
+        offer_id: payload.offer_id,
+      });
+      throw error;
+    }
     if (finalized === null) {
+      this.noteInvolveNotice({
+        outcome: 'save_failed',
+        reason: 'refused',
+        conversion_id: payload.conversion_id,
+        offer_id: payload.offer_id,
+      });
       return 'skipped';
     }
+
+    const savedStatus = String(finalized.conversion_status ?? '')
+      .trim()
+      .toLowerCase();
+    const held = savedStatus === QUARANTINE_STATUS;
+    this.noteInvolveNotice({
+      outcome: held ? 'held' : 'saved',
+      reason: held
+        ? String(finalized.flag_reason ?? '') || 'quarantined'
+        : savedStatus || 'saved',
+      conversion_id: finalized.conversion_id,
+      offer_id: finalized.offer_id,
+      conversion_status: savedStatus,
+    });
 
     this.captureConversionRecorded(sanitized, finalized);
     // Use the post-linkage payload. Manual activation identity checks run
@@ -1335,6 +1387,37 @@ export class ConversionIngestService {
     await this.notifyCashbackTracked(finalized);
 
     return 'upserted';
+  }
+
+  /**
+   * #3133 C1 — note one Involve order notice in the notice log.
+   *
+   * Bookkeeping, never a gate. It is started and NOT awaited, so a slow or
+   * failing log (or the save-failure email behind it) cannot delay or fail
+   * the postback, and it is never consulted for what to save. Only the
+   * partner, ids, outcome and a code are passed: never the query string, the
+   * postback token or `aff_sub`.
+   */
+  private noteInvolveNotice(
+    input: Omit<RecordPartnerNoticeInput, 'partner' | 'received_at'>,
+  ): void {
+    const notices = this.partnerNotices;
+    if (!notices) return;
+    try {
+      void Promise.resolve(
+        notices.record({ ...input, partner: INVOLVE_NOTICE_PARTNER }),
+      ).catch((error: unknown) => this.logNoticeHookFailure(error));
+    } catch (error) {
+      this.logNoticeHookFailure(error);
+    }
+  }
+
+  private logNoticeHookFailure(error: unknown): void {
+    this.logger.error(
+      `partner_order_notice_hook_failed: ${
+        error instanceof Error ? error.name : 'unknown error'
+      }`,
+    );
   }
 
   /**

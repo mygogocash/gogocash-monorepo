@@ -26,6 +26,11 @@ import {
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
+import { INVOLVE_NOTICE_PARTNER } from './partner-order-notice';
+import {
+  PartnerOrderNoticeService,
+  type PartnerNoticeTotals,
+} from './partner-order-notice.service';
 
 /**
  * Rows listed in the email. The counts above the table are never trimmed.
@@ -131,6 +136,11 @@ export interface OpsDailyReportInput {
    * `null` when it could not be read; absent when not asked.
    */
   readonly droppedTaps?: number | null;
+  /**
+   * #3133 C1 — yesterday's Involve order notices by outcome. Optional so a
+   * caller that predates it reads as "not handed".
+   */
+  readonly involveNotices?: PartnerNoticeTotals | null;
 }
 
 interface ClaimGroupRow {
@@ -349,6 +359,17 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.droppedTaps = String(input.droppedTaps);
   }
 
+  // 5. Yesterday's Involve order notices (#3133 C1). Counts only.
+  if (input.involveNotices) {
+    vars.involveNotices = String(input.involveNotices.total);
+    vars.involveNoticesSaved = String(input.involveNotices.saved);
+    vars.involveNoticesHeld = String(input.involveNotices.held);
+    vars.involveNoticesDropped = String(input.involveNotices.dropped);
+    vars.involveNoticesSaveFailed = String(input.involveNotices.save_failed);
+  } else if (input.involveNotices === null) {
+    vars.involveNotices = COULD_NOT_READ;
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -357,14 +378,14 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
 
 /**
  * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
- * claims, offers and tap records, and writes nothing but the delivery ledger
- * row `OpsAlertService` keeps for every alert.
+ * claims, offers, tap records and (#3133) the order-notice log, and writes
+ * nothing but the delivery ledger row `OpsAlertService` keeps for every alert.
  *
  * PDPA: counts and shop names only. No member id, name, email or phone is read
  * into the email, the same rule as the stuck-mint alert.
  *
  * Each section is read on its own: one failing query prints "Could not be
- * read" in its place and the other two still go out.
+ * read" in its place and the others still go out.
  */
 @Injectable()
 export class OpsDailyReportService {
@@ -374,31 +395,46 @@ export class OpsDailyReportService {
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
     private readonly opsAlerts: OpsAlertService,
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
+    // #3133 C1 — read only: the notice totals for yesterday.
+    private readonly partnerNotices: PartnerOrderNoticeService,
   ) {}
 
   async sendDailyReport(
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, claimsDue, refresh, failedTaps, droppedTaps] =
-      await Promise.all([
-        this.section('unsent claims', () => this.readUnsentClaims()),
-        this.section('claims near the partner deadline', () =>
-          this.readClaimsDue(now),
+    const [
+      claims,
+      claimsDue,
+      refresh,
+      failedTaps,
+      droppedTaps,
+      involveNotices,
+    ] = await Promise.all([
+      this.section('unsent claims', () => this.readUnsentClaims()),
+      this.section('claims near the partner deadline', () =>
+        this.readClaimsDue(now),
+      ),
+      this.section('multi-partner refresh', () =>
+        this.readRefresh(window.todayStart),
+      ),
+      this.section('failed taps', () =>
+        this.taps.failedTaps({
+          from: window.yesterdayStart,
+          to: window.todayStart,
+        }),
+      ),
+      this.section('dropped taps', () =>
+        this.taps.droppedTaps(window.yesterdayStart),
+      ),
+      this.section('involve notices', () =>
+        this.partnerNotices.totalsBetween(
+          INVOLVE_NOTICE_PARTNER,
+          window.yesterdayStart,
+          window.todayStart,
         ),
-        this.section('multi-partner refresh', () =>
-          this.readRefresh(window.todayStart),
-        ),
-        this.section('failed taps', () =>
-          this.taps.failedTaps({
-            from: window.yesterdayStart,
-            to: window.todayStart,
-          }),
-        ),
-        this.section('dropped taps', () =>
-          this.taps.droppedTaps(window.yesterdayStart),
-        ),
-      ]);
+      ),
+    ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
@@ -406,6 +442,7 @@ export class OpsDailyReportService {
       refresh,
       failedTaps,
       droppedTaps,
+      involveNotices,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.

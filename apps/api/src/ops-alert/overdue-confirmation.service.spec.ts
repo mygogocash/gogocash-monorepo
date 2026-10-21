@@ -1,0 +1,317 @@
+import {
+  OverdueConfirmationService,
+  promisedConfirmDays,
+} from './overdue-confirmation.service';
+import { OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV } from './partner-order-notice';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date('2026-10-07T00:00:00.000Z');
+const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
+
+describe('promisedConfirmDays (#3133 F3)', () => {
+  it('is Tracking plus Confirm for a three-step shop', () => {
+    expect(
+      promisedConfirmDays({
+        tracking_mode: 'manual',
+        tracking_days: 10,
+        confirm_mode: 'manual',
+        confirm_days: 30,
+      }),
+    ).toBe(40);
+  });
+
+  it('is the combined window for a two-step shop', () => {
+    expect(
+      promisedConfirmDays({
+        flow_type: 'two_step',
+        tracking_mode: 'manual',
+        tracking_days: 10,
+        confirm_mode: 'manual',
+        confirm_days: 30,
+      }),
+    ).toBe(30);
+  });
+
+  it('uses the platform defaults for a shop with no windows', () => {
+    expect(promisedConfirmDays({})).toBe(60);
+  });
+});
+
+describe('OverdueConfirmationService (#3133 F3)', () => {
+  const prior = process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+
+  afterEach(() => {
+    if (prior === undefined) {
+      delete process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+    } else {
+      process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = prior;
+    }
+  });
+
+  function harness(pending: unknown[], offers: unknown[] = []) {
+    const select = jest.fn(() => ({
+      // A sort or a cap here is the bug: the database would sort the whole
+      // pending set in memory, and a cap would hide a newer overdue order
+      // behind older in-window ones.
+      sort: () => {
+        throw new Error('do not sort pending rows in the database');
+      },
+      limit: () => {
+        throw new Error('do not cap pending rows before the shop window');
+      },
+      lean: async () => pending,
+    }));
+    const conversionFind = jest.fn().mockReturnValue({ select });
+    const offerFind = jest.fn().mockReturnValue({
+      select: () => ({ lean: async () => offers }),
+    });
+    const conversionWrites = {
+      updateOne: jest.fn(),
+      updateMany: jest.fn(),
+      findOneAndUpdate: jest.fn(),
+    };
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+    const service = new OverdueConfirmationService(
+      { find: conversionFind, ...conversionWrites } as never,
+      { find: offerFind } as never,
+      { dispatch } as never,
+    );
+    return {
+      service,
+      dispatch,
+      conversionFind,
+      select,
+      offerFind,
+      conversionWrites,
+    };
+  }
+
+  // Shopee: Tracking 30 + Confirm 30 = 60 days.
+  const SHOPEE = {
+    offer_id: 10,
+    offer_name: 'Shopee TH - CPS',
+    tracking_mode: 'manual',
+    tracking_days: 30,
+    confirm_mode: 'manual',
+    confirm_days: 30,
+  };
+  // A short two-step shop: 7 days in all.
+  const QUICK = {
+    offer_id: 20,
+    offer_name_display: 'Quick Shop',
+    flow_type: 'two_step',
+    confirm_mode: 'manual',
+    confirm_days: 7,
+  };
+
+  it('stays off and reads nothing while the switch is unset', async () => {
+    delete process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+    const { service, dispatch, conversionFind } = harness([
+      { conversion_id: 1, offer_id: 10, datetime_conversion: daysAgo(400) },
+    ]);
+
+    await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'disabled',
+    });
+    expect(conversionFind).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('lists Pending orders past their shop confirmation time, oldest first, and never writes', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch, conversionFind, conversionWrites } = harness(
+      [
+        // 10 days old in a 7-day shop: overdue.
+        {
+          conversion_id: 'quick-1',
+          offer_id: 20,
+          source: 'involve',
+          datetime_conversion: daysAgo(10),
+        },
+        // 61 days old in a 60-day shop: overdue, and older.
+        {
+          conversion_id: 'shopee-1',
+          offer_id: 10,
+          source: 'involve',
+          datetime_conversion: daysAgo(61),
+        },
+        // 45 days old in a 60-day shop: still inside the window.
+        {
+          conversion_id: 'shopee-2',
+          offer_id: 10,
+          source: 'involve',
+          datetime_conversion: daysAgo(45),
+        },
+      ],
+      [SHOPEE, QUICK],
+    );
+
+    await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 2,
+      status: 'sent',
+    });
+    expect(conversionFind).toHaveBeenCalledWith({
+      conversion_status: 'pending',
+      datetime_conversion: { $type: 'date', $lte: daysAgo(1) },
+    });
+    expect(dispatch).toHaveBeenCalledWith({
+      event: 'ops.conversion.overdue_confirmation',
+      occurrenceId: 'overdue-confirmation:2026-10-07',
+      batchSize: 2,
+      vars: { count: '2', occurredAt: NOW.toISOString() },
+      table: [
+        [
+          'Involve Asia',
+          'Shopee TH - CPS',
+          'shopee-1',
+          '2026-08-07',
+          '60 days',
+        ],
+        ['Involve Asia', 'Quick Shop', 'quick-1', '2026-09-27', '7 days'],
+      ],
+    });
+    expect(conversionWrites.updateOne).not.toHaveBeenCalled();
+    expect(conversionWrites.updateMany).not.toHaveBeenCalled();
+    expect(conversionWrites.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('uses the longest window when one partner offer id has several catalogue rows', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness(
+      [
+        {
+          conversion_id: 'c1',
+          offer_id: 20,
+          source: 'involve',
+          datetime_conversion: daysAgo(10),
+        },
+      ],
+      [QUICK, { ...SHOPEE, offer_id: 20 }],
+    );
+
+    await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'noop',
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the default window and the stored shop name for an unknown offer', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness([
+      {
+        conversion_id: 'c9',
+        offer_id: 99,
+        offer_name: 'Old Shop',
+        source: 'optimise',
+        datetime_conversion: daysAgo(61),
+      },
+    ]);
+
+    await service.sweepAndAlert(NOW);
+    expect(dispatch.mock.calls[0][0].table).toEqual([
+      ['Optimise', 'Old Shop', 'c9', '2026-08-07', '60 days'],
+    ]);
+  });
+
+  it('lists the oldest 50 and says how many more there are', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const pending = Array.from({ length: 55 }, (_, i) => ({
+      conversion_id: `c${i}`,
+      offer_id: 10,
+      source: 'involve',
+      datetime_conversion: daysAgo(100 + i),
+    }));
+    const { service, dispatch } = harness(pending, [SHOPEE]);
+
+    await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 55,
+      status: 'sent',
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.table).toHaveLength(50);
+    expect(input.table[0][2]).toBe('c54');
+    expect(input.vars).toEqual({
+      count: '55',
+      occurredAt: NOW.toISOString(),
+      overflowCount: '5',
+    });
+  });
+
+  it('never puts a member into the list', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch, select } = harness(
+      [
+        {
+          conversion_id: 'c1',
+          offer_id: 10,
+          source: 'involve',
+          datetime_conversion: daysAgo(61),
+          user_id: '68bf99fed9667685c1637607',
+          aff_sub1: 'user_id:68bf99fed9667685c1637607',
+        },
+      ],
+      [SHOPEE],
+    );
+
+    await service.sweepAndAlert(NOW);
+    expect(JSON.stringify(dispatch.mock.calls[0][0])).not.toContain(
+      '68bf99fed9667685c1637607',
+    );
+    // The read itself never asks for the member.
+    expect(select).toHaveBeenCalledWith({
+      conversion_id: 1,
+      offer_id: 1,
+      offer_name: 1,
+      source: 1,
+      datetime_conversion: 1,
+    });
+  });
+
+  it('answers noop when nothing is overdue, and failed instead of throwing', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    await expect(harness([]).service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'noop',
+    });
+
+    const broken = new OverdueConfirmationService(
+      {
+        find: () => ({
+          select: () => ({
+            lean: async () => {
+              throw new Error('mongo down');
+            },
+          }),
+        }),
+      } as never,
+      { find: jest.fn() } as never,
+      { dispatch: jest.fn() } as never,
+    );
+    await expect(broken.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'failed',
+    });
+  });
+
+  it('reports a duplicate as skipped', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness(
+      [
+        {
+          conversion_id: 'c1',
+          offer_id: 10,
+          datetime_conversion: daysAgo(61),
+        },
+      ],
+      [SHOPEE],
+    );
+    dispatch.mockResolvedValue({ status: 'skipped_duplicate' });
+
+    await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+      listed: 1,
+      status: 'skipped',
+    });
+  });
+});

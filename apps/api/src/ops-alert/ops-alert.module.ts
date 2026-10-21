@@ -50,6 +50,15 @@ import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdo
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
+import { InvolveNoticeSilenceCron } from './involve-notice-silence.cron';
+import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
+import { OverdueConfirmationCron } from './overdue-confirmation.cron';
+import { OverdueConfirmationService } from './overdue-confirmation.service';
+import { PartnerOrderNoticeService } from './partner-order-notice.service';
+import {
+  PartnerOrderNotice,
+  PartnerOrderNoticeSchema,
+} from './schemas/partner-order-notice.schema';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -103,6 +112,9 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // Read-only for the bank-transfer SLA reminder. Companions stay on the
       // same collection; the sweep never writes a withdraw row.
       { name: Withdraw.name, schema: WithdrawSchema },
+      // #3133 C1 — the append-only partner order-notice log. Its indexes are
+      // migration-owned (`migrate:partner-order-notice-indexes`).
+      { name: PartnerOrderNotice.name, schema: PartnerOrderNoticeSchema },
     ]),
   ],
   providers: [
@@ -129,6 +141,13 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     SchedulerHealthyDigestCron,
     ExternalHeartbeatService,
     ScheduledFlowHealthService,
+    // #3133 — notice log and save-failure alert, the 24-hour Involve silence
+    // check, and the daily list of orders past their confirmation time.
+    PartnerOrderNoticeService,
+    InvolveNoticeSilenceService,
+    InvolveNoticeSilenceCron,
+    OverdueConfirmationService,
+    OverdueConfirmationCron,
   ],
   exports: [
     OpsAlertService,
@@ -137,6 +156,8 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     // Exported so the scheduled jobs that live in other modules can record
     // their own outcomes.
     ScheduledFlowHealthService,
+    // #3133 — the Involve postback (InvolveModule) records every notice.
+    PartnerOrderNoticeService,
   ],
 })
 export class OpsAlertModule {}

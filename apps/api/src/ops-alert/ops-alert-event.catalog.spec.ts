@@ -1082,6 +1082,152 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
 });
 
 /**
+ * #3133 C1 — no Involve order notice for 24 hours. The reader needs how long,
+ * when the last one came, and what to check. Times and the partner only.
+ */
+describe('ops.conversion.involve_notice_silence', () => {
+  it('given a stall > then it says how long and what to check, in Bangkok time', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.involve_notice_silence',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.involve_notice_silence',
+      {
+        count: '26',
+        machine: 'Involve Asia',
+        occurredAt: '2026-10-06T03:00:00.000Z',
+        occurredAtFailure: '2026-10-07T05:15:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Involve order notices have stopped — none for 26 hours',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Hours without a notice',
+          value: '26',
+        }),
+        expect.objectContaining({ label: 'Alert after', value: '24 hours' }),
+        // Bangkok clock: 03:00Z is 10:00 in Bangkok.
+        expect.objectContaining({
+          label: 'Last notice at',
+          value: '06-10-2026 (10:00)',
+        }),
+        expect.objectContaining({ label: 'Partner', value: 'Involve Asia' }),
+      ]),
+    );
+    expect(rendered.text).toContain('17 hours');
+    expect(rendered.text).toContain('developer');
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]|https?:/);
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    expect(
+      renderOpsAlertEvent('ops.conversion.involve_notice_silence', {}).subject,
+    ).toBe('Involve order notices have stopped — none for 24 hours');
+  });
+});
+
+/**
+ * #3133 F3 — a notice that could not be saved. The reader needs whether the
+ * partner will send it again, which order, and what to do. Words, never the
+ * internal reason code.
+ */
+describe('ops.conversion.save_failed', () => {
+  it('given a refused save > then it says the partner will not resend, and names the order', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'refused',
+      machine: 'Involve Asia',
+      offerId: '20',
+      reference: '9002',
+      occurredAt: '2026-10-07T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'An order notice from Involve Asia could not be saved',
+    );
+    expect(rendered.text).toContain('will not send it again by itself');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Why',
+          value:
+            'Saving was refused: the order could not be priced, or it had no conversion ID',
+        }),
+        expect.objectContaining({ label: 'Offer ID', value: '20' }),
+        expect.objectContaining({ label: 'Conversion ID', value: '9002' }),
+        expect.objectContaining({ label: 'When', value: '07-10-2026 (12:00)' }),
+      ]),
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]|refused\)/);
+  });
+
+  it('given a save that threw > then it says the partner will send it again', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'ingest_exception',
+      machine: 'Involve Asia',
+    });
+
+    expect(rendered.text).toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('will not send it again');
+    expect(rendered.text).toContain('Why : Saving stopped with an error');
+    expect(rendered.text).not.toContain('ingest_exception');
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    expect(renderOpsAlertEvent('ops.conversion.save_failed', {}).subject).toBe(
+      'An order notice could not be saved',
+    );
+  });
+});
+
+/**
+ * #3133 F3 — Pending orders past their shop's confirmation time, as one list.
+ */
+describe('ops.conversion.overdue_confirmation', () => {
+  it('given overdue orders > then it lists them as a table and says what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.overdue_confirmation',
+      { count: '2', occurredAt: '2026-10-07T00:00:00.000Z' },
+      [['Involve Asia', 'Shopee TH - CPS', 'c1', '2026-08-07', '60 days']],
+    );
+
+    expect(rendered.subject).toBe(
+      '2 pending order(s) are past their shop confirmation time',
+    );
+    expect(rendered.tableHeader).toEqual([
+      'Partner',
+      'Shop',
+      'Conversion ID',
+      'Purchase day',
+      'Confirm within',
+    ]);
+    expect(rendered.text).toContain(
+      '1. Involve Asia — Shopee TH - CPS — c1 — 2026-08-07 — 60 days',
+    );
+    expect(rendered.text).toContain('leave it Pending');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given a trimmed list > then it says how many are not listed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.overdue_confirmation',
+      { count: '55', overflowCount: '5' },
+    );
+    expect(rendered.text).toContain(
+      'Showing the oldest 50. 5 more are not listed.',
+    );
+  });
+});
+
+/**
  * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
  * what to do. Counts and shop names only, never a member (PDPA).
  */
@@ -1268,6 +1414,81 @@ describe('ops.daily.report', () => {
     const rendered = renderOpsAlertEvent('ops.daily.report', FULL);
     expect(rendered.text).toContain(
       'To stop this email : set OPS_DAILY_REPORT_ENABLED to 0 on the worker service',
+    );
+  });
+
+  /** #3133 C1 — the team's daily total of Involve order notices. */
+  const NOTICES = {
+    involveNotices: '12',
+    involveNoticesSaved: '10',
+    involveNoticesHeld: '2',
+    involveNoticesDropped: '0',
+    involveNoticesSaveFailed: '0',
+  };
+
+  it('#3133 > given notice totals > then it lists yesterday by outcome', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      ...NOTICES,
+    });
+    for (const line of [
+      'Involve order notices yesterday : 12',
+      'Saved : 10',
+      'Held : 2',
+      'Dropped : 0',
+      'Not saved : 0',
+    ]) {
+      expect(rendered.text).toContain(line);
+    }
+    expect(rendered.subject).not.toContain('Involve');
+  });
+
+  it('#3133 > given notices not saved > then they count in the subject and it says what to do', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '0',
+      ...NOTICES,
+      involveNoticesSaveFailed: '3',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 3 Involve notice(s) not saved',
+    );
+    expect(rendered.closingLines).toEqual([
+      'Involve notices not saved: open Conversion Management and re-read those orders from Involve. If it happens again tomorrow, send this email to a developer.',
+    ]);
+  });
+
+  it('#3133 > given no notice yesterday > then it says so instead of nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '0',
+      involveNotices: '0',
+      involveNoticesSaved: '0',
+      involveNoticesHeld: '0',
+      involveNoticesDropped: '0',
+      involveNoticesSaveFailed: '0',
+    });
+    expect(rendered.closingLines).toEqual([
+      'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
+    ]);
+  });
+
+  it('#3133 > given the notice totals could not be read > then it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      involveNotices: 'Could not be read',
+    });
+    expect(rendered.text).toContain(
+      'Involve order notices yesterday : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
     );
   });
 

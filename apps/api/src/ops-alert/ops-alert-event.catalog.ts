@@ -31,6 +31,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.attributed_quarantine',
   'ops.conversion.merchant_order_identity_conflict',
   'ops.fx.rate_fetch_failed',
+  'ops.conversion.involve_notice_silence',
+  'ops.conversion.save_failed',
+  'ops.conversion.overdue_confirmation',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -136,6 +139,22 @@ export interface OpsAlertVars {
    * (more than 200 writes waiting). A count only, never a member.
    */
   readonly droppedTaps?: string;
+  /**
+   * #3133 C1 — Involve order notices yesterday (Bangkok day), in total and by
+   * outcome. Counts only, never a conversion id or a member.
+   */
+  readonly involveNotices?: string;
+  readonly involveNoticesSaved?: string;
+  readonly involveNoticesHeld?: string;
+  readonly involveNoticesDropped?: string;
+  readonly involveNoticesSaveFailed?: string;
+  /**
+   * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
+   * never an error message or free text from a partner.
+   */
+  readonly reason?: string;
+  /** #3133 — the partner's offer id a single record belongs to. */
+  readonly offerId?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -319,6 +338,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
     vars.claimsDueSoon,
     vars.refreshLinks,
     vars.failedTaps,
+    vars.involveNotices,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
 
@@ -329,7 +349,23 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.refreshLinks,
     vars.failedTaps,
     vars.droppedTaps,
+    vars.involveNotices,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
+}
+
+/** #3133 — why a notice was not saved, in words, never the internal code. */
+function saveFailedReasonWords(reason?: string): string {
+  switch (reason?.trim()) {
+    case '':
+    case undefined:
+      return '';
+    case 'ingest_exception':
+      return 'Saving stopped with an error';
+    case 'refused':
+      return 'Saving was refused: the order could not be priced, or it had no conversion ID';
+    default:
+      return 'Not recorded';
+  }
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -344,7 +380,8 @@ function staleLinks(vars: OpsAlertVars): number {
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
- *     were not recorded because the tap writer was saturated (#3109).
+ *     were not recorded because the tap writer was saturated (#3109);
+ *  4. (#3133 C1) yesterday's Involve order notices by outcome.
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -367,6 +404,10 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (taps > 0) parts.push(`${taps} failed tap(s) yesterday`);
     const dropped = countOf(vars.droppedTaps);
     if (dropped > 0) parts.push(`${dropped} tap(s) not recorded`);
+    const saveFailed = countOf(vars.involveNoticesSaveFailed);
+    if (saveFailed > 0) {
+      parts.push(`${saveFailed} Involve notice(s) not saved`);
+    }
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -409,6 +450,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       vars.droppedTaps,
       3,
     ),
+    ...optionalRow('Involve order notices yesterday', vars.involveNotices, 4),
+    ...optionalRow('Saved', vars.involveNoticesSaved, 4),
+    ...optionalRow('Held', vars.involveNoticesHeld, 4),
+    ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
+    ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -452,6 +498,20 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (countOf(vars.droppedTaps) > 0) {
       out.push(
         'Taps not recorded: the server was too busy to record some taps. Their links still opened, but their orders cannot be traced back to them. Send this email to a developer.',
+      );
+    }
+    const notices = vars.involveNotices?.trim();
+    if (countOf(vars.involveNoticesSaveFailed) > 0) {
+      out.push(
+        'Involve notices not saved: open Conversion Management and re-read those orders from Involve. If it happens again tomorrow, send this email to a developer.',
+      );
+    } else if (
+      notices &&
+      notices !== DAILY_REPORT_COULD_NOT_READ &&
+      countOf(notices) === 0
+    ) {
+      out.push(
+        'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
       );
     }
     if (dailyReportUnreadable(vars)) {
@@ -749,6 +809,110 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'The rate comes from a free public website. If this email comes again tomorrow, send it to a developer.',
     ],
+  },
+  /**
+   * #3133 C1. Raised by `InvolveNoticeSilenceService` when no Involve order
+   * notice has been logged for 24 hours. Gaps of up to ~17 hours are normal;
+   * a silent stop would otherwise go unseen. OPT-IN via
+   * `INVOLVE_NOTICE_SILENCE_ALERT_ENABLED=1`. Times and the partner only.
+   */
+  'ops.conversion.involve_notice_silence': {
+    key: 'ops.conversion.involve_notice_silence',
+    label: 'No Involve order notices for 24 hours (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const hours = vars.count?.trim();
+      return hours
+        ? `Involve order notices have stopped — none for ${hours} hours`
+        : 'Involve order notices have stopped — none for 24 hours';
+    },
+    lines: () => [
+      'Involve sends a notice for every order it tracks. None has arrived for at least 24 hours, so new purchases may not be reaching GoGoCash.',
+      'Gaps of up to about 17 hours can be normal. A full day with none is not.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Hours without a notice', vars.count, 1),
+      ...optionalRow('Alert after', '24 hours', 1),
+      ...optionalRow('Last notice at', bangkokDateTime(vars.occurredAt), 2),
+      ...optionalRow('Checked at', bangkokDateTime(vars.occurredAtFailure), 2),
+      ...optionalRow('Partner', vars.machine, 2),
+    ],
+    closingLines: () => [
+      'Check on the Involve dashboard that the postback URL is still set up and that Involve has recent orders. If it looks fine there, send this email to a developer.',
+    ],
+  },
+  /**
+   * #3133 F3. Raised when a partner order notice could not be saved. One email
+   * per conversion, reason and Bangkok day, so a partner retry does not page
+   * again and a new day of the same loss does. OPT-IN via
+   * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
+   *
+   * `ingest_exception`: saving threw and the postback answered with an error,
+   * so the partner sends the notice again. Any other reason was answered
+   * 200 OK, so the partner will not send it again by itself.
+   */
+  'ops.conversion.save_failed': {
+    key: 'ops.conversion.save_failed',
+    label: 'Order notice could not be saved (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const partner = vars.machine?.trim();
+      return partner
+        ? `An order notice from ${partner} could not be saved`
+        : 'An order notice could not be saved';
+    },
+    lines: (vars) => [
+      vars.reason?.trim() === 'ingest_exception'
+        ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.'
+        : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Why', saveFailedReasonWords(vars.reason), 1),
+      ...optionalRow('Partner', vars.machine, 1),
+      ...optionalRow('Offer ID', vars.offerId, 1),
+      ...optionalRow('Conversion ID', vars.reference, 2),
+      ...optionalRow('When', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    closingLines: () => [
+      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3133 F3. A daily list of Pending orders past their shop's confirmation
+   * time (the Tracking -> Confirm window the customer was promised). OPT-IN
+   * via `OVERDUE_CONFIRMATION_ALERT_ENABLED=1`. Shop, partner, conversion id
+   * and dates only, never a member.
+   */
+  'ops.conversion.overdue_confirmation': {
+    key: 'ops.conversion.overdue_confirmation',
+    label: 'Orders past their shop confirmation time (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} pending order(s) are past their shop confirmation time`
+        : 'Pending orders are past their shop confirmation time';
+    },
+    lines: (vars) => [
+      'These orders are still Pending after the time the shop gives to confirm them. The member is still waiting for the cashback.',
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the oldest 50. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Conversion ID',
+      'Purchase day',
+      'Confirm within',
+    ],
+    closingLines: () => [
+      'Check each order on the partner dashboard. If the partner already approved or rejected it, re-read it in Conversion Management. If the partner still has it open, leave it Pending.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
    * The dead man's switch for the scheduler.
