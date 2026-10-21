@@ -240,11 +240,12 @@ describe("admin write-action enforcement (full permission matrix)", () => {
     expect(res.status).toBe(403);
   });
 
-  it("allows an editor to add a conversion (has conversion:manage)", async () => {
+  it("lets an editor past the gate for add-conversion (has conversion:manage), where the freeze answers", async () => {
     const res = await req("POST", ["admin", "add-conversion"], "editor", {
       aff_sub1: "u1",
     });
-    expect(res.status).not.toBe(403);
+    // #3114: past RBAC, the frozen route refuses everyone with 410.
+    expect(res.status).toBe(410);
   });
 
   it("allows an admin to change the fee rate (has fee:manage)", async () => {

@@ -159,7 +159,9 @@ describe('API route inventory', () => {
     // +1 role-gated path 2026-08-09: POST /admin/add-conversion,
     // @Roles('superadmin'). Replaces a Next.js mock that reported success and
     // created nothing; matches the authority of the other conversion-MINTING
-    // route rather than the 'approver' tier used for status edits.
+    // route rather than the 'approver' tier used for status edits. Frozen
+    // 2026-10-21 (#3114 S1): still role-gated, so no count moves, but it now
+    // answers 410 ADD_CONVERSION_FROZEN for every body and audits each attempt.
     // +1 role-gated path 2026-08-10: POST /admin/session/bff/logout. The active
     // NextAuth/BFF transport has no server refresh chain, so this viewer+
     // endpoint advances the authenticated account's session_version before the

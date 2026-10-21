@@ -2029,48 +2029,6 @@
       "count": 1
     },
     {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "color",
-      "token": "text-error-500",
-      "count": 5
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "color",
-      "token": "text-gray-200",
-      "count": 1
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 9
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 1
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "size",
-      "token": "text-base",
-      "count": 1
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 5
-    },
-    {
-      "file": "src/components/conversion/AddConversionForm.tsx",
-      "rule": "size",
-      "token": "text-xs",
-      "count": 8
-    },
-    {
       "file": "src/components/conversion/ConversionSubNav.tsx",
       "rule": "color",
       "token": "text-brand-600",

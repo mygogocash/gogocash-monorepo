@@ -39,7 +39,7 @@ Concise context for coding agents working in this repository. For full setup, ar
 
 Several sections use a **shared top tab row** under the breadcrumb, mirroring sidebar entries:
 
-- **Conversion:** `src/components/conversion/ConversionSubNav.tsx` — lists use `/conversion` and `/conversion?tab=created`; add flow at `/conversion/add`. `ConversionPageClient` reads `tab` from the query string.
+- **Conversion:** `src/components/conversion/ConversionSubNav.tsx` — lists use `/conversion` and `/conversion?tab=created`. `/conversion/add` is frozen (#3114): orders come only from partner records, the API answers 410 `ADD_CONVERSION_FROZEN`, and the page only explains that and points to Create Reward. `ConversionPageClient` reads `tab` from the query string.
 - **Banner:** `src/components/banner/BannerSubNav.tsx` on `/banner`, `/banner/all-brand-page`, `/banner/modal-popups`, `/banner/popup-history` (labeled Popup status).
 - **Coupon:** `src/components/coupon/CouponSubNav.tsx` on `/coupon`, `/coupon/history`.
 - **Quest:** `src/components/quest/QuestSubNav.tsx` on `/quest`, `/reward`.
