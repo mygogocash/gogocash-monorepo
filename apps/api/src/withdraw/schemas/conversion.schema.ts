@@ -143,6 +143,23 @@ export class Conversion {
   @Prop({ required: true, index: true })
   datetime_conversion: Date;
 
+  /**
+   * #2845 — upsize Max cap decision, written ONCE at first ingest while
+   * UPSIZE_MAX_CAP_ENFORCE_FROM is set (`stampUpsizeMaxCapSnapshot`). True
+   * means the purchase fell inside the offer's upsize window and is capped at
+   * `upsize_max_cap_snapshot`; false means it did not. Absent (rows ingested
+   * before the snapshot existed) falls back to the live offer. Later edits to
+   * the offer's upsize fields never change a row that has it.
+   */
+  @Prop({ type: Boolean, required: false })
+  upsize_window_matched?: boolean;
+
+  @Prop({ type: Number, required: false })
+  upsize_max_cap_snapshot?: number;
+
+  @Prop({ type: Date, required: false })
+  upsize_snapshot_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
 

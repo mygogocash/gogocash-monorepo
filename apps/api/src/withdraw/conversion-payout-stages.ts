@@ -40,11 +40,22 @@ export function buildConversionPayoutStages(args: {
   feeMaxCap: number;
   /** `resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM)`. */
   maxCapEnforceFrom: Date;
+  /**
+   * #2845 upsize cap start; omitted reads `UPSIZE_MAX_CAP_ENFORCE_FROM`,
+   * null means not enforced.
+   */
+  upsizeEnforceFrom?: Date | null;
 }): PipelineStage.AddFields[] {
   return [
     {
       $addFields: {
-        max_cap: buildConversionMaxCapExpression(args.feeMaxCap),
+        max_cap:
+          'upsizeEnforceFrom' in args
+            ? buildConversionMaxCapExpression(
+                args.feeMaxCap,
+                args.upsizeEnforceFrom ?? null,
+              )
+            : buildConversionMaxCapExpression(args.feeMaxCap),
         catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
       },
     },

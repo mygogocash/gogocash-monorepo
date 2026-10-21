@@ -8,7 +8,9 @@ import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountRes
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
   formatWalletTxBrand,
+  formatWalletTxFailureReason,
   formatWalletTxInfo,
+  formatWalletTxListInfo,
   mapListCheckToWalletTxRows,
   type WalletTxRow,
 } from "@mobile/api/walletTransactions";
@@ -302,8 +304,8 @@ function WalletGuideRow({
           {formatWalletTxBrand(row, tc)}
         </GText>
         <GText color={g.ink2} numberOfLines={1} size={12}>
-          {/* gogocash-v2 shows a failed order's reason here (#3052); production's wallet mapper has no such field. */}
-          {`${walletShortDate(row.ts, locale)} · ${formatWalletTxInfo(row, tc)}`}
+          {/* A failed order says why here (the short form) instead of the product (#3052). */}
+          {`${walletShortDate(row.ts, locale)} · ${formatWalletTxListInfo(row, tc)}`}
         </GText>
         <GText color={walletStatusColor(row.status, g)} size={12}>
           {tc(WALLET_STATUS_WORD[row.status])}
@@ -427,6 +429,24 @@ function WalletDetailSheet({
                 </GText>
                 <GuideCopyPill value={id} />
               </View>
+            </View>
+          ) : null}
+          {/* Failed orders only: the full reason the store did not pay, never
+              the partner's own note (#3052). It wraps, unlike the rows above. */}
+          {row.failureReason ? (
+            <View
+              style={{
+                borderBottomColor: g.line,
+                borderBottomWidth: 1,
+                gap: 4,
+                paddingVertical: 12,
+              }}
+              testID="guide-wallet-failure-reason"
+            >
+              <GText color={g.ink2} size={14}>
+                {tc("Reason")}
+              </GText>
+              <GText size={14}>{formatWalletTxFailureReason(row, tc)}</GText>
             </View>
           ) : null}
         </View>

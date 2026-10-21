@@ -1,3 +1,4 @@
+import { trustedMediaUrl } from '../brand/brand-presentation';
 import type {
   CatalogBanner,
   CatalogBannerCtaType,
@@ -22,6 +23,12 @@ import type {
  * `starts_at`, `ends_at`, `published_at`, `scheduled_*`), and internal
  * merchandising data (`offer_id`, `variants`, `tags`, `seo_*`). Admin
  * catalogue routes keep the full record behind admin auth.
+ *
+ * Media passes the same GoGo-origin check as Brand media (`trustedMediaUrl`
+ * in brand/brand-presentation.ts): a banner `image_url` or product image that
+ * is not an https URL on a trusted GoGo media origin is dropped, and the app
+ * shows its placeholder instead. In production that also drops the staging
+ * bucket and third-party hosts.
  */
 
 export const PUBLIC_CATALOG_BANNER_FIELDS = [
@@ -39,7 +46,7 @@ export type PublicCatalogBanner = {
   _id: string;
   title: string;
   subtitle?: string;
-  image_url: string;
+  image_url?: string;
   image_alt?: string;
   placement: CatalogBannerPlacement;
   cta_type?: CatalogBannerCtaType;
@@ -96,12 +103,14 @@ function finiteNumber(value: unknown): number {
 
 /**
  * Allowlist projection for one stored catalogue banner. A field added to the
- * schema later stays private until it is added here on purpose.
+ * schema later stays private until it is added here on purpose. `image_url` is
+ * omitted when it is not on a trusted GoGo media origin.
  */
 export function toPublicCatalogBanner(
   banner: CatalogBanner & { _id?: unknown },
 ): PublicCatalogBanner {
   const subtitle = optionalText(banner.subtitle);
+  const imageUrl = trustedMediaUrl(banner.image_url);
   const imageAlt = optionalText(banner.image_alt);
   const ctaType = optionalText(banner.cta_type) as
     CatalogBannerCtaType | undefined;
@@ -110,7 +119,7 @@ export function toPublicCatalogBanner(
     _id: idText(banner._id),
     title: text(banner.title),
     ...(subtitle ? { subtitle } : {}),
-    image_url: text(banner.image_url),
+    ...(imageUrl ? { image_url: imageUrl } : {}),
     ...(imageAlt ? { image_alt: imageAlt } : {}),
     placement: text(banner.placement) as CatalogBannerPlacement,
     ...(ctaType ? { cta_type: ctaType } : {}),
@@ -120,7 +129,8 @@ export function toPublicCatalogBanner(
 
 /**
  * Allowlist projection for one stored catalogue product. A field added to the
- * schema later stays private until it is added here on purpose.
+ * schema later stays private until it is added here on purpose. `images` keeps
+ * only URLs on a trusted GoGo media origin, in their stored order.
  */
 export function toPublicCatalogProduct(
   product: CatalogProduct & { _id?: unknown },
@@ -128,9 +138,9 @@ export function toPublicCatalogProduct(
   const description = optionalText(product.description);
   const shopSlug = optionalText(product.shop_slug);
   const images = Array.isArray(product.images)
-    ? product.images.filter(
-        (image): image is string => typeof image === 'string' && !!image,
-      )
+    ? product.images
+        .map((image) => trustedMediaUrl(image))
+        .filter((image): image is string => !!image)
     : [];
   return {
     _id: idText(product._id),

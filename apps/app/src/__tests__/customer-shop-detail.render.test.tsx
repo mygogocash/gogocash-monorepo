@@ -1776,6 +1776,28 @@ describe("CustomerShopDetailScreen (render)", () => {
     ).toBeNull();
   });
 
+  // #2846 — the ledger converts every non-THB purchase to USD at ingest, so a
+  // Trip.com cap stored against CNY is a USD cap, and the label must say so.
+  it("#2846 > shows Max cap in USD for a shop whose partner currency is not THB", () => {
+    merchantResourceState.data = {
+      _id: "merchant-cny-cap",
+      offer_name: "Trip Cap",
+      offer_name_display: "Trip Cap",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/cny",
+      max_cap: 100,
+      currency: "CNY",
+      all_product_types: true,
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    const maxCap = screen.getByTestId("shop-detail-max-cap");
+    expect(maxCap.textContent).toContain("100 USD");
+    expect(maxCap.textContent).not.toContain("CNY");
+  });
+
   it("#955 > hides Max cap when max_cap is unset", () => {
     merchantResourceState.data = {
       _id: "merchant-no-max-cap",

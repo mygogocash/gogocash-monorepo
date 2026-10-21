@@ -38,6 +38,15 @@ export type WalletTxRow = {
    * translation lookup, so a translator decides where the numbers land.
    */
   infoValues?: Readonly<Record<string, string | number>>;
+  /**
+   * Failed earn rows only: why the store did not pay, in English for `tc()`.
+   * Derived from the partner's note on the conversion, never the note itself
+   * (#3052). The design-guide Wallet list shows its short form in place of
+   * `info` and its detail sheet the full reason; the legacy list, which has no
+   * sheet, gives the full reason its own line. `info` keeps naming the product
+   * either way.
+   */
+  failureReason?: string;
   /** Up to two copyable IDs (Conversion ID / Order ID). Empty when none. */
   identifiers: readonly WalletTxIdentifier[];
   /**
@@ -198,6 +207,40 @@ const EARN_INFO: Record<WalletTxStatus, string> = {
   success: "Cashback confirmed",
 };
 
+/**
+ * What a partner's note on a rejected conversion means, in words a member can
+ * act on. Keyed by the note lower-cased with its spacing and trailing full stop
+ * normalised, since the network does not keep its own casing steady. A note not
+ * listed here still gets the plain fallback: the raw note is English jargon,
+ * and on a conversion an admin added it is an internal remark (#3052).
+ */
+const FAILED_ORDER_REASON_BY_NOTE: Readonly<Record<string, string>> = {
+  "not match with advertiser report":
+    "The store did not confirm this order in its sales report (e.g. cancelled/returned, or another link was clicked before payment)",
+};
+
+/** The whole reason when the note is unknown; the short form lists show. */
+const FAILED_ORDER_REASON_FALLBACK = "The store did not confirm this order";
+
+/** A partner note in the form FAILED_ORDER_REASON_BY_NOTE is keyed by. */
+function partnerNoteKey(note: string): string {
+  return note.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
+}
+
+/**
+ * A purchase the store turned down: ended, and not merely held. A hold is our
+ * own review (a quarantine whose network status was not a rejection), so its
+ * remark is still whatever the network sent while the order was open.
+ */
+function isEndedPurchase(conversion: Record<string, unknown>): boolean {
+  const status = str(conversion.conversion_status);
+  if (mapStatus(status) !== "failed") return false;
+  return (
+    !isQuarantinedConversionStatus(status) ||
+    isRejectedOriginalConversionStatus(str(conversion.original_conversion_status))
+  );
+}
+
 const ADV_SUB_KEYS = [
   "adv_sub1",
   "adv_sub2",
@@ -242,12 +285,18 @@ export function looksLikeProductTitle(value: string): boolean {
 /**
  * Best-effort product title from list-check conversion fields (#991).
  * Prefer `affiliate_remarks`, then the first adv_sub that looks like a title.
+ * On an ended purchase the remark is the partner's note on why, not the
+ * product, so only adv_sub can name it there; and a note we know is a partner
+ * note is never a product, whatever the status (#3052).
  */
 export function resolveConversionProductTitle(
   conversion: Record<string, unknown>,
 ): string | null {
   const remarks = str(conversion.affiliate_remarks).trim();
-  if (looksLikeProductTitle(remarks)) {
+  const isNote =
+    isEndedPurchase(conversion) ||
+    partnerNoteKey(remarks) in FAILED_ORDER_REASON_BY_NOTE;
+  if (!isNote && looksLikeProductTitle(remarks)) {
     return remarks;
   }
   for (const key of ADV_SUB_KEYS) {
@@ -421,6 +470,23 @@ export function resolveEarnInfo(
   };
 }
 
+/**
+ * Why the store turned a purchase down, in plain English for `tc()`, or null
+ * when the row carries no partner note (#3052).
+ *
+ * Only an ended purchase gets one. A hold is our own review, not the store's
+ * answer, and a minted payout was never the store's to refuse. An order code in
+ * the remark is data (it already shows as the Order ID), not a note.
+ */
+export function resolveFailedOrderReason(
+  conversion: Record<string, unknown>,
+): string | null {
+  if (payoutBrand(conversion) || !isEndedPurchase(conversion)) return null;
+  const note = str(conversion.affiliate_remarks).trim();
+  if (!note || looksLikeOrderId(note)) return null;
+  return FAILED_ORDER_REASON_BY_NOTE[partnerNoteKey(note)] ?? FAILED_ORDER_REASON_FALLBACK;
+}
+
 /** Render helper for the wallet info line — keeps Order ID label i18n-safe. */
 export function formatWalletTxInfo(
   row: Pick<
@@ -436,6 +502,30 @@ export function formatWalletTxInfo(
   // Values are filled after the lookup, so a translator controls where the
   // month and the rank land in their own word order.
   return row.infoIsStatusFallback ? tc(row.info, row.infoValues) : row.info;
+}
+
+/** The full reason a failed order was not paid, translated; "" when none. */
+export function formatWalletTxFailureReason(
+  row: Pick<WalletTxRow, "failureReason">,
+  tc: (english: string) => string,
+): string {
+  return row.failureReason ? tc(row.failureReason) : "";
+}
+
+/**
+ * The line under a row in a compact list (#3052). A failed order says why
+ * before what: the shop and the amount are already on the row, and the reason
+ * is what tells the member what happened. It is the short form, so the line
+ * keeps room for the time; the detail sheet carries the full reason.
+ */
+export function formatWalletTxListInfo(
+  row: Pick<
+    WalletTxRow,
+    "failureReason" | "info" | "infoIsOrderId" | "infoIsStatusFallback" | "infoValues"
+  >,
+  tc: (english: string, values?: Readonly<Record<string, string | number>>) => string,
+): string {
+  return row.failureReason ? tc(FAILED_ORDER_REASON_FALLBACK) : formatWalletTxInfo(row, tc);
 }
 
 /**
@@ -493,6 +583,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
   const earnInfo = resolveEarnInfo(c, status);
+  const failureReason = resolveFailedOrderReason(c);
   // A payout we minted is ours to name; it joins no offer, so the raw
   // `offer_name` sentinel would otherwise land in the brand column.
   // Otherwise: admin catalog display name beats the Involve network name.
@@ -508,6 +599,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     brandIsLabel: Boolean(minted) || brand === "Cashback",
     currency: str(c.currency) || "THB",
     dateLabel: dateLabel(ts),
+    ...(failureReason ? { failureReason } : {}),
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
     identifiers: resolveConversionIdentifiers(c),
     info: earnInfo.info,

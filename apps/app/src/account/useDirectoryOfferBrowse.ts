@@ -12,6 +12,42 @@ import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTyp
 import { mapCatalogBrandsToDirectoryStores } from "./directoryCatalogResource";
 import { buildOfferSearchPath, CATEGORY_OFFER_BROWSE_LIMIT } from "./searchResource";
 
+/** Upper bound so a bad `totalPages` cannot start an unbounded fetch. */
+export const DIRECTORY_OFFER_BROWSE_MAX_PAGES = 20;
+
+/**
+ * #2841 — All Brands must list every live shop, not only page 1. The API
+ * clamps public `limit` to 100, so this reads page 1, then every other page,
+ * and merges them. A failed page fails the whole load: a partial list would
+ * hide shops again without a sign.
+ */
+export async function fetchAllDirectoryOfferPages(
+  fetchPage: (page: number) => Promise<OfferListResponse>,
+): Promise<OfferListResponse> {
+  const first = await fetchPage(1);
+  if (!isOfferListResponse(first)) {
+    return first;
+  }
+  const lastPage = Math.min(
+    Math.max(1, first.totalPages || 1),
+    DIRECTORY_OFFER_BROWSE_MAX_PAGES,
+  );
+  const rest = await Promise.all(
+    Array.from({ length: lastPage - 1 }, (_, index) => fetchPage(index + 2)),
+  );
+  const seenIds = new Set<string>();
+  const data = [first, ...rest]
+    .flatMap((page) => (isOfferListResponse(page) ? page.data : []))
+    .filter((offer) => {
+      if (seenIds.has(offer._id)) {
+        return false;
+      }
+      seenIds.add(offer._id);
+      return true;
+    });
+  return { ...first, data };
+}
+
 /**
  * #462 — All Brands / All Shops default browse must not reuse home
  * `brandCatalog` page-1 (`limit=20`). Active brands outside that page were
@@ -30,12 +66,14 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
       if (!client) {
         throw new Error("No mobile session store is available.");
       }
-      return client.get<OfferListResponse>(
-        buildOfferSearchPath({
-          limit: CATEGORY_OFFER_BROWSE_LIMIT,
-          page: 1,
-          regionCode: catalogCountry,
-        }),
+      return fetchAllDirectoryOfferPages((page) =>
+        client.get<OfferListResponse>(
+          buildOfferSearchPath({
+            limit: CATEGORY_OFFER_BROWSE_LIMIT,
+            page,
+            regionCode: catalogCountry,
+          }),
+        ),
       );
     },
     queryKey: ["directory-offer-browse", env.apiUrl, catalogCountry],

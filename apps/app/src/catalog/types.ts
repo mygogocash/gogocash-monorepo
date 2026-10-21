@@ -4,7 +4,8 @@ export type CustomerCatalogBanner = {
   _id: string;
   title: string;
   subtitle?: string;
-  image_url: string;
+  /** Omitted by the API when the image is not on a GoGo media origin. */
+  image_url?: string;
   image_alt?: string;
   placement: "home_hero" | "home_grid" | "shop_list" | "product_detail" | "modal";
   cta_type?: "none" | "shop" | "product" | "offer" | "url";
