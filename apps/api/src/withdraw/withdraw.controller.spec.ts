@@ -696,6 +696,78 @@ describe('WithdrawController', () => {
     });
   });
 
+  // Follow-up to #2842: the create routes answer with the stored record, and an
+  // idempotent retry can return an older row that already carries staff notes
+  // and admin ids. Each member create route projects that record.
+  describe('member withdraw writes (allowlist)', () => {
+    const reviewedRow = () => storedWithdraw({ status: 'rejected' });
+
+    function expectMemberRecord(record: unknown) {
+      const json = JSON.stringify(record);
+      expect(json).not.toContain(STAFF_ONLY_MARKER);
+      for (const field of STAFF_ONLY_WITHDRAW_FIELDS) {
+        expect(json).not.toContain(`"${field}"`);
+      }
+      for (const key of Object.keys(record as object)) {
+        expect(MEMBER_WITHDRAW_FIELDS).toContain(key);
+      }
+    }
+
+    it('create > given a replayed command row with staff-only fields > then the envelope stays and the record is projected', async () => {
+      service.create.mockResolvedValue({
+        message: 'Withdraw request created',
+        data: reviewedRow(),
+        status: 'success',
+        reused: true,
+      } as never);
+
+      const result = (await controller.create(
+        reqWithUser('owner-1'),
+        { amount_net: 50, currency: 'USDT' },
+        'onchain-command-1',
+      )) as { data: unknown; status: string; reused: boolean };
+
+      expect(result).toMatchObject({ status: 'success', reused: true });
+      expectMemberRecord(result.data);
+    });
+
+    it('createBankTransfer > given a replayed command row with staff-only fields > then the envelope stays and the record is projected', async () => {
+      service.createBankTransfer.mockResolvedValue({
+        message: 'Withdraw request created',
+        data: reviewedRow(),
+        status: 'success',
+        reused: true,
+      } as never);
+
+      const result = (await controller.createBankTransfer(
+        reqWithUser('owner-1'),
+        { amount_net: 50, amount_total: 50, currency: 'THB' },
+        'idem-1',
+      )) as { data: { _id: unknown }; status: string; reused: boolean };
+
+      expect(result).toMatchObject({ status: 'success', reused: true });
+      expect(String(result.data._id)).toBe('6a1000000000000000000001');
+      expectMemberRecord(result.data);
+    });
+
+    it('createManualRequest > given a replayed command row with staff-only fields > then success and reused stay and the record is projected', async () => {
+      service.createManualWithdrawRequest.mockResolvedValue({
+        success: true,
+        data: reviewedRow(),
+        reused: true,
+      } as never);
+
+      const result = (await controller.createManualRequest(
+        reqWithUser('owner-1'),
+        { address: '0x' + 'a'.repeat(40), currency: 'USDT', amount: 12.5 },
+        'manual-idem-1',
+      )) as { data: unknown; success: boolean; reused: boolean };
+
+      expect(result).toMatchObject({ success: true, reused: true });
+      expectMemberRecord(result.data);
+    });
+  });
+
   describe('findAll', () => {
     it('findAll > reads page, limit and search from the query string, not from (absent) route params', () => {
       const args = Reflect.getMetadata(

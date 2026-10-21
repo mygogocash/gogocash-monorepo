@@ -63,6 +63,7 @@ import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
 import {
   toMemberListCheck,
+  toMemberWithdrawCommand,
   toMemberWithdrawDetail,
   toMemberWithdrawPage,
 } from './member-withdraw';
@@ -294,7 +295,7 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post()
-  create(
+  async create(
     @Req() req: Request,
     @Body() createWithdrawDto: CreateWithdrawDto,
     @Headers('idempotency-key') idempotencyKey?: string,
@@ -303,7 +304,9 @@ export class WithdrawController {
     const id = user?.sub;
     // Analytics: withdraw_requested emits from WithdrawService.create after
     // the reservation commits (covers request-manual + avoids double-emit).
-    return this.withdrawService.create(createWithdrawDto, id, idempotencyKey);
+    return toMemberWithdrawCommand(
+      await this.withdrawService.create(createWithdrawDto, id, idempotencyKey),
+    );
   }
 
   /**
@@ -329,17 +332,19 @@ export class WithdrawController {
       'Stable command key; identical retries return the first record',
   })
   @Post('request-manual')
-  createManualRequest(
+  async createManualRequest(
     @Req() req: Request,
     @Body() body: CreateManualWithdrawRequestDto,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.createManualWithdrawRequest(
-      body,
-      id,
-      idempotencyKey,
+    return toMemberWithdrawCommand(
+      await this.withdrawService.createManualWithdrawRequest(
+        body,
+        id,
+        idempotencyKey,
+      ),
     );
   }
 
@@ -420,17 +425,19 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('bank-transfer')
-  createBankTransfer(
+  async createBankTransfer(
     @Req() req: Request,
     @Body() createWithdrawDto: CreateWithdrawDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.createBankTransfer(
-      createWithdrawDto,
-      id,
-      idempotencyKey,
+    return toMemberWithdrawCommand(
+      await this.withdrawService.createBankTransfer(
+        createWithdrawDto,
+        id,
+        idempotencyKey,
+      ),
     );
   }
 

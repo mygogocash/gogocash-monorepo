@@ -2,9 +2,12 @@ import {
   MEMBER_WITHDRAW_FIELDS,
   toMemberListCheck,
   toMemberWithdraw,
+  toMemberWithdrawCommand,
   toMemberWithdrawDetail,
   toMemberWithdrawPage,
 } from './member-withdraw';
+import { model, models } from 'mongoose';
+import { WithdrawSchema } from './schemas/withdraw.schema';
 import {
   STAFF_ONLY_MARKER,
   STAFF_ONLY_WITHDRAW_FIELDS,
@@ -134,5 +137,94 @@ describe('toMemberWithdrawPage', () => {
     expect(member.rejected).toBe(1);
     expect(member.data).toEqual([toMemberWithdraw(storedWithdraw())]);
     expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
+  });
+});
+
+// The create routes (POST /withdraw, /withdraw/bank-transfer,
+// /withdraw/request-manual) answer with an envelope around the stored record.
+// An idempotent retry can return an older row that already carries staff
+// notes and admin ids, so the record is projected like the reads.
+describe('toMemberWithdrawCommand', () => {
+  it('given the create envelope > then message, status and reused stay and the record is projected', () => {
+    const response = {
+      message: 'Withdraw request created',
+      data: storedWithdraw(),
+      status: 'success',
+      reused: true,
+    };
+    const member = toMemberWithdrawCommand(response);
+
+    expect(member.message).toBe('Withdraw request created');
+    expect(member.status).toBe('success');
+    expect(member.reused).toBe(true);
+    expect(member.data).toEqual(toMemberWithdraw(storedWithdraw()));
+    expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('given the manual request envelope > then success and reused stay', () => {
+    const member = toMemberWithdrawCommand({
+      success: true,
+      data: storedWithdraw({ status: 'pending' }),
+      reused: false,
+    });
+
+    expect(member).toMatchObject({ success: true, reused: false });
+    expect(member.data).toMatchObject({ status: 'pending' });
+    expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('given a still-processing envelope > then the processing status is kept', () => {
+    const member = toMemberWithdrawCommand({
+      message: 'Withdraw request is still processing',
+      data: storedWithdraw({ status: 'pending' }),
+      status: 'processing',
+      reused: true,
+    });
+
+    expect(member.status).toBe('processing');
+    expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('given the JSON the app receives > then it still passes the app confirmation check (_id and status strings)', () => {
+    const json = serialised(
+      toMemberWithdrawCommand({
+        message: 'Withdraw request created',
+        data: storedWithdraw({ status: 'pending' }),
+        status: 'success',
+        reused: false,
+      }),
+    );
+    const record = json.data as Record<string, unknown>;
+
+    expect(json.status).toBe('success');
+    expect(record._id).toBe('6a1000000000000000000001');
+    expect(record.status).toBe('pending');
+  });
+
+  it('given a Mongoose document (what the create routes return) > then only the allowlisted fields remain', () => {
+    const WithdrawModel =
+      models.MemberWithdrawProjectionSpec ??
+      model('MemberWithdrawProjectionSpec', WithdrawSchema);
+    const doc = new WithdrawModel(storedWithdraw({ status: 'pending' }));
+
+    const json = serialised(
+      toMemberWithdrawCommand({ success: true, data: doc, reused: true }),
+    );
+    const record = json.data as Record<string, unknown>;
+
+    expect(record._id).toBe('6a1000000000000000000001');
+    expect(record.status).toBe('pending');
+    expect(record.amount_net).toBe(1230.25);
+    for (const key of Object.keys(record)) {
+      expect(MEMBER_WITHDRAW_FIELDS).toContain(key);
+    }
+    expect(JSON.stringify(json)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('given a bare record with no envelope > then it is projected too', () => {
+    const member = toMemberWithdrawCommand(storedWithdraw());
+
+    expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
+    expect(member).toMatchObject({ status: 'awaiting_payout_details' });
   });
 });

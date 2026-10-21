@@ -111,3 +111,24 @@ export function toMemberWithdrawPage<T extends { data?: unknown }>(
     data: rows.map((row) => toMemberWithdraw(row as object)),
   };
 }
+
+/**
+ * The member create routes (`POST /withdraw`, `/withdraw/bank-transfer`,
+ * `/withdraw/request-manual`) answer with an envelope around the stored
+ * record: `{ message, data, status, reused }` or `{ success, data, reused }`.
+ * An idempotent retry returns the first record for that command key, which by
+ * then may carry staff notes and admin ids, so `data` is projected like the
+ * reads. The envelope keys are passed through untouched: the app checks
+ * `status === 'success'` or `success === true` plus `data._id` and
+ * `data.status`. A bare record (no `data` object) is projected as a whole.
+ */
+export function toMemberWithdrawCommand<T extends object>(
+  response: T,
+): Omit<T, 'data'> & { data?: MemberWithdraw } {
+  if (!response || typeof response !== 'object') return response;
+  const envelope = response as T & { data?: unknown };
+  if (envelope.data && typeof envelope.data === 'object') {
+    return { ...envelope, data: toMemberWithdraw(envelope.data) };
+  }
+  return toMemberWithdraw(response) as Omit<T, 'data'>;
+}
