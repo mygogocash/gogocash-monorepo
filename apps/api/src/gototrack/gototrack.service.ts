@@ -1041,9 +1041,7 @@ export class GototrackService {
     const { detections, activations } = await this.getTimeline(userId);
     return {
       detections,
-      activations: activations.map(
-        ({ deeplink: _storedLink, ...row }) => row,
-      ),
+      activations: activations.map(({ deeplink: _storedLink, ...row }) => row),
     };
   }
 

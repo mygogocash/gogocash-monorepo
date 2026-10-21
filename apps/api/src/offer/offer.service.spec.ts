@@ -3646,7 +3646,9 @@ describe('OfferService', () => {
       });
 
       const xtra = new URL(String(result[0].deeplink));
-      expect(`${xtra.origin}${xtra.pathname}`).toBe('https://invl.me/xtra-shop');
+      expect(`${xtra.origin}${xtra.pathname}`).toBe(
+        'https://invl.me/xtra-shop',
+      );
       expect(xtra.searchParams.get('shop')).toBe('2422275');
       expect(xtra.searchParams.get('aff_sub')).toBe(
         `user_id:${userId.toHexString()}`,
