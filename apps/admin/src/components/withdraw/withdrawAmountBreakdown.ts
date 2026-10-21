@@ -12,6 +12,8 @@
  *   so one table row can state the whole request.
  */
 
+import { cutMoney2, cutMoneyToMinor, sumMoneyLines } from "@gogocash/contracts";
+
 export type WithdrawAmountBreakdown = {
   ggc: number;
   /** `null` means "this request had no MyCashback leg" — render no MCB line. */
@@ -35,7 +37,10 @@ export type WithdrawAmountBreakdownInput = {
   mycashback_companion?: { amount_total?: number } | null;
 };
 
-/** Money is compared and summed at 2dp so binary drift never reaches a payout. */
+/**
+ * The fee only: the charged fee keeps its 2dp arithmetic (#3106 scope). The
+ * GGC and MCB legs and the transfer are cut, never rounded.
+ */
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -45,33 +50,50 @@ function finiteOrZero(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * #3106 (founder approval 2026-10-21): the operator pastes `total` into the
+ * bank app, so each leg is cut to 2 decimals (never rounded) and the transfer
+ * is added up in whole satang, matching the amounts shown everywhere else.
+ * The API's `getWithdrawSummary`, `bankTransferPayoutAmount` and the SLA
+ * reminder compute the same amount.
+ */
 export function resolveWithdrawAmountBreakdown(
   row: WithdrawAmountBreakdownInput,
 ): WithdrawAmountBreakdown {
-  const ggc = round2(finiteOrZero(row.amount_total));
+  const ggcMinor = cutMoneyToMinor(finiteOrZero(row.amount_total));
 
-  const companionAmount = row.mycashback_companion
-    ? round2(finiteOrZero(row.mycashback_companion.amount_total))
+  const companionMinor = row.mycashback_companion
+    ? cutMoneyToMinor(finiteOrZero(row.mycashback_companion.amount_total))
     : 0;
-  const mcb = companionAmount > 0 ? companionAmount : null;
+  const mcbMinor = companionMinor > 0 ? companionMinor : 0;
 
   // `withdraw_fee_final` is the money actually deducted and always wins when
   // present; the percentage is only a fallback for crypto rows that predate it.
   const fee = Number.isFinite(Number(row.withdraw_fee_final))
     ? round2(Number(row.withdraw_fee_final))
-    : round2((ggc * finiteOrZero(row.percent_fee)) / 100);
+    : round2(
+        (round2(finiteOrZero(row.amount_total)) *
+          finiteOrZero(row.percent_fee)) /
+          100,
+      );
 
-  const total = Math.max(0, round2(ggc + (mcb ?? 0) - fee));
+  const totalMinor = Math.max(0, ggcMinor + mcbMinor - cutMoneyToMinor(fee));
 
-  return { ggc, mcb, fee, total, currency: row.currency || "" };
+  return {
+    ggc: ggcMinor / 100,
+    mcb: mcbMinor > 0 ? mcbMinor / 100 : null,
+    fee,
+    total: totalMinor / 100,
+    currency: row.currency || "",
+  };
 }
 
 /**
- * Bare 2dp amount for a banking-app paste. Grouped display (`2,272.23`)
- * fails in most mobile-banking amount fields.
+ * Bare 2dp amount for a banking-app paste, cut and never rounded (#3106).
+ * Grouped display (`2,272.23`) fails in most mobile-banking amount fields.
  */
 export function formatWithdrawTransferCopyAmount(total: number): string {
-  return round2(total).toFixed(2);
+  return cutMoney2(total).toFixed(2);
 }
 
 /**
@@ -85,7 +107,8 @@ export function sumPendingTransfersByCurrency(
   for (const row of rows) {
     const { total, currency } = resolveWithdrawAmountBreakdown(row);
     const code = (currency || "").trim().toUpperCase() || "UNKNOWN";
-    byCurrency.set(code, round2((byCurrency.get(code) ?? 0) + total));
+    // #3106: the sum of the cut transfer amounts, never rounded.
+    byCurrency.set(code, sumMoneyLines([byCurrency.get(code) ?? 0, total]));
   }
   return [...byCurrency.entries()]
     .map(([currency, amount]) => ({ currency, amount }))

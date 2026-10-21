@@ -24,6 +24,39 @@ describe('bankTransferPayoutAmount', () => {
   it('adds the MCB half and subtracts the GGC-only fee', () => {
     expect(bankTransferPayoutAmount(88, 88, 20)).toBe(156);
   });
+
+  // #3106 (founder approval 2026-10-21): the wire amount is the admin paste
+  // amount, so each leg is cut to 2 decimals, never rounded.
+  it('given legs past 2 decimals > then cuts each leg and never rounds up', () => {
+    expect(bankTransferPayoutAmount(2233.949, 58.299, 20)).toBe(2272.23);
+    expect(bankTransferPayoutAmount(10.559, 0.009, 0)).toBe(10.55);
+  });
+
+  it('given float noise > then a whole satang is never lost', () => {
+    expect(bankTransferPayoutAmount(0.1, 0.2, 0)).toBe(0.3);
+    expect(bankTransferPayoutAmount(88.39, 0, 20)).toBe(68.39);
+  });
+
+  it('given a fee > then the fee keeps its own arithmetic', () => {
+    expect(bankTransferPayoutAmount(100, 0, 20.006)).toBe(79.99);
+    expect(bankTransferPayoutAmount(10, 0, 20)).toBe(0);
+  });
+
+  // The completion check compares stored amounts of withdrawals in flight and
+  // is deliberately left as it is (#3106 founder approval scope).
+  it('leaves the dual-payout completion check comparing at 2dp as before', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 10.56,
+        companions: [
+          { amount_net: 10.556, status: 'pending', mycashback_voided_at: null },
+        ],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 1,
+      }),
+    ).toEqual({ ok: true, requiredAmount: 10.56, companionCount: 1 });
+  });
 });
 
 describe('evaluateDualPayoutSettlement', () => {

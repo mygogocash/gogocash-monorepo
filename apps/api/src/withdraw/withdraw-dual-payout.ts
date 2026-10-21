@@ -8,6 +8,7 @@
 
 import { ConflictException } from '@nestjs/common';
 
+import { cutMoney2 } from './cut-money';
 import {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
@@ -71,13 +72,20 @@ export function expectedMyCashbackCompanionAmount(
 /**
  * Bank-transfer wire amount: GGC + MCB − fee. Same formula the SLA reminder
  * and admin amount cell already use so ops cannot be told to pay GGC only.
+ *
+ * #3106 (founder approval 2026-10-21): each leg is cut to 2 decimals, never
+ * rounded, like the amount operators paste into the bank app. The fee keeps
+ * `money2`; this is not the dual-payout completion check below.
  */
 export function bankTransferPayoutAmount(
   ggc: unknown,
   mcb: unknown,
   fee: unknown,
 ): number {
-  return Math.max(0, money2(money2(ggc) + money2(mcb) - money2(fee)));
+  return Math.max(
+    0,
+    cutMoney2(cutMoney2(Number(ggc)) + cutMoney2(Number(mcb)) - money2(fee)),
+  );
 }
 
 function liveCompanions<T extends DualPayoutCompanionRow>(

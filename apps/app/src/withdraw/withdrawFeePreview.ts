@@ -1,3 +1,5 @@
+import { cutMoneyToMinor } from "@gogocash/contracts";
+
 export type WithdrawFeePreview = {
   available_balance: number;
   min_withdraw: number;
@@ -27,6 +29,23 @@ export function toWithdrawMinorUnits(value: number, currency: string): number {
   return Math.round(value * withdrawCurrencyScale(currency));
 }
 
+/**
+ * The available balance in whole minor units, cut and never rounded (#3106,
+ * founder approval 2026-10-21): a member can withdraw at most the balance
+ * they are shown, so 10.555 THB allows 10.55, never 10.56. THB is the shared
+ * satang cut; a six-decimal token lane is the same cut at its own scale.
+ *
+ * Mirrors the API gate (`apps/api/src/withdraw/resolve-withdraw-fee.ts`)
+ * exactly; `withdraw-gate-parity.test.ts` pins that the two agree. Only the
+ * balance is cut: the amount and the fee keep their own rules.
+ */
+export function cutWithdrawBalanceToMinorUnits(
+  value: number,
+  currency: string,
+): number {
+  return cutMoneyToMinor(value * (withdrawCurrencyScale(currency) / 100));
+}
+
 export function hasWithdrawCurrencyPrecision(
   value: number,
   currency: string,
@@ -51,7 +70,7 @@ export function isWithdrawAmountAboveAvailableBalance(
   }
   return (
     toWithdrawMinorUnits(amount, currency) >
-    toWithdrawMinorUnits(availableBalance, currency)
+    cutWithdrawBalanceToMinorUnits(availableBalance, currency)
   );
 }
 
@@ -74,7 +93,10 @@ export function localWithdrawFeePreview(input: {
   discount?: number;
 }): WithdrawFeePreview | { ok: false; reason: string } {
   const amountMinor = toThbMinorUnits(input.amount);
-  const availableBalanceMinor = toThbMinorUnits(input.availableBalance);
+  const availableBalanceMinor = cutWithdrawBalanceToMinorUnits(
+    input.availableBalance,
+    "THB",
+  );
   const minWithdrawMinor = toThbMinorUnits(input.minWithdraw);
   const baseFeeMinor = Math.max(0, toThbMinorUnits(input.baseFee));
 

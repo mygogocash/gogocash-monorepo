@@ -223,9 +223,25 @@ describe("evaluateWithdraw", () => {
   });
 
   it("approves the displayed full THB balance when raw balance contains fractional satang", () => {
-    expect(evaluateWithdraw("88.39", 88.386, true, false, 50)).toEqual({
+    // #3106: 88.386 is displayed cut, as 88.38, and that is the full balance.
+    expect(evaluateWithdraw("88.38", 88.386, true, false, 50)).toEqual({
       ok: true,
-      amount: 88.39,
+      amount: 88.38,
+    });
+  });
+
+  it("rejects the rounded-up satang of a balance with fractional satang (#3106)", () => {
+    expect(evaluateWithdraw("88.39", 88.386, true, false, 50)).toEqual({
+      ok: false,
+      error: "Insufficient available balance.",
+    });
+    expect(evaluateWithdraw("10.56", 10.555, true, false, 0)).toEqual({
+      ok: false,
+      error: "Insufficient available balance.",
+    });
+    expect(evaluateWithdraw("10.55", 10.555, true, false, 0)).toEqual({
+      ok: true,
+      amount: 10.55,
     });
   });
 

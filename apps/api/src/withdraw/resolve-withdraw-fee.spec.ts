@@ -17,13 +17,22 @@ describe('normalizeWithdrawFeeCouponCode', () => {
 
 describe('isWithdrawAmountAboveAvailableBalance', () => {
   it('compares THB as exact satang and tokens as exact six-decimal minor units', () => {
+    // #3106: a balance of 88.386 is shown as 88.38, so 88.38 is the most it
+    // allows (it allowed 88.39 while the gate rounded).
+    expect(
+      isWithdrawAmountAboveAvailableBalance({
+        amount: 88.38,
+        availableBalance: 88.386,
+        currency: 'THB',
+      }),
+    ).toBe(false);
     expect(
       isWithdrawAmountAboveAvailableBalance({
         amount: 88.39,
         availableBalance: 88.386,
         currency: 'THB',
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       isWithdrawAmountAboveAvailableBalance({
         amount: 1.000001,
@@ -664,12 +673,14 @@ describe('resolveWithdrawFeePreview', () => {
   });
 
   it('resolveWithdrawFeePreview > given displayed full THB balance with fractional satang > then returns the canonical quote', () => {
+    // #3106: the balance 88.386 is shown cut, as 88.38, and that is the full
+    // balance a member can withdraw.
     const result = resolveWithdrawFeePreview({
       feeRate: {
         fee_withdraw_thb: 20,
         minimum_withdraw_thb: 50,
       },
-      amount: 88.39,
+      amount: 88.38,
       availableBalance: 88.386,
       currency: 'THB',
       method: 'bank_transfer',
@@ -677,10 +688,10 @@ describe('resolveWithdrawFeePreview', () => {
 
     expect(result).toMatchObject({
       ok: true,
-      available_balance: 88.39,
+      available_balance: 88.38,
       final_fee: 20,
       remaining_cashback: 0,
-      you_will_receive: 68.39,
+      you_will_receive: 68.38,
     });
   });
 
@@ -697,5 +708,132 @@ describe('resolveWithdrawFeePreview', () => {
         method: 'bank_transfer',
       }),
     ).toEqual({ ok: false, reason: 'insufficient_balance' });
+  });
+});
+
+// #3106 (founder approval 2026-10-21): every screen shows the balance cut to
+// 2 decimals, never rounded, so the gate cuts it too. A member can withdraw
+// at most what they are shown; at most one satang less than when the gate
+// rounded. The requested amount, the fee and the minimum keep main's rules.
+describe('the balance gate cuts the available balance (#3106)', () => {
+  const thbFeeRate: WithdrawFeeRateLike = {
+    fee_withdraw_thb: 20,
+    minimum_withdraw_thb: 50,
+  };
+
+  function aboveBalance(
+    amount: number,
+    availableBalance: number,
+    currency = 'THB',
+  ): boolean {
+    return isWithdrawAmountAboveAvailableBalance({
+      amount,
+      availableBalance,
+      currency,
+    });
+  }
+
+  it('given a balance of 10.555 THB > then allows 10.55 and refuses 10.56', () => {
+    expect(aboveBalance(10.55, 10.555)).toBe(false);
+    expect(aboveBalance(10.56, 10.555)).toBe(true);
+  });
+
+  it('given a balance of exactly 10.55 THB > then still allows 10.55 exactly', () => {
+    expect(aboveBalance(10.55, 10.55)).toBe(false);
+    expect(aboveBalance(10.56, 10.55)).toBe(true);
+  });
+
+  it('given a balance of 0.005 THB > then allows nothing, not 0.01', () => {
+    expect(aboveBalance(0.01, 0.005)).toBe(true);
+  });
+
+  it('given float noise in the balance > then never cuts a whole satang away', () => {
+    expect(aboveBalance(0.3, 0.1 + 0.2)).toBe(false);
+    expect(aboveBalance(88.39, 88.38999999999999)).toBe(false);
+    expect(aboveBalance(6.37, 6.37)).toBe(false);
+  });
+
+  it('given a six-decimal token balance > then cuts at its own scale', () => {
+    expect(aboveBalance(1, 1.0000009, 'USDC')).toBe(false);
+    expect(aboveBalance(1.000001, 1.0000009, 'USDC')).toBe(true);
+    expect(aboveBalance(10.555, 10.555, 'USD')).toBe(false);
+  });
+
+  it('given 49.999 THB and the 50 THB minimum > then the minimum is not withdrawable', () => {
+    expect(
+      resolveWithdrawFeePreview({
+        feeRate: thbFeeRate,
+        amount: 50,
+        availableBalance: 49.999,
+        currency: 'THB',
+        method: 'bank_transfer',
+      }),
+    ).toEqual({ ok: false, reason: 'insufficient_balance' });
+  });
+
+  it('given 70.555 THB > then the fee-inclusive quote is built on 70.55', () => {
+    expect(
+      resolveWithdrawFeePreview({
+        feeRate: thbFeeRate,
+        amount: 70.55,
+        availableBalance: 70.555,
+        currency: 'THB',
+        method: 'bank_transfer',
+      }),
+    ).toEqual({
+      ok: true,
+      available_balance: 70.55,
+      min_withdraw: 50,
+      base_fee: 20,
+      discount: 0,
+      final_fee: 20,
+      you_will_receive: 50.55,
+      remaining_cashback: 0,
+      currency: 'THB',
+    });
+    expect(
+      resolveWithdrawFeePreview({
+        feeRate: thbFeeRate,
+        amount: 70.56,
+        availableBalance: 70.555,
+        currency: 'THB',
+        method: 'bank_transfer',
+      }),
+    ).toEqual({ ok: false, reason: 'insufficient_balance' });
+  });
+
+  it('given a fee coupon > then the fee and discount are unchanged and only the balance is cut', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: thbFeeRate,
+      amount: 60.55,
+      availableBalance: 60.559,
+      currency: 'THB',
+      method: 'bank_transfer',
+      coupon: {
+        _id: 'c1',
+        code: 'HALF',
+        name: 'Half fee',
+        discount_mode: 'percent',
+        discount_value: 50,
+        currency: 'THB',
+        disabled: false,
+        start_at: new Date('2026-01-01T00:00:00.000Z'),
+        end_at: new Date('2026-12-31T00:00:00.000Z'),
+        unlimited_quantity: true,
+        quantity_used: 0,
+        usage_per_user: 1,
+        applies_to: ['bank_transfer'],
+      },
+      now: new Date('2026-07-18T00:00:00.000Z'),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      available_balance: 60.55,
+      base_fee: 20,
+      discount: 10,
+      final_fee: 10,
+      you_will_receive: 50.55,
+      remaining_cashback: 0,
+    });
   });
 });

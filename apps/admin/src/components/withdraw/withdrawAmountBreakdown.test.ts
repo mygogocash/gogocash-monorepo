@@ -118,6 +118,55 @@ describe("resolveWithdrawAmountBreakdown", () => {
       }).total,
     ).toBe(0.3);
   });
+
+  // #3106 (founder approval 2026-10-21): the operator pastes this amount into
+  // the bank app, so each leg is cut to 2 decimals, never rounded, and matches
+  // the amounts shown everywhere else.
+  it("given legs past 2 decimals > then cuts each leg and the transfer, never rounds up", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 2233.949,
+        percent_fee: 0,
+        withdraw_fee_final: 20,
+        currency: "THB",
+        mycashback_companion: { amount_total: 58.299 },
+      }),
+    ).toEqual({
+      ggc: 2233.94,
+      mcb: 58.29,
+      fee: 20,
+      total: 2272.23,
+      currency: "THB",
+    });
+  });
+
+  it("given a companion below one satang > then it adds nothing and renders no MCB line", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 100,
+        withdraw_fee_final: 20,
+        currency: "THB",
+        mycashback_companion: { amount_total: 0.009 },
+      }),
+    ).toMatchObject({ mcb: null, total: 80 });
+  });
+
+  it("given a fee > then the fee keeps its own arithmetic", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 100,
+        withdraw_fee_final: 20.006,
+        currency: "THB",
+      }),
+    ).toMatchObject({ fee: 20.01, total: 79.99 });
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 500.009,
+        percent_fee: 5,
+        currency: "USD",
+      }),
+    ).toMatchObject({ ggc: 500, fee: 25, total: 475 });
+  });
 });
 
 describe("sumPendingTransfersByCurrency", () => {
@@ -164,10 +213,26 @@ describe("sumPendingTransfersByCurrency", () => {
   it("given an empty queue > then returns no sums", () => {
     expect(sumPendingTransfersByCurrency([])).toEqual([]);
   });
+
+  it("given rows past 2 decimals > then sums the cut transfer amounts (#3106)", () => {
+    expect(
+      sumPendingTransfersByCurrency([
+        { amount_total: 264.557, withdraw_fee_final: 20, currency: "THB" },
+        { amount_total: 100.009, withdraw_fee_final: 20, currency: "THB" },
+        { amount_total: 0.1, currency: "THB" },
+        { amount_total: 0.2, currency: "THB" },
+      ]),
+    ).toEqual([{ currency: "THB", amount: 324.85 }]);
+  });
 });
 
 describe("formatWithdrawTransferCopyAmount", () => {
   it("copies a 2dp amount without grouping commas", () => {
     expect(formatWithdrawTransferCopyAmount(2272.23)).toBe("2272.23");
+  });
+
+  it("given an amount past 2 decimals > then copies it cut, never rounded (#3106)", () => {
+    expect(formatWithdrawTransferCopyAmount(2272.239)).toBe("2272.23");
+    expect(formatWithdrawTransferCopyAmount(0.1 + 0.2)).toBe("0.30");
   });
 });

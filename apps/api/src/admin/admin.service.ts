@@ -70,6 +70,11 @@ import {
 } from 'src/withdraw/withdraw-returned';
 import { convertToTHB } from 'src/utils/helper';
 import {
+  cutMoney2,
+  cutMoneyToMinor,
+  sumMoneyLines,
+} from 'src/withdraw/cut-money';
+import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
@@ -2125,6 +2130,7 @@ export class AdminService {
       companions.map((row) => [String(row.parent_withdraw_id), row]),
     );
 
+    // The fee only: the charged fee keeps main's arithmetic (#3106 scope).
     const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
     let usdToThbRate: number | null = null;
     const resolveUsdRate = async (): Promise<number> => {
@@ -2156,25 +2162,36 @@ export class AdminService {
     };
 
     for (const row of parents ?? []) {
-      const ggc = round2(Number(row.amount_total) || 0);
+      // #3106 (founder approval 2026-10-21): the per-row amount is the
+      // bank-transfer amount operators paste (admin `withdrawAmountBreakdown`),
+      // so each leg is cut, never rounded, and the totals add those cut
+      // amounts. The fee keeps its own arithmetic.
+      const ggcMinor = cutMoneyToMinor(Number(row.amount_total) || 0);
       const comp = companionByParent.get(String(row._id));
-      const mcb = comp ? round2(Number(comp.amount_total) || 0) : 0;
+      const mcbMinor = comp
+        ? cutMoneyToMinor(Number(comp.amount_total) || 0)
+        : 0;
       const fee = Number.isFinite(Number(row.withdraw_fee_final))
         ? round2(Number(row.withdraw_fee_final))
-        : round2((ggc * (Number(row.percent_fee) || 0)) / 100);
-      const netAmount = Math.max(0, round2(ggc + mcb - fee));
+        : round2(
+            (round2(Number(row.amount_total) || 0) *
+              (Number(row.percent_fee) || 0)) /
+              100,
+          );
+      const netAmount =
+        Math.max(0, ggcMinor + mcbMinor - cutMoneyToMinor(fee)) / 100;
       const currency = String(row.currency || 'THB')
         .trim()
         .toUpperCase();
       const isThb = currency === 'THB' || currency === '';
       const thbAmount = isThb
         ? netAmount
-        : round2(netAmount * (await resolveUsdRate()));
+        : cutMoney2(netAmount * (await resolveUsdRate()));
 
       const status = canonicalWithdrawStatus(row.status);
       if (status === 'pending') {
         pending.count += 1;
-        pending.totalThb = round2(pending.totalThb + thbAmount);
+        pending.totalThb = sumMoneyLines([pending.totalThb, thbAmount]);
         if (!isThb) pending.approx = true;
         const rawCreatedAt = (row as { createdAt?: unknown }).createdAt;
         const createdIso = rawCreatedAt
@@ -2188,7 +2205,7 @@ export class AdminService {
         }
       } else if (isSettledWithdrawStatus(status)) {
         transferred.count += 1;
-        transferred.totalThb = round2(transferred.totalThb + thbAmount);
+        transferred.totalThb = sumMoneyLines([transferred.totalThb, thbAmount]);
         if (!isThb) transferred.approx = true;
       }
 
@@ -2206,9 +2223,10 @@ export class AdminService {
             : 'bank'
           : 'crypto';
       byMethodMap[bucketKey].count += 1;
-      byMethodMap[bucketKey].totalThb = round2(
-        byMethodMap[bucketKey].totalThb + thbAmount,
-      );
+      byMethodMap[bucketKey].totalThb = sumMoneyLines([
+        byMethodMap[bucketKey].totalThb,
+        thbAmount,
+      ]);
       if (!isThb) byMethodMap[bucketKey].approx = true;
     }
 

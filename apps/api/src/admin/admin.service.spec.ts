@@ -9038,4 +9038,51 @@ describe('AdminService', () => {
       expect(result).toEqual({ ok: true });
     });
   });
+
+  // #3106 (founder approval 2026-10-21): the withdraw totals add the per-row
+  // bank-transfer amount operators paste, so each leg is cut, never rounded,
+  // and the totals are sums of those cut amounts.
+  describe('getWithdrawSummary (#3106)', () => {
+    it('getWithdrawSummary > given legs past 2 decimals > then totals the cut transfer amounts', async () => {
+      const pendingId = new Types.ObjectId();
+      const paidId = new Types.ObjectId();
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: pendingId,
+              status: 'pending',
+              method: 'bank_transfer',
+              amount_total: 264.557,
+              withdraw_fee_final: 20,
+              currency: 'THB',
+              bank_info: { bank_name: 'KBANK' },
+              createdAt: new Date('2026-10-01T00:00:00.000Z'),
+            },
+            {
+              _id: paidId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 100.009,
+              withdraw_fee_final: 20,
+              currency: 'THB',
+              bank_info: { bank_name: 'KBANK' },
+            },
+          ]),
+        )
+        .mockReturnValueOnce(
+          makeQuery([{ parent_withdraw_id: pendingId, amount_total: 83.199 }]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 1, totalThb: 327.74 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 80 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 2,
+        totalThb: 407.74,
+      });
+    });
+  });
 });

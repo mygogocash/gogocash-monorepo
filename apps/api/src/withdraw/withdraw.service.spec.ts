@@ -4257,6 +4257,57 @@ describe('WithdrawService', () => {
       mocks.withdrawModel.create.mockResolvedValue([
         {
           _id: new Types.ObjectId(),
+          amount_net: 88.38,
+          withdraw_fee_final: 20,
+        },
+      ]);
+
+      // #3106: 88.386 is displayed cut, as 88.38, and that is the full balance.
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            account_name: 'Nattinan',
+            account_number: '3244343886',
+            amount_net: 88.38,
+            amount_total: 88.38,
+            bank_name: 'Siam Commercial Bank',
+            currency: 'THB',
+          } as never,
+          VALID_USER_ID,
+          'idem-thb-full-balance',
+        ),
+      ).resolves.toMatchObject({
+        data: expect.objectContaining({ amount_net: 88.38 }),
+      });
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted.amount_net).toBe(88.38);
+      expect(persisted.amount_total).toBe(88.38);
+    });
+
+    it('createBankTransfer > given a balance with fractional satang > then refuses the rounded-up satang before persistence (#3106)', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'nattinan',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 50,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        netAmount: 2.5,
+        netAmountTHB: 88.386,
+      } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: new Types.ObjectId(),
           amount_net: 88.39,
           withdraw_fee_final: 20,
         },
@@ -4273,15 +4324,10 @@ describe('WithdrawService', () => {
             currency: 'THB',
           } as never,
           VALID_USER_ID,
-          'idem-thb-full-balance',
+          'idem-thb-rounded-up-satang',
         ),
-      ).resolves.toMatchObject({
-        data: expect.objectContaining({ amount_net: 88.39 }),
-      });
-
-      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
-      expect(persisted.amount_net).toBe(88.39);
-      expect(persisted.amount_total).toBe(88.39);
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
     it('createBankTransfer > given a fractional-satang THB request > then rejects before balance or persistence', async () => {
@@ -9076,6 +9122,34 @@ describe('WithdrawService notification dispatch', () => {
       });
       expect(messageOf(usd)).toEqual({
         message: 'Requested amount exceeds available balance (10.55 USD)',
+      });
+    });
+
+    it('assertWithinBalance > given a THB balance of 10.555 > then allows at most the 10.55 it prints (founder approval 2026-10-21)', async () => {
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        netAmount: 0,
+        netAmountTHB: 10.555,
+      } as never);
+      const gate = mocks.service as unknown as {
+        assertWithinBalance: (
+          userId: string,
+          amount: number,
+          currency: string,
+        ) => Promise<unknown>;
+      };
+
+      await expect(
+        gate.assertWithinBalance(VALID_USER_ID, 10.55, 'THB'),
+      ).resolves.toBeDefined();
+      const refused: unknown = await gate
+        .assertWithinBalance(VALID_USER_ID, 10.56, 'THB')
+        .then(
+          () => 'allowed',
+          (caught: unknown) => caught,
+        );
+      expect(refused).not.toBe('allowed');
+      expect(messageOf(refused)).toEqual({
+        message: 'Requested amount exceeds available balance (10.55 THB)',
       });
     });
 

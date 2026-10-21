@@ -135,4 +135,23 @@ describe('WithdrawSlaReminderService', () => {
       service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z')),
     ).resolves.toEqual({ alerted: 0, status: 'skipped' });
   });
+
+  // #3106 (founder approval 2026-10-21): the amount mirrors the admin paste
+  // amount, so every leg is cut to 2 decimals, never rounded.
+  it('prints the transfer amount with every leg cut, never rounded up', async () => {
+    const { service, dispatch } = build(
+      [row({ amount_total: 264.557 })],
+      [
+        {
+          parent_withdraw_id: '6a9cf37806b605463f5437b1',
+          amount_total: 83.199,
+        },
+        { parent_withdraw_id: '6a9cf37806b605463f5437b1', amount_total: 0.009 },
+      ],
+    );
+
+    await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+    expect(dispatch.mock.calls[0][0].vars.amount).toBe('327.74');
+  });
 });

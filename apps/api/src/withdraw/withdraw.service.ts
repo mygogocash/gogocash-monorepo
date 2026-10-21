@@ -3410,8 +3410,9 @@ export class WithdrawService {
    * {@link checkWithdraw} — which already reconciles pending/approved/paid
    * withdrawals — and refuses any request above it, so a client-supplied
    * `amount_net` can never forge a payout larger than the funds actually owed.
-   * Currency-aware: THB compares canonical satang, while $-pegged tokens
-   * (USD/USDT/USDC) compare exact six-decimal minor units.
+   * Currency-aware: THB compares whole satang, while $-pegged tokens
+   * (USD/USDT/USDC) compare six-decimal minor units; the balance is cut,
+   * never rounded (#3106).
    */
   private async assertWithinBalance(
     userId: string,
@@ -3437,7 +3438,7 @@ export class WithdrawService {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        // #3106: the text prints the balance cut; the gate above is unchanged.
+        // #3106: the gate cuts the balance; the text prints it cut to 2dp.
         `Requested amount exceeds available balance (${cutMoney2(available).toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
@@ -4391,7 +4392,7 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              // #3106: the text prints the balance cut; the gate is unchanged.
+              // #3106: the gate cuts the balance; the text prints it cut to 2dp.
               `Requested amount exceeds available balance (${cutMoney2(availableUsd).toFixed(2)} USD)`,
             );
           }
