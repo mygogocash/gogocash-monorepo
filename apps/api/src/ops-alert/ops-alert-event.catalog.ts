@@ -1330,13 +1330,15 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: (vars) => [
       'Rates and new brands from this list were still saved. Brands that were live stay live.',
+      // #3112 "accept this list": a real drop keeps every list short, so the
+      // guard refuses until a super admin accepts the list in admin.
       vars.reason?.trim() === 'short_list'
-        ? "Check the partner's dashboard. If the brands really did leave, every list stays this short and nothing is hidden until an engineer accepts it as the new normal."
+        ? "Check the partner's dashboard. If the brands really did leave, every list stays this short and nothing is hidden until a super admin accepts this list on Tracking health (Partner lists, Accept this list). The next sync then hides the brands that left."
         : "Check the partner's dashboard. The next complete list hides any brand that really left.",
     ],
     cta: () => ({
-      label: 'Open brands',
-      href: adminUrl('/brands'),
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
     }),
   },
   // #3112 S2: "alert email when a brand hides or returns" (owner decision A5).

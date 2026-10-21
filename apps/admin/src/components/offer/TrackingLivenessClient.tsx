@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
+import PartnerListGuardPanel from "@/components/offer/PartnerListGuardPanel";
 import TrackingHopBadge from "@/components/offer/TrackingHopBadge";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -254,6 +255,10 @@ export default function TrackingLivenessClient() {
             : null}
         </div>
       ) : null}
+
+      {/* #3112: a partner list the short-list guard refused, and the super
+          admin "accept this list" action. Renders nothing while none is. */}
+      <PartnerListGuardPanel />
 
       <div className="flex flex-wrap gap-2 text-xs">
         {[

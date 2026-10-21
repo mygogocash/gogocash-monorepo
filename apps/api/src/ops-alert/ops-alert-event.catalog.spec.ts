@@ -1710,8 +1710,16 @@ describe('#3112 catalogue visibility alerts', () => {
       ]),
     );
     expect(rendered.text).toContain('Brands that were live stay live.');
-    // A real drop keeps every list short, so the guard keeps refusing.
-    expect(rendered.text).toContain('until an engineer accepts it');
+    // A real drop keeps every list short, so the guard keeps refusing until a
+    // super admin accepts the list in admin (no database step).
+    expect(rendered.text).toContain(
+      'a super admin accepts this list on Tracking health',
+    );
+    expect(rendered.text).not.toMatch(/engineer|database|deleteOne/i);
+    expect(rendered.cta).toEqual({
+      label: 'Open tracking health',
+      href: expect.stringMatching(/\/brands\/tracking-liveness$/),
+    });
   });
 
   it('explains an incomplete list in its own words', () => {
@@ -1723,6 +1731,8 @@ describe('#3112 catalogue visibility alerts', () => {
     );
     expect(rendered.lines[0]).toContain('stopped before its last page');
     expect(rendered.text).toContain('The next complete list hides');
+    // Accepting a cut-short list would not help, so the email never offers it.
+    expect(rendered.text).not.toContain('accepts this list');
   });
 
   it('lists the hidden brands and says how they come back', () => {
