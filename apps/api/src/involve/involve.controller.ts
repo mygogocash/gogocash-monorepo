@@ -10,6 +10,7 @@ import {
   Req,
   Optional,
 } from '@nestjs/common';
+import { Types } from 'mongoose';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
@@ -158,9 +159,22 @@ export class InvolveController {
     @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
-  /** Record this tap's outcome; returns the same settlement as `work`. */
-  private recordTap<T>(context: TrackingTapContext, work: Promise<T>) {
-    return this.trackingTaps ? this.trackingTaps.observe(context, work) : work;
+  /**
+   * Record this tap's outcome; returns the same settlement as `work`. #3109 —
+   * a successful result's `deeplink` also carries this tap's ID in `aff_sub3`
+   * when the tap ID slot is on (tap-id.ts); every other field is unchanged.
+   */
+  private async recordTap<T>(
+    context: TrackingTapContext,
+    work: Promise<T>,
+  ): Promise<T> {
+    const taps = this.trackingTaps;
+    if (!taps) return work;
+    const tap: TrackingTapContext = { ...context, tapId: new Types.ObjectId() };
+    const value = await taps.observe(tap, work);
+    return typeof taps.stampResult === 'function'
+      ? taps.stampResult(tap, value)
+      : value;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

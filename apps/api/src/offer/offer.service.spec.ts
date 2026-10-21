@@ -5228,6 +5228,67 @@ describe('OfferService', () => {
       );
     });
 
+    it("saveMissingOrder > given the member's tap on the programme > then the claim copies it (#3109)", async () => {
+      const { getCaptured } = wireMissionOrderCtor();
+      const tapId = new Types.ObjectId();
+      const occurredAt = new Date(
+        new Date(recentPurchaseDateIso()).getTime() - 3_600_000,
+      );
+      const tapQuery = makeQuery({
+        _id: tapId,
+        occurred_at: occurredAt,
+        partner: 'involve',
+        flow: 'affiliate_tracking_link',
+        result: 'success',
+        user_id: new Types.ObjectId(userId),
+        client_platform: 'android',
+        client_version: '1.0.12',
+      });
+      tapQuery.maxTimeMS = jest.fn().mockReturnValue(tapQuery);
+      const findOne = jest.fn().mockReturnValue(tapQuery);
+      (service as any).trackingTapModel = { ...trackingTapModel, findOne };
+
+      const result = await service.saveMissingOrder(userId, payload, []);
+
+      const filter = findOne.mock.calls[0][0];
+      expect(filter).toEqual({
+        user_id: new Types.ObjectId(userId),
+        offer_id: 5031,
+        partner: 'involve',
+        result: 'success',
+        occurred_at: {
+          $lt: new Date(
+            new Date(recentPurchaseDateIso()).getTime() + 24 * 60 * 60 * 1000,
+          ),
+        },
+      });
+      expect(getCaptured()).toMatchObject({
+        tap_id: tapId,
+        tap_occurred_at: occurredAt,
+        tap_partner: 'involve',
+        tap_flow: 'affiliate_tracking_link',
+        tap_client_platform: 'android',
+        tap_client_version: '1.0.12',
+      });
+      // The member's own answer is unchanged.
+      expect(result).not.toHaveProperty('tap_id');
+    });
+
+    it('saveMissingOrder > given an unreadable tap log > then the claim is saved without a tap (#3109)', async () => {
+      const { save, getCaptured } = wireMissionOrderCtor();
+      (service as any).trackingTapModel = {
+        ...trackingTapModel,
+        findOne: jest.fn(() => {
+          throw new Error('mongo down');
+        }),
+      };
+
+      await service.saveMissingOrder(userId, payload, []);
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(getCaptured()).not.toHaveProperty('tap_id');
+    });
+
     it('saveMissingOrder > given evidence files > then fails closed before database or storage I/O', async () => {
       const { save } = wireMissionOrderCtor();
       const files = [

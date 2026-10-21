@@ -7,7 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { getDomain } from 'tldts';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -211,6 +211,17 @@ export class AffiliateTrackingService {
     }
   }
 
+  /** #3109 — the tap ID on the member's link when the slot is on (tap-id.ts). */
+  private stampTap(tap: TrackingTapContext, deeplink: string): string {
+    try {
+      return this.trackingTaps
+        ? this.trackingTaps.stampLink(tap, deeplink)
+        : deeplink;
+    } catch {
+      return deeplink;
+    }
+  }
+
   async mintForUser(
     request: CreateTrackingLinkDto,
     userId: string,
@@ -260,6 +271,8 @@ export class AffiliateTrackingService {
       merchantId: request.merchant_id,
       startedAtMs,
       client,
+      // #3109 — the row's id, chosen now so a ready link can carry it.
+      tapId: new Types.ObjectId(),
     };
     let target: ResolvedMintTarget;
     try {
@@ -272,7 +285,7 @@ export class AffiliateTrackingService {
     this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
       try {
-        return { status: 'ready', deeplink: await mint };
+        return { status: 'ready', deeplink: this.stampTap(tap, await mint) };
       } catch (error) {
         return this.backupOrThrow(
           request,
@@ -289,7 +302,10 @@ export class AffiliateTrackingService {
       let outcome: MintAttemptOutcome;
       try {
         outcome = await Promise.race<MintAttemptOutcome>([
-          mint.then((deeplink) => ({ status: 'ready' as const, deeplink })),
+          mint.then((deeplink) => ({
+            status: 'ready' as const,
+            deeplink: this.stampTap(tap, deeplink),
+          })),
           new Promise<MintAttemptOutcome>((resolve) => {
             timer = setTimeout(() => resolve({ status: 'pending' }), budgetMs);
           }),
@@ -358,12 +374,20 @@ export class AffiliateTrackingService {
     userId: string,
   ): Promise<MintAttemptOutcome> {
     const target = await this.resolveMintTarget(request);
-    return this.readCachedStatus(target, userId);
+    return this.readCachedStatus(target, userId, {
+      flow: 'affiliate_tracking_link',
+      partner: request.source,
+    });
   }
 
+  /**
+   * `tap` names the tap a ready link belongs to (#3109): the cached link is
+   * stamped with the ID of the member's tap that started this mint.
+   */
   private async readCachedStatus(
     target: ResolvedMintTarget,
     userId: string,
+    tap: Pick<TrackingTapContext, 'flow' | 'partner'>,
   ): Promise<MintAttemptOutcome> {
     const readCached = target.provider.readCachedTrackingLink;
     if (typeof readCached !== 'function') {
@@ -378,9 +402,16 @@ export class AffiliateTrackingService {
       targetUrl: target.providerTargetUrl,
     });
     if (!cached) return { status: 'pending' };
+    const deeplink = this.assertTrustedMintedLink(target, cached.deeplink);
+    if (typeof this.trackingTaps?.stampCachedLink !== 'function') {
+      return { status: 'ready', deeplink };
+    }
     return {
       status: 'ready',
-      deeplink: this.assertTrustedMintedLink(target, cached.deeplink),
+      deeplink: await this.trackingTaps.stampCachedLink(
+        { ...tap, userId, offerId: Number(target.offer.offer_id) },
+        deeplink,
+      ),
     };
   }
 
@@ -413,7 +444,10 @@ export class AffiliateTrackingService {
       if (typeof target.provider.readCachedTrackingLink !== 'function') {
         return null;
       }
-      const outcome = await this.readCachedStatus(target, userId);
+      const outcome = await this.readCachedStatus(target, userId, {
+        flow: 'affiliate_tracking_link_backup',
+        partner: backup.source,
+      });
       return outcome.status === 'ready' ? outcome : null;
     } catch {
       return null;
@@ -467,6 +501,7 @@ export class AffiliateTrackingService {
       merchantId: backup.merchant_id,
       startedAtMs: Date.now(),
       client,
+      tapId: new Types.ObjectId(),
     };
     let pollable = false;
     const attempt = (async () => {
@@ -501,7 +536,10 @@ export class AffiliateTrackingService {
       this.logger.log(
         `Backup partner used (primary ${request.source}:${request.offer_id} -> ${backup.source}:${backup.offer_id}). #2880`,
       );
-      return { status: 'ready', deeplink: outcome.deeplink };
+      return {
+        status: 'ready',
+        deeplink: this.stampTap(tap, outcome.deeplink),
+      };
     } catch (error) {
       if (error === primaryError) throw error;
       this.logger.warn(

@@ -1,6 +1,8 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
+
 import { SponsorGoService } from './sponsor-go.service';
 
 /**
@@ -13,20 +15,30 @@ describe('SponsorGoService tracking taps (#2873)', () => {
 
   function build(opts: {
     mint?: jest.Mock;
-    taps?: Record<string, jest.Mock>;
+    taps?: Record<string, jest.Mock> | TrackingTapService;
     destinationKind?: string;
+    network?: 'accesstrade' | 'involve';
   }) {
+    const network = opts.network ?? 'accesstrade';
     const link = {
       _id: new Types.ObjectId(),
       mission_id: new Types.ObjectId(),
-      affiliate_network: 'accesstrade',
+      affiliate_network: network,
       destination_kind: opts.destinationKind ?? 'affiliate_mint',
-      subid_map_json: {
-        network: 'accesstrade',
-        click_id_param: 'sub5',
-        protected_params: ['sub1'],
-        notes: '',
-      },
+      subid_map_json:
+        network === 'involve'
+          ? {
+              network: 'involve',
+              click_id_param: 'aff_sub2',
+              protected_params: ['aff_sub', 'aff_sub1'],
+              notes: '',
+            }
+          : {
+              network: 'accesstrade',
+              click_id_param: 'sub5',
+              protected_params: ['sub1'],
+              notes: '',
+            },
     };
     const mission = {
       _id: new Types.ObjectId(),
@@ -121,6 +133,58 @@ describe('SponsorGoService tracking taps (#2873)', () => {
     await service.redirectAuthenticated('code-1', USER);
     expect(taps.recordSuccess).not.toHaveBeenCalled();
     expect(taps.recordFailure).not.toHaveBeenCalled();
+  });
+
+  describe('tap ID slot (#3109)', () => {
+    const SLOT_ENV = 'TRACKING_TAP_ID_SLOT_ENABLED';
+    const previous = process.env[SLOT_ENV];
+    afterEach(() => {
+      if (previous === undefined) delete process.env[SLOT_ENV];
+      else process.env[SLOT_ENV] = previous;
+    });
+    function realTaps() {
+      const create = jest.fn().mockResolvedValue({});
+      const taps = new TrackingTapService(
+        { create } as never,
+        {
+          findOne: () => ({
+            select: () => ({
+              maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
+            }),
+          }),
+        } as never,
+      );
+      return { taps, create };
+    }
+
+    it('switch on, Involve: the redirect carries t_<tap row id> after the click_id overlay', async () => {
+      process.env[SLOT_ENV] = '1';
+      const { taps, create } = realTaps();
+      const { service } = build({
+        network: 'involve',
+        taps,
+        mint: jest.fn().mockResolvedValue({
+          deeplink: `https://invl.me/x?aff_sub=user_id%3A${USER}`,
+        }),
+      });
+      const { location } = await service.redirectAuthenticated('code-1', USER);
+      await taps.flush();
+      const url = new URL(location);
+      expect(url.searchParams.get('aff_sub')).toBe(`user_id:${USER}`);
+      expect(url.searchParams.get('aff_sub2')).toEqual(expect.any(String));
+      expect(url.searchParams.get('aff_sub3')).toBe(
+        `t_${String(create.mock.calls[0][0]._id)}`,
+      );
+    });
+
+    it('switch on, another network: the redirect is unchanged', async () => {
+      process.env[SLOT_ENV] = '1';
+      const { taps } = realTaps();
+      const { service } = build({ taps });
+      const { location } = await service.redirectAuthenticated('code-1', USER);
+      await taps.flush();
+      expect(new URL(location).searchParams.has('aff_sub3')).toBe(false);
+    });
   });
 
   it('a throwing recorder cannot fail the redirect', async () => {

@@ -10,8 +10,8 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_RESULT_TIME_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
-  TRACKING_TAP_TTL_INDEX,
   TrackingTap,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
@@ -100,7 +100,9 @@ const OFFER_FIELDS =
  * whose partner no longer matches the offer's source are left out, because
  * nothing ties them to the claimed shop. When the tap log cannot cover the
  * whole window (it keeps 90 days and starts when tap recording did), a found
- * failure is reported as a lower bound and no failure as "not known".
+ * failure is reported as a lower bound and no failure as "not known". A
+ * failed tap never leads to an order, so the status-based retention of #3109
+ * keeps every failed tap exactly 90 days.
  */
 @Injectable()
 export class MissingOrderPartnerTracer {
@@ -327,6 +329,10 @@ export class MissingOrderPartnerTracer {
    * Read once per process (concurrent traces share the read): the start only
    * moves forward through expiry, which the retention floor already covers.
    * Null when the log is empty or unreadable, and then read again next time.
+   *
+   * #3109 — planned on the `{ result, occurred_at }` index (both results, a
+   * merge of two index ranges), because the TTL index now keys on
+   * `expires_at` and the old `occurred_at` TTL is dropped by the migration.
    */
   private tapLogStart(): Promise<Date | null> {
     this.tapLogStartRead ??= this.readTapLogStart().then((start) => {
@@ -339,11 +345,11 @@ export class MissingOrderPartnerTracer {
   private async readTapLogStart(): Promise<Date | null> {
     try {
       const oldest = (await this.trackingTapModel
-        .findOne({})
+        .findOne({ result: { $in: ['success', 'failure'] } })
         .sort({ occurred_at: 1 })
         .select('occurred_at')
         .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
-        .hint(TRACKING_TAP_TTL_INDEX)
+        .hint(TRACKING_TAP_RESULT_TIME_INDEX)
         .lean()
         .exec()) as Pick<FailedTapRow, 'occurred_at'> | null;
       return oldest?.occurred_at instanceof Date ? oldest.occurred_at : null;

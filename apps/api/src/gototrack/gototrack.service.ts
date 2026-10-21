@@ -621,6 +621,8 @@ export class GototrackService {
       merchantId: null,
       startedAtMs: Date.now(),
       client,
+      // #3109 — the row's id, chosen now so the link can carry it.
+      tapId: new Types.ObjectId(),
     };
     let response: ActivationResponse;
     try {
@@ -635,6 +637,12 @@ export class GototrackService {
     }
     try {
       this.trackingTaps?.recordSuccess(tap);
+      // #3109 — the tap ID goes on the member's copy only, after the
+      // activation receipt (`aff_sub2`) was stamped and the activation saved:
+      // the stored activation link never carries it.
+      if (this.trackingTaps) {
+        response = this.trackingTaps.stampResult(tap, response);
+      }
     } catch {
       // Telemetry only; the caller gets the link.
     }

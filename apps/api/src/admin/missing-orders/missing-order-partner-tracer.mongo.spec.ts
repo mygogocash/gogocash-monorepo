@@ -10,7 +10,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   TRACKING_TAP_COLLECTION,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TRACKING_TAP_TTL_INDEX,
+  TRACKING_TAP_RESULT_TIME_INDEX,
   TrackingTap,
   TrackingTapSchema,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -34,8 +34,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * turns a failed read into "failed taps not known", never an error. This
  * proves against a real planner that the tracer's own query is accepted,
  * counts the member's same-shop failure and is planned on that index. The
- * read of when the tap log starts (its oldest row) is planned on the TTL
- * index, and a log that reaches back past the window gives an exact count.
+ * read of when the tap log starts (its oldest row) is planned on the
+ * `{ result, occurred_at }` index (#3109: the TTL keys on `expires_at`), and
+ * a log that reaches back past the window gives an exact count.
  */
 describeLocalMongo(
   'MissingOrderPartnerTracer failed taps (local Mongo)',
@@ -188,7 +189,7 @@ describeLocalMongo(
       ).toBe(true);
     });
 
-    it('given a fresh process > then it reads when the tap log starts once, on the TTL index', async () => {
+    it('given a fresh process > then it reads when the tap log starts once, on the result/time index', async () => {
       tapFinds.length = 0;
       const tracer = makeTracer();
       const claim = {
@@ -203,7 +204,7 @@ describeLocalMongo(
       const startReads = tapFinds.filter((command) => !isMemberRead(command));
       expect(startReads).toHaveLength(1);
       const command = startReads[0];
-      expect(command.hint).toBe(TRACKING_TAP_TTL_INDEX);
+      expect(command.hint).toBe(TRACKING_TAP_RESULT_TIME_INDEX);
       // The driver may send the sort as a Map.
       const sort =
         command.sort instanceof Map
@@ -221,9 +222,9 @@ describeLocalMongo(
         },
         verbosity: 'executionStats',
       });
-      expect(selectedPlanUsesNamedIxscan(explain, TRACKING_TAP_TTL_INDEX)).toBe(
-        true,
-      );
+      expect(
+        selectedPlanUsesNamedIxscan(explain, TRACKING_TAP_RESULT_TIME_INDEX),
+      ).toBe(true);
     });
   },
 );

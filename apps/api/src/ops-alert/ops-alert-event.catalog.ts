@@ -125,6 +125,11 @@ export interface OpsAlertVars {
   readonly refreshNotRun?: string;
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
+  /**
+   * #3109 — taps not recorded yesterday because the tap writer was saturated
+   * (more than 200 writes waiting). A count only, never a member.
+   */
+  readonly droppedTaps?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -309,9 +314,12 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
 }
 
 function dailyReportUnreadable(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ,
-  );
+  return [
+    vars.unsentClaims,
+    vars.refreshLinks,
+    vars.failedTaps,
+    vars.droppedTaps,
+  ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -324,7 +332,8 @@ function staleLinks(vars: OpsAlertVars): number {
  *  1. missing-order claims not yet sent to a partner (still at New);
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
- *  3. yesterday's failed taps per shop and partner (#2873).
+ *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
+ *     were not recorded because the tap writer was saturated (#3109).
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -343,6 +352,8 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
     if (taps > 0) parts.push(`${taps} failed tap(s) yesterday`);
+    const dropped = countOf(vars.droppedTaps);
+    if (dropped > 0) parts.push(`${dropped} tap(s) not recorded`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -374,6 +385,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Failed', vars.refreshFailed, 2),
     ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
     ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+    ...optionalRow(
+      'Taps not recorded yesterday (server busy)',
+      vars.droppedTaps,
+      3,
+    ),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -406,6 +422,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     } else if (countOf(vars.failedTaps) > 0) {
       out.push(
         'Failed taps: customers tapped "Shop now" and did not get a working link. If one shop or partner has many, open its link yourself and tell the partner if it does not reach the shop.',
+      );
+    }
+    if (countOf(vars.droppedTaps) > 0) {
+      out.push(
+        'Taps not recorded: the server was too busy to record some taps. Their links still opened, but their orders cannot be traced back to them. Send this email to a developer.',
       );
     }
     if (dailyReportUnreadable(vars)) {

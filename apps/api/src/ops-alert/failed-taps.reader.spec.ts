@@ -135,3 +135,47 @@ describe('TrackingTapsFailedTapsReader', () => {
     expect(JSON.stringify(aggregate.mock.calls)).not.toContain('user_id');
   });
 });
+
+describe('TrackingTapsFailedTapsReader.droppedTaps (#3109)', () => {
+  function reader(row: unknown) {
+    const findOne = jest.fn().mockResolvedValue(row);
+    const collection = jest.fn(() => ({ findOne }));
+    return {
+      reader: new TrackingTapsFailedTapsReader({
+        db: { collection },
+      } as never),
+      collection,
+      findOne,
+    };
+  }
+
+  it("reads the Bangkok day's count by its key from the drop-count collection", async () => {
+    const {
+      reader: r,
+      collection,
+      findOne,
+    } = reader({
+      _id: '2026-09-27',
+      count: 12,
+    });
+    // Yesterday 00:00 Bangkok = 17:00 UTC the day before.
+    await expect(r.droppedTaps(WINDOW.from)).resolves.toBe(12);
+    expect(collection).toHaveBeenCalledWith('tracking_tap_drop_counts');
+    expect(findOne).toHaveBeenCalledWith({ _id: '2026-09-27' });
+  });
+
+  it('a day with no count, or a malformed one, dropped none', async () => {
+    await expect(reader(null).reader.droppedTaps(WINDOW.from)).resolves.toBe(0);
+    await expect(
+      reader({ _id: '2026-09-27', count: 'x' }).reader.droppedTaps(WINDOW.from),
+    ).resolves.toBe(0);
+  });
+
+  it('lets a failed read reach the report, which prints "Could not be read"', async () => {
+    const findOne = jest.fn().mockRejectedValue(new Error('mongo down'));
+    const r = new TrackingTapsFailedTapsReader({
+      db: { collection: () => ({ findOne }) },
+    } as never);
+    await expect(r.droppedTaps(WINDOW.from)).rejects.toThrow('mongo down');
+  });
+});

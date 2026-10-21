@@ -11,6 +11,7 @@ import {
 /** What the reader answers while #2873 tap recording is not live. */
 const NOT_RECORDED_YET: FailedTapsReader = {
   failedTaps: async () => ({ available: false }),
+  droppedTaps: async () => 0,
 };
 
 // 06:00 Bangkok on 28 Sep 2026 is 23:00 UTC on 27 Sep.
@@ -184,6 +185,7 @@ describe('OpsDailyReportService.sendDailyReport', () => {
       refreshFailed: '1',
       refreshNotRun: '1',
       failedTaps: 'Not available yet',
+      droppedTaps: '0',
     });
   });
 
@@ -356,7 +358,9 @@ describe('OpsDailyReportService.sendDailyReport', () => {
         },
       ],
     });
-    const { service, dispatch } = harness({ failedTaps: { failedTaps } });
+    const { service, dispatch } = harness({
+      failedTaps: { failedTaps, droppedTaps: async () => 0 },
+    });
     await service.sendDailyReport(NOW);
 
     expect(failedTaps).toHaveBeenCalledWith({
@@ -377,6 +381,52 @@ describe('OpsDailyReportService.sendDailyReport', () => {
         ['Failed taps', 'Lazada Thailand', 'Optimise', 'TH', '2 failed'],
       ]),
     );
+  });
+
+  it('counts the taps not recorded yesterday (Bangkok day) and asks for a developer (#3109)', async () => {
+    const droppedTaps = jest.fn().mockResolvedValue(3);
+    const { service, dispatch } = harness({
+      failedTaps: {
+        failedTaps: async () => ({ available: false }),
+        droppedTaps,
+      },
+    });
+    await service.sendDailyReport(NOW);
+
+    expect(droppedTaps).toHaveBeenCalledWith(
+      new Date('2026-09-26T17:00:00.000Z'),
+    );
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars.droppedTaps).toBe('3');
+    const rendered = renderOpsAlertEvent('ops.daily.report', input.vars);
+    expect(rendered.subject).toContain('3 tap(s) not recorded');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        {
+          label: 'Taps not recorded yesterday (server busy)',
+          value: '3',
+          group: 3,
+        },
+      ]),
+    );
+    expect(rendered.closingLines?.join(' ')).toContain('Taps not recorded');
+  });
+
+  it('says the dropped-tap count could not be read, and still sends (#3109)', async () => {
+    const { service, dispatch } = harness({
+      failedTaps: {
+        failedTaps: async () => ({ available: false }),
+        droppedTaps: async () => {
+          throw new Error('mongo timeout');
+        },
+      },
+    });
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars.droppedTaps).toBe('Could not be read');
+    expect(input.vars.refreshLinks).toBe('4');
   });
 
   it('still sends the other sections when one cannot be read', async () => {

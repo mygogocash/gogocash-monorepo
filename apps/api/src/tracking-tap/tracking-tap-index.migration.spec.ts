@@ -3,21 +3,39 @@ import { resolve } from 'node:path';
 
 import {
   TRACKING_TAP_COLLECTION,
+  TRACKING_TAP_LEGACY_TTL_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
   TRACKING_TAP_TTL_INDEX,
   TrackingTapSchema,
 } from './schemas/tracking-tap.schema';
 import {
   TRACKING_TAP_REQUIRED_INDEXES,
+  buildLegacyRetentionStampPipeline,
+  legacyRetentionStampFilter,
   migrateTrackingTapIndexes,
   trackingTapIndexMatches,
   type TrackingTapIndexInfo,
 } from './tracking-tap-index.migration';
 
-/** An in-memory collection that behaves like the driver for these calls. */
-function fakeDatabase(initial: TrackingTapIndexInfo[] | 'missing' = 'missing') {
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date('2026-10-21T00:00:00.000Z');
+
+type FakeRow = Record<string, unknown>;
+
+/**
+ * An in-memory collection that behaves like the driver for these calls. Rows
+ * answer the two count filters the migration sends and take its stamp.
+ */
+function fakeDatabase(
+  initial: TrackingTapIndexInfo[] | 'missing' = 'missing',
+  rows: FakeRow[] = [],
+) {
   let indexes: TrackingTapIndexInfo[] | null =
     initial === 'missing' ? null : [...initial];
+  const unstamped = (row: FakeRow) =>
+    row.expires_at === undefined &&
+    row.retention_orders === undefined &&
+    row.retention_hold === undefined;
   const createIndex = jest.fn(
     (key: Record<string, 1 | -1>, options: Record<string, unknown>) => {
       indexes = [...(indexes ?? [{ name: '_id_', key: { _id: 1 } }])];
@@ -25,8 +43,36 @@ function fakeDatabase(initial: TrackingTapIndexInfo[] | 'missing' = 'missing') {
       return Promise.resolve(options.name);
     },
   );
+  const dropIndex = jest.fn((name: string) => {
+    indexes = (indexes ?? []).filter((index) => index.name !== name);
+    return Promise.resolve({ ok: 1 });
+  });
+  const countDocuments = jest.fn((filter: Record<string, unknown>) => {
+    const before = (filter.occurred_at as { $lt?: Date } | undefined)?.$lt;
+    return Promise.resolve(
+      rows.filter(
+        (row) =>
+          unstamped(row) &&
+          (!before || (row.occurred_at as Date).getTime() < before.getTime()),
+      ).length,
+    );
+  });
+  const updateMany = jest.fn(() => {
+    let modifiedCount = 0;
+    for (const row of rows) {
+      if (!unstamped(row)) continue;
+      row.expires_at = new Date(
+        (row.occurred_at as Date).getTime() + 90 * DAY_MS,
+      );
+      modifiedCount += 1;
+    }
+    return Promise.resolve({ modifiedCount });
+  });
   const collection = jest.fn(() => ({
     createIndex,
+    dropIndex,
+    countDocuments,
+    updateMany,
     indexes: () =>
       indexes === null
         ? Promise.reject(
@@ -37,8 +83,20 @@ function fakeDatabase(initial: TrackingTapIndexInfo[] | 'missing' = 'missing') {
           )
         : Promise.resolve(indexes),
   }));
-  return { database: { collection }, collection, createIndex };
+  return {
+    database: { collection },
+    collection,
+    createIndex,
+    dropIndex,
+    updateMany,
+  };
 }
+
+const LEGACY_TTL: TrackingTapIndexInfo = {
+  name: TRACKING_TAP_LEGACY_TTL_INDEX,
+  key: { occurred_at: 1 },
+  expireAfterSeconds: TRACKING_TAP_RETENTION_SECONDS,
+};
 
 const asInfo = (
   required: (typeof TRACKING_TAP_REQUIRED_INDEXES)[number],
@@ -68,12 +126,41 @@ describe('tracking_taps index contract (#2873)', () => {
     expect(declared).toEqual(TRACKING_TAP_REQUIRED_INDEXES);
   });
 
-  it('keeps the 90-day retention on the TTL index', () => {
+  it('keys the TTL on expires_at, so a row with no deadline is never deleted (#3109)', () => {
     const ttl = TRACKING_TAP_REQUIRED_INDEXES.find(
       ({ name }) => name === TRACKING_TAP_TTL_INDEX,
     );
-    expect(ttl?.expireAfterSeconds).toBe(TRACKING_TAP_RETENTION_SECONDS);
-    expect(TRACKING_TAP_RETENTION_SECONDS).toBe(90 * 24 * 60 * 60);
+    expect(ttl).toEqual({
+      name: 'tracking_tap_retention_expires_at_v1',
+      key: { expires_at: 1 },
+      expireAfterSeconds: 0,
+      partialFilterExpression: { expires_at: { $exists: true } },
+    });
+    expect(
+      TRACKING_TAP_REQUIRED_INDEXES.some(
+        ({ name }) => name === TRACKING_TAP_LEGACY_TTL_INDEX,
+      ),
+    ).toBe(false);
+  });
+
+  it('stamps only rows no order has touched, 90 days after the tap, never from now', () => {
+    expect(legacyRetentionStampFilter()).toEqual({
+      expires_at: { $exists: false },
+      retention_orders: { $exists: false },
+      retention_hold: { $exists: false },
+    });
+    expect(buildLegacyRetentionStampPipeline()).toEqual([
+      {
+        $set: {
+          expires_at: {
+            $add: [
+              { $ifNull: ['$occurred_at', '$$NOW'] },
+              TRACKING_TAP_RETENTION_SECONDS * 1000,
+            ],
+          },
+        },
+      },
+    ]);
   });
 
   it('does not accept a TTL index with another expiry or no expiry', () => {
@@ -122,10 +209,11 @@ describe('migrateTrackingTapIndexes (#2873)', () => {
     );
     expect(createIndex.mock.calls).toEqual([
       [
-        { occurred_at: 1 },
+        { expires_at: 1 },
         {
           name: TRACKING_TAP_TTL_INDEX,
-          expireAfterSeconds: TRACKING_TAP_RETENTION_SECONDS,
+          expireAfterSeconds: 0,
+          partialFilterExpression: { expires_at: { $exists: true } },
         },
       ],
       [{ result: 1, occurred_at: 1 }, { name: 'tracking_tap_result_time_v1' }],
@@ -156,7 +244,7 @@ describe('migrateTrackingTapIndexes (#2873)', () => {
     const { database, createIndex } = fakeDatabase([
       {
         name: TRACKING_TAP_TTL_INDEX,
-        key: { occurred_at: 1 },
+        key: { expires_at: 1 },
         expireAfterSeconds: 30,
       },
     ]);
@@ -170,7 +258,7 @@ describe('migrateTrackingTapIndexes (#2873)', () => {
       ready: false,
     });
     expect(createIndex).not.toHaveBeenCalledWith(
-      { occurred_at: 1 },
+      { expires_at: 1 },
       expect.anything(),
     );
   });
@@ -179,6 +267,9 @@ describe('migrateTrackingTapIndexes (#2873)', () => {
     const database = {
       collection: () => ({
         createIndex: jest.fn(),
+        dropIndex: jest.fn(),
+        countDocuments: jest.fn(),
+        updateMany: jest.fn(),
         indexes: () => Promise.reject(new Error('not authorized')),
       }),
     };
@@ -186,6 +277,121 @@ describe('migrateTrackingTapIndexes (#2873)', () => {
     await expect(
       migrateTrackingTapIndexes(database, { apply: true }),
     ).rejects.toThrow('not authorized');
+  });
+});
+
+describe('migrateTrackingTapIndexes status-based retention (#3109)', () => {
+  const oldTap = (daysAgo: number): FakeRow => ({
+    occurred_at: new Date(NOW.getTime() - daysAgo * DAY_MS),
+  });
+
+  it('dry-run reports the rows to stamp, how many the stamp deletes, and the old TTL, writing nothing', async () => {
+    const { database, createIndex, dropIndex, updateMany } = fakeDatabase(
+      [{ name: '_id_', key: { _id: 1 } }, LEGACY_TTL],
+      [oldTap(10), oldTap(120), { ...oldTap(5), retention_orders: [] }],
+    );
+
+    const report = await migrateTrackingTapIndexes(database, {
+      apply: false,
+      now: NOW,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.legacyRetention).toEqual({
+      unstampedRows: 2,
+      deletedOnStamp: 1,
+      stampedRows: 0,
+      legacyTtlIndex: 'present',
+      ready: false,
+    });
+    expect(createIndex).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(dropIndex).not.toHaveBeenCalled();
+  });
+
+  it('apply creates the new TTL first, then stamps the old rows, then drops the old TTL', async () => {
+    const rows = [oldTap(10), { ...oldTap(5), retention_orders: [{}] }];
+    const { database, createIndex, dropIndex, updateMany } = fakeDatabase(
+      [{ name: '_id_', key: { _id: 1 } }, LEGACY_TTL],
+      rows,
+    );
+
+    const report = await migrateTrackingTapIndexes(database, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(report.ready).toBe(true);
+    expect(report.legacyRetention).toMatchObject({
+      unstampedRows: 1,
+      stampedRows: 1,
+      legacyTtlIndex: 'dropped',
+      ready: true,
+    });
+    expect(updateMany).toHaveBeenCalledWith(
+      legacyRetentionStampFilter(),
+      buildLegacyRetentionStampPipeline(),
+    );
+    expect(dropIndex).toHaveBeenCalledTimes(1);
+    expect(dropIndex).toHaveBeenCalledWith(TRACKING_TAP_LEGACY_TTL_INDEX);
+    const order = [
+      createIndex.mock.invocationCallOrder[0],
+      updateMany.mock.invocationCallOrder[0],
+      dropIndex.mock.invocationCallOrder[0],
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // A row linked to an order keeps no deadline: the stamp never touched it.
+    expect(rows[0].expires_at).toEqual(
+      new Date(NOW.getTime() - 10 * DAY_MS + 90 * DAY_MS),
+    );
+    expect(rows[1].expires_at).toBeUndefined();
+  });
+
+  it('never stamps or drops while the new TTL is not ready (a conflict)', async () => {
+    const { database, dropIndex, updateMany } = fakeDatabase(
+      [
+        LEGACY_TTL,
+        {
+          name: TRACKING_TAP_TTL_INDEX,
+          key: { expires_at: 1 },
+          expireAfterSeconds: 60,
+        },
+      ],
+      [oldTap(10)],
+    );
+
+    const report = await migrateTrackingTapIndexes(database, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.legacyRetention.legacyTtlIndex).toBe('present');
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(dropIndex).not.toHaveBeenCalled();
+  });
+
+  it('is idempotent once converted, and drops nothing on a database that never had the old TTL', async () => {
+    const { database, dropIndex, updateMany } = fakeDatabase([
+      { name: '_id_', key: { _id: 1 } },
+      ...TRACKING_TAP_REQUIRED_INDEXES.map(asInfo),
+    ]);
+
+    const report = await migrateTrackingTapIndexes(database, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(report.ready).toBe(true);
+    expect(report.legacyRetention).toEqual({
+      unstampedRows: 0,
+      deletedOnStamp: 0,
+      stampedRows: 0,
+      legacyTtlIndex: 'absent',
+      ready: true,
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(dropIndex).not.toHaveBeenCalled();
   });
 });
 

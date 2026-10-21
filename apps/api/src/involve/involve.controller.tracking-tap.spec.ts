@@ -266,6 +266,110 @@ describe('InvolveController tracking taps (#2873)', () => {
     });
   });
 
+  describe('tap ID slot (#3109)', () => {
+    const SLOT_ENV = 'TRACKING_TAP_ID_SLOT_ENABLED';
+    const previous = process.env[SLOT_ENV];
+    afterEach(() => {
+      if (previous === undefined) delete process.env[SLOT_ENV];
+      else process.env[SLOT_ENV] = previous;
+    });
+    const LINK = `https://invl.me/track?aff_sub=user_id%3A${USER}`;
+    const tapIdOf = (row: Record<string, unknown>) => `t_${String(row._id)}`;
+
+    it('switch off: every front door returns the link exactly as minted', async () => {
+      delete process.env[SLOT_ENV];
+      const { controller, taps } = build({
+        createAffiliate: jest.fn().mockResolvedValue({ deeplink: LINK }),
+        registerXtraClick: jest.fn().mockResolvedValue({ deeplink: LINK }),
+        activateManualOffer: jest
+          .fn()
+          .mockResolvedValue({ activationEventId: 'a', deeplink: LINK }),
+      });
+      await expect(
+        controller.createAffiliate(
+          { offer_id: 1, merchant_id: 2, deeplink: '' },
+          req,
+        ),
+      ).resolves.toEqual({ deeplink: LINK });
+      await expect(
+        controller.registerXtraClick(
+          { offer_id: 1, shop_id: 's' } as never,
+          req,
+        ),
+      ).resolves.toEqual({ deeplink: LINK });
+      await expect(
+        controller.activateManualOffer({ offer_id: 900001 } as never, req),
+      ).resolves.toEqual({ activationEventId: 'a', deeplink: LINK });
+      await taps.flush();
+    });
+
+    it('switch on: each link carries aff_sub3 = t_<id of its own tap row>', async () => {
+      process.env[SLOT_ENV] = '1';
+      const { controller, taps, create } = build({
+        createAffiliate: jest.fn().mockResolvedValue({ deeplink: LINK }),
+        registerXtraClick: jest.fn().mockResolvedValue({
+          deeplink: LINK,
+          merchantId: 9,
+        }),
+        activateManualOffer: jest
+          .fn()
+          .mockResolvedValue({ activationEventId: 'a', deeplink: LINK }),
+        createAffiliateAi: jest.fn().mockResolvedValue({ deeplink: LINK }),
+      });
+      const created = (await controller.createAffiliate(
+        { offer_id: 1, merchant_id: 2, deeplink: '' },
+        req,
+      )) as { deeplink: string };
+      const xtra = await controller.registerXtraClick(
+        { offer_id: 1, shop_id: 's' } as never,
+        req,
+      );
+      const manual = await controller.activateManualOffer(
+        { offer_id: 900001 } as never,
+        req,
+      );
+      const ai = (await controller.createAffiliateAi(
+        { offer_id: 1, merchant_id: 2 } as never,
+        'member@example.com',
+        req,
+      )) as { deeplink: string };
+      await taps.flush();
+      const rows = create.mock.calls.map(([row]) => row);
+      expect(rows).toHaveLength(4);
+      const links = [
+        created.deeplink,
+        xtra.deeplink,
+        manual.deeplink,
+        ai.deeplink,
+      ];
+      links.forEach((deeplink, index) => {
+        expect(deeplink).toBe(`${LINK}&aff_sub3=${tapIdOf(rows[index])}`);
+        const url = new URL(deeplink);
+        expect(url.searchParams.get('aff_sub')).toBe(`user_id:${USER}`);
+        expect(url.searchParams.has('aff_sub2')).toBe(false);
+      });
+      expect(manual.activationEventId).toBe('a');
+      expect(new Set(rows.map((row) => String(row._id))).size).toBe(4);
+    });
+
+    it('switch on: a failed mint is rethrown unchanged and its row is recorded once', async () => {
+      process.env[SLOT_ENV] = '1';
+      const error = new ServiceUnavailableException();
+      const { controller, taps, create } = build({
+        createAffiliate: jest.fn().mockRejectedValue(error),
+      });
+      await expect(
+        controller.createAffiliate(
+          { offer_id: 1, merchant_id: 2, deeplink: '' },
+          req,
+        ),
+      ).rejects.toBe(error);
+      await taps.flush();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0]).toMatchObject({ result: 'failure' });
+    });
+  });
+
   it('works unchanged when the recorder is not wired', async () => {
     const controller = new InvolveController(
       {

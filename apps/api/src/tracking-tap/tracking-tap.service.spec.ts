@@ -7,6 +7,7 @@ import { Mongoose, Types } from 'mongoose';
 
 import {
   TRACKING_TAP_FLOWS,
+  TRACKING_TAP_LEGACY_TTL_INDEX,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
   TRACKING_TAP_RESULT_TIME_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
@@ -428,11 +429,26 @@ describe('TrackingTapSchema indexes', () => {
   const byName = (name: string) =>
     indexes.find(([, options]) => options?.name === name);
 
-  it('expires rows after 90 days', () => {
+  it('expires a row when its expires_at passes, and never one without it (#3109)', () => {
     const ttl = byName(TRACKING_TAP_TTL_INDEX);
-    expect(ttl?.[0]).toEqual({ occurred_at: 1 });
-    expect(ttl?.[1]?.expireAfterSeconds).toBe(TRACKING_TAP_RETENTION_SECONDS);
+    expect(ttl?.[0]).toEqual({ expires_at: 1 });
+    expect(ttl?.[1]?.expireAfterSeconds).toBe(0);
+    expect(ttl?.[1]?.partialFilterExpression).toEqual({
+      expires_at: { $exists: true },
+    });
     expect(TRACKING_TAP_RETENTION_SECONDS).toBe(90 * 24 * 60 * 60);
+  });
+
+  it('no longer declares the 90-day occurred_at TTL, which ignored the order status', () => {
+    expect(byName(TRACKING_TAP_LEGACY_TTL_INDEX)).toBeUndefined();
+    expect(
+      indexes.filter(([key, options]) => {
+        return (
+          options?.expireAfterSeconds !== undefined &&
+          Object.keys(key).includes('occurred_at')
+        );
+      }),
+    ).toEqual([]);
   });
 
   it('serves the daily failure report and the per-member window', () => {
@@ -522,6 +538,426 @@ describe('TrackingTapService.hasRecentFailure (#2880)', () => {
     await expect(
       buildWith(findOne).hasRecentFailure('not-an-id', 'involve', 4648, 30_000),
     ).resolves.toBe(false);
+  });
+});
+
+const SLOT_ENV = 'TRACKING_TAP_ID_SLOT_ENABLED';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function withSlot(value: string | undefined, run: () => Promise<void> | void) {
+  return async () => {
+    const previous = process.env[SLOT_ENV];
+    if (value === undefined) delete process.env[SLOT_ENV];
+    else process.env[SLOT_ENV] = value;
+    try {
+      await run();
+    } finally {
+      if (previous === undefined) delete process.env[SLOT_ENV];
+      else process.env[SLOT_ENV] = previous;
+    }
+  };
+}
+
+/** A query chain whose `lean()` answers `row`. */
+function chainOf(row: unknown) {
+  const chain = {
+    sort: jest.fn(() => chain),
+    select: jest.fn(() => chain),
+    maxTimeMS: jest.fn(() => chain),
+    lean: jest.fn(() => Promise.resolve(row)),
+  };
+  return chain;
+}
+
+function tapService(model: Record<string, unknown>) {
+  return new TrackingTapService(
+    { create: jest.fn().mockResolvedValue({}), ...model } as never,
+    { findOne: jest.fn() } as never,
+  );
+}
+
+describe('TrackingTapService tap ID slot (#3109 B1)', () => {
+  const tapId = new Types.ObjectId();
+  const context = {
+    flow: 'involve_create_affiliate' as const,
+    partner: 'involve',
+    userId: USER,
+    offerId: 4648,
+    tapId,
+  };
+  const link = `https://invl.me/out?aff_sub=user_id%3A${USER}`;
+
+  it(
+    'writes the row under the pre-chosen id with the 90-day no-order deadline',
+    withSlot(undefined, async () => {
+      const { service, create } = build();
+      const startedAtMs = Date.now() - 10;
+      service.recordSuccess({ ...context, startedAtMs });
+      await service.flush();
+      const row = create.mock.calls[0][0];
+      expect(row._id).toBe(tapId);
+      expect(row.expires_at).toEqual(new Date(startedAtMs + 90 * DAY_MS));
+    }),
+  );
+
+  it(
+    'gives an unstamped context a fresh id of its own',
+    withSlot(undefined, async () => {
+      const { service, create } = build();
+      service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
+      service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
+      await service.flush();
+      const [a, b] = create.mock.calls.map((call) => String(call[0]._id));
+      expect(a).toMatch(/^[0-9a-f]{24}$/);
+      expect(a).not.toBe(b);
+    }),
+  );
+
+  it(
+    'leaves the link exactly as it was while the switch is off',
+    withSlot(undefined, () => {
+      const { service } = build();
+      expect(service.stampLink(context, link)).toBe(link);
+      const result = { deeplink: link, merchantId: 1 };
+      expect(service.stampResult(context, result)).toBe(result);
+    }),
+  );
+
+  it(
+    'with the switch on, stamps aff_sub3=t_<row id> and changes nothing else',
+    withSlot('1', () => {
+      const { service } = build();
+      expect(service.stampLink(context, link)).toBe(
+        `${link}&aff_sub3=t_${tapId.toHexString()}`,
+      );
+      expect(
+        service.stampResult(context, {
+          deeplink: link,
+          activationEventId: 'a',
+        }),
+      ).toEqual({
+        deeplink: `${link}&aff_sub3=t_${tapId.toHexString()}`,
+        activationEventId: 'a',
+      });
+      expect(service.stampResult(context, { deeplink: '' })).toEqual({
+        deeplink: '',
+      });
+      expect(service.stampResult(context, 'plain')).toBe('plain');
+    }),
+  );
+
+  it(
+    'never stamps a partner whose links do not use aff_sub, or a context with no row id',
+    withSlot('1', () => {
+      const { service } = build();
+      expect(service.stampLink({ ...context, partner: 'optimise' }, link)).toBe(
+        link,
+      );
+      expect(service.stampLink({ ...context, tapId: undefined }, link)).toBe(
+        link,
+      );
+    }),
+  );
+
+  it(
+    "stamps a poll's cached link with the member's recent tap on that link, and never writes a row",
+    withSlot('1', async () => {
+      const recent = new Types.ObjectId();
+      const findOne = jest.fn(() => chainOf({ _id: recent }));
+      const create = jest.fn();
+      const service = tapService({ findOne, create });
+      await expect(
+        service.stampCachedLink(
+          {
+            flow: 'affiliate_tracking_link',
+            partner: 'involve',
+            userId: USER,
+            offerId: 4648,
+          },
+          link,
+        ),
+      ).resolves.toBe(`${link}&aff_sub3=t_${recent.toHexString()}`);
+      const filter = (findOne.mock.calls[0] as unknown[])[0] as Record<
+        string,
+        unknown
+      >;
+      expect(String(filter.user_id)).toBe(USER);
+      expect(filter).toMatchObject({
+        offer_id: 4648,
+        partner: 'involve',
+        flow: 'affiliate_tracking_link',
+        result: 'success',
+      });
+      await service.flush();
+      expect(create).not.toHaveBeenCalled();
+    }),
+  );
+
+  it(
+    'hands out the cached link unstamped when no recent tap is found or the read fails',
+    withSlot('1', async () => {
+      const ctx = {
+        flow: 'affiliate_tracking_link' as const,
+        partner: 'involve',
+        userId: USER,
+        offerId: 4648,
+      };
+      await expect(
+        tapService({ findOne: jest.fn(() => chainOf(null)) }).stampCachedLink(
+          ctx,
+          link,
+        ),
+      ).resolves.toBe(link);
+      await expect(
+        tapService({
+          findOne: jest.fn(() => {
+            throw new Error('mongo down');
+          }),
+        }).stampCachedLink(ctx, link),
+      ).resolves.toBe(link);
+    }),
+  );
+});
+
+describe('TrackingTapService.linkConversion (#3109)', () => {
+  const tapId = new Types.ObjectId();
+  const occurredAt = new Date('2026-10-01T03:00:00.000Z');
+  const tapRow = (overrides: Record<string, unknown> = {}) => ({
+    _id: tapId,
+    occurred_at: occurredAt,
+    partner: 'involve',
+    flow: 'affiliate_tracking_link',
+    result: 'success',
+    user_id: new Types.ObjectId(USER),
+    client_platform: 'android',
+    client_version: '1.0.10',
+    ...overrides,
+  });
+  const conversion = { conversion_id: 9, user_id: new Types.ObjectId(USER) };
+
+  it("copies the tap facts of the order's own member", async () => {
+    const findById = jest.fn(() => chainOf(tapRow()));
+    const service = tapService({ findById });
+    await expect(
+      service.linkConversion(`t_${tapId.toHexString()}`, conversion),
+    ).resolves.toEqual({
+      tap_id: tapId,
+      tap_occurred_at: occurredAt,
+      tap_partner: 'involve',
+      tap_flow: 'affiliate_tracking_link',
+      tap_client_platform: 'android',
+      tap_client_version: '1.0.10',
+    });
+    expect(findById).toHaveBeenCalledWith(tapId.toHexString());
+  });
+
+  it('reads nothing for a bare ObjectId, a receipt-shaped value or no value', async () => {
+    const findById = jest.fn(() => chainOf(tapRow()));
+    const service = tapService({ findById });
+    for (const value of [tapId.toHexString(), '', undefined, 'user_id:x']) {
+      await expect(
+        service.linkConversion(value, conversion),
+      ).resolves.toBeUndefined();
+    }
+    expect(findById).not.toHaveBeenCalled();
+  });
+
+  it('links nothing for another member, a tap with no member, an order with no member, or a failed tap', async () => {
+    const other = new Types.ObjectId();
+    const cases: Array<[Record<string, unknown>, Record<string, unknown>]> = [
+      [tapRow({ user_id: other }), conversion],
+      [tapRow({ user_id: undefined }), conversion],
+      [tapRow(), { conversion_id: 9 }],
+      [tapRow({ result: 'failure' }), conversion],
+    ];
+    for (const [row, order] of cases) {
+      const service = tapService({ findById: jest.fn(() => chainOf(row)) });
+      await expect(
+        service.linkConversion(`t_${tapId.toHexString()}`, order),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it('never throws: a failed read links nothing', async () => {
+    const service = tapService({
+      findById: jest.fn(() => {
+        throw new Error('mongo down');
+      }),
+    });
+    await expect(
+      service.linkConversion(`t_${tapId.toHexString()}`, conversion),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
+  const tapId = new Types.ObjectId();
+  const now = new Date('2026-12-01T00:00:00.000Z');
+
+  function model(rows: unknown[], matched: number[] = [1]) {
+    const findById = jest.fn(() => chainOf(rows.shift() ?? rows[rows.length]));
+    const updateOne = jest.fn(() =>
+      Promise.resolve({ matchedCount: matched.shift() ?? 1 }),
+    );
+    return { findById, updateOne };
+  }
+
+  it('first Pending order: removes the no-order deadline, compare-and-set on the version', async () => {
+    const m = model([{}]);
+    await tapService(m).recordOrderState(
+      tapId,
+      'involve:default:1',
+      'open',
+      now,
+    );
+    expect(m.updateOne).toHaveBeenCalledWith(
+      { _id: tapId, retention_version: { $exists: false } },
+      {
+        $set: {
+          retention_orders: [
+            { key: 'involve:default:1', state: 'open', at: now },
+          ],
+        },
+        $unset: { expires_at: 1 },
+        $inc: { retention_version: 1 },
+      },
+    );
+  });
+
+  it('last order final: sets the deadline from the orders', async () => {
+    const m = model([
+      {
+        retention_orders: [{ key: 'k', state: 'open', at: new Date(0) }],
+        retention_version: 3,
+      },
+    ]);
+    await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
+    expect(m.updateOne).toHaveBeenCalledWith(
+      { _id: tapId, retention_version: 3 },
+      {
+        $set: {
+          retention_orders: [{ key: 'k', state: 'confirmed', at: now }],
+          expires_at: new Date(now.getTime() + 30 * DAY_MS),
+        },
+        $inc: { retention_version: 1 },
+      },
+    );
+  });
+
+  it('re-reads and retries when another order of the same tap wrote first', async () => {
+    const m = model(
+      [
+        { retention_orders: [], retention_version: 1 },
+        {
+          retention_orders: [{ key: 'other', state: 'open', at: now }],
+          retention_version: 2,
+        },
+      ],
+      [0, 1],
+    );
+    await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
+    expect(m.updateOne).toHaveBeenCalledTimes(2);
+    const second = m.updateOne.mock.calls[1] as unknown[] as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+    expect(second[0]).toEqual({ _id: tapId, retention_version: 2 });
+    // The other order is still Pending, so the tap keeps no deadline.
+    expect(second[1]).toMatchObject({ $unset: { expires_at: 1 } });
+  });
+
+  it('holds the tap for good when the write keeps colliding', async () => {
+    const rows = Array.from({ length: 4 }, () => ({ retention_version: 1 }));
+    const m = model(rows, [0, 0, 0, 0]);
+    await tapService(m).recordOrderState(tapId, 'k', 'rejected', now);
+    expect(m.updateOne).toHaveBeenLastCalledWith(
+      { _id: tapId },
+      { $set: { retention_hold: true }, $unset: { expires_at: 1 } },
+    );
+  });
+
+  it('holds the tap, and never throws, when the read fails', async () => {
+    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    const service = tapService({
+      findById: jest.fn(() => {
+        throw new Error('mongo down');
+      }),
+      updateOne,
+    });
+    await expect(
+      service.recordOrderState(tapId, 'k', 'confirmed', now),
+    ).resolves.toBeUndefined();
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: tapId },
+      { $set: { retention_hold: true }, $unset: { expires_at: 1 } },
+    );
+  });
+
+  it('writes nothing when the tap is gone or the state did not change', async () => {
+    const gone = model([null]);
+    await tapService(gone).recordOrderState(tapId, 'k', 'open', now);
+    expect(gone.updateOne).not.toHaveBeenCalled();
+    const same = model([
+      { retention_orders: [{ key: 'k', state: 'open', at: now }] },
+    ]);
+    await tapService(same).recordOrderState(tapId, 'k', 'open', now);
+    expect(same.updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrackingTapService dropped-tap count (#3109)', () => {
+  it('counts taps dropped at the in-flight cap per Bangkok day, in one write', async () => {
+    jest.useFakeTimers({ now: new Date('2026-10-20T18:30:00.000Z') });
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const updateOne = jest.fn().mockResolvedValue({});
+      const collection = jest.fn(() => ({ updateOne }));
+      const service = new TrackingTapService(
+        { create: jest.fn(() => gate), db: { collection } } as never,
+        { findOne: jest.fn() } as never,
+      );
+      for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 25; i += 1) {
+        service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
+      }
+      expect(updateOne).not.toHaveBeenCalled();
+      release();
+      await service.flush();
+      expect(collection).toHaveBeenCalledWith('tracking_tap_drop_counts');
+      // 18:30 UTC on the 20th is 01:30 on the 21st in Bangkok.
+      expect(updateOne).toHaveBeenCalledTimes(1);
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: '2026-10-21' },
+        { $inc: { count: 25 }, $set: { updated_at: expect.any(Date) } },
+        { upsert: true },
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the count for the next flush when the write fails', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const updateOne = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('mongo down'))
+      .mockResolvedValue({});
+    const service = new TrackingTapService(
+      {
+        create: jest.fn(() => gate),
+        db: { collection: () => ({ updateOne }) },
+      } as never,
+      { findOne: jest.fn() } as never,
+    );
+    for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 3; i += 1) {
+      service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
+    }
+    release();
+    await service.flush();
+    await service.flushDropCounts();
+    expect(updateOne).toHaveBeenCalledTimes(2);
+    expect(updateOne.mock.calls[1][1]).toMatchObject({ $inc: { count: 3 } });
   });
 });
 

@@ -140,6 +140,7 @@ import {
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
 import {
   offerDeleteBlockedBody,
   offerHistoryFilters,
@@ -3266,6 +3267,16 @@ export class OfferService implements OnApplicationBootstrap {
       orderId,
       offerSource,
     );
+    // #3109 — the claim copies the member's tap on this programme, so the
+    // chain member -> tap -> claim survives the tap record's expiry. Tracing
+    // only, and read before any evidence is stored; a claim with no recorded
+    // tap is saved exactly as before.
+    const tapSnapshot = await readClaimTapSnapshot(this.trackingTapModel, {
+      userId: userObjectId,
+      partner: offerSource,
+      providerOfferId,
+      purchaseDate,
+    });
 
     /*
      * #1861 — store the freshly encoded evidence only after the claim's offer
@@ -3337,6 +3348,7 @@ export class OfferService implements OnApplicationBootstrap {
         payload.offer_id,
         orderId,
       ),
+      ...(tapSnapshot ?? {}),
     });
     const saved = await missingOrder.save();
     if (this.analytics) {

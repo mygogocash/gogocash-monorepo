@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TRACKING_TAP_TTL_INDEX,
+  TRACKING_TAP_RESULT_TIME_INDEX,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
@@ -628,14 +628,17 @@ describe('MissingOrderPartnerTracer.traceClaim failed-tap coverage', () => {
       lastFailedTapAt: '2026-09-17T14:40:00.000Z',
     });
     expect(result).not.toHaveProperty('failedTapCountCapped');
-    // The log start is the oldest row, read on the TTL index.
-    expect(trackingTapModel.findOne).toHaveBeenCalledWith({});
+    // The log start is the oldest row of either result, read on the
+    // { result, occurred_at } index (#3109: the TTL now keys on expires_at).
+    expect(trackingTapModel.findOne).toHaveBeenCalledWith({
+      result: { $in: ['success', 'failure'] },
+    });
     const query = trackingTapModel.findOne.mock.results[0]?.value as Record<
       string,
       jest.Mock
     >;
     expect(query.sort).toHaveBeenCalledWith({ occurred_at: 1 });
-    expect(query.hint).toHaveBeenCalledWith(TRACKING_TAP_TTL_INDEX);
+    expect(query.hint).toHaveBeenCalledWith(TRACKING_TAP_RESULT_TIME_INDEX);
     expect(query.maxTimeMS).toHaveBeenCalledWith(2_000);
   });
 

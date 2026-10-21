@@ -1,8 +1,11 @@
 /**
- * Audits and creates the `tracking_taps` indexes (#2873, #3096): the 90-day
- * TTL that enforces the tap log's retention, and the two read indexes. The
- * schema sets `autoIndex: false`, so without this script rows never expire.
- * Dry-run is the default and never changes indexes.
+ * Audits and creates the `tracking_taps` indexes (#2873, #3096, #3109): the
+ * TTL on `expires_at` that enforces the tap log's status-based retention, and
+ * the two read indexes. The schema sets `autoIndex: false`, so without this
+ * script rows never expire. Apply then stamps `expires_at` on rows written
+ * before #3109 (90 days after the tap, the retention they already had) and
+ * drops the old 90-day `occurred_at` TTL. Dry-run is the default and never
+ * changes anything; read its `legacyRetention.deletedOnStamp` count first.
  *
  * Run:
  *   npm run migrate:tracking-tap-indexes -w gogocash-api

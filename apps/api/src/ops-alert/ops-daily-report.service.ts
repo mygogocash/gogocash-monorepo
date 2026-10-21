@@ -102,6 +102,11 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /**
+   * #3109 — taps not recorded yesterday because the tap writer was saturated.
+   * `null` when it could not be read; absent when not asked.
+   */
+  readonly droppedTaps?: number | null;
 }
 
 interface ClaimGroupRow {
@@ -279,6 +284,13 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 4. #3109 — taps the writer dropped yesterday (a count, never a member).
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else if (typeof input.droppedTaps === 'number') {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -310,7 +322,7 @@ export class OpsDailyReportService {
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const [claims, refresh, failedTaps, droppedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -321,12 +333,16 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
+      this.section('dropped taps', () =>
+        this.taps.droppedTaps(window.yesterdayStart),
+      ),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      droppedTaps,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.

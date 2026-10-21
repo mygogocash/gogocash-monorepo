@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { GototrackService, withActivationSubId } from './gototrack.service';
 import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
@@ -625,6 +626,55 @@ describe('GototrackService detection and activation', () => {
       expires_at: { $gt: expect.any(Date) },
     });
     expect(detectionEventModel.create).not.toHaveBeenCalled();
+  });
+
+  it('activation > given the tap ID slot on > then only the member copy carries aff_sub3 = t_<tap row id> (#3109)', async () => {
+    const previous = process.env.TRACKING_TAP_ID_SLOT_ENABLED;
+    process.env.TRACKING_TAP_ID_SLOT_ENABLED = '1';
+    try {
+      const create = jest.fn().mockResolvedValue({});
+      const taps = new TrackingTapService(
+        { create } as never,
+        {
+          findOne: () => ({
+            select: () => ({
+              maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
+            }),
+          }),
+        } as never,
+      );
+      const { activationEventModel, service } = makeService(taps);
+
+      const response = await service.activate('507f1f77bcf86cd799439011', {
+        detectionEventId: '507f1f77bcf86cd799439012',
+        merchantId: 'merchant-shopee',
+        offerId: 101,
+        networkMerchantId: 201,
+        source: 'gototrack',
+      });
+      await taps.flush();
+
+      expect(create).toHaveBeenCalledTimes(1);
+      const row = create.mock.calls[0][0];
+      const parsed = new URL(response.deeplink);
+      expect(parsed.searchParams.get('aff_sub2')).toBe(
+        response.activationEventId,
+      );
+      expect(parsed.searchParams.get('aff_sub3')).toBe(`t_${String(row._id)}`);
+      // The stored activation link keeps the receipt only.
+      const stored = activationEventModel.findByIdAndUpdate.mock
+        .calls[0][1] as { deeplink: string };
+      expect(new URL(stored.deeplink).searchParams.has('aff_sub3')).toBe(false);
+      expect(response.deeplink).toBe(
+        `${stored.deeplink}&aff_sub3=t_${String(row._id)}`,
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TRACKING_TAP_ID_SLOT_ENABLED;
+      } else {
+        process.env.TRACKING_TAP_ID_SLOT_ENABLED = previous;
+      }
+    }
   });
 
   it('activation > given matched merchant > then creates or reuses deeplink', async () => {

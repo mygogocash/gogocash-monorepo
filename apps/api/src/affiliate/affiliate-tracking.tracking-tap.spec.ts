@@ -1,3 +1,7 @@
+import { Types } from 'mongoose';
+
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
+
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 /**
@@ -166,5 +170,141 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
     await expect(
       service.mintForUserWithinBudget(request, userId, 1_000),
     ).resolves.toMatchObject({ status: 'ready' });
+  });
+});
+
+/**
+ * #3109 — the tap ID rides on the member's `/affiliate/tracking-link` answer
+ * (`aff_sub3=t_<tap row id>`) for Involve links only, after the mint, and the
+ * status poll stamps the cached link with the tap that started the mint.
+ */
+describe('AffiliateTrackingService tap ID slot (#3109)', () => {
+  const SLOT_ENV = 'TRACKING_TAP_ID_SLOT_ENABLED';
+  const previous = process.env[SLOT_ENV];
+  afterEach(() => {
+    if (previous === undefined) delete process.env[SLOT_ENV];
+    else process.env[SLOT_ENV] = previous;
+  });
+  const userId = '68bf99fed9667685c1637607';
+  const MINTED = 'https://tracking.example/m?aff_sub=user_id%3Ax';
+
+  function build(source: 'involve' | 'accesstrade', recentTap?: string) {
+    const offerModel = {
+      findOne: jest.fn().mockReturnValue({
+        select: () => ({
+          lean: () =>
+            Promise.resolve({
+              offer_id: 520,
+              merchant_id: 42,
+              source,
+              tracking_link: 'https://tracking.example/c/520',
+              merchant_domains: ['merchant.example'],
+            }),
+        }),
+      }),
+    };
+    const provider = {
+      isEnabled: () => true,
+      mintTrackingLink: jest.fn(() => Promise.resolve({ deeplink: MINTED })),
+      isTrustedTrackingLink: () => true,
+      readCachedTrackingLink: jest.fn().mockResolvedValue({ deeplink: MINTED }),
+    };
+    const create = jest.fn().mockResolvedValue({});
+    const findOne = jest.fn(() => {
+      const chain = {
+        sort: () => chain,
+        select: () => chain,
+        maxTimeMS: () => chain,
+        lean: () =>
+          Promise.resolve(
+            recentTap ? { _id: new Types.ObjectId(recentTap) } : null,
+          ),
+      };
+      return chain;
+    });
+    const taps = new TrackingTapService(
+      { create, findOne } as never,
+      {
+        findOne: () => ({
+          select: () => ({
+            maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
+          }),
+        }),
+      } as never,
+    );
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      { providerFor: () => provider } as never,
+      taps,
+    );
+    const request = { source, offer_id: 520, merchant_id: 42, deeplink: '' };
+    return { service, taps, create, findOne, request };
+  }
+
+  it('switch on, Involve: the ready link carries t_<id of the recorded tap row>', async () => {
+    process.env[SLOT_ENV] = '1';
+    const { service, taps, create, request } = build('involve');
+    const outcome = await service.mintForUserWithinBudget(
+      request,
+      userId,
+      1_000,
+    );
+    await taps.flush();
+    expect(create).toHaveBeenCalledTimes(1);
+    const row = create.mock.calls[0][0];
+    expect(outcome).toEqual({
+      status: 'ready',
+      deeplink: `${MINTED}&aff_sub3=t_${String(row._id)}`,
+    });
+  });
+
+  it('switch on, another partner: the link is exactly as minted', async () => {
+    process.env[SLOT_ENV] = '1';
+    const { service, taps, request } = build('accesstrade');
+    await expect(
+      service.mintForUserWithinBudget(request, userId, 1_000),
+    ).resolves.toEqual({ status: 'ready', deeplink: MINTED });
+    await taps.flush();
+  });
+
+  it('switch off: the link is exactly as minted', async () => {
+    delete process.env[SLOT_ENV];
+    const { service, taps, request } = build('involve');
+    await expect(
+      service.mintForUserWithinBudget(request, userId, 1_000),
+    ).resolves.toEqual({ status: 'ready', deeplink: MINTED });
+    await taps.flush();
+  });
+
+  it("status poll: the cached link carries the member's tap that started the mint, and no row is written", async () => {
+    process.env[SLOT_ENV] = '1';
+    const recent = new Types.ObjectId().toHexString();
+    const { service, taps, create, findOne, request } = build(
+      'involve',
+      recent,
+    );
+    await expect(service.readMintStatus(request, userId)).resolves.toEqual({
+      status: 'ready',
+      deeplink: `${MINTED}&aff_sub3=t_${recent}`,
+    });
+    expect(findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flow: 'affiliate_tracking_link',
+        partner: 'involve',
+        offer_id: 520,
+        result: 'success',
+      }),
+    );
+    await taps.flush();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('status poll with no recent tap: the cached link goes out unstamped', async () => {
+    process.env[SLOT_ENV] = '1';
+    const { service, request } = build('involve');
+    await expect(service.readMintStatus(request, userId)).resolves.toEqual({
+      status: 'ready',
+      deeplink: MINTED,
+    });
   });
 });

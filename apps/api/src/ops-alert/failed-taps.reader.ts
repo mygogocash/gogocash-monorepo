@@ -4,6 +4,11 @@ import { Model } from 'mongoose';
 
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { TRACKING_TAP_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import {
+  bangkokDayKey,
+  TRACKING_TAP_DROP_COUNTS_COLLECTION,
+  type TrackingTapDropCountDocument,
+} from 'src/tracking-tap/tracking-tap-drop-count';
 
 /**
  * Failed "Shop now" taps for the daily ops report (#2878, section 3).
@@ -24,6 +29,10 @@ import { TRACKING_TAP_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap.s
  * the stuck-mint alert). The query is served by
  * `tracking_tap_result_time_v1` (`{ result, occurred_at }`), which
  * `npm run migrate:tracking-tap-indexes` creates.
+ *
+ * #3109 — it also reads how many taps were NOT recorded on the day because
+ * the tap writer was saturated (`tracking_tap_drop_counts`, one count per
+ * Bangkok day, read by its `_id`). A day with no document dropped none.
  */
 export const FAILED_TAPS_READER = 'FAILED_TAPS_READER';
 
@@ -52,6 +61,8 @@ export type FailedTapsReport =
 
 export interface FailedTapsReader {
   failedTaps(window: { from: Date; to: Date }): Promise<FailedTapsReport>;
+  /** #3109 — taps not recorded on the Bangkok day that starts at `dayStart`. */
+  droppedTaps(dayStart: Date): Promise<number>;
 }
 
 interface FailedTapBucket {
@@ -172,6 +183,16 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
       total: groups.reduce((sum, g) => sum + g.failed, 0),
       groups,
     };
+  }
+
+  async droppedTaps(dayStart: Date): Promise<number> {
+    const row = await this.offerModel.db
+      .collection<TrackingTapDropCountDocument>(
+        TRACKING_TAP_DROP_COUNTS_COLLECTION,
+      )
+      .findOne({ _id: bangkokDayKey(dayStart) });
+    const count = Number(row?.count ?? 0);
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
   }
 
   /** Shop names for the partner offer ids in the buckets, one query. */

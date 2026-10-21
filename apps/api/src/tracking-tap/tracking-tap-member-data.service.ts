@@ -23,9 +23,10 @@ function defined(record: Row): Row {
  * erasure (UserService.purgeDueAccountDeletions). Same pattern as
  * PlayIntegrityMemberDataService.
  *
- * The 90-day TTL is the retention rule; it is not an erasure. A member who
- * deletes their account must not keep tap rows for up to 90 more days, so the
- * erasure deletes them.
+ * The retention TTL (90 days, or by order status since #3109) is not an
+ * erasure. A member who deletes their account must not keep tap rows until
+ * then, so the erasure deletes them all, including taps kept for a Pending
+ * order.
  *
  * Export is allowlisted field by field, like every other PDPA section: a
  * column added to `tracking_taps` later cannot ride along by default. The row

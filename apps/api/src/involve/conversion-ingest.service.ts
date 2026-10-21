@@ -60,6 +60,10 @@ import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
+import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
+import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
+import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
@@ -298,6 +302,9 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'upsize_snapshot_at',
+  // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
+  // record that `aff_sub3` names. No feed or replay may set it directly.
+  ...TAP_SNAPSHOT_FIELDS,
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -581,6 +588,10 @@ export class ConversionIngestService {
     // #2464 — optional sponsor CPA observer. Missing module = no-op.
     @Optional()
     private readonly sponsorAttribution?: SponsorAttributionService,
+    // #3109 — optional tap linker. Missing = no tap snapshot, no retention
+    // update; the order is ingested exactly the same either way.
+    @Optional()
+    private readonly trackingTaps?: TrackingTapService,
   ) {}
 
   /**
@@ -1585,8 +1596,8 @@ export class ConversionIngestService {
     };
 
     const linked = await this.applyActivationLinkage(payload);
-    const enriched = await this.stampRowMarket(
-      enrichConversionWithUserId(linked),
+    const enriched = await this.stampTapSnapshot(
+      await this.stampRowMarket(enrichConversionWithUserId(linked)),
     );
 
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
@@ -1648,6 +1659,7 @@ export class ConversionIngestService {
         lifecycleOptions,
       );
       await this.stampUpsizeSnapshot(priced);
+      await this.recordTapOrderState(priced, outcome);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -1704,6 +1716,7 @@ export class ConversionIngestService {
       { upsert: true, returnDocument: 'after' },
     );
     await this.stampUpsizeSnapshot(priced);
+    await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -1720,6 +1733,61 @@ export class ConversionIngestService {
       });
     }
     return priced;
+  }
+
+  /**
+   * #3109 — copy the tap facts onto the order when `aff_sub3` carries a tap ID
+   * (`t_<id>`) of the member the order already belongs to.
+   *
+   * Runs AFTER attribution (activation linkage, member, market) and reads
+   * nothing but `aff_sub3` and the resolved `user_id`, so it can never change
+   * who the order belongs to, whether it is held, or what it pays: `aff_sub2`
+   * stays the only activation receipt. Never throws into ingest; without a
+   * match the row is exactly what it would have been.
+   */
+  private async stampTapSnapshot<T extends Record<string, unknown>>(
+    conversion: T,
+  ): Promise<T> {
+    if (!this.trackingTaps) return conversion;
+    const snapshot = await this.trackingTaps.linkConversion(
+      conversion.aff_sub3,
+      conversion,
+    );
+    return snapshot ? { ...conversion, ...snapshot } : conversion;
+  }
+
+  /**
+   * #3109 — tell the tap how its order now stands, so the tap is kept while the
+   * order is Pending and expires 30 / 90 days after Confirmed / Rejected.
+   *
+   * Only an outcome that wrote (or re-confirmed) this status says what is
+   * stored. A stale, held or ignored notice passes `null`: the tap keeps what
+   * it knew, and a new link counts as Pending. Never throws into ingest.
+   */
+  private async recordTapOrderState(
+    conversion: Record<string, unknown>,
+    outcome: { outcome: string; to_status?: string },
+  ): Promise<void> {
+    if (!this.trackingTaps || !conversion.tap_id) return;
+    let key: string;
+    try {
+      key = canonicalConversionIdentity(conversion);
+    } catch {
+      return;
+    }
+    const written =
+      outcome.outcome === 'applied' ||
+      outcome.outcome === 'legacy_applied' ||
+      outcome.outcome === 'duplicate';
+    await this.trackingTaps.recordOrderState(
+      conversion.tap_id,
+      key,
+      written
+        ? tapOrderStateForStatus(
+            outcome.to_status ?? conversion.conversion_status,
+          )
+        : null,
+    );
   }
 
   /**

@@ -7,6 +7,7 @@ import {
   TAP_CLIENT_VERSION_PATTERN,
   TapClientPlatform,
 } from '../tap-client';
+import type { TapOrderState } from '../tap-retention';
 
 /**
  * #2873 — append-only record of every tracking-link tap, successful or not.
@@ -14,7 +15,9 @@ import {
  * `deeplinks` keeps successful links only, and the Involve mint ledger keeps one
  * row per member x link whose failure fields a later success wipes. Neither can
  * answer "how many taps failed yesterday, on which shop and partner". This
- * collection can: one row per tap attempt, never updated.
+ * collection can: one row per tap attempt. The tap facts are never updated;
+ * only the retention fields (`expires_at`, `retention_*`) change once an order
+ * links to the tap (#3109).
  *
  * Readers: the 06:00 ops email (#2878, counts per shop and partner only, never
  * member details) and the backup-partner switch (#2880, per-member history for
@@ -28,10 +31,25 @@ import {
  */
 export const TRACKING_TAP_COLLECTION = 'tracking_taps';
 
-/** 90 days, the same as the Involve mint ledger (#2873). */
+/**
+ * 90 days: how long a tap that led to no order is kept (#2873, #3109). A
+ * failed tap never leads to an order, so every failed tap is kept exactly this
+ * long; a tap linked to an order is kept by that order's status instead (see
+ * tap-retention.ts).
+ */
 export const TRACKING_TAP_RETENTION_SECONDS = 90 * 24 * 60 * 60;
 
-export const TRACKING_TAP_TTL_INDEX = 'tracking_tap_retention_90d_v1';
+/**
+ * #3109 — the retention TTL: deletes a row once its `expires_at` has passed.
+ * A row with no `expires_at` (linked to a Pending order) is never deleted.
+ */
+export const TRACKING_TAP_TTL_INDEX = 'tracking_tap_retention_expires_at_v1';
+/**
+ * The #2873 TTL (90 days after `occurred_at`, whatever the order status).
+ * `migrate:tracking-tap-indexes --apply` drops it once the status-based TTL
+ * is in place, because it would delete a tap whose order is still Pending.
+ */
+export const TRACKING_TAP_LEGACY_TTL_INDEX = 'tracking_tap_retention_90d_v1';
 export const TRACKING_TAP_RESULT_TIME_INDEX = 'tracking_tap_result_time_v1';
 export const TRACKING_TAP_MEMBER_OFFER_TIME_INDEX =
   'tracking_tap_member_offer_time_v1';
@@ -52,20 +70,44 @@ export type TrackingTapFlow = (typeof TRACKING_TAP_FLOWS)[number];
 
 export type TrackingTapResult = 'success' | 'failure';
 
+/** #3109 — one order this tap led to, and that order's state. */
+@Schema({ _id: false, versionKey: false })
+export class TrackingTapOrder {
+  /** The order's canonical conversion identity (source:account:id). */
+  @Prop({ type: String, required: true })
+  key: string;
+
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['open', 'confirmed', 'rejected'],
+  })
+  state: TapOrderState;
+
+  /** When this tap first saw the order in `state`. */
+  @Prop({ type: Date, required: true })
+  at: Date;
+}
+
+export const TrackingTapOrderSchema =
+  SchemaFactory.createForClass(TrackingTapOrder);
+
 export type TrackingTapDocument = HydratedDocument<TrackingTap>;
 
 // `autoIndex: false`, the repo rule: an API deploy never builds indexes. The
 // TTL and read indexes below are created out of band by
 // `npm run migrate:tracking-tap-indexes` (tracking-tap-index.migration.ts),
 // which can run before the first row exists. Until it has run, rows do not
-// expire, so it is a deploy step, not an optional one.
+// expire, so it is a deploy step, not an optional one. Since #3109 it also
+// stamps `expires_at` on rows written before that field existed and then drops
+// the old 90-day `occurred_at` TTL, which ignored the order status.
 @Schema({
   collection: TRACKING_TAP_COLLECTION,
   versionKey: false,
   autoIndex: false,
 })
 export class TrackingTap {
-  /** When the tap started (server clock, UTC). The TTL keys on this. */
+  /** When the tap started (server clock, UTC). */
   @Prop({ type: Date, required: true })
   occurred_at: Date;
 
@@ -128,15 +170,39 @@ export class TrackingTap {
     match: TAP_CLIENT_VERSION_PATTERN,
   })
   client_version?: string;
+
+  /**
+   * #3109 — when Mongo deletes this row. Written as 90 days after the tap;
+   * removed while an order it led to is Pending, then set from the orders'
+   * final statuses (tap-retention.ts). No value means keep.
+   */
+  @Prop({ type: Date, required: false })
+  expires_at?: Date;
+
+  /** #3109 — the orders this tap led to (at most 50), with their states. */
+  @Prop({ type: [TrackingTapOrderSchema], required: false, default: undefined })
+  retention_orders?: TrackingTapOrder[];
+
+  /**
+   * #3109 — keep this row for good: its order list could not be kept exact
+   * (too many orders, an unreadable list, or a write that kept colliding).
+   */
+  @Prop({ type: Boolean, required: false })
+  retention_hold?: boolean;
+
+  /** #3109 — compare-and-set counter for the retention fields. */
+  @Prop({ type: Number, required: false })
+  retention_version?: number;
 }
 
 export const TrackingTapSchema = SchemaFactory.createForClass(TrackingTap);
 
 TrackingTapSchema.index(
-  { occurred_at: 1 },
+  { expires_at: 1 },
   {
     name: TRACKING_TAP_TTL_INDEX,
-    expireAfterSeconds: TRACKING_TAP_RETENTION_SECONDS,
+    expireAfterSeconds: 0,
+    partialFilterExpression: { expires_at: { $exists: true } },
   },
 );
 

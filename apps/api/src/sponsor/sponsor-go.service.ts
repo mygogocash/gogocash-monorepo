@@ -9,7 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AffiliateTrackingService } from 'src/affiliate/affiliate-tracking.service';
@@ -87,6 +87,17 @@ export class SponsorGoService {
     }
   }
 
+  /** #3109 — the tap ID on the redirect when the slot is on (tap-id.ts). */
+  private stampTapId(tap: TrackingTapContext, location: string): string {
+    try {
+      return this.trackingTaps
+        ? this.trackingTaps.stampLink(tap, location)
+        : location;
+    } catch {
+      return location;
+    }
+  }
+
   /**
    * Authed path only. Caller must refuse guests before invoking (no event write).
    */
@@ -145,6 +156,8 @@ export class SponsorGoService {
         merchantId: campaign.merchant_id ?? null,
         startedAtMs: Date.now(),
         client,
+        // #3109 — the row's id, chosen now so the redirect can carry it.
+        tapId: new Types.ObjectId(),
       };
       try {
         location = await this.mintAndOverlay(
@@ -160,6 +173,8 @@ export class SponsorGoService {
         throw error;
       }
       this.recordTap(tap);
+      // #3109 — after the mint and the click_id overlay, so neither sees it.
+      location = this.stampTapId(tap, location);
     }
 
     // Persist click only after a successful redirect target exists.
