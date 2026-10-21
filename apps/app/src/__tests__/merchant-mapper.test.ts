@@ -3,6 +3,7 @@ import { isMerchantOfferResponse } from "../api/merchantTypes";
 import {
   buildTrackingPeriodSteps,
   mapMerchantOfferToShopDetail,
+  mapProductTypeRows,
   resolveActiveShopCashback,
   resolveActiveShopMaxCap,
 } from "../api/merchantMapper";
@@ -1041,5 +1042,224 @@ describe("mapMerchantOfferToShopDetail", () => {
         Date.parse("2026-07-15T12:00:00"),
       ),
     ).toBe(500);
+  });
+});
+
+// #3129 — founder decision (2026-10-03), option A: fixed-amount rows show as
+// plain amounts in the existing rate list; the headline is the highest % row
+// if any, otherwise the highest amount.
+describe("fixed-amount product-type rows (#3129)", () => {
+  const cashRow = (
+    name: string,
+    amount: unknown,
+    currency: unknown = "USD",
+  ) => ({
+    name,
+    pay_in: "cash",
+    commission_info: "",
+    minimum: "",
+    amount,
+    currency,
+  });
+  // Express VPN 4819 after the slice-0 admin fix.
+  const expressVpn = {
+    ...liveOffer,
+    offer_name: "Express VPN",
+    currency: "USD",
+    all_product_types: false,
+    commission_store: 0,
+    commissions: [
+      { Commission: "USD 9.10" },
+      { Commission: "USD 25.20" },
+      { Commission: "21%" },
+    ],
+    product_type: [
+      cashRow("1-month plan", 6.37),
+      cashRow("6-month plan", 17.64),
+      cashRow("12-month plan", 17.64),
+    ],
+  };
+
+  it("mapProductTypeRows > keeps fixed-amount rows in admin order as plain amounts", () => {
+    expect(
+      mapProductTypeRows([
+        { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+        cashRow("1-month plan", 6.37),
+        cashRow("6-month plan", 17.64),
+      ]),
+    ).toEqual([
+      { name: "Team plans", rate: "14.7%" },
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+    ]);
+  });
+
+  it("mapProductTypeRows > #3106 > cuts amounts to 2 decimals, never rounds up", () => {
+    expect(mapProductTypeRows([cashRow("1-month plan", 9.109)])).toEqual([
+      { name: "1-month plan", rate: "USD 9.10" },
+    ]);
+  });
+
+  it("mapProductTypeRows > skips a fixed-amount row without an amount or currency", () => {
+    expect(
+      mapProductTypeRows([
+        cashRow("No amount", null),
+        cashRow("Zero", 0),
+        cashRow("No currency", 6.37, ""),
+      ]),
+    ).toEqual([]);
+  });
+
+  // #2846 rule: money shows in THB or USD, never in a partner currency.
+  it("mapProductTypeRows > shows THB or USD amounts and hides any other currency", () => {
+    expect(
+      mapProductTypeRows([
+        cashRow("Hotel voucher", 1500, "THB"),
+        cashRow("Flight", 150000, "VND"),
+        cashRow("Bag", 25, "MYR"),
+      ]),
+    ).toEqual([{ name: "Hotel voucher", rate: "THB 1,500" }]);
+  });
+
+  it("mapProductTypeRows > hides a text rate that is neither a percent nor an amount", () => {
+    expect(
+      mapProductTypeRows([
+        {
+          name: "Partner text",
+          pay_in: "cashback",
+          commission_info: "USD 9.10",
+        },
+        { name: "Real rate", pay_in: "cashback", commission_info: "2.5" },
+      ]),
+    ).toEqual([{ name: "Real rate", rate: "2.5%" }]);
+  });
+
+  it("given fixed-amount-only rows > then the list shows amounts and the headline is the highest amount", () => {
+    const shop = mapMerchantOfferToShopDetail(expressVpn, fixtureShop);
+
+    expect(shop.cashback).toBe("USD 17.64");
+    expect(shop.productRates).toEqual([
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.allProductTypes).toBe(false);
+    // No % row means no % range: the "no range" sentinel the screens hide.
+    expect(shop.rateSummary).toEqual({ from: "0%", upTo: "0%" });
+    expect(JSON.stringify(shop.productRates)).not.toMatch(/USD [\d.]+%/);
+  });
+
+  it("given Team % rows plus fixed amounts > then the % row heads and the range uses only % rows", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        product_type: [
+          { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+          ...expressVpn.product_type,
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("14.7%");
+    expect(shop.productRates).toEqual([
+      { name: "Team plans", rate: "14.7%" },
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.rateSummary).toEqual({ from: "14.7%", upTo: "14.7%" });
+  });
+
+  it("upsize highlight > given a fixed-amount upsize on a fixed-amount shop > then the hero is the highest amount, never '—'", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [cashRow("1-month plan", 8)],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "1-month plan", previousRate: "USD 6.37", rate: "USD 8" },
+    ]);
+    expect(shop.productRates).toEqual([
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.cashback).toBe("USD 17.64");
+  });
+
+  // #3129 review — pins today's order: with commission_store 0, a percent in
+  // partner commissions[0] heads before a product-type % row. Which rate should
+  // win is #3112; this change keeps the order as is.
+  it("given commission_store 0, partner '21%' first and a 14.7% Team row > then the partner % stays the headline", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        commissions: [{ Commission: "21%" }, { Commission: "USD 9.10" }],
+        product_type: [
+          { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+          ...expressVpn.product_type,
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("21%");
+  });
+
+  // #3129 review — shaped like the Lotus's TH (4760) product_type rows: 14 % rows,
+  // 8 of them feed range text missing the trailing "%" ("0.49% - 2.45"). Names
+  // and figures are illustrative. Every row stays in the list, as on main.
+  it("mapProductTypeRows > given Lotus's-shaped feed range rows > keeps all 14 rows with a trailing %", () => {
+    const pct = (name: string, commission_info: string) => ({
+      name,
+      pay_in: "cashback",
+      commission_info,
+      minimum: "",
+    });
+    const viaMinimum = (name: string, minimum: string) => ({
+      name,
+      pay_in: "cashback",
+      commission_info: "",
+      minimum,
+    });
+    const lotusShaped = [
+      pct("Fresh food", "0.49% - 2.45"),
+      pct("Dry food", "0.98% - 1.47"),
+      pct("Beverages", "0.49% - 2.45"),
+      pct("Household", "0.98% - 1.47"),
+      pct("Health & beauty", "0.49% – 2.45"),
+      pct("Mom & baby", "0.98% - 1.47"),
+      viaMinimum("Pet care", "0.49% - 2.45"),
+      viaMinimum("Home appliances", "0.98% - 1.47"),
+      pct("Electronics", "0.49"),
+      pct("Mobile & gadgets", "0.98"),
+      pct("Fashion", "2.45%"),
+      pct("Stationery", "1.47"),
+      pct("Home & living", "1.96"),
+      pct("Sports & outdoor", "2.94"),
+    ];
+
+    expect(mapProductTypeRows(lotusShaped)).toEqual([
+      { name: "Fresh food", rate: "0.49% - 2.45%" },
+      { name: "Dry food", rate: "0.98% - 1.47%" },
+      { name: "Beverages", rate: "0.49% - 2.45%" },
+      { name: "Household", rate: "0.98% - 1.47%" },
+      { name: "Health & beauty", rate: "0.49% – 2.45%" },
+      { name: "Mom & baby", rate: "0.98% - 1.47%" },
+      { name: "Pet care", rate: "0.49% - 2.45%" },
+      { name: "Home appliances", rate: "0.98% - 1.47%" },
+      { name: "Electronics", rate: "0.49%" },
+      { name: "Mobile & gadgets", rate: "0.98%" },
+      { name: "Fashion", rate: "2.45%" },
+      { name: "Stationery", rate: "1.47%" },
+      { name: "Home & living", rate: "1.96%" },
+      { name: "Sports & outdoor", rate: "2.94%" },
+    ]);
   });
 });

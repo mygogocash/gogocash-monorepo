@@ -6,9 +6,10 @@ import {
 } from "@mobile/api/optimizedImageUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import {
+  formatFixedAmount,
   formatMerchantCashback,
   formatPercentValue,
-  parsePercentNumber,
+  highestCashbackRate,
   summarizeCashbackRange,
   type ProductTypeCashbackRow,
 } from "@mobile/api/offerCashbackFormat";
@@ -113,7 +114,9 @@ function resolveOfferSource(
 }
 
 /**
- * Non-tagline, non-cash product_type rows with a usable rate, in admin order.
+ * Non-tagline product_type rows with a usable rate, in admin order. Fixed-amount
+ * rows (`pay_in: "cash"`) read as plain amounts, e.g. "USD 6.37" (#3129); a row
+ * with neither a percent nor a THB/USD amount is skipped.
  * Empty when nothing is usable — callers decide on a fallback.
  */
 export function mapProductTypeRows(
@@ -124,14 +127,15 @@ export function mapProductTypeRows(
   for (const row of productType) {
     if (!row || typeof row !== "object") continue;
     if (row.is_tagline === true) continue;
-    if (row.pay_in === "cash") continue;
     const name =
       typeof (row as { name?: unknown }).name === "string"
         ? String((row as { name?: string }).name).trim()
         : "";
     const rate =
-      formatPercentValue(row.commission_info) ??
-      formatPercentValue(row.minimum);
+      row.pay_in === "cash"
+        ? formatFixedAmount(row.amount, row.currency)
+        : (formatPercentValue(row.commission_info) ??
+          formatPercentValue(row.minimum));
     if (!name || !rate) continue;
     rows.push({ name, rate });
   }
@@ -245,17 +249,6 @@ function isoCalendarDate(value: unknown): string | null {
 /** Upsize lines pair with normal lines by name; admin picks names from the same list. */
 function normalizeRateName(name: string): string {
   return name.trim().toLowerCase();
-}
-
-/** Highest formatted percent among candidates (`"9.8%"`), or null when none parse. */
-function highestPercent(candidates: readonly (string | null)[]): string | null {
-  let max: number | null = null;
-  for (const candidate of candidates) {
-    const n = candidate == null ? null : parsePercentNumber(candidate);
-    if (n == null) continue;
-    if (max == null || n > max) max = n;
-  }
-  return max == null ? null : formatPercentValue(max);
 }
 
 /** Positive finite number, or null (hides Max cap in the rail). */
@@ -485,9 +478,10 @@ export function mapMerchantOfferToShopDetail<
     upsizeHighlight.rates.map((row) => normalizeRateName(row.name)),
   );
   // The hero never contradicts a line under it: the base headline, or the
-  // highest upsized/normal line on the page, whichever is higher.
+  // highest upsized/normal line on the page, whichever is higher; a percent
+  // first, otherwise the highest fixed amount (#3129).
   const cashback = perLineUpsize
-    ? (highestPercent([
+    ? (highestCashbackRate([
         baseCashback,
         ...upsizeHighlight.rates.map((row) => row.rate),
         ...mapProductTypeRows(
