@@ -146,7 +146,11 @@ export function CustomerCatalogHomeScreen() {
       {error ? <StateText label={error} /> : null}
       {data.banners[0] ? (
         <Pressable style={[styles.hero, { backgroundColor: colors.card }]} onPress={() => followBanner(data.banners[0].cta_type, data.banners[0].cta_value)}>
-          <Image source={{ uri: data.banners[0].image_url }} style={styles.heroImage} />
+          {data.banners[0].image_url ? (
+            <Image source={{ uri: data.banners[0].image_url }} style={styles.heroImage} />
+          ) : (
+            <View testID="catalog-hero-image-placeholder" style={[styles.heroImage, { backgroundColor: colors.border }]} />
+          )}
           <View style={styles.heroText}>
             <Text style={[styles.heroTitle, { color: colors.ink }]}>{data.banners[0].title}</Text>
             {data.banners[0].subtitle ? <Text style={[styles.bodyText, { color: colors.muted }]}>{data.banners[0].subtitle}</Text> : null}
