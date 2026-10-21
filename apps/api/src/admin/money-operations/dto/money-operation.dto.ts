@@ -126,3 +126,61 @@ export class InvolveRefreshApplyDto extends MoneyOperationConfirmDto {
   @Matches(COHORT)
   cohort: string;
 }
+
+const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;
+const ORDER_ID = /^[A-Za-z0-9_.:-]+$/;
+
+/**
+ * #3103 — attach the member who filed a missing-order claim to ONE held
+ * `unattributed_manual_link` Involve conversion. One conversion and one member
+ * per request: each attach is a judgement on one claim's evidence.
+ */
+export class ClaimAttachPreviewDto {
+  @ApiProperty({
+    description: 'The Involve conversion_id of the held row.',
+    example: '787184292',
+  })
+  @Transform(trim)
+  @IsString()
+  @Matches(INVOLVE_CONVERSION_ID)
+  conversion_id: string;
+
+  @ApiProperty({ description: 'The member who filed the claim (Mongo id).' })
+  @Transform(trim)
+  @IsString()
+  @Matches(OBJECT_ID)
+  user_id: string;
+
+  @ApiProperty({
+    description: 'The merchant order number from the member’s claim.',
+    example: '1118418530280252',
+  })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  @Matches(ORDER_ID)
+  order_id: string;
+}
+
+export class ClaimAttachDto extends MoneyOperationConfirmDto {
+  @ApiProperty({ description: 'The Involve conversion_id of the held row.' })
+  @Transform(trim)
+  @IsString()
+  @Matches(INVOLVE_CONVERSION_ID)
+  conversion_id: string;
+
+  @ApiProperty({ description: 'The member who filed the claim (Mongo id).' })
+  @Transform(trim)
+  @IsString()
+  @Matches(OBJECT_ID)
+  user_id: string;
+
+  @ApiProperty({ description: 'The merchant order number from the claim.' })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  @Matches(ORDER_ID)
+  order_id: string;
+}

@@ -64,7 +64,15 @@ import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   RELEASABLE_QUARANTINE_REASONS,
+  type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
+import {
+  CLAIM_ATTACH_RAW_FIELDS,
+  claimAttachRecordOf,
+  claimAttachStateHash,
+  MEMBER_CLAIM_ATTRIBUTION_SOURCE,
+  type ClaimAttachRecord,
+} from './claim-attach-unattributed';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -142,6 +150,26 @@ function withReviewedRelease(
       ? (payload.raw as Record<string, unknown>)
       : {};
   return { ...payload, raw: { ...raw, ...release } };
+}
+
+/**
+ * Carry a claim-attach's forensic record onto a re-read's `raw` (#3103). The
+ * writer replaces `raw` wholesale; the stored values win over any same-named
+ * partner keys. The decision itself lives in `attribution_source` and
+ * `user_id`, which the lifecycle keeps on its own.
+ */
+function withMemberClaimRecord(
+  payload: Record<string, unknown>,
+  attachment: MemberClaimAttachment | null,
+): Record<string, unknown> {
+  if (!attachment) return payload;
+  const raw =
+    payload.raw &&
+    typeof payload.raw === 'object' &&
+    !Array.isArray(payload.raw)
+      ? (payload.raw as Record<string, unknown>)
+      : {};
+  return { ...payload, raw: { ...raw, ...attachment.record } };
 }
 
 /**
@@ -351,6 +379,174 @@ export type QuarantineReleaseResult =
       reason: QuarantineReleaseRefusal;
       restored_status?: string;
     };
+
+/**
+ * Why a claim-attach (#3103) did not happen. Each one is an answer about this
+ * row or member, reported to the operator rather than thrown.
+ */
+export type ClaimAttachRefusal =
+  | 'reviewer_required'
+  | 'reason_required'
+  | 'idempotency_key_required'
+  | 'user_id_invalid'
+  | 'lifecycle_unavailable'
+  | 'not_found'
+  | 'not_involve'
+  // More than one stored row answers to this conversion id; the legacy
+  // lifecycle path addresses Involve rows by that id alone.
+  | 'ambiguous_conversion_id'
+  | 'already_attached'
+  | 'already_attached_other_user'
+  | 'not_quarantined'
+  | 'wrong_flag_reason'
+  | 'already_has_member'
+  | 'already_paid'
+  // #3097 — still waiting for a USD rate; its amounts are not ledger money yet.
+  | 'fx_pending'
+  // The hold replaced another machine verdict (raw.original_flag_reason).
+  | 'other_hold_recorded'
+  | 'original_status_missing'
+  | 'original_status_not_releasable'
+  // Restoring the status would trip the amount / forged-name integrity guard.
+  | 'integrity_hold'
+  | 'user_not_found'
+  | 'user_disabled'
+  | 'user_deletion_pending'
+  | 'preview_stale'
+  | 'lifecycle_quarantined'
+  | 'lifecycle_rejected';
+
+/** The part of a conversion a claim-attach changes, before and after. */
+export type ClaimAttachSnapshot = {
+  conversion_status: string | null;
+  flag_reason: string | null;
+  flagged: boolean;
+  user_id: string | null;
+  attribution_source: string | null;
+  market: string | null;
+};
+
+export type ClaimAttachChange = {
+  before: ClaimAttachSnapshot;
+  after: ClaimAttachSnapshot;
+};
+
+export type ClaimAttachPreview =
+  | ({
+      attachable: true;
+      conversion_id: string;
+      user_id: string;
+      restored_status: ReleasableQuarantineOriginalStatus;
+      /** What the operator compares with the member's claim. */
+      evidence: {
+        offer_id: unknown;
+        offer_name: unknown;
+        currency: unknown;
+        sale_amount: unknown;
+        payout: unknown;
+        datetime_conversion: unknown;
+        merchant_order_refs: string[];
+      };
+      /** Fingerprint of every input to this decision; see claimAttachStateHash. */
+      state_hash: string;
+    } & ClaimAttachChange)
+  | {
+      attachable: false;
+      conversion_id: string;
+      reason: ClaimAttachRefusal;
+      user_id?: string;
+      restored_status?: string;
+    };
+
+export type ClaimAttachResult =
+  | {
+      attached: true;
+      /** True when this idempotency key already attached the row. */
+      replayed: boolean;
+      conversion_id: string;
+      user_id: string;
+      restored_status: string;
+    }
+  | {
+      attached: false;
+      reason: ClaimAttachRefusal;
+      user_id?: string;
+      restored_status?: string;
+    };
+
+type ClaimAttachMember = {
+  _id?: unknown;
+  market?: unknown;
+  disabled?: unknown;
+  deletion_requested_at?: unknown;
+};
+
+/** A stored claim-attach an Involve re-read must keep (see #3103). */
+type MemberClaimAttachment = {
+  userId: string;
+  record: ClaimAttachRecord;
+};
+
+/** Markers that a row's money already reached a member. */
+const PAID_OUT_MARKERS = [
+  'legacy_point_payout_key',
+  'legacy_point_reconciled_at',
+  'quest_payout_key',
+  'referral_bonus_payout_key',
+] as const;
+
+/** Stored order references shown next to the claim's order number. */
+const MERCHANT_ORDER_REF_FIELDS = [
+  'adv_sub1',
+  'adv_sub2',
+  'adv_sub3',
+  'adv_sub4',
+  'adv_sub5',
+] as const;
+
+function nullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function storedUserIdOf(row: Record<string, unknown>): string | null {
+  const direct =
+    row.user_id === undefined || row.user_id === null
+      ? ''
+      : String(row.user_id).trim();
+  if (direct) return direct;
+  return parseUserIdFromAffSub1(
+    typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
+  );
+}
+
+function claimAttachSnapshotOf(
+  row: Record<string, unknown>,
+): ClaimAttachSnapshot {
+  return {
+    conversion_status: nullableString(row.conversion_status),
+    flag_reason: nullableString(row.flag_reason),
+    flagged: row.flagged === true,
+    user_id: storedUserIdOf(row),
+    attribution_source: nullableString(row.attribution_source),
+    market: nullableString(row.market),
+  };
+}
+
+function rawOf(row: Record<string, unknown>): Record<string, unknown> {
+  return row.raw && typeof row.raw === 'object' && !Array.isArray(row.raw)
+    ? (row.raw as Record<string, unknown>)
+    : {};
+}
+
+/** The member a stored row was claim-attached to, or null. */
+function memberClaimUserOf(row: Record<string, unknown>): string | null {
+  if (row.attribution_source !== MEMBER_CLAIM_ATTRIBUTION_SOURCE) return null;
+  const userId =
+    row.user_id === undefined || row.user_id === null
+      ? ''
+      : String(row.user_id).trim().toLowerCase();
+  return OBJECT_ID_HEX_24.test(userId) ? userId : null;
+}
 
 @Injectable()
 export class ConversionIngestService {
@@ -885,6 +1081,20 @@ export class ConversionIngestService {
         matched = linked.attribution_source === MANUAL_OFFER_ACTIVATION_SOURCE;
       }
     }
+    // #3103 — a reviewed claim-attach is the attribution receipt for an Involve
+    // order the partner still sends with no member tag (or with that same
+    // member's tag but no mint). Without it every re-read would hold the row
+    // again and take the member's money back.
+    const claimAttachment =
+      !matched && source === 'involve'
+        ? await this.findMemberClaimAttachment(
+            providerConversion.conversion_id,
+            claimedUserId,
+          )
+        : null;
+    if (claimAttachment) {
+      matched = true;
+    }
 
     const attributed = applyAttributionQuarantine(
       linked,
@@ -908,19 +1118,25 @@ export class ConversionIngestService {
         : lifecycleOptions.adapter === 'authoritative_pull'
           ? await this.applyPullTrust(integrityGuarded, source)
           : integrityGuarded;
+    const carried = withMemberClaimRecord(guarded, claimAttachment);
     const rawBase =
-      guarded.raw &&
-      typeof guarded.raw === 'object' &&
-      !Array.isArray(guarded.raw)
-        ? (guarded.raw as Record<string, unknown>)
+      carried.raw &&
+      typeof carried.raw === 'object' &&
+      !Array.isArray(carried.raw)
+        ? (carried.raw as Record<string, unknown>)
         : {};
     const receipted =
-      matched && guarded.conversion_status !== QUARANTINE_STATUS
+      matched && carried.conversion_status !== QUARANTINE_STATUS
         ? {
-            ...guarded,
-            raw: { ...rawBase, attribution_receipt_source: source },
+            ...carried,
+            raw: {
+              ...rawBase,
+              attribution_receipt_source: claimAttachment
+                ? MEMBER_CLAIM_ATTRIBUTION_SOURCE
+                : source,
+            },
           }
-        : guarded;
+        : carried;
 
     return this.upsertConversion(receipted, lifecycleOptions);
   }
@@ -1052,6 +1268,17 @@ export class ConversionIngestService {
         }
       }
     }
+    // #3103 — same as the pull path: a reviewed claim-attach stands for a
+    // postback that still names no other member.
+    const claimAttachment = matched
+      ? null
+      : await this.findMemberClaimAttachment(
+          payload.conversion_id,
+          claimedUserId,
+        );
+    if (claimAttachment) {
+      matched = true;
+    }
     // Three distinct triage buckets, all unattributable but not equally
     // interesting: an explicit guest sentinel is expected anonymous traffic; no
     // parsable user is the hand-pasted-link signature; a parsable user with no
@@ -1069,9 +1296,12 @@ export class ConversionIngestService {
     // must still leave conversion_status != approved — attribution alone keeps
     // a matched mint through with flagged:true, which balance queries ignore.
     // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
-    const guarded = await this.applyPostbackTrust(
-      applyPostbackIntegrityQuarantine(attributed),
-      { source: 'involve', claimedUserId, matched, merchantId },
+    const guarded = withMemberClaimRecord(
+      await this.applyPostbackTrust(
+        applyPostbackIntegrityQuarantine(attributed),
+        { source: 'involve', claimedUserId, matched, merchantId },
+      ),
+      claimAttachment,
     );
 
     // An FX outage no longer refuses here: the row is stored as pending in its
@@ -2188,6 +2418,433 @@ export class ConversionIngestService {
       session ? { session } : {},
     );
     return result.matchedCount === 1;
+  }
+
+  /**
+   * Preview a claim-attach (#3103): every fence the attach applies, and what
+   * it would change. Reads only.
+   */
+  async previewClaimAttach(
+    conversionId: string,
+    userId: string,
+  ): Promise<ClaimAttachPreview> {
+    const memberId = String(userId ?? '')
+      .trim()
+      .toLowerCase();
+    if (!OBJECT_ID_HEX_24.test(memberId)) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'user_id_invalid',
+      };
+    }
+    const stored = await this.loadClaimAttachRow(conversionId);
+    if (!stored) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'not_found',
+      };
+    }
+    const attachedTo = memberClaimUserOf(stored);
+    if (attachedTo) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason:
+          attachedTo === memberId
+            ? 'already_attached'
+            : 'already_attached_other_user',
+        user_id: attachedTo,
+      };
+    }
+    if (await this.conversionIdIsAmbiguous(conversionId)) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'ambiguous_conversion_id',
+      };
+    }
+    const member = await this.loadClaimAttachMember(memberId);
+    return this.evaluateClaimAttach(conversionId, stored, memberId, member);
+  }
+
+  /**
+   * Attach the member who filed the missing-order claim to one held
+   * `unattributed_manual_link` Involve conversion (#3103, owner decision
+   * 2 Oct 2026).
+   *
+   * Distinct from `releaseQuarantinedAttribution`, which releases a hold whose
+   * member is already on the row: this one GIVES the row its member, so it
+   * refuses anything that already has one, is not held for exactly this
+   * reason, was rejected by the network, is still waiting for an FX rate, has
+   * already paid out, or would trip the amount guards once restored.
+   *
+   * The write goes through the lifecycle like the release (quest state and
+   * the merchant-order fence stay in step), with `user_id` and
+   * `attribution_source: member_claim` set once. Both are write-once there,
+   * so a second attach, a concurrent attach for another member, or a later
+   * partner row naming someone else cannot move the money.
+   *
+   * `verifyStateHash` must accept the state the operator previewed, and the
+   * audit runs only after the lifecycle applied the change. A repeat with the
+   * same idempotency key replays the first answer and writes nothing.
+   */
+  async attachClaimMemberToUnattributedConversion(
+    conversionId: string,
+    attach: {
+      userId: string;
+      reviewedBy: string;
+      reason: string;
+      orderId?: string;
+      idempotencyKey: string;
+      verifyStateHash: (stateHash: string) => boolean;
+      audit: (
+        change: ClaimAttachChange,
+        session: ClientSession | undefined,
+      ) => Promise<void>;
+      now?: Date;
+    },
+  ): Promise<ClaimAttachResult> {
+    const reviewedBy = attach.reviewedBy?.trim();
+    if (!reviewedBy) {
+      return { attached: false, reason: 'reviewer_required' };
+    }
+    const reason = attach.reason?.trim();
+    if (!reason) {
+      return { attached: false, reason: 'reason_required' };
+    }
+    const idempotencyKey = attach.idempotencyKey?.trim();
+    if (!idempotencyKey) {
+      return { attached: false, reason: 'idempotency_key_required' };
+    }
+    const userId = String(attach.userId ?? '')
+      .trim()
+      .toLowerCase();
+    if (!OBJECT_ID_HEX_24.test(userId)) {
+      return { attached: false, reason: 'user_id_invalid' };
+    }
+    if (!this.lifecycleService) {
+      // A bare status write would leave quest state and the order fence behind.
+      return { attached: false, reason: 'lifecycle_unavailable' };
+    }
+
+    const stored = await this.loadClaimAttachRow(conversionId);
+    if (!stored) {
+      return { attached: false, reason: 'not_found' };
+    }
+    const attachedTo = memberClaimUserOf(stored);
+    if (attachedTo) {
+      if (attachedTo !== userId) {
+        return {
+          attached: false,
+          reason: 'already_attached_other_user',
+          user_id: attachedTo,
+        };
+      }
+      if (rawOf(stored).claim_attach_idempotency_key === idempotencyKey) {
+        return {
+          attached: true,
+          replayed: true,
+          conversion_id: conversionId,
+          user_id: userId,
+          restored_status: String(stored.conversion_status ?? ''),
+        };
+      }
+      return { attached: false, reason: 'already_attached', user_id: userId };
+    }
+    if (await this.conversionIdIsAmbiguous(conversionId)) {
+      return { attached: false, reason: 'ambiguous_conversion_id' };
+    }
+
+    const member = await this.loadClaimAttachMember(userId);
+    const evaluation = this.evaluateClaimAttach(
+      conversionId,
+      stored,
+      userId,
+      member,
+    );
+    if (evaluation.attachable === false) {
+      return {
+        attached: false,
+        reason: evaluation.reason,
+        ...(evaluation.user_id ? { user_id: evaluation.user_id } : {}),
+        ...(evaluation.restored_status
+          ? { restored_status: evaluation.restored_status }
+          : {}),
+      };
+    }
+    if (!attach.verifyStateHash(evaluation.state_hash)) {
+      return { attached: false, reason: 'preview_stale' };
+    }
+
+    const now = attach.now ?? new Date();
+    const orderId = attach.orderId?.trim();
+    const attachedPayload: Record<string, unknown> = {
+      ...stored,
+      conversion_status: evaluation.restored_status,
+      // The hold is overturned by review; `flag_reason` stays for forensics.
+      flagged: false,
+      user_id: new Types.ObjectId(userId),
+      attribution_source: MEMBER_CLAIM_ATTRIBUTION_SOURCE,
+      ...(evaluation.after.market ? { market: evaluation.after.market } : {}),
+      // `aff_sub1` is deliberately left as the partner stored it. It is
+      // write-once too, so rewriting an empty tag would park the attach as an
+      // immutable-identity conflict and freeze every later partner update.
+      raw: {
+        ...rawOf(stored),
+        claim_attached_at: now.toISOString(),
+        claim_attached_by: reviewedBy,
+        claim_attached_user_id: userId,
+        ...(orderId ? { claim_attach_order_id: orderId } : {}),
+        claim_attach_reason: reason,
+        claim_attach_idempotency_key: idempotencyKey,
+      },
+    };
+    const change: ClaimAttachChange = {
+      before: evaluation.before,
+      after: evaluation.after,
+    };
+
+    const outcome = await this.lifecycleService.ingest(attachedPayload, {
+      adapter: 'admin',
+      authoritative: true,
+      afterApplyInTransaction: (session) => attach.audit(change, session),
+      // Same reason as the release (#1874): production has no durable journal
+      // yet. The row carries the claim_attach_* record either way; this only
+      // lets the activity mirror be written right after the apply.
+      allowNonTransactionalAudit: true,
+    });
+    if (outcome.outcome === 'quarantined') {
+      return { attached: false, reason: 'lifecycle_quarantined' };
+    }
+    if (outcome.outcome !== 'applied' && outcome.outcome !== 'legacy_applied') {
+      return { attached: false, reason: 'lifecycle_rejected' };
+    }
+
+    await this.enqueueProvisionalScore(attachedPayload, {
+      authoritative: true,
+      transitionVersion: outcome.transition_version,
+    });
+
+    return {
+      attached: true,
+      replayed: false,
+      conversion_id: conversionId,
+      user_id: userId,
+      restored_status: evaluation.restored_status,
+    };
+  }
+
+  /** The Involve row a claim-attach addresses (legacy rows may lack `source`). */
+  private async loadClaimAttachRow(
+    conversionId: string,
+  ): Promise<Record<string, unknown> | null> {
+    return (await this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+      } as never)
+      .lean()) as unknown as Record<string, unknown> | null;
+  }
+
+  /**
+   * The legacy lifecycle path addresses an Involve row by `conversion_id`
+   * alone, and that id is not unique across networks. Refuse rather than let
+   * the write land on another network's row.
+   */
+  private async conversionIdIsAmbiguous(
+    conversionId: string,
+  ): Promise<boolean> {
+    const count = await this.conversionModel.countDocuments({
+      conversion_id: conversionId,
+    } as never);
+    return Number(count) > 1;
+  }
+
+  private async loadClaimAttachMember(
+    userId: string,
+  ): Promise<ClaimAttachMember | null> {
+    return (await this.userModel
+      .findById(userId, { market: 1, disabled: 1, deletion_requested_at: 1 })
+      .lean()
+      .exec()) as ClaimAttachMember | null;
+  }
+
+  private evaluateClaimAttach(
+    conversionId: string,
+    stored: Record<string, unknown>,
+    userId: string,
+    member: ClaimAttachMember | null,
+  ): ClaimAttachPreview {
+    const refuse = (
+      reason: ClaimAttachRefusal,
+      extra: { user_id?: string; restored_status?: string } = {},
+    ): ClaimAttachPreview => ({
+      attachable: false,
+      conversion_id: conversionId,
+      reason,
+      ...extra,
+    });
+
+    if (
+      stored.source !== undefined &&
+      stored.source !== null &&
+      stored.source !== 'involve'
+    ) {
+      return refuse('not_involve');
+    }
+    if (stored.conversion_status !== QUARANTINE_STATUS) {
+      return refuse('not_quarantined');
+    }
+    // Scope fence: only "arrived with no member tag". A tag without a mint is
+    // the release's job and must never be handed to a different member.
+    if (stored.flag_reason !== UNATTRIBUTED_LINK_REASON) {
+      return refuse('wrong_flag_reason');
+    }
+    const existingMember = storedUserIdOf(stored);
+    if (existingMember || nullableString(stored.attribution_source)) {
+      return refuse(
+        'already_has_member',
+        existingMember ? { user_id: existingMember } : {},
+      );
+    }
+    if (
+      stored.add_point === true ||
+      PAID_OUT_MARKERS.some(
+        (field) =>
+          stored[field] !== undefined &&
+          stored[field] !== null &&
+          stored[field] !== '',
+      )
+    ) {
+      return refuse('already_paid');
+    }
+    if (stored.ingest_fx_pending === true) {
+      return refuse('fx_pending');
+    }
+    const raw = rawOf(stored);
+    if (raw.original_flag_reason !== undefined) {
+      return refuse('other_hold_recorded');
+    }
+    const originalStatus = raw.original_conversion_status;
+    if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
+      return refuse('original_status_missing');
+    }
+    // Allowlist, as for the release: a network-rejected row must not come back
+    // as payable.
+    if (!isReleasableOriginalConversionStatus(originalStatus)) {
+      return refuse('original_status_not_releasable', {
+        restored_status: originalStatus,
+      });
+    }
+    // The hold ran before the amount and forged-name guards, so run them on
+    // the status this would restore.
+    const restored = applyPostbackIntegrityQuarantine({
+      ...stored,
+      conversion_status: originalStatus,
+      flag_reason: undefined,
+    });
+    if (restored.conversion_status === QUARANTINE_STATUS) {
+      return refuse('integrity_hold');
+    }
+
+    if (!member) return refuse('user_not_found');
+    if (member.disabled === true) return refuse('user_disabled');
+    if (
+      member.deletion_requested_at !== undefined &&
+      member.deletion_requested_at !== null
+    ) {
+      return refuse('user_deletion_pending');
+    }
+
+    const before = claimAttachSnapshotOf(stored);
+    const after: ClaimAttachSnapshot = {
+      conversion_status: originalStatus,
+      flag_reason: before.flag_reason,
+      flagged: false,
+      user_id: userId,
+      attribution_source: MEMBER_CLAIM_ATTRIBUTION_SOURCE,
+      market: before.market ?? conversionRowMarket(member.market) ?? null,
+    };
+    return {
+      attachable: true,
+      conversion_id: conversionId,
+      user_id: userId,
+      restored_status: originalStatus,
+      before,
+      after,
+      evidence: {
+        offer_id: stored.offer_id,
+        offer_name: stored.offer_name,
+        currency: stored.currency,
+        sale_amount: stored.sale_amount,
+        payout: stored.payout,
+        datetime_conversion: stored.datetime_conversion,
+        merchant_order_refs: MERCHANT_ORDER_REF_FIELDS.flatMap((field) =>
+          typeof stored[field] === 'string' && stored[field] !== ''
+            ? [stored[field]]
+            : [],
+        ),
+      },
+      state_hash: claimAttachStateHash({
+        conversion_id: conversionId,
+        user_id: userId,
+        row: {
+          conversion_status: stored.conversion_status,
+          flag_reason: stored.flag_reason,
+          flagged: stored.flagged,
+          user_id: stored.user_id,
+          aff_sub1: stored.aff_sub1,
+          attribution_source: stored.attribution_source,
+          market: stored.market,
+          offer_id: stored.offer_id,
+          merchant_id: stored.merchant_id,
+          currency: stored.currency,
+          sale_amount: stored.sale_amount,
+          payout: stored.payout,
+          datetime_conversion: stored.datetime_conversion,
+          ingest_fx_pending: stored.ingest_fx_pending,
+          add_point: stored.add_point,
+          original_conversion_status: raw.original_conversion_status,
+          lifecycle_transition_version: stored.lifecycle_transition_version,
+        },
+        member: {
+          market: member.market,
+          disabled: member.disabled,
+          deletion_requested_at: member.deletion_requested_at,
+        },
+      }),
+    };
+  }
+
+  /**
+   * The stored claim-attach for this Involve conversion, when the partner row
+   * names no other member. Only read for a row that would otherwise be held,
+   * so the normal ingest path pays nothing for it. Trusts `attribution_source`
+   * and `user_id` only; see claim-attach-unattributed.ts for why not `raw`.
+   */
+  private async findMemberClaimAttachment(
+    conversionId: unknown,
+    claimedUserId: string | null,
+  ): Promise<MemberClaimAttachment | null> {
+    if (conversionId === undefined || conversionId === null) return null;
+    const stored = await this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+      } as never)
+      .select(
+        `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+      )
+      .lean<Record<string, unknown> | null>();
+    if (!stored) return null;
+    const userId = memberClaimUserOf(stored);
+    if (!userId) return null;
+    if (claimedUserId !== null && claimedUserId.toLowerCase() !== userId) {
+      return null;
+    }
+    return { userId, record: claimAttachRecordOf(stored.raw) };
   }
 
   /**

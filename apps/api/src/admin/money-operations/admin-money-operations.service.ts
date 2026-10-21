@@ -17,7 +17,10 @@ import {
   isReleasableQuarantineReason,
   RELEASABLE_QUARANTINE_REASONS,
 } from 'src/common/conversion-status';
-import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import {
+  ConversionIngestService,
+  type ClaimAttachChange,
+} from 'src/involve/conversion-ingest.service';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   buildCohortAggregationPipeline,
@@ -133,6 +136,31 @@ function canonical(value: unknown): string {
 
 function hashState(value: unknown): string {
   return createHash('sha256').update(canonical(value)).digest('hex');
+}
+
+/** The exact request a claim-attach preview and apply are bound to (#3103). */
+function claimAttachParams(input: {
+  conversion_id: string;
+  user_id: string;
+  order_id: string;
+}) {
+  const params = {
+    conversion_id: String(input.conversion_id ?? '').trim(),
+    user_id: String(input.user_id ?? '')
+      .trim()
+      .toLowerCase(),
+    order_id: String(input.order_id ?? '').trim(),
+  };
+  if (!/^\d{1,20}$/.test(params.conversion_id)) {
+    throw new BadRequestException('conversion_id must be an Involve id.');
+  }
+  if (!/^[a-f0-9]{24}$/.test(params.user_id)) {
+    throw new BadRequestException('user_id must be a member id.');
+  }
+  if (!params.order_id) {
+    throw new BadRequestException('order_id is required.');
+  }
+  return params;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -724,6 +752,197 @@ export class AdminMoneyOperationsService {
           },
           before,
           after,
+        };
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Claim-attach: a held untagged Involve order and the member's claim (#3103)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * What attaching this member to this held `unattributed_manual_link`
+   * Involve conversion would change, read-only (#3103). Every fence comes
+   * from `ConversionIngestService.previewClaimAttach`, which the apply runs
+   * again. A refusal is an answer, not a preview to confirm.
+   */
+  async previewClaimAttach(
+    input: { conversion_id: string; user_id: string; order_id: string },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const params = claimAttachParams(input);
+    const preview = await this.conversionIngest.previewClaimAttach(
+      params.conversion_id,
+      params.user_id,
+    );
+    if (preview.attachable === false) {
+      if (preview.reason === 'not_found') {
+        throw new NotFoundException('That conversion does not exist.');
+      }
+      if (preview.reason === 'user_not_found') {
+        throw new NotFoundException('That user does not exist.');
+      }
+      return {
+        summary: {
+          ...params,
+          attachable: false,
+          refusal: preview.reason,
+          ...(preview.user_id ? { attached_user_id: preview.user_id } : {}),
+          ...(preview.restored_status
+            ? { original_status: preview.restored_status }
+            : {}),
+        },
+      };
+    }
+    const { state_hash: stateHash, ...change } = preview;
+    return this.savePreview(
+      'conversion.claim_attach',
+      actor,
+      params,
+      stateHash,
+      {
+        ...change,
+        order_id: params.order_id,
+        payout: decimalText(change.evidence.payout),
+      },
+    );
+  }
+
+  /**
+   * Attach the member who filed the missing-order claim (#3103, owner
+   * decision 2 Oct 2026). This changes who a partner order is credited to.
+   *
+   * `approver` + conversion:manage, HQ-only, like the held-conversion
+   * release: it moves an existing partner row onto a named member and mints
+   * nothing. The write and its fences (already has a member, already paid,
+   * network-rejected, FX pending, wrong hold, integrity) live in
+   * `ConversionIngestService.attachClaimMemberToUnattributedConversion`; the
+   * state it acts on must be the state this admin previewed, and the
+   * `conversion.claim_attach` audit row (actor, before, after, reason) is
+   * written only after the lifecycle applied the change.
+   */
+  async claimAttach(
+    input: ConfirmFields & {
+      conversion_id: string;
+      user_id: string;
+      order_id: string;
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const params = claimAttachParams(input);
+
+    return this.runApply(
+      {
+        operation: 'conversion.claim_attach',
+        // Per conversion: two admins cannot attach the same row at once, even
+        // for different members.
+        lockKey: `claim_attach:${params.conversion_id}`,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'conversion.claim_attach',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async (preview) => {
+        const reason = String(input.reason).trim();
+        let applied: ClaimAttachChange | undefined;
+        const result =
+          await this.conversionIngest.attachClaimMemberToUnattributedConversion(
+            params.conversion_id,
+            {
+              userId: params.user_id,
+              reviewedBy: actor.label || actor.id,
+              reason,
+              orderId: params.order_id,
+              idempotencyKey: input.idempotency_key,
+              verifyStateHash: (stateHash) =>
+                hashState(stateHash) === preview.state_hash,
+              audit: async (change, session) => {
+                applied = change;
+                await this.adminActivity.appendRequired(
+                  {
+                    actor_type: 'admin',
+                    actor_id: actor.id,
+                    actor_label: actor.label,
+                    action: 'conversion.claim_attach',
+                    entity_type: 'conversion',
+                    entity_id: params.conversion_id,
+                    summary: `Attached member ${params.user_id} to held conversion ${params.conversion_id} from a missing-order claim`,
+                    metadata: {
+                      idempotency_key: input.idempotency_key,
+                      reason,
+                      order_id: params.order_id,
+                      subject_ids: [params.user_id],
+                      before: change.before,
+                      after: change.after,
+                    },
+                  },
+                  session,
+                );
+              },
+            },
+          );
+
+        if (result.attached === true) {
+          return {
+            status: 'completed',
+            result: {
+              attached: true,
+              conversion_id: result.conversion_id,
+              user_id: result.user_id,
+              restored_status: result.restored_status,
+            },
+            ...(applied
+              ? { before: applied.before, after: applied.after }
+              : {}),
+          };
+        }
+        if (result.reason === 'preview_stale') {
+          throw new ConflictException({
+            code: 'PREVIEW_STALE',
+            message:
+              'This record changed after you previewed it. Nothing was written. Preview it again.',
+          });
+        }
+        if (result.reason === 'not_found') {
+          throw new NotFoundException('That conversion does not exist.');
+        }
+        if (result.reason === 'user_not_found') {
+          throw new NotFoundException('That user does not exist.');
+        }
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.claim_attach_refused',
+          entity_type: 'conversion',
+          entity_id: params.conversion_id,
+          summary: `Claim-attach refused for conversion ${params.conversion_id}: ${result.reason}`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason,
+            order_id: params.order_id,
+            refusal: result.reason,
+            subject_ids: [params.user_id],
+          },
+        });
+        return {
+          status: 'refused',
+          result: {
+            attached: false,
+            reason: result.reason,
+            ...(result.user_id ? { attached_user_id: result.user_id } : {}),
+          },
         };
       },
     );

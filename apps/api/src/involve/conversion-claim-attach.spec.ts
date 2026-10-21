@@ -1,0 +1,727 @@
+import { Types } from 'mongoose';
+import { queryReturning } from 'src/test-support/query-returning';
+
+import { ConversionIngestService } from './conversion-ingest.service';
+
+/**
+ * Claim-attach for a held `unattributed_manual_link` Involve row (#3103).
+ *
+ * The attach is the only way such a row gets a member, so every fence below is
+ * a way it could credit the wrong person or credit twice: a row that already
+ * has a member, a row that is not held for this reason, a row the network
+ * rejected, a row still waiting for an FX rate, a member who cannot be paid,
+ * or a state that changed after the operator's preview.
+ */
+const USER_ID = '69633368bff67c7fc8e5c7c2';
+const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const KEY = 'claim-attach-3103-key-0001';
+
+const HELD_ROW = {
+  _id: new Types.ObjectId(),
+  conversion_id: 787184292,
+  source: 'involve',
+  conversion_status: 'quarantined',
+  flag_reason: 'unattributed_manual_link',
+  flagged: true,
+  offer_id: 4648,
+  merchant_id: 1,
+  offer_name: 'Lazada Talent TH',
+  aff_sub1: '',
+  currency: 'THB',
+  sale_amount: 1000,
+  payout: 30,
+  datetime_conversion: new Date('2026-07-31T05:00:00.000Z'),
+  raw: { original_conversion_status: 'approved' },
+};
+
+const MEMBER = {
+  _id: new Types.ObjectId(USER_ID),
+  market: 'TH',
+  disabled: false,
+  deletion_requested_at: null,
+};
+
+type Row = Record<string, unknown>;
+
+function build(
+  row: Row | null,
+  options: {
+    member?: Row | null;
+    count?: number;
+    outcome?: Record<string, unknown>;
+    lifecycle?: boolean;
+  } = {},
+) {
+  const conversionModel = {
+    findOne: jest.fn(() => queryReturning(row)),
+    countDocuments: jest.fn(() =>
+      queryReturning(options.count ?? (row ? 1 : 0)),
+    ),
+    findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn(),
+  };
+  const userModel = {
+    findById: jest.fn(() =>
+      queryReturning(options.member === undefined ? MEMBER : options.member),
+    ),
+  };
+  const lifecycle = {
+    ingest: jest.fn(
+      async (
+        _payload: Row,
+        lifecycleOptions: {
+          afterApplyInTransaction?: (
+            session: undefined,
+            outcome: Record<string, unknown>,
+          ) => Promise<void>;
+        },
+      ) => {
+        const outcome = options.outcome ?? { outcome: 'legacy_applied' };
+        if (
+          lifecycleOptions.afterApplyInTransaction &&
+          (outcome.outcome === 'legacy_applied' ||
+            outcome.outcome === 'applied')
+        ) {
+          await lifecycleOptions.afterApplyInTransaction(undefined, outcome);
+        }
+        return outcome;
+      },
+    ),
+  };
+  const service = new ConversionIngestService(
+    conversionModel as never,
+    { findOne: jest.fn() } as never,
+    { exists: jest.fn() } as never,
+    userModel as never,
+    options.lifecycle === false ? undefined : (lifecycle as never),
+  );
+  return { service, conversionModel, userModel, lifecycle };
+}
+
+function attachInput(overrides: Record<string, unknown> = {}) {
+  return {
+    userId: USER_ID,
+    reviewedBy: 'ops@gogocash.co',
+    reason: 'Member missing-order claim for order 1118418530280252 (#3103)',
+    orderId: '1118418530280252',
+    idempotencyKey: KEY,
+    verifyStateHash: jest.fn(() => true),
+    audit: jest.fn(async () => undefined),
+    now: new Date('2026-10-21T03:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+// Calls go through a loose handle so this spec fails by assertion, not by a
+// type error, against code that does not have the methods yet.
+function claimAttach(service: ConversionIngestService) {
+  return service as unknown as {
+    previewClaimAttach: (
+      conversionId: string,
+      userId: string,
+    ) => Promise<Record<string, unknown>>;
+    attachClaimMemberToUnattributedConversion: (
+      conversionId: string,
+      input: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+  };
+}
+
+describe('previewClaimAttach (#3103)', () => {
+  it('shows the change and writes nothing', async () => {
+    const { service, conversionModel, lifecycle } = build(HELD_ROW);
+
+    const preview = await claimAttach(service).previewClaimAttach(
+      '787184292',
+      USER_ID,
+    );
+
+    expect(preview).toMatchObject({
+      attachable: true,
+      conversion_id: '787184292',
+      user_id: USER_ID,
+      restored_status: 'approved',
+      before: {
+        conversion_status: 'quarantined',
+        flag_reason: 'unattributed_manual_link',
+        user_id: null,
+        market: null,
+      },
+      after: {
+        conversion_status: 'approved',
+        flagged: false,
+        user_id: USER_ID,
+        attribution_source: 'member_claim',
+        market: 'TH',
+      },
+      evidence: { offer_id: 4648, currency: 'THB', payout: 30 },
+    });
+    expect(preview.state_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('reads only the Involve row for that conversion id', async () => {
+    const { service, conversionModel } = build(HELD_ROW);
+
+    await claimAttach(service).previewClaimAttach('787184292', USER_ID);
+
+    expect(conversionModel.findOne).toHaveBeenCalledWith({
+      conversion_id: '787184292',
+      source: { $in: ['involve', null] },
+    });
+  });
+
+  it('changes the state hash when the held row changes', async () => {
+    const first = await claimAttach(build(HELD_ROW).service).previewClaimAttach(
+      '787184292',
+      USER_ID,
+    );
+    const second = await claimAttach(
+      build({ ...HELD_ROW, payout: 31 }).service,
+    ).previewClaimAttach('787184292', USER_ID);
+
+    expect(first.state_hash).not.toBe(second.state_hash);
+  });
+});
+
+describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
+  it('attaches the member through the lifecycle and restores the partner status', async () => {
+    const { service, lifecycle } = build(HELD_ROW);
+    const input = attachInput();
+
+    const result = await claimAttach(
+      service,
+    ).attachClaimMemberToUnattributedConversion('787184292', input);
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        attached: true,
+        replayed: false,
+        conversion_id: '787184292',
+        user_id: USER_ID,
+        restored_status: 'approved',
+      }),
+    );
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    const [payload, options] = lifecycle.ingest.mock.calls[0] as unknown as [
+      Row,
+      Row,
+    ];
+    expect(payload).toMatchObject({
+      conversion_id: 787184292,
+      conversion_status: 'approved',
+      flagged: false,
+      // The hold's reason stays for the forensic record.
+      flag_reason: 'unattributed_manual_link',
+      user_id: new Types.ObjectId(USER_ID),
+      attribution_source: 'member_claim',
+      market: 'TH',
+    });
+    // The partner's own tag is left as stored: rewriting it would conflict
+    // with the write-once `aff_sub1` and stop every later partner update.
+    expect(payload.aff_sub1).toBe('');
+    expect(payload.raw).toEqual({
+      original_conversion_status: 'approved',
+      claim_attached_at: '2026-10-21T03:00:00.000Z',
+      claim_attached_by: 'ops@gogocash.co',
+      claim_attached_user_id: USER_ID,
+      claim_attach_order_id: '1118418530280252',
+      claim_attach_reason:
+        'Member missing-order claim for order 1118418530280252 (#3103)',
+      claim_attach_idempotency_key: KEY,
+    });
+    expect(options).toMatchObject({
+      adapter: 'admin',
+      authoritative: true,
+      allowNonTransactionalAudit: true,
+    });
+  });
+
+  it('writes the audit with what changed, and only after the lifecycle applied it', async () => {
+    const { service } = build(HELD_ROW);
+    const input = attachInput();
+
+    await claimAttach(service).attachClaimMemberToUnattributedConversion(
+      '787184292',
+      input,
+    );
+
+    expect(input.audit).toHaveBeenCalledTimes(1);
+    expect(input.audit).toHaveBeenCalledWith(
+      {
+        before: expect.objectContaining({
+          conversion_status: 'quarantined',
+          user_id: null,
+        }),
+        after: expect.objectContaining({
+          conversion_status: 'approved',
+          user_id: USER_ID,
+          attribution_source: 'member_claim',
+        }),
+      },
+      undefined,
+    );
+  });
+
+  it('checks the preview against the same state it is about to change', async () => {
+    const preview = await claimAttach(
+      build(HELD_ROW).service,
+    ).previewClaimAttach('787184292', USER_ID);
+    const { service } = build(HELD_ROW);
+    const input = attachInput();
+
+    await claimAttach(service).attachClaimMemberToUnattributedConversion(
+      '787184292',
+      input,
+    );
+
+    expect(input.verifyStateHash).toHaveBeenCalledWith(preview.state_hash);
+  });
+
+  it('refuses when the state changed since the preview', async () => {
+    const { service, lifecycle } = build(HELD_ROW);
+    const input = attachInput({ verifyStateHash: jest.fn(() => false) });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        input,
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'preview_stale' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(input.audit).not.toHaveBeenCalled();
+  });
+
+  it('replays the first answer for the same idempotency key without writing again', async () => {
+    const { service, lifecycle } = build({
+      ...HELD_ROW,
+      conversion_status: 'approved',
+      flagged: false,
+      user_id: new Types.ObjectId(USER_ID),
+      attribution_source: 'member_claim',
+      raw: {
+        original_conversion_status: 'approved',
+        claim_attached_user_id: USER_ID,
+        claim_attach_idempotency_key: KEY,
+      },
+    });
+    const input = attachInput();
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        input,
+      ),
+    ).resolves.toEqual({
+      attached: true,
+      replayed: true,
+      conversion_id: '787184292',
+      user_id: USER_ID,
+      restored_status: 'approved',
+    });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(input.audit).not.toHaveBeenCalled();
+  });
+
+  it('never attaches a second time, to the same member or another', async () => {
+    const attached = {
+      ...HELD_ROW,
+      conversion_status: 'approved',
+      user_id: new Types.ObjectId(USER_ID),
+      attribution_source: 'member_claim',
+      raw: { claim_attach_idempotency_key: 'an-earlier-request-key' },
+    };
+
+    const same = build(attached);
+    await expect(
+      claimAttach(same.service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toEqual({
+      attached: false,
+      reason: 'already_attached',
+      user_id: USER_ID,
+    });
+
+    const other = build(attached);
+    await expect(
+      claimAttach(other.service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput({ userId: OTHER_USER_ID }),
+      ),
+    ).resolves.toEqual({
+      attached: false,
+      reason: 'already_attached_other_user',
+      user_id: USER_ID,
+    });
+    expect(same.lifecycle.ingest).not.toHaveBeenCalled();
+    expect(other.lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a stored member id', { user_id: new Types.ObjectId(OTHER_USER_ID) }],
+    ['a member tag', { aff_sub1: `user_id:${OTHER_USER_ID}` }],
+    ['a recorded attribution', { attribution_source: 'gototrack' }],
+  ])(
+    'refuses a row that already carries %s',
+    async (_label, overrides: Row) => {
+      const { service, lifecycle } = build({ ...HELD_ROW, ...overrides });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '787184292',
+          attachInput(),
+        ),
+      ).resolves.toMatchObject({
+        attached: false,
+        reason: 'already_has_member',
+      });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['purchase points awarded', { add_point: true }],
+    ['a legacy payout key', { legacy_point_payout_key: 'purchase:1' }],
+    ['a quest payout key', { quest_payout_key: 'quest:1' }],
+    ['a referral payout key', { referral_bonus_payout_key: 'ref:1' }],
+  ])('refuses a row already paid out (%s)', async (_label, overrides: Row) => {
+    const { service, lifecycle } = build({ ...HELD_ROW, ...overrides });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: false, reason: 'already_paid' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an approved row', { conversion_status: 'approved' }, 'not_quarantined'],
+    [
+      'an unmatched_attribution hold',
+      { flag_reason: 'unmatched_attribution' },
+      'wrong_flag_reason',
+    ],
+    [
+      'a guest hold',
+      { flag_reason: 'unattributed_guest' },
+      'wrong_flag_reason',
+    ],
+    ['a row waiting for an FX rate', { ingest_fx_pending: true }, 'fx_pending'],
+    [
+      'a network-rejected original',
+      { raw: { original_conversion_status: 'rejected' } },
+      'original_status_not_releasable',
+    ],
+    ['a missing original status', { raw: {} }, 'original_status_missing'],
+    [
+      'a second machine verdict under the hold',
+      {
+        raw: {
+          original_conversion_status: 'approved',
+          original_flag_reason: 'amount_out_of_range',
+        },
+      },
+      'other_hold_recorded',
+    ],
+    ['an out-of-range amount', { payout: 2_000_000_000 }, 'integrity_hold'],
+    ['a non-Involve row', { source: 'optimise' }, 'not_involve'],
+  ])('refuses %s', async (_label, overrides: Row, reason: string) => {
+    const { service, lifecycle } = build({ ...HELD_ROW, ...overrides });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: false, reason });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a conversion id more than one stored row answers to', async () => {
+    const { service, lifecycle } = build(HELD_ROW, { count: 2 });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({
+      attached: false,
+      reason: 'ambiguous_conversion_id',
+    });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing', null, 'user_not_found'],
+    ['disabled', { ...MEMBER, disabled: true }, 'user_disabled'],
+    [
+      'waiting for deletion',
+      { ...MEMBER, deletion_requested_at: new Date('2026-10-01') },
+      'user_deletion_pending',
+    ],
+  ])(
+    'refuses a member who is %s',
+    async (_label, member: Row | null, reason: string) => {
+      const { service, lifecycle } = build(HELD_ROW, { member });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '787184292',
+          attachInput(),
+        ),
+      ).resolves.toMatchObject({ attached: false, reason });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['reviewer_required', { reviewedBy: ' ' }],
+    ['reason_required', { reason: '' }],
+    ['idempotency_key_required', { idempotencyKey: '' }],
+    ['user_id_invalid', { userId: 'user_id:guest' }],
+  ])('refuses without valid input (%s)', async (reason, overrides) => {
+    const { service, conversionModel } = build(HELD_ROW);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(overrides),
+      ),
+    ).resolves.toEqual({ attached: false, reason });
+    expect(conversionModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses without the lifecycle, rather than writing the status directly', async () => {
+    const { service, conversionModel } = build(HELD_ROW, { lifecycle: false });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'lifecycle_unavailable' });
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['quarantined', 'lifecycle_quarantined'],
+    ['duplicate', 'lifecycle_rejected'],
+    ['stale', 'lifecycle_rejected'],
+  ])(
+    'reports a lifecycle %s outcome as a refusal, with no audit',
+    async (outcome, reason) => {
+      const { service } = build(HELD_ROW, { outcome: { outcome } });
+      const input = attachInput();
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '787184292',
+          input,
+        ),
+      ).resolves.toEqual({ attached: false, reason });
+      expect(input.audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers not_found for an unknown conversion', async () => {
+    const { service } = build(null);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '787184292',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'not_found' });
+  });
+});
+
+/**
+ * The failure the archive version had: once attached, the next Involve
+ * re-read (nightly reconciliation, admin Re-sync, or a postback) still carries
+ * no member tag and held the row again, taking the member's money back.
+ */
+describe('Involve re-reads keep a claim-attach (#3103)', () => {
+  const ATTACHED = {
+    conversion_id: 787184292,
+    source: 'involve',
+    conversion_status: 'approved',
+    flag_reason: 'unattributed_manual_link',
+    user_id: new Types.ObjectId(USER_ID),
+    attribution_source: 'member_claim',
+    raw: {
+      claim_attached_at: '2026-10-21T03:00:00.000Z',
+      claim_attached_by: 'ops@gogocash.co',
+      claim_attached_user_id: USER_ID,
+      claim_attach_order_id: '1118418530280252',
+      claim_attach_reason: 'Member missing-order claim (#3103)',
+      claim_attach_idempotency_key: KEY,
+    },
+  };
+
+  function buildReRead(stored: Row | null, mintExists = false) {
+    const conversionModel = {
+      findOne: jest.fn(() => queryReturning(stored)),
+      findOneAndUpdate: jest.fn(),
+    };
+    const lifecycle = {
+      ingest: jest.fn().mockResolvedValue({ outcome: 'duplicate' }),
+    };
+    // The Lazada offer resolves to its merchant; no manual binding exists.
+    const offerModel = {
+      findOne: jest.fn((filter: Row) =>
+        queryReturning(
+          filter.source === 'involve' && filter.offer_id === 4648
+            ? { merchant_id: 1 }
+            : null,
+        ),
+      ),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      offerModel as never,
+      {
+        exists: jest.fn().mockResolvedValue(mintExists ? { _id: 'm' } : null),
+      } as never,
+      { findById: jest.fn(() => queryReturning(null)) } as never,
+      lifecycle as never,
+    );
+    return { service, lifecycle };
+  }
+
+  function involvePull(overrides: Row = {}): Row {
+    return {
+      conversion_id: 787184292,
+      conversion_status: 'approved',
+      offer_id: 4648,
+      merchant_id: 1,
+      offer_name: 'Lazada Talent TH',
+      datetime_conversion: new Date('2026-07-31T05:00:00.000Z'),
+      currency: 'THB',
+      sale_amount: 1000,
+      payout: 30,
+      aff_sub1: '',
+      raw: { from: 'involve-api' },
+      ...overrides,
+    };
+  }
+
+  function written(lifecycle: { ingest: jest.Mock }): Row {
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    return lifecycle.ingest.mock.calls[0][0] as Row;
+  }
+
+  it('an untagged pull keeps the attached row payable and carries the record forward', async () => {
+    const { service, lifecycle } = buildReRead(ATTACHED);
+
+    await service.upsertFromAuthoritativePull(involvePull(), 'involve');
+
+    const payload = written(lifecycle);
+    expect(payload.conversion_status).toBe('approved');
+    expect(payload.flagged).not.toBe(true);
+    expect(payload.raw).toMatchObject({
+      ...ATTACHED.raw,
+      attribution_receipt_source: 'member_claim',
+    });
+  });
+
+  it('an untagged postback keeps the attached row payable', async () => {
+    const { service, lifecycle } = buildReRead(ATTACHED);
+
+    await service.upsertFromPostback({
+      conversion_id: '787184292',
+      offer_id: '4648',
+      status: 'approved',
+      currency: 'THB',
+      sale_amount: '1000',
+      payout: '30',
+      datetime_conversion: '2026-07-31 12:00:00',
+    });
+
+    const payload = written(lifecycle);
+    expect(payload.conversion_status).toBe('approved');
+    expect(payload.raw).toMatchObject(ATTACHED.raw);
+  });
+
+  it('a later tag for the same member, with no mint, still keeps it', async () => {
+    const { service, lifecycle } = buildReRead(ATTACHED);
+
+    await service.upsertFromAuthoritativePull(
+      involvePull({ aff_sub1: `user_id:${USER_ID}` }),
+      'involve',
+    );
+
+    expect(written(lifecycle).conversion_status).toBe('approved');
+  });
+
+  it('a tag for a different member is not covered by the claim-attach', async () => {
+    const { service, lifecycle } = buildReRead(ATTACHED);
+
+    await service.upsertFromAuthoritativePull(
+      involvePull({ aff_sub1: `user_id:${OTHER_USER_ID}` }),
+      'involve',
+    );
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
+  it('a claim-attach record in raw alone proves nothing (partner fields live there)', async () => {
+    // A postback copies its query string into raw, so these keys can come
+    // from outside. Only attribution_source + user_id, which no partner
+    // payload can set, count.
+    const { service, lifecycle } = buildReRead({
+      conversion_id: 787184292,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_manual_link',
+      raw: { claim_attached_user_id: USER_ID },
+    });
+
+    await service.upsertFromPostback({
+      conversion_id: '787184292',
+      offer_id: '4648',
+      status: 'approved',
+      claim_attached_user_id: USER_ID,
+      datetime_conversion: '2026-07-31 12:00:00',
+    });
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_manual_link',
+    });
+  });
+
+  it('an untagged row that was never attached is still held', async () => {
+    const { service, lifecycle } = buildReRead(null);
+
+    await service.upsertFromAuthoritativePull(involvePull(), 'involve');
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_manual_link',
+    });
+  });
+
+  it('a pull for another network never reads an Involve claim-attach', async () => {
+    const { service, lifecycle } = buildReRead(ATTACHED);
+
+    await service.upsertFromAuthoritativePull(
+      involvePull({ source: 'optimise' }),
+      'optimise',
+    );
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+    });
+  });
+});

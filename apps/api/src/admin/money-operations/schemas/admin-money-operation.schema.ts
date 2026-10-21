@@ -28,6 +28,8 @@ export const ADMIN_MONEY_OPERATION_KINDS = [
   'held_conversion.keep',
   'mycashback.adjudicate',
   'involve.refresh',
+  // #3103: give a held untagged Involve order the member who filed the claim.
+  'conversion.claim_attach',
 ] as const;
 export type AdminMoneyOperationKind =
   (typeof ADMIN_MONEY_OPERATION_KINDS)[number];
@@ -36,6 +38,7 @@ export const ADMIN_MONEY_PREVIEW_KINDS = [
   'held_conversion',
   'mycashback.adjudicate',
   'involve.refresh',
+  'conversion.claim_attach',
 ] as const;
 export type AdminMoneyPreviewKind = (typeof ADMIN_MONEY_PREVIEW_KINDS)[number];
 

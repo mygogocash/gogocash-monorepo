@@ -10,6 +10,8 @@ import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
 import {
+  ClaimAttachDto,
+  ClaimAttachPreviewDto,
   HeldConversionDecisionDto,
   HeldConversionPreviewDto,
   InvolveRefreshApplyDto,
@@ -31,6 +33,9 @@ import {
  * - MyCashback ownership: `approver` + withdraw:approve, the tier of the
  *   existing admin MyCashback claim (it decides whose withdrawal a balance
  *   funds).
+ * - claim-attach (#3103): `approver` + conversion:manage, like the held
+ *   release. It gives a held untagged Involve order the member who filed the
+ *   missing-order claim, so it changes who that order is credited to.
  * - Involve refresh apply: `superadmin`, with no permission that a custom
  *   role could use to get below it. It runs the bounded, forward-only re-read
  *   the nightly cron and GET /tasks/reconcile-conversions/:id use (#3098) for
@@ -79,6 +84,31 @@ export class AdminMoneyOperationsController {
     @Req() request: Request,
   ) {
     return this.service.decideHeldConversion(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('claim-attach/preview')
+  async previewClaimAttach(
+    @Body() body: ClaimAttachPreviewDto,
+    @Req() request: Request,
+  ) {
+    return this.service.previewClaimAttach(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('claim-attach')
+  async claimAttach(@Body() body: ClaimAttachDto, @Req() request: Request) {
+    return this.service.claimAttach(
       body,
       requireAdminActor(request),
       await this.adminScope.resolveFromRequest(request),

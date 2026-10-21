@@ -628,6 +628,13 @@ describe('API route inventory', () => {
     // 2026-10-20 (#2885, ports #2907): POST /involve/import-offer (+1 path,
     //   +1 total, +1 role_gated): `superadmin` audited write that imports
     //   one Involve-approved brand as a hidden review draft.
+    // 2026-10-21 (#3103, ports archive 263a81d03): POST
+    //   /admin/money-operations/claim-attach/preview and POST
+    //   /admin/money-operations/claim-attach (+2 paths, +2 total, +2
+    //   role_gated), both `approver` + conversion:manage like the held
+    //   release, HQ-only. Attaches the member who filed a missing-order claim
+    //   to one held `unattributed_manual_link` Involve row; preview, confirm,
+    //   idempotent apply. Mints nothing.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -661,12 +668,14 @@ describe('API route inventory', () => {
       // FeatureStatusController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2885): POST
       // /involve/import-offer, described above.
-      total: 629,
+      // +2 paths / +2 total / +2 role_gated 2026-10-21 (#3103): the
+      // claim-attach preview and attach, described above.
+      total: 631,
       controllers: 100,
-      paths: 543,
+      paths: 545,
       public: 100,
       authenticated: 145,
-      role_gated: 377,
+      role_gated: 379,
       partner_scoped: 1,
       internal: 6,
     });
@@ -702,6 +711,9 @@ describe('API route inventory', () => {
       ['POST', '/admin/money-operations/mycashback/adjudicate', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/preview', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/apply', 'superadmin'],
+      // #3103: changes who a held untagged Involve order is credited to.
+      ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
+      ['POST', '/admin/money-operations/claim-attach', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
