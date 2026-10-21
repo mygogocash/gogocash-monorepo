@@ -170,6 +170,7 @@ import {
   neutralizeEvidenceImage,
 } from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
+import { isUntaggedAccesstradeRow } from '../affiliate/member-tag';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { resolveCustomerOfferName } from './offer-display-name';
 import {
@@ -766,11 +767,18 @@ const MY_OFFERS_MAX_LIMIT = 50;
  * stores the shop's shared pre-minted link without the member tag
  * (`registerXtraClick` adds it only to its own response), so the row gets the
  * same `aff_sub` here. A stored link that is not a safe http(s) URL is left
- * out rather than served.
+ * out rather than served. #3111: so is an AccessTrade quicklink row's link,
+ * which carries no member tag and has no slot this code could add one to.
  */
 function withMemberTaggedXtraClickLink<
-  T extends { source?: string; deeplink?: string },
+  T extends { source?: string; deeplink?: string; destination_url?: string },
 >(row: T, userId: Types.ObjectId): T {
+  if (isUntaggedAccesstradeRow(row)) {
+    // #3111 — an AccessTrade quicklink row: its link carries no member tag
+    // and cannot be tagged here, so it is left out rather than served.
+    const { deeplink: _untagged, ...rest } = row;
+    return rest as T;
+  }
   if (row.source !== XTRA_CLICK_SOURCE) return row;
   const { deeplink, ...rest } = row;
   const safe = safeTrackingUrlOrNull(deeplink);

@@ -26,6 +26,7 @@ import {
   isUnverifiedProductDeeplinkRequest,
 } from './product-deeplink-policy';
 import { reviewedMerchantAuthorities } from './merchant-authorities';
+import { memberTagUnavailable, shopHomeLandingUrl } from './member-tag';
 import {
   BACKUP_MIN_REMAINING_MS,
   BACKUP_STATUS_WINDOW_MS,
@@ -746,7 +747,7 @@ export class AffiliateTrackingService {
         // `[offer.preview_url]` here. #1516 made the fallback fail closed for
         // every source, so there is exactly one outcome left to report.
         this.logger.warn(
-          `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains, so it authorizes no product URL at all and EVERY product link will be rejected. Set merchant_domains; preview_url is deliberately not consulted (#1516). General click-outs still mint. #1835 (once per offer per process)`,
+          `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains, so it authorizes no product URL at all and EVERY product link will be rejected. Set merchant_domains; preview_url is deliberately not consulted (#1516). General click-outs still mint, except on a network that tags the member only through a landing page (AccessTrade), where they are refused (#3111). #1835 (once per offer per process)`,
         );
       }
     }
@@ -800,6 +801,19 @@ export class AffiliateTrackingService {
         // #2880: a stable code so the backup-partner switch can recognise it.
         code: 'AFFILIATE_PROVIDER_DISABLED',
       });
+    }
+
+    if (!providerTargetUrl && provider.memberTagNeedsLandingUrl) {
+      // #3111 — this network tags the member only through a landing page, so
+      // a general click-out lands on the shop's home page, built from its
+      // reviewed merchant domains (never from the request). No reviewed
+      // domain means no tagged link is possible, so there is no link at all.
+      // The refusal is recorded on the member's tap row like any failed mint.
+      const landing = shopHomeLandingUrl(authorities);
+      if (!landing || !belongsToAuthoritativeHost(landing, authorities)) {
+        throw memberTagUnavailable();
+      }
+      return { provider, offer, providerTargetUrl: landing };
     }
 
     return { provider, offer, providerTargetUrl };

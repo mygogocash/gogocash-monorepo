@@ -45,6 +45,16 @@ export interface AffiliateNetworkProvider {
   isEnabled(): boolean;
 
   /**
+   * #3111 — true when this network can tag a link with the member only
+   * through a landing page (AccessTrade: its custom creative carries the
+   * member's uid in `subIds`, its no-destination quicklink carries nothing).
+   * A general click-out is then minted with the shop's home page from its
+   * reviewed merchant domains, and refused when the offer has none. Absent
+   * means the network tags every link it mints, with or without a page.
+   */
+  readonly memberTagNeedsLandingUrl?: boolean;
+
+  /**
    * Pull the network's offer catalogue and upsert it into the local store.
    * @returns the number of offers upserted this run.
    */
