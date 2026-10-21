@@ -1,3 +1,4 @@
+import { cutMoney2, sumMoneyLines } from "@gogocash/contracts";
 import {
   isCheckWithdrawResponse,
   hasNoMyCashbackLink,
@@ -32,9 +33,11 @@ function readSessionWalletAmount(sessionWallet: string | null | undefined): stri
   return amount ? amount.replace(/\.0+$/, "") : null;
 }
 
+/** #3106: money is shown cut to 2 decimals, never rounded up. */
 export function formatProfileWalletAmountTHB(amount: number): string {
-  return amount.toLocaleString("en-US", {
-    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  const cut = cutMoney2(amount);
+  return cut.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(cut) ? 0 : 2,
     maximumFractionDigits: 2,
   });
 }
@@ -58,7 +61,7 @@ export type ProfileCashbackLiveContext = {
  * and the design fixtures are written the same way ("675.00", "2,505.24").
  */
 function formatBreakdownAmountTHB(amount: number): string {
-  return amount.toLocaleString("en-US", {
+  return cutMoney2(amount).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -196,7 +199,8 @@ export function resolveMyCashbackAccountLinked(
  *
  * Summed in satang (integer minor units) rather than baht floats. Plain addition
  * gives 0.1 + 0.2 = 0.30000000000000004, and a balance must not display
- * trailing-noise digits or round up past what is actually payable.
+ * trailing-noise digits or round up past what is actually payable: each part
+ * is cut to the satang, never rounded (#3106, `sumMoneyLines`).
  */
 export function resolveProfileCashbackTotalTHB(
   gogocashTHB: number,
@@ -206,8 +210,7 @@ export function resolveProfileCashbackTotalTHB(
     return gogocashTHB;
   }
 
-  const satang = Math.round(gogocashTHB * 100) + Math.round(linkedMyCashbackTHB * 100);
-  return satang / 100;
+  return sumMoneyLines([gogocashTHB, linkedMyCashbackTHB]);
 }
 
 export function resolveProfileWalletAmount(

@@ -2,7 +2,10 @@ import {
   cappedConversionNet,
   DEFAULT_MAX_CAP_ENFORCE_FROM,
   effectiveMaxCap,
+  purchaseTermsFieldsOf,
+  purchaseTermsNet,
   resolveMaxCapEnforceFrom,
+  storedPurchaseTerms,
 } from './withdraw-conversion-cap';
 
 // prod-readiness F7: the withdrawal balance gate must compute a conversion's
@@ -31,6 +34,102 @@ describe('cappedConversionNet (F7 per-offer cap, fee-first)', () => {
   it('#998 > given Infinity maxCap > then returns fee-only net (70/30 style)', () => {
     // payout 100, system 30% → user 70; Infinity means no Max cap.
     expect(cappedConversionNet(100, 30, Number.POSITIVE_INFINITY)).toBe(70);
+  });
+
+  it('#3106 > stays uncut: a purchase without saved terms keeps its exact amount', () => {
+    // 50.935 x 0.7 = 35.6545. The cut belongs to purchases with saved terms
+    // only, so nothing a member already has moves.
+    expect(cappedConversionNet(50.935, 30, Number.POSITIVE_INFINITY)).toBe(
+      50.935 - (50.935 * 30) / 100,
+    );
+    expect(cappedConversionNet(24.958, 0, Number.POSITIVE_INFINITY)).toBe(
+      24.958,
+    );
+  });
+});
+
+describe('purchase-time terms (#3106)', () => {
+  it('reads the saved fee and cap; no cap saved means no cap', () => {
+    expect(
+      storedPurchaseTerms({ terms_fee_percent: 30, terms_max_cap: 50 }),
+    ).toEqual({ feeSystemPercent: 30, maxCap: 50 });
+    expect(storedPurchaseTerms({ terms_fee_percent: 30 })).toEqual({
+      feeSystemPercent: 30,
+      maxCap: Number.POSITIVE_INFINITY,
+    });
+  });
+
+  it('a saved cap of 0 is a cap, as in main (#2844 undecided)', () => {
+    const terms = storedPurchaseTerms({
+      terms_fee_percent: 30,
+      terms_max_cap: 0,
+    });
+    expect(terms).toEqual({ feeSystemPercent: 30, maxCap: 0 });
+    expect(purchaseTermsNet(100, terms!)).toBe(0);
+    // Same answer as the live rule for a 0 cap.
+    expect(
+      cappedConversionNet(
+        100,
+        30,
+        effectiveMaxCap({
+          datetimeConversion: new Date('2026-09-01T00:00:00.000Z'),
+          cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+          offerMaxCap: 0,
+          feeMaxCap: 1000,
+        }),
+      ),
+    ).toBe(0);
+  });
+
+  it('is null for a purchase stored before #3106 (or unreadable terms)', () => {
+    expect(storedPurchaseTerms({})).toBeNull();
+    expect(storedPurchaseTerms(null)).toBeNull();
+    expect(storedPurchaseTerms({ terms_max_cap: 50 })).toBeNull();
+    expect(storedPurchaseTerms({ terms_fee_percent: '30' })).toBeNull();
+    expect(storedPurchaseTerms({ terms_fee_percent: Number.NaN })).toBeNull();
+  });
+
+  it('pays payout x (1 - fee) -> Max cap -> cut to 2 decimals', () => {
+    const noCap = { feeSystemPercent: 30, maxCap: Number.POSITIVE_INFINITY };
+    // 50.935 x 0.7 = 35.6545 → 35.65 (a round would pay 35.66).
+    expect(purchaseTermsNet(50.935, noCap)).toBe(35.65);
+    // The cap applies before the cut: 35.6545 capped at 20.555 → 20.55.
+    expect(
+      purchaseTermsNet(50.935, { feeSystemPercent: 30, maxCap: 20.555 }),
+    ).toBe(20.55);
+    expect(purchaseTermsNet(24.958, { ...noCap, feeSystemPercent: 0 })).toBe(
+      24.95,
+    );
+    expect(
+      purchaseTermsNet(97.87000000000012, { ...noCap, feeSystemPercent: 0 }),
+    ).toBe(97.87);
+    // 9.1 x 0.7 = 6.369999999999999: the float guard keeps the satang.
+    expect(purchaseTermsNet(9.1, noCap)).toBe(6.37);
+  });
+
+  it('never pays more than the uncut amount, and less by under one satang', () => {
+    for (let cents = 1; cents <= 5000; cents += 7) {
+      const payout = cents / 100 + 0.0049;
+      const live = cappedConversionNet(payout, 30, Number.POSITIVE_INFINITY);
+      const cut = purchaseTermsNet(payout, {
+        feeSystemPercent: 30,
+        maxCap: Number.POSITIVE_INFINITY,
+      });
+      expect(cut).toBeLessThanOrEqual(live + 1e-9);
+      expect(live - cut).toBeLessThan(0.01);
+    }
+  });
+
+  it('hands over only the saved fields, and nothing for an old purchase', () => {
+    expect(
+      purchaseTermsFieldsOf({
+        terms_fee_percent: 30,
+        terms_max_cap: 50,
+        payout: 100,
+      } as never),
+    ).toEqual({ terms_fee_percent: 30, terms_max_cap: 50 });
+    expect(purchaseTermsFieldsOf({ payout: 100 } as never)).toBeUndefined();
+    expect(purchaseTermsFieldsOf(undefined)).toBeUndefined();
   });
 });
 

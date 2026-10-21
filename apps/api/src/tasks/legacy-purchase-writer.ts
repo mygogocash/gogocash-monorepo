@@ -3,6 +3,10 @@ import { legacyPurchasePointKey } from './legacy-reward-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
 import {
+  purchaseTermsFieldsOf,
+  type PurchaseTermsFields,
+} from 'src/withdraw/withdraw-conversion-cap';
+import {
   conversionConfiguredMaxCap,
   type ConversionCapIdentity,
   type OfferMaxCapIndex,
@@ -17,7 +21,8 @@ export const legacyPurchaseReadyFilter = {
   ...notASyntheticPayoutFilter,
 } as const;
 
-interface LegacyPurchaseConversion extends ConversionCapIdentity {
+interface LegacyPurchaseConversion
+  extends ConversionCapIdentity, PurchaseTermsFields {
   _id: unknown;
   conversion_id: number;
   source?: string;
@@ -110,6 +115,11 @@ export type ReferralBonusHook = (input: {
   sourceDatetimeConversion?: Date | string | number | null;
   /** The row's `createdAt`: Max cap judges an undated row by it (SEC-9). */
   sourceFirstStoredAt?: Date | string | number | null;
+  /**
+   * #3106 — the purchase's saved brand terms. When present the friend was
+   * paid on them, cut to 2 decimals, and the hook takes the share of that.
+   */
+  sourcePurchaseTerms?: PurchaseTermsFields | null;
   sourceCurrency: string;
   sourceConversionId: number;
   sourcePayoutKey: string;
@@ -325,6 +335,7 @@ export async function awardReconciledPurchaseConversion(
         sourceFirstStoredAt: (
           conversion as { createdAt?: Date | string | null }
         ).createdAt,
+        sourcePurchaseTerms: purchaseTermsFieldsOf(conversion),
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,

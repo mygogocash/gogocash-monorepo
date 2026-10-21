@@ -55,6 +55,33 @@ where `effectiveMaxCap` is `Infinity` (no cap) before cutoff.
 The referral bonus (`friendNetCashbackFrom`) uses the same formula, and its
 callers pass `createdAt` too, so an inviter's share follows the friend's net.
 
+## Purchase-time terms and the cut (#3106)
+
+Owner decision, 2 Oct 2026: an order is paid on the brand terms in force at
+its purchase time, and money is cut to 2 decimals, never rounded
+(97.87000000000012 → 97.87; 24.958 → 24.95).
+
+- A purchase first stored after #3106 carries `terms_fee_percent`,
+  `terms_max_cap` (absent = no cap; `0` is a cap), `terms_member_rate` and
+  `terms_snapshot_at`, written once at ingest by `stampPurchaseTermsSnapshot`
+  from the values the wallet would use at that moment. Nothing is saved when
+  the Fee Structure, the offer or a manual policy is unknown.
+- Such a purchase pays
+  `cutMoney2(min(payout - payout * terms_fee_percent/100, terms_max_cap))`,
+  per line (`purchaseTermsNet`; the terms branch of
+  `buildConversionPayoutStages`). Balances add these lines and are never cut
+  again. A later Fee Structure or Max cap edit does not reach it.
+- A purchase stored before #3106 has no terms and keeps the formula above,
+  uncut, so no amount a member already has moves.
+  `scripts/backfill-purchase-terms-snapshot.ts` reports what stamping those
+  would change (dry run by default).
+- The referral bonus is a cut share of the friend's cut cashback
+  (`referralBonusSatang`), for the payment and the unpaid-bonus report alike.
+- The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
+  admin); its MongoDB twin is `cutMoney2Expression`.
+- Not decided yet: when the amount locks (Confirmed, #3107) and whether a 0
+  Max cap means Off (#2844). Both keep main's current behaviour.
+
 ## Postbacks cannot set the purchase time on trust (SEC-9)
 
 The cutoff is judged on `datetime_conversion`, which postbacks supply. A

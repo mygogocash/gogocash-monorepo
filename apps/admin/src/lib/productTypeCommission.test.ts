@@ -70,10 +70,13 @@ describe("raw → net → raw round-trip", () => {
     expect(rawCommissionFromNet(netCommissionFromRaw("12.5"))).toBe("12.5");
   });
 
-  // The 2-decimal rounding makes the inverse lossy for values whose net is not
-  // exactly representable — pin that so the round-trip isn't mistaken for an identity.
-  it("is lossy when rounding drifts (documents the boundary)", () => {
-    expect(rawCommissionFromNet(netCommissionFromRaw("0.05"))).not.toBe("0.05");
+  // The 2-decimal cut makes the inverse lossy where two raw rates share one
+  // net (0.03 and 0.04 both net 0.02 at 30%) — pin that so the round-trip
+  // isn't mistaken for an identity. The inverse shows the smaller one, whose
+  // net is the stored net (#3106).
+  it("is lossy when two raws share a cut net (documents the boundary)", () => {
+    expect(rawCommissionFromNet(netCommissionFromRaw("0.04"))).toBe("0.03");
+    expect(netCommissionFromRaw(rawCommissionFromNet("0.02"))).toBe("0.02");
   });
 });
 

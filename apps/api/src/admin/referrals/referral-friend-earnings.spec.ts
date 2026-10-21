@@ -114,4 +114,14 @@ describe('summariseFriendEarnings', () => {
 
     expect(out.get('friend-a')?.earned).toBe(0.3);
   });
+
+  it('#3106 > adds the paid bonuses in whole satang and never rounds the total', () => {
+    const lines = Array.from({ length: 300 }, () => row('friend-a', 0.07));
+    expect(
+      summariseFriendEarnings(lines, ['friend-a']).get('friend-a'),
+    ).toEqual({
+      conversions: 300,
+      earned: 21,
+    });
+  });
 });

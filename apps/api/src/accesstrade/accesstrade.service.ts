@@ -12,7 +12,9 @@ import {
   isUpstreamNotFound,
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
+import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   buildAccesstradeProvisioningAuth,
   buildAccesstradePublisherJwt,
@@ -26,7 +28,8 @@ const ACCESSTRADE_TIMEOUT_MS = 10_000;
 const ACCESSTRADE_PAGE_LIMIT = 20;
 /** Hard stop so a full-page partner feed cannot loop forever. 25 × 20 = 500. */
 const ACCESSTRADE_MAX_PAGES = 25;
-const GENERAL_DESTINATION_SENTINEL = ' accesstrade-general-destination';
+/** The member tag is the user's ObjectId hex, as the conversion mapper reads it back. */
+const MEMBER_ID = /^[a-f0-9]{24}$/i;
 
 type AccesstradeItem = Record<string, unknown>;
 type Provisioned = { userUid: string; secretKey: string };
@@ -248,16 +251,23 @@ export class AccesstradeService {
   }
 
   private destinationHash(destination: string): string {
-    return createHash('sha256')
-      .update(destination || GENERAL_DESTINATION_SENTINEL, 'utf8')
-      .digest('hex');
+    return createHash('sha256').update(destination, 'utf8').digest('hex');
   }
 
   /**
-   * Mint (or reuse) a user-scoped tracking link. Product destinations POST a
-   * custom creative (`subIds` label `uid`). General mint (no destination) uses
-   * GET quicklink — empty landingUrl is HTTP 400 on live gurkha. Reuse-first
-   * on the Deeplink identity to avoid re-creating creatives.
+   * Mint (or reuse) a user-scoped tracking link.
+   *
+   * #3111 — every link is a custom creative carrying the member's uid in
+   * `subIds`, the only AccessTrade link that tags the member. The creative
+   * needs a landing page (live gurkha answers HTTP 400 to an empty one), so a
+   * general click-out arrives with the shop's home page from the mint funnel.
+   * There is no fallback: no landing page or no member id means no link. The
+   * quicklink this used to fall back to carries no member tag, so an order
+   * made through it could never reach the member.
+   *
+   * Reuse-first on the Deeplink identity to avoid re-creating creatives, but
+   * only a row that stores the same landing page: a creative always records
+   * it, while an old quicklink row has none and is never handed out again.
    */
   async createTrackingLink(req: {
     userId: string;
@@ -265,23 +275,34 @@ export class AccesstradeService {
     merchantId: number;
     targetUrl: string;
   }): Promise<{ deeplink: string } | null> {
+    const landingUrl = safeTrackingUrlOrNull(req.targetUrl);
+    if (!landingUrl || !MEMBER_ID.test(String(req.userId ?? ''))) {
+      throw memberTagUnavailable();
+    }
     const identity = {
       source: 'accesstrade',
       user_id: new Types.ObjectId(req.userId),
       offer_id: req.offerId,
       merchant_id: req.merchantId,
-      destination_hash: this.destinationHash(req.targetUrl),
+      destination_hash: this.destinationHash(landingUrl),
     };
 
     const existing = await this.deeplinkModel.findOne(identity).lean().exec();
     if (existing?.deeplink) {
+      if (existing.destination_url !== landingUrl) {
+        // Same identity, different (or no) landing page: not a creative made
+        // for this member and page, so it cannot be proven to carry the tag.
+        throw memberTagUnavailable();
+      }
       this.appendTapTime(existing._id);
       return { deeplink: existing.deeplink };
     }
 
-    const affiliateLink = req.targetUrl
-      ? await this.createCustomCreative(req)
-      : await this.fetchQuicklink(req.offerId);
+    const affiliateLink = await this.createCustomCreative({
+      userId: req.userId,
+      offerId: req.offerId,
+      targetUrl: landingUrl,
+    });
     if (!affiliateLink) {
       throw new BadGatewayException({ code: 'ACCESSTRADE_EMPTY_DEEPLINK' });
     }
@@ -289,7 +310,7 @@ export class AccesstradeService {
     const created = await this.deeplinkModel.create({
       ...identity,
       deeplink: affiliateLink,
-      destination_url: req.targetUrl || undefined,
+      destination_url: landingUrl,
       click_date: [new Date()],
     });
     return { deeplink: created.deeplink };
@@ -322,29 +343,6 @@ export class AccesstradeService {
           error instanceof Error ? error.message : 'unknown error'
         }`,
       );
-    }
-  }
-
-  /**
-   * GET /creatives/quicklink — general (no-destination) mint. Live gurkha
-   * rejects POST /creatives/custom with an empty landingUrl (HTTP 400).
-   */
-  private async fetchQuicklink(offerId: number): Promise<string> {
-    try {
-      const res = await axios.get<{ affiliateLink?: string }>(
-        `${this.base()}/v1/publishers/me/sites/${this.siteId()}/campaigns/${offerId}/creatives/quicklink`,
-        { headers: await this.authHeaders(), timeout: ACCESSTRADE_TIMEOUT_MS },
-      );
-      return typeof res.data?.affiliateLink === 'string'
-        ? res.data.affiliateLink
-        : '';
-    } catch (error) {
-      const status =
-        (error as { response?: { status?: number } })?.response?.status ?? 0;
-      throw new BadGatewayException({
-        code: 'ACCESSTRADE_CREATIVE_FAILED',
-        upstreamStatusCode: status,
-      });
     }
   }
 

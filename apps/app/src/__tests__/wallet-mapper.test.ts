@@ -213,6 +213,14 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
     expect(metrics[1]?.amount).toBe("3,504.60");
   });
 
+  it("#3106 > shows a balance cut to 2 decimals, never more than is there", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 3504.609 },
+      fixtureMetrics,
+    );
+    expect(metrics[1]?.amount).toBe("3,504.60");
+  });
+
   it("mapCheckWithdrawToWalletMetrics > given #1158 extras > then maps accumulated / GGC / MCB / withdrawn", () => {
     const metrics = mapCheckWithdrawToWalletMetrics(
       { ...freshUserResponse, netAmountTHB: 80 },

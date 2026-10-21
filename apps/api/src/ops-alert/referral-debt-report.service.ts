@@ -11,6 +11,7 @@ import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
 import {
   CONVERSION_CAP_IDENTITY_FIELDS,
   loadOfferMaxCapIndex,
@@ -36,6 +37,10 @@ const PROJECTION = {
   // Which catalogue row owns the friend's Max cap (#2847).
   ...Object.fromEntries(
     CONVERSION_CAP_IDENTITY_FIELDS.map((field) => [field, 1 as const]),
+  ),
+  // #3106: the purchase's saved brand terms, which it is paid on when set.
+  ...Object.fromEntries(
+    PURCHASE_TERMS_NET_FIELDS.map((field) => [field, 1 as const]),
   ),
 } as const;
 

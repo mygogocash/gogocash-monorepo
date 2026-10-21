@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-21** — [affiliate-networks](./cashback/affiliate-networks.md):
+  every partner link carries the member tag (#3111). AccessTrade general
+  Shop Now taps mint a member-tagged custom creative landing on the shop's
+  reviewed root domain, or are refused with 422
+  `AFFILIATE_MEMBER_TAG_UNAVAILABLE`; the untagged quicklink is gone.
+
 - **2026-10-17** — Added [admin webmcp](./admin/webmcp.md): in-page read
   tools for a signed-in operator's browser agent. They reuse the Admin MCP
   read catalog and redaction, register no write tools, and stay off unless

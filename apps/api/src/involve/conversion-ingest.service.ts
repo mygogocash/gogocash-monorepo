@@ -11,6 +11,11 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
+import {
+  PURCHASE_TERMS_SNAPSHOT_FIELDS,
+  stampPurchaseTermsSnapshot,
+} from 'src/withdraw/purchase-terms-snapshot';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
 import {
@@ -82,6 +87,7 @@ import {
   type RecordPartnerNoticeInput,
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
+import { RejectionReasonService } from './rejection-reason.service';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -307,9 +313,17 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'upsize_snapshot_at',
+  // #3106: the purchase-time brand terms are ours, written once after the
+  // first write by `stampPurchaseTermsSnapshot`. A feed that could set them
+  // could set its own fee.
+  ...PURCHASE_TERMS_SNAPSHOT_FIELDS,
   // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
   // record that `aff_sub3` names. No feed or replay may set it directly.
   ...TAP_SNAPSHOT_FIELDS,
+  // #3131 — the reason type is ours, set by `RejectionReasonService` from the
+  // partner's note. The note stays in `affiliate_remarks`; a feed must never
+  // choose the type itself.
+  'rejection_reason_type',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -601,6 +615,16 @@ export class ConversionIngestService {
     // Bookkeeping only, started and not awaited: see `noteInvolveNotice`.
     @Optional()
     private readonly partnerNotices?: PartnerOrderNoticeService,
+    // #3131 — types rejected orders. Optional so hand-built specs keep
+    // compiling; involve.module.spec asserts InvolveModule provides it. When
+    // missing, rows are stored untyped and the member list types them on read.
+    @Optional()
+    private readonly rejectionReasons?: RejectionReasonService,
+    // #3106 — the Fee Structure singleton, read only to save a new purchase's
+    // brand terms. Missing = nothing saved; the purchase keeps the live terms.
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   /**
@@ -1727,6 +1751,19 @@ export class ConversionIngestService {
       return null;
     }
     const priced = pricing.priced;
+    // #3131 — type a rejected order from the partner's note before it is
+    // stored, so the stored row and the member list agree. Bookkeeping only:
+    // it adds `rejection_reason_type` and never touches the status, amounts
+    // or payout (the lifecycle payload hash does not read it either). A note
+    // the rules cannot sort goes on the HQ team list.
+    if (this.rejectionReasons) {
+      await this.rejectionReasons.stampAndQueue(
+        priced as Record<string, unknown>,
+        typeof priced.source === 'string' && priced.source
+          ? priced.source
+          : 'involve',
+      );
+    }
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would
@@ -1735,6 +1772,8 @@ export class ConversionIngestService {
 
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';
+    // #3106 — a row first stored from here on is a new purchase.
+    const firstStoredFrom = new Date();
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
@@ -1742,6 +1781,14 @@ export class ConversionIngestService {
         lifecycleOptions,
       );
       await this.stampUpsizeSnapshot(priced);
+      // Only a write can have stored a new purchase; a duplicate, stale,
+      // quarantined or refused notice cannot.
+      if (
+        outcome.outcome === 'applied' ||
+        outcome.outcome === 'legacy_applied'
+      ) {
+        await this.stampPurchaseTerms(priced, firstStoredFrom);
+      }
       await this.recordTapOrderState(priced, outcome);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
@@ -1799,6 +1846,7 @@ export class ConversionIngestService {
       { upsert: true, returnDocument: 'after' },
     );
     await this.stampUpsizeSnapshot(priced);
+    await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
@@ -1871,6 +1919,45 @@ export class ConversionIngestService {
           )
         : null,
     );
+  }
+
+  /**
+   * #3106 — save the brand terms in force on a purchase this ingest stored for
+   * the first time (`stampPurchaseTermsSnapshot`). Runs after the upsize stamp,
+   * so the saved Max cap includes the saved upsize decision. A failure is
+   * logged and swallowed: the purchase then keeps the live terms, as every
+   * purchase did before #3106, and is never stamped later by a re-ingest.
+   */
+  private async stampPurchaseTerms(
+    conversion: Record<string, unknown>,
+    firstStoredFrom: Date,
+  ): Promise<void> {
+    try {
+      const outcome = await stampPurchaseTermsSnapshot(
+        {
+          conversionModel: this.conversionModel as never,
+          offerModel: this.offerModel as never,
+          feeRateModel: (this.feeRateModel ?? null) as never,
+        },
+        conversion,
+        { firstStoredFrom },
+      );
+      if (
+        outcome === 'fee_missing' ||
+        outcome === 'offer_missing' ||
+        outcome === 'cap_unresolved'
+      ) {
+        this.logger.warn(
+          `purchase_terms_not_saved conversion_id=${String(conversion.conversion_id)} reason=${outcome}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `purchase_terms_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
   }
 
   /**

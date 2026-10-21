@@ -182,8 +182,45 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   upsize_snapshot_at?: Date;
 
+  /*
+   * #3106 — the brand terms in force when this purchase was first stored,
+   * written ONCE by `stampPurchaseTermsSnapshot` and never changed, so a later
+   * Fee Structure or Max cap edit cannot re-price it. The wallet, the
+   * withdrawal gate and the referral bonus pay a purchase that has them on
+   * these terms, cut to 2 decimals. A purchase stored before #3106 has none
+   * and keeps the live terms, uncut, exactly as before.
+   */
+
+  /** Fee Structure `system` % GoGoCash kept on this purchase. */
+  @Prop({ type: Number, required: false })
+  terms_fee_percent?: number;
+
+  /**
+   * The Max cap this purchase was paid under. Absent when it had no cap
+   * (bought before the cap was shown). A cap of 0 is a cap.
+   */
+  @Prop({ type: Number, required: false })
+  terms_max_cap?: number;
+
+  /** The member-facing cashback rate (%) shown for the offer, when known. */
+  @Prop({ type: Number, required: false })
+  terms_member_rate?: number;
+
+  @Prop({ type: Date, required: false })
+  terms_snapshot_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
+
+  /**
+   * #3131 — why the store turned the order down, as one of
+   * `CONVERSION_REJECTION_REASON_TYPES` (src/common/conversion-rejection-reason.ts).
+   * Set at ingest on rejected orders only, by RejectionReasonService; a feed
+   * can never set it. Bookkeeping: no status, amount or payout reads it. The
+   * partner's own note stays in `affiliate_remarks` (admin only).
+   */
+  @Prop({ type: String, required: false })
+  rejection_reason_type?: string;
 
   // Financial
   @Prop({ required: true, default: 'THB' })

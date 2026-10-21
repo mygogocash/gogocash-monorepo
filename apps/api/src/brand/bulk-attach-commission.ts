@@ -1,8 +1,11 @@
 /**
  * Commission math for Impact bulk CSV attach.
- * Mirrors admin `applyPlatformFee`: net = raw × (1 − fee/100), 2dp.
+ * Mirrors admin `applyPlatformFee`: net = raw × (1 − fee/100), cut to 2
+ * decimals, never rounded (#3106).
  * Fee comes from FeeRate.system (Fee Structure); 30 is the fallback.
  */
+
+import { cutMoney2 } from 'src/withdraw/cut-money';
 
 export const DEFAULT_BULK_PLATFORM_FEE_PERCENT = 30;
 
@@ -39,8 +42,6 @@ export type BulkCommissionBuild =
     }
   | { ok: false; reason: string };
 
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-
 /** Fee % → net factor. Non-finite / out-of-range fees fall back to 30%. */
 function netFactorForBulkFee(feePercent: number): number {
   const fee =
@@ -52,7 +53,7 @@ function netFactorForBulkFee(feePercent: number): number {
 
 /** raw partner % → user-facing commission_store. */
 export function applyBulkPlatformFee(raw: number, feePercent: number): number {
-  return round2(raw * netFactorForBulkFee(feePercent));
+  return cutMoney2(raw * netFactorForBulkFee(feePercent));
 }
 
 /**
@@ -160,20 +161,20 @@ export function buildBulkCommissionPatch(
   const fee = resolveBulkFeePercent(feePercent);
   const maxMeta =
     intent.maxRate != null && intent.maxRate > 0
-      ? { max_rate: round2(intent.maxRate) }
+      ? { max_rate: cutMoney2(intent.maxRate) }
       : {};
   if (intent.type === 'percent') {
     return {
       ok: true,
       type: 'percent',
-      commissions: [{ Commission: `${round2(intent.defaultRate)}%` }],
+      commissions: [{ Commission: `${cutMoney2(intent.defaultRate)}%` }],
       commission_store: applyBulkPlatformFee(intent.defaultRate, fee),
       fee_percent: fee,
       ...maxMeta,
     };
   }
 
-  const amount = round2(intent.defaultRate);
+  const amount = cutMoney2(intent.defaultRate);
   const currency = intent.currency?.trim().toUpperCase();
   const label = currency ? `${amount} ${currency}` : String(amount);
   return {

@@ -35,7 +35,10 @@ export type MintabilityReason =
  * click-out on such an offer mints normally, because authorities are only
  * consulted when the caller supplied a product URL. What it now means is
  * sharper than before — every product-level link on this offer is rejected, not
- * merely the ones whose host differs from the preview link.
+ * merely the ones whose host differs from the preview link. #3111: on
+ * AccessTrade it also blocks general click-outs, which need a reviewed domain
+ * for their member-tagged landing page; the admin "Needs merchant domains"
+ * badge is the operator's signal for that too.
  *
  * #1835 measured this as the state of ALL 262 production offers; the reviewed
  * backfill has since brought that to zero, so today this value marks a newly

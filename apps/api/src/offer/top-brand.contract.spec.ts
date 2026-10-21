@@ -36,7 +36,21 @@ describe('top brand contract', () => {
           { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
         ],
       }),
-    ).toBe('1.03%');
+      // #3106: 1.47 x 0.7 = 1.029 is cut to 1.02, never rounded up to 1.03.
+    ).toBe('1.02%');
+  });
+
+  it('#3106 > cuts a shown rate to 2 decimals without losing a hundredth to float noise', () => {
+    // 9.1 x 0.7 is 6.369999999999999 in binary; a bare cut would show 6.36.
+    expect(
+      resolveOfferCashbackLabel({
+        commission_store: 0,
+        commissions: [{ Commission: '9.1%' }],
+      }),
+    ).toBe('6.37%');
+    expect(resolveOfferCashbackLabel({ commission_store: 2.958 })).toBe(
+      '2.95%',
+    );
   });
 
   it('#378 normalizeTopBrandEntries > drops empties/dupes and caps at MAX_TOP_BRANDS', () => {

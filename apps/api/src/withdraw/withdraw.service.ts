@@ -73,6 +73,7 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
+import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import {
   AWAITING_PAYOUT_DETAILS,
   isSettledWithdrawStatus,
@@ -166,7 +167,9 @@ import { buildConversionPayoutStages } from './conversion-payout-stages';
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  purchaseTermsNet,
   resolveMaxCapEnforceFrom,
+  storedPurchaseTerms,
 } from './withdraw-conversion-cap';
 import {
   mongoEq,
@@ -1771,6 +1774,9 @@ export class WithdrawService {
           datetime_conversion?: Date | string | null;
           createdAt?: Date | string | null;
           conversion_id?: string | number | null;
+          // #3106 saved purchase-time terms (storedPurchaseTerms).
+          terms_fee_percent?: unknown;
+          terms_max_cap?: unknown;
           [key: string]: unknown;
         }>([
           { $match: buildApprovedUserConversionsFilter(user._id) },
@@ -1846,12 +1852,17 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
+        const terms = storedPurchaseTerms(item);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the
           // brand cashback that funded them, so charging it here takes it
           // twice and the member receives less than they were promised.
           acc[currency] += item.payout;
+        } else if (terms) {
+          // #3106: a purchase stored with its brand terms pays on those terms,
+          // cut to 2 decimals per line — the terms branch of payoutNew.
+          acc[currency] += purchaseTermsNet(item.payout, terms);
         } else {
           // prod-readiness F7 + #998: fee first, then Max cap only on/after
           // disclosure cutoff. Pre-cutoff → Infinity cap → fee-only net
@@ -2320,6 +2331,8 @@ export class WithdrawService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — the stored type; the member fields are built below.
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -2362,6 +2375,13 @@ export class WithdrawService {
         },
       ])
       .exec();
+    // #3131 — the server decides why a store turned an order down: a reason
+    // type and the shop name, on ended purchases only (null otherwise). The
+    // partner's note is never copied into them. Amounts and statuses are not
+    // read or changed here.
+    for (const item of allConversions) {
+      Object.assign(item, resolveMemberRejectionFields(item));
+    }
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }

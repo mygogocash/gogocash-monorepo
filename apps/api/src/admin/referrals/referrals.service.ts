@@ -30,6 +30,8 @@ import {
   CONVERSION_CAP_IDENTITY_FIELDS,
   loadOfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
+import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
+import { sumMoneyLines } from 'src/withdraw/cut-money';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import {
   QuestOutbox,
@@ -251,7 +253,10 @@ export class ReferralsService {
             'referral_bonus_dispatch_next_attempt_at ' +
             'referral_bonus_dispatch_percent createdAt updatedAt ' +
             // Which catalogue row owns the friend's Max cap (#2847).
-            CONVERSION_CAP_IDENTITY_FIELDS.join(' '),
+            CONVERSION_CAP_IDENTITY_FIELDS.join(' ') +
+            ' ' +
+            // #3106: the saved brand terms the purchase is paid on, when set.
+            PURCHASE_TERMS_NET_FIELDS.join(' '),
         )
         .lean()
         .exec(),
@@ -1049,18 +1054,18 @@ export class ReferralsService {
     );
 
     let conversions = 0;
-    let earned = 0;
+    const earned: number[] = [];
     for (const entry of earnings.values()) {
       conversions += entry.conversions;
-      earned += entry.earned;
+      earned.push(entry.earned);
     }
 
     return {
       friends: friendObjectIds.length,
       conversions,
-      // Summed from figures already rounded to two places, so the dust is
-      // bounded — rounded again anyway, because a tile is read, not reconciled.
-      earned: Math.round(earned * 100) / 100,
+      // #3106: a total of figures already cut to the satang, added in whole
+      // satang and never rounded.
+      earned: sumMoneyLines(earned),
     };
   }
 

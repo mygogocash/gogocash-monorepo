@@ -34,6 +34,9 @@ export function isAccesstradeEnabled(
 export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'accesstrade';
 
+  /** #3111 — only a custom creative (which needs a landing page) carries the member's uid. */
+  readonly memberTagNeedsLandingUrl = true;
+
   constructor(private readonly accesstradeService: AccesstradeService) {}
 
   isEnabled(): boolean {

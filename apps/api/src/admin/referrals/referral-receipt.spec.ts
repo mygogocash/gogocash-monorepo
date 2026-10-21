@@ -24,6 +24,18 @@ function payout(over: Record<string, unknown> = {}) {
   };
 }
 
+describe('buildReferralReceipt > totals (#3106)', () => {
+  it('adds the shown lines in whole satang and never rounds the total up', () => {
+    const out = buildReferralReceipt([
+      payout({ bonus_amount: 0.1, source_net_cashback: 35.6545 }),
+      payout({ bonus_amount: 0.2, source_net_cashback: 0.005 }),
+    ]);
+    expect(out.totals.earned).toBe(0.3);
+    // An uncut legacy line counts cut: 35.65 + 0.00, not a rounded 35.66.
+    expect(out.totals.friend_received).toBe(35.65);
+  });
+});
+
 describe('buildReferralReceipt', () => {
   it('given no payouts > then the receipt is empty and every total is zero', () => {
     const out = buildReferralReceipt([]);

@@ -2,21 +2,22 @@
  * Platform-fee commission math.
  *
  * The user-facing commission is the raw partner rate reduced by the platform
- * fee (raw × (1 − fee/100)), rounded to 2 decimals. `reverse` recovers the raw
- * from a stored net so the raw input can be re-populated when an offer loads.
- * The fee % comes from Fee Structure (`ResponseFee.system`); 30 is only the
- * fallback when no configured rate is available.
+ * fee (raw × (1 − fee/100)), cut to 2 decimals, never rounded (#3106; the
+ * shared `cutMoney2`). `reverse` recovers the raw from a stored net so the raw
+ * input can be re-populated when an offer loads. The fee % comes from Fee
+ * Structure (`ResponseFee.system`); 30 is only the fallback when no configured
+ * rate is available.
  */
+import { cutMoney2 } from "@gogocash/contracts";
+
 export const DEFAULT_PLATFORM_FEE_PERCENT = 30;
 
 export const THIRTY_PERCENT_FEE_NET_FACTOR = 0.7;
 
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-
-/** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7). */
+/** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7), cut. */
 export function formatPercentAmount(n: number): string {
   if (!Number.isFinite(n)) return "";
-  return String(round2(n));
+  return String(cutMoney2(n));
 }
 
 /** Fee % → net factor (e.g. 30 → 0.7). Non-finite / out-of-range fees fall back to the 30% default. */
@@ -28,14 +29,25 @@ function netFactorForFee(feePercent: number): number {
   return 1 - fee / 100;
 }
 
-/** raw → net (raw minus the platform fee), rounded to 2 decimals. */
+/** raw → net (raw minus the platform fee), cut to 2 decimals (#3106). */
 export function applyPlatformFee(raw: number, feePercent: number): number {
-  return round2(raw * netFactorForFee(feePercent));
+  return cutMoney2(raw * netFactorForFee(feePercent));
 }
 
-/** net → raw, the inverse of {@link applyPlatformFee}. */
+/**
+ * net → raw, the inverse of {@link applyPlatformFee}: the smallest 2-decimal
+ * raw rate whose cut net is `net`. It goes up to the next hundredth rather
+ * than cutting, because a cut raw can land below the stored net once the fee
+ * is taken again (8 at 10% would show 8.88, and 8.88 × 0.9 cuts to 7.99), and
+ * an admin re-typing the shown raw would then save a lower rate. This is the
+ * inverse of the money rule, not a rounding of money. Same float guard as
+ * `cutMoney2`.
+ */
 export function reversePlatformFee(net: number, feePercent: number): number {
-  return round2(net / netFactorForFee(feePercent));
+  const raw = net / netFactorForFee(feePercent);
+  if (!Number.isFinite(raw)) return 0;
+  const minor = Math.ceil(Number((raw * 100).toFixed(6)));
+  return minor === 0 ? 0 : minor / 100;
 }
 
 /** raw → net at the default 30% fee (legacy fixed-fee call sites). */

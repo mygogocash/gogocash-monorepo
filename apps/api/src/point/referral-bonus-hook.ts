@@ -10,7 +10,10 @@ import type { InviterRewardSettings } from './referral-reward-settings';
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  purchaseTermsNet,
   resolveMaxCapEnforceFrom,
+  storedPurchaseTerms,
+  type PurchaseTermsFields,
 } from 'src/withdraw/withdraw-conversion-cap';
 import {
   awardReferralBonusForConversion,
@@ -190,6 +193,8 @@ export type ReferralBonusHookInput = Omit<
   sourceDatetimeConversion?: Date | string | number | null;
   /** The purchase row's `createdAt`; see FriendCashbackSource. */
   sourceFirstStoredAt?: Date | string | number | null;
+  /** The purchase's saved brand terms (#3106); see FriendCashbackSource. */
+  sourcePurchaseTerms?: PurchaseTermsFields | null;
   /*
    * The referral rate pinned to this purchase when it completed.
    *
@@ -233,6 +238,13 @@ export type FriendCashbackSource = {
    * (SEC-9), so the inviter's share must too.
    */
   sourceFirstStoredAt?: Date | string | number | null;
+  /**
+   * #3106 — the purchase row's saved brand terms (`terms_fee_percent`,
+   * `terms_max_cap`). When present the wallet pays the purchase on them, cut
+   * to 2 decimals, so the inviter's share is a share of that same figure.
+   * Absent on a purchase stored before #3106: the live terms apply, as before.
+   */
+  sourcePurchaseTerms?: PurchaseTermsFields | null;
 };
 
 /**
@@ -247,6 +259,8 @@ export function friendNetCashbackFrom(
   fee: FeeSingleton,
   input: FriendCashbackSource,
 ): number {
+  const terms = storedPurchaseTerms(input.sourcePurchaseTerms);
+  if (terms) return purchaseTermsNet(input.sourceRawPayout, terms);
   const systemPercent = Number.isFinite(Number(fee?.system))
     ? Number(fee?.system)
     : 0;
@@ -269,6 +283,14 @@ async function resolveFriendNetCashback(
   feeRateModel: Pick<Model<FeeRate>, 'findOne'>,
   input: ReferralBonusHookInput,
 ): Promise<number> {
+  // #3106: a purchase paid on its saved terms needs neither the live cap nor
+  // the live fee — and must not read them.
+  if (storedPurchaseTerms(input.sourcePurchaseTerms)) {
+    return friendNetCashbackFrom(null, {
+      sourceRawPayout: input.sourceRawPayout,
+      sourcePurchaseTerms: input.sourcePurchaseTerms,
+    });
+  }
   // First, so a cap that fails closed costs no fee read.
   const sourceMaxCap = input.sourceMaxCap?.();
   return friendNetCashbackFrom(

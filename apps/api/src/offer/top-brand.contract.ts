@@ -1,3 +1,5 @@
+import { cutMoney2 } from 'src/withdraw/cut-money';
+
 export const MAX_TOP_BRANDS = 30;
 
 export type TopBrandDevice = 'desktop' | 'mobile';
@@ -86,9 +88,9 @@ function bestPartnerPercent(commissions: unknown): number {
   return best;
 }
 
+/** A shown rate is cut to 2 decimals, never rounded (#3106). */
 function formatPercent(value: number): string {
-  const rounded = Math.round((value + Number.EPSILON) * 100) / 100;
-  return `${rounded}%`;
+  return `${cutMoney2(value)}%`;
 }
 
 /**

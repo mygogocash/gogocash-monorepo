@@ -186,6 +186,19 @@ describe("mapListCheckToWalletTxRows", () => {
     expect(row.id).toBe("conv-1");
   });
 
+  it("#3106 > shows a line cut to 2 decimals, never rounded up", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [conv({ payoutNew: 35.659 })],
+      withdrawList: [],
+    });
+    expect(row.amount).toBe("+35.65");
+    const [noisy] = mapListCheckToWalletTxRows({
+      allConversions: [conv({ payoutNew: 9.1 * 0.7 })],
+      withdrawList: [],
+    });
+    expect(noisy.amount).toBe("+6.37");
+  });
+
   it("prefers admin offer_name_display over Involve offer_name for brand", () => {
     const [row] = mapListCheckToWalletTxRows({
       allConversions: [

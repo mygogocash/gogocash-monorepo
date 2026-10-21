@@ -12,6 +12,13 @@ describe("commissionFieldsFromPartnerRaw", () => {
     });
   });
 
+  it("#3106 > cuts a partner raw rate to 2 decimals, never rounds", () => {
+    expect(commissionFieldsFromPartnerRaw(2.958)).toEqual({
+      commissionRaw: "2.95",
+      commission_store: 2.06,
+    });
+  });
+
   it("given zero or invalid raw > then returns null", () => {
     expect(commissionFieldsFromPartnerRaw(0)).toBeNull();
     expect(commissionFieldsFromPartnerRaw(NaN)).toBeNull();

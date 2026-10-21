@@ -3,7 +3,9 @@ import {
   REFERRAL_BONUS_ACTION,
   calculateReferralBonusPoints,
   referralBonusPayoutKey,
+  referralBonusSatang,
 } from './referral-bonus';
+import { bonusOwedSatang } from './referral-bonus-watch';
 
 describe('the retired REFERRAL_BONUS_ENABLED gate (#3101)', () => {
   it('is no longer exported, so nothing can gate a payout on it again', () => {
@@ -93,5 +95,35 @@ describe('calculateReferralBonusPoints > the bonus keeps its satang', () => {
      * at the end keeps it off binary-fraction dust like 0.6000000000000001.
      */
     expect(calculateReferralBonusPoints(6.67, 15)).toBe(1);
+  });
+});
+
+describe('calculateReferralBonusPoints > cut, never round (#3106)', () => {
+  it('never rounds a share up', () => {
+    // 0.666 → 0.66 cut; 15% of that is 0.099 → 0.09 (a round paid 0.10).
+    expect(calculateReferralBonusPoints(0.666, 15)).toBe(0.09);
+    // 6.669 → 6.66 cut; 15% is 0.999 → 0.99 (a round paid 1.00).
+    expect(calculateReferralBonusPoints(6.669, 15)).toBe(0.99);
+  });
+
+  it('cuts the friend line first, then the share: 24.958 x 15% is 3.74', () => {
+    expect(calculateReferralBonusPoints(24.958, 15)).toBe(3.74);
+    expect(referralBonusSatang(24.958, 15)).toBe(374);
+  });
+
+  it('does not lose a satang to float noise', () => {
+    // 4 x 15% = 0.6000000000000001 in binary; 20 x 15% = 3 exactly.
+    expect(calculateReferralBonusPoints(4, 15)).toBe(0.6);
+    expect(calculateReferralBonusPoints(20, 15)).toBe(3);
+    expect(calculateReferralBonusPoints(97.87000000000012, 10)).toBe(9.78);
+  });
+
+  it('pays exactly what the unpaid-bonus report says is owed', () => {
+    for (let satang = 1; satang <= 20000; satang += 37) {
+      const net = satang / 100 + 0.0037;
+      const paid = calculateReferralBonusPoints(net, 15);
+      expect(paid).toBe(referralBonusSatang(net, 15) / 100);
+      expect(bonusOwedSatang(net, 15)).toBe(referralBonusSatang(net, 15));
+    }
   });
 });

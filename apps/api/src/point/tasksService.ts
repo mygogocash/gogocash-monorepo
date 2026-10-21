@@ -28,6 +28,7 @@ import {
   type ConversionCapIdentity,
 } from 'src/withdraw/conversion-offer-identity.util';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
@@ -358,6 +359,7 @@ export class TasksService {
           ).datetime_conversion,
           sourceFirstStoredAt: (row as { createdAt?: Date | string | null })
             .createdAt,
+          sourcePurchaseTerms: purchaseTermsFieldsOf(row),
           sourceCurrency: String(
             (row as { currency?: unknown }).currency ?? 'THB',
           ),

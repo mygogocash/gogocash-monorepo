@@ -112,6 +112,9 @@ export function reviewedMerchantAuthorities(
   //
   // Scope of the refusal is deliberately narrow: `authorities` is only consulted
   // when the caller supplied a product URL, so a general click-out on an
-  // unreviewed offer still mints normally.
+  // unreviewed offer still mints normally. The exception is a network that tags
+  // the member only through a landing page (AccessTrade, #3111): its general
+  // click-out lands on the shop's home page from these authorities, so with
+  // none it is refused rather than minted without the member tag.
   return { authorities: [], discarded, fellBack: true };
 }

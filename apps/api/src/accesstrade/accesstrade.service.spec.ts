@@ -1,5 +1,7 @@
 import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
+import { Types } from 'mongoose';
+import { createHash } from 'node:crypto';
 import { AccesstradeService } from './accesstrade.service';
 import { buildAccesstradeProvisioningAuth } from './accesstrade.auth';
 
@@ -192,7 +194,10 @@ describe('AccesstradeService', () => {
     it('reuses an existing deeplink (no creative created)', async () => {
       const { service, deeplinkModel } = makeService();
       deeplinkModel.findOne.mockReturnValue(
-        leanExec({ deeplink: 'http://click.at/adv.php?rk=abc' }),
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=abc',
+          destination_url: req.targetUrl,
+        }),
       );
       const creative = spyPrivate(service, 'createCustomCreative');
 
@@ -200,6 +205,30 @@ describe('AccesstradeService', () => {
         deeplink: 'http://click.at/adv.php?rk=abc',
       });
       expect(creative).not.toHaveBeenCalled();
+    });
+
+    // #3111 — the identity of a product-page link is unchanged (SHA-256 of the
+    // URL as minted), so links members already hold are still found and reused.
+    it('looks a product-page link up by the SHA-256 of its URL, as before', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=abc',
+          destination_url: req.targetUrl,
+        }),
+      );
+
+      await service.createTrackingLink(req);
+
+      expect(deeplinkModel.findOne).toHaveBeenCalledWith({
+        source: 'accesstrade',
+        user_id: new Types.ObjectId(req.userId),
+        offer_id: 42,
+        merchant_id: 42,
+        destination_hash: createHash('sha256')
+          .update(req.targetUrl, 'utf8')
+          .digest('hex'),
+      });
     });
 
     it('creates a custom creative and persists the affiliateLink when none exists', async () => {
@@ -230,7 +259,11 @@ describe('AccesstradeService', () => {
     it('appends the tap time to an existing link on reuse', async () => {
       const { service, deeplinkModel } = makeService();
       deeplinkModel.findOne.mockReturnValue(
-        leanExec({ _id: 'row-1', deeplink: 'http://click.at/adv.php?rk=abc' }),
+        leanExec({
+          _id: 'row-1',
+          deeplink: 'http://click.at/adv.php?rk=abc',
+          destination_url: req.targetUrl,
+        }),
       );
       await service.createTrackingLink(req);
       expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
@@ -242,7 +275,11 @@ describe('AccesstradeService', () => {
     it('still returns the reused link when the tap-time write fails', async () => {
       const { service, deeplinkModel } = makeService();
       deeplinkModel.findOne.mockReturnValue(
-        leanExec({ _id: 'row-1', deeplink: 'http://click.at/adv.php?rk=abc' }),
+        leanExec({
+          _id: 'row-1',
+          deeplink: 'http://click.at/adv.php?rk=abc',
+          destination_url: req.targetUrl,
+        }),
       );
       deeplinkModel.updateOne.mockImplementation(() => {
         throw new Error('mongo down');
@@ -252,30 +289,100 @@ describe('AccesstradeService', () => {
       });
     });
 
-    // Live gurkha POST /creatives/custom with an empty landingUrl is HTTP 400.
-    // Shop Now / general mint must use GET /creatives/quicklink instead.
-    it('given no targetUrl > then it mints via GET quicklink, not POST custom', async () => {
-      const { service, deeplinkModel } = makeService();
-      mockedAxios.post = jest.fn();
-      mockedAxios.get
-        .mockResolvedValueOnce({
-          data: { userUid: 'uid-1', secretKey: 'sk-1' },
-        })
-        .mockResolvedValueOnce({
-          data: { affiliateLink: 'https://atth.me/go/abc' },
-        });
-      deeplinkModel.create.mockResolvedValue({
-        deeplink: 'https://atth.me/go/abc',
+    /*
+     * #3111 — AccessTrade's quicklink carries no member tag, so an order made
+     * through it can never reach the member. The custom creative is the only
+     * mint that carries one (`subIds` uid), and it needs a landing page: the
+     * general Shop Now tap now arrives with the shop's home page. Without one
+     * there is no link at all, never an untagged one.
+     */
+    describe('member tag (#3111)', () => {
+      const MEMBER_TAG_UNAVAILABLE = {
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+        status: 422,
+      };
+
+      function mockAccesstradeHttp(): void {
+        mockedAxios.get.mockImplementation((url: string) =>
+          Promise.resolve(
+            String(url).includes('/publishers/auth/')
+              ? { data: { userUid: 'uid-1', secretKey: 'sk-1' } }
+              : { data: { affiliateLink: 'https://atth.me/untagged' } },
+          ),
+        );
+        mockedAxios.post = jest.fn().mockResolvedValue({
+          data: { affiliateLink: 'https://atth.me/tagged' },
+        }) as never;
+      }
+
+      it('given no landing page > then it refuses and never calls AccessTrade', async () => {
+        const { service, deeplinkModel } = makeService();
+        mockAccesstradeHttp();
+
+        await expect(
+          service.createTrackingLink({ ...req, targetUrl: '' }),
+        ).rejects.toMatchObject(MEMBER_TAG_UNAVAILABLE);
+
+        expect(mockedAxios.get).not.toHaveBeenCalled();
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+        expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
       });
 
-      await expect(
-        service.createTrackingLink({ ...req, targetUrl: '' }),
-      ).resolves.toEqual({ deeplink: 'https://atth.me/go/abc' });
+      it('given a stored quicklink row (no landing page) > then that untagged link is never handed out', async () => {
+        const { service, deeplinkModel } = makeService();
+        mockAccesstradeHttp();
+        deeplinkModel.findOne.mockReturnValue(
+          leanExec({ _id: 'row-q', deeplink: 'https://atth.me/untagged' }),
+        );
 
-      expect(mockedAxios.post).not.toHaveBeenCalled();
-      expect(String(mockedAxios.get.mock.calls[1][0])).toContain(
-        '/creatives/quicklink',
-      );
+        await expect(service.createTrackingLink(req)).rejects.toMatchObject(
+          MEMBER_TAG_UNAVAILABLE,
+        );
+        expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given the shop home page > then it mints a custom creative tagged with the member uid', async () => {
+        const { service, deeplinkModel } = makeService();
+        mockAccesstradeHttp();
+        deeplinkModel.create.mockImplementation((row: { deeplink: string }) =>
+          Promise.resolve(row),
+        );
+        const home = 'https://lazada.co.th/';
+
+        await expect(
+          service.createTrackingLink({ ...req, targetUrl: home }),
+        ).resolves.toEqual({ deeplink: 'https://atth.me/tagged' });
+
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        const [url, body] = (mockedAxios.post as jest.Mock).mock.calls[0];
+        expect(String(url)).toMatch(/\/campaigns\/42\/creatives\/custom$/);
+        expect(body).toMatchObject({
+          landingUrl: home,
+          subIds: [{ label: 'uid', value: req.userId, name: 'uid' }],
+        });
+        // The only GET is provisioning; the quicklink is never asked for.
+        for (const [getUrl] of mockedAxios.get.mock.calls) {
+          expect(String(getUrl)).toContain('/publishers/auth/');
+        }
+        expect(deeplinkModel.create).toHaveBeenCalledWith(
+          expect.objectContaining({ destination_url: home }),
+        );
+      });
+
+      it('given a member id that is not a user id > then it refuses and never calls AccessTrade', async () => {
+        const { service, deeplinkModel } = makeService();
+        mockAccesstradeHttp();
+
+        await expect(
+          service.createTrackingLink({ ...req, userId: 'not-a-member' }),
+        ).rejects.toMatchObject(MEMBER_TAG_UNAVAILABLE);
+        expect(mockedAxios.get).not.toHaveBeenCalled();
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
+      });
     });
   });
 
