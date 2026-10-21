@@ -29,6 +29,7 @@ import { BrandGroupingController } from './brand-grouping/brand-grouping.control
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
+import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -74,6 +75,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     AdminMoneyOperationsController,
     ShopLinksController,
     FeatureStatusController,
+    RejectionReasonsAdminController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -191,6 +193,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     }
     expect(rolesOnMethod(C, 'applyInvolveRefresh')).toEqual(['superadmin']);
     expect(permissionsOnMethod(C, 'applyInvolveRefresh')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3131: the unsorted rejection-note list is a read at `viewer`; saving a
+  // type for a note changes how later rejected orders are typed, so it sits
+  // at the conversion-decision tier.
+  it('rejection-reason routes keep their tiers', () => {
+    const C = RejectionReasonsAdminController;
+    expect(rolesOnMethod(C, 'listUnmapped')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'listUnmapped')).toEqual([]);
+    expect(rolesOnMethod(C, 'mapNote')).toEqual(['approver']);
+    expect(permissionsOnMethod(C, 'mapNote')).toEqual(['conversion:manage']);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

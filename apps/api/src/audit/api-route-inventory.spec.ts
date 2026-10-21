@@ -639,6 +639,12 @@ describe('API route inventory', () => {
     //   .../{id}/reject are deleted (-2 paths, -2 total, -2 role_gated). Owner
     //   decision 2 Oct 2026: admin never decides a claim; the partner's own
     //   record does, through MissingOrderPartnerRecordSync.
+    // 2026-10-21 (#3131, ports archive ab0a800d3):
+    //   RejectionReasonsAdminController (+1 controller) with GET
+    //   /admin/rejection-reasons/unmapped (`viewer`) and POST
+    //   /admin/rejection-reasons/map (`approver` + conversion:manage) (+2
+    //   paths, +2 total, +2 role_gated), both HQ-only. The team list of
+    //   partner notes the rules could not sort into a reason type.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -676,12 +682,14 @@ describe('API route inventory', () => {
       // claim-attach preview and attach, described above.
       // -2 paths / -2 total / -2 role_gated 2026-10-21 (#3115): the missing-
       // order approve and reject routes, described above.
-      total: 629,
-      controllers: 100,
-      paths: 543,
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-10-21
+      // (#3131): RejectionReasonsAdminController, described above.
+      total: 631,
+      controllers: 101,
+      paths: 545,
       public: 100,
       authenticated: 145,
-      role_gated: 377,
+      role_gated: 379,
       partner_scoped: 1,
       internal: 6,
     });
@@ -724,6 +732,21 @@ describe('API route inventory', () => {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
         guards: admin,
+        roles: [role],
+      });
+    }
+  });
+
+  // #3131: the unsorted rejection-note list is `viewer`; saving a type for a
+  // note is `approver`.
+  it('classifies the admin rejection-reason routes', () => {
+    for (const [method, path, role] of [
+      ['GET', '/admin/rejection-reasons/unmapped', 'viewer'],
+      ['POST', '/admin/rejection-reasons/map', 'approver'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: [role],
       });
     }

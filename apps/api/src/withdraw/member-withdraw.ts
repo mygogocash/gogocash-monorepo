@@ -1,3 +1,5 @@
+import { withoutPartnerRejectionNotes } from 'src/common/conversion-rejection-reason';
+
 import type { Withdraw } from './schemas/withdraw.schema';
 
 /**
@@ -83,11 +85,36 @@ export function toMemberWithdrawDetail(
   return row ? toMemberWithdraw(row) : null;
 }
 
+/** Conversion rows without the partner's rejection note (#3131). */
+function memberConversionRows(rows: unknown): unknown {
+  return Array.isArray(rows) ? withoutPartnerRejectionNotes(rows) : rows;
+}
+
+/** The `data` status buckets, with their `items` projected the same way. */
+function memberConversionBuckets(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  let changed = false;
+  const buckets: Record<string, unknown> = {};
+  for (const [status, bucket] of Object.entries(data)) {
+    const items = (bucket as { items?: unknown } | null)?.items;
+    const projected = memberConversionRows(items);
+    if (projected !== items) {
+      changed = true;
+      buckets[status] = { ...(bucket as object), items: projected };
+    } else {
+      buckets[status] = bucket;
+    }
+  }
+  return changed ? buckets : data;
+}
+
 /**
  * `POST /withdraw/list-check` for the member. Every other key (summaries,
  * conversions, fee, saved methods, the member's own profile summary) is passed
- * through untouched, so the wallet balance and history totals are the very
- * values the admin route returns. Only the withdraw rows are projected.
+ * through, so the wallet balance and history totals are the very values the
+ * admin route returns. The withdraw rows are projected, and a conversion that
+ * carries a rejection reason type loses the partner's own note (#3131): the
+ * type says why, and the note is admin-only. Amounts are never touched.
  */
 export function toMemberListCheck<T extends { withdrawList?: unknown }>(
   result: T,
@@ -95,8 +122,18 @@ export function toMemberListCheck<T extends { withdrawList?: unknown }>(
   const rows: unknown[] = Array.isArray(result?.withdrawList)
     ? result.withdrawList
     : [];
+  const conversions = (result && typeof result === 'object' ? result : {}) as {
+    allConversions?: unknown;
+    data?: unknown;
+  };
   return {
     ...result,
+    ...('allConversions' in conversions
+      ? { allConversions: memberConversionRows(conversions.allConversions) }
+      : {}),
+    ...('data' in conversions
+      ? { data: memberConversionBuckets(conversions.data) }
+      : {}),
     withdrawList: rows.map((row) => toMemberWithdraw(row as object)),
   };
 }

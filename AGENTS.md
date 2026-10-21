@@ -19,6 +19,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
+- **Rejection reason types** — Every rejected order stores one of six reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
 - **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
@@ -70,6 +71,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
+- **Rejection reason types** — Every rejected order stores one of six reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
 - **GoGoQuest Sponsor MVP-E shopper board** — Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required. `knowledge/cashback/sponsor-mvp-e-quest-board.md`
 - **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`

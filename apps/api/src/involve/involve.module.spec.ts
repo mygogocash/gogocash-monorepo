@@ -12,6 +12,9 @@ import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
+import { RejectionReasonService } from './rejection-reason.service';
+import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
+import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -89,5 +92,25 @@ describe('InvolveModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
+  });
+
+  // #3131 — ConversionIngestService injects RejectionReasonService
+  // @Optional(), so a dropped provider would silently stop typing rejected
+  // orders. Its two models must be registered for it to boot.
+  it('registers RejectionReasonService and its two models', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    const exported =
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(RejectionReasonService);
+    expect(exported).toContain(RejectionReasonService);
+    expect(registeredModelTokens()).toEqual(
+      expect.arrayContaining([
+        getModelToken(UnmappedRejectionNote.name),
+        getModelToken(RejectionReasonNoteMap.name),
+      ]),
+    );
   });
 });

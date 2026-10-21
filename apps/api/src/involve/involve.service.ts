@@ -28,6 +28,10 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
+import {
+  resolveMemberRejectionFields,
+  withoutPartnerRejectionNotes,
+} from 'src/common/conversion-rejection-reason';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
@@ -4005,6 +4009,8 @@ export class InvolveService implements OnModuleInit {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — the stored type; the member fields are built below.
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -4013,6 +4019,13 @@ export class InvolveService implements OnModuleInit {
             merchant_id: 1,
             offer_id: 1,
             offer_name: 1,
+            // #3131 — the admin display name, for the shop in the notice.
+            offer_name_display: {
+              $ifNull: [
+                '$offer.offer_name_display',
+                { $ifNull: ['$offer.offer_name', null] },
+              ],
+            },
             payout: 1,
             sale_amount: 1,
             add_point: 1,
@@ -4036,6 +4049,13 @@ export class InvolveService implements OnModuleInit {
         },
       ])
       .exec();
+    // #3131 — the same server-decided rejection fields as list-check. This
+    // route is member-only, so a typed rejected order also loses the
+    // partner's own note in the rows it returns.
+    for (const item of allConversions) {
+      Object.assign(item, resolveMemberRejectionFields(item));
+    }
+    const memberConversions = withoutPartnerRejectionNotes(allConversions);
     // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];
@@ -4144,7 +4164,7 @@ export class InvolveService implements OnModuleInit {
       }, 0);
 
     return {
-      data: allConversions,
+      data: memberConversions,
       totalUSD: { pending: totalUSDPending, approved: totalUSDApproved },
       totalTHB: { pending: totalTHBPending, approved: totalTHBApproved },
       pagination: {

@@ -118,6 +118,62 @@ describe('toMemberListCheck', () => {
   it('given a MyCashback-only shell with no rows > then an empty list', () => {
     expect(toMemberListCheck({ withdrawList: [] }).withdrawList).toEqual([]);
   });
+
+  // #3131 — the reason type says why a store refused an order, so the
+  // partner's own note on that row is admin-only. It goes from both places the
+  // row appears; amounts and every other row stay as they are.
+  it('given a typed rejected order > then the partner note is removed from the conversions and the status buckets', () => {
+    const full = storedListCheck();
+    const rejected = {
+      _id: 'r1',
+      conversion_status: 'rejected',
+      affiliate_remarks: 'Not match with advertiser report',
+      rejection_reason_type: 'shop_cant_find',
+      payoutNew: 170.13,
+    };
+    const orderCode = {
+      _id: 'r2',
+      conversion_status: 'rejected',
+      affiliate_remarks: 'QXK680118',
+      rejection_reason_type: 'other',
+    };
+    const untyped = {
+      _id: 'p1',
+      conversion_status: 'pending',
+      affiliate_remarks: 'Lipstick set 3 colours',
+      rejection_reason_type: null,
+    };
+    const input = {
+      ...full,
+      allConversions: [rejected, orderCode, untyped],
+      data: {
+        rejected: { count: 2, totalPayout: 0, items: [rejected, orderCode] },
+        pending: { count: 1, totalPayout: 0, items: [untyped] },
+      },
+    };
+
+    const member = toMemberListCheck(input);
+
+    const rows = member.allConversions as Record<string, unknown>[];
+    expect(rows[0]).toEqual({
+      _id: 'r1',
+      conversion_status: 'rejected',
+      rejection_reason_type: 'shop_cant_find',
+      payoutNew: 170.13,
+    });
+    // An order code is data (the Order ID), not a note.
+    expect(rows[1]).toBe(orderCode);
+    expect(rows[2]).toBe(untyped);
+    const buckets = member.data as Record<
+      string,
+      { count: number; items: Record<string, unknown>[] }
+    >;
+    expect(buckets.rejected.count).toBe(2);
+    expect(buckets.rejected.items[0]).not.toHaveProperty('affiliate_remarks');
+    expect(buckets.pending).toBe(input.data.pending);
+    // The admin-side object is never mutated.
+    expect(rejected.affiliate_remarks).toBe('Not match with advertiser report');
+  });
 });
 
 describe('toMemberWithdrawPage', () => {

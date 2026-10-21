@@ -112,6 +112,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
+import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -439,6 +440,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
     AdminMoneyOperationsController,
+    // #3131 / #3127 D4: the HQ list of unsorted rejection notes (API only).
+    RejectionReasonsAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
