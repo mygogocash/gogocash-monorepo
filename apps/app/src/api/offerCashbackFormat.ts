@@ -222,14 +222,6 @@ function productTypeHeadline(
   return highestCashbackRate(fixedAmountRates(productType));
 }
 
-/** Partner `Commission` text as a percent: its own "%" or a bare number, else null (#3129). */
-function partnerPercent(commission: string | undefined): string | null {
-  const trimmed = commission?.trim();
-  if (!trimmed) return null;
-  if (trimmed.includes("%")) return trimmed;
-  return Number.isFinite(Number(trimmed)) ? `${trimmed}%` : null;
-}
-
 /**
  * True when `commission_store` is usable as the headline.
  * `0` / `"0"` / `"0%"` alone are treated as "no headline" when product-type
@@ -262,29 +254,26 @@ export function formatCatalogCashback(offer: {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;
 }): string {
-  const fromRows = productTypeHeadline(offer.product_type);
-  if (hasUsableCommissionStore(offer.commission_store, fromRows)) {
-    return formatPercentValue(offer.commission_store) ?? "0%";
-  }
-  return fromRows ?? formatPercentValue(offer.commission_store) ?? "0%";
+  return formatMerchantCashback(offer) ?? "0%";
 }
 
 /**
- * Shop detail: prefer commission_store, then a percent partner commissions[0],
- * then product-type rows (% first, then fixed amounts). Partner text that is
- * not a percent ("USD 9.10") is skipped, never suffixed with "%" (#3129).
- * Returns null when nothing is available (caller shows "—").
+ * The headline member rate, shared by catalog cards, the shop page and the
+ * GoGoLink result: commission_store, then product-type rows (% first, then
+ * fixed amounts). Returns null when nothing is available.
+ *
+ * #3129 (founder decision, 2026-10-21): only the member fields are read. The
+ * partner's own terms (`commissions`) are never a member rate, so they are
+ * not an input at all; they used to be read before the product-type rows and
+ * could show the partner's rate, above what members are paid.
  */
 export function formatMerchantCashback(offer: {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;
-  commissions?: Array<{ Commission?: string } | null> | null;
 }): string | null {
   const fromRows = productTypeHeadline(offer.product_type);
   if (hasUsableCommissionStore(offer.commission_store, fromRows)) {
     return formatPercentValue(offer.commission_store);
   }
-  const commission = partnerPercent(offer.commissions?.[0]?.Commission);
-  if (commission) return commission;
   return fromRows ?? formatPercentValue(offer.commission_store);
 }

@@ -282,7 +282,9 @@ describe("a live shop never shows the demo shop", () => {
     expect(shop.brand).toBe(UNNAMED_SHOP_NAME);
     expect(shop.brand).not.toBe(webShopDetailGroceryGalaxy.brand);
     expect(shop.logoText).toBe("GO");
-    expect(shop.cashback).toBe("3%");
+    // #3129 — no member rate: no figure, never the demo's 26.5% nor the
+    // partner's own 3%.
+    expect(shop.cashback).toBe("—");
     expect(shop.cashback).not.toBe(webShopDetailGroceryGalaxy.cashback);
     expect(shop.productRates.map((row) => row.name)).not.toContain(
       webShopDetailGroceryGalaxy.brand,

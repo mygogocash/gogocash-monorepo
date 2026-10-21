@@ -1,10 +1,10 @@
 import type { OfferDisplayTags } from "@mobile/api/offerDisplayCategory";
 
-// Backend DTO for GET /offer/:id (public): a single offer doc. Shape verified
-// against the live staging response (2026-06-12): detail docs carry neither
-// offer_name_display nor commission_store; the headline rate lives in
-// commissions[0].Commission as a preformatted string. Only consumed fields
-// are typed.
+// Backend DTO for GET /offer/:id (public): a single offer doc, filtered by the
+// API's PUBLIC_OFFER_DETAIL_FIELDS allowlist. The member rate is
+// commission_store and the product_type rows; `commissions` holds the
+// partner's own terms and is never shown as the member rate (#3129). Only
+// consumed fields are typed.
 export type MerchantCommission = {
   Commission?: string;
 };

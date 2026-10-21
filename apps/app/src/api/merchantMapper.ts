@@ -5,9 +5,9 @@ import {
   SHOP_BANNER_IMAGE_WIDTH,
 } from "@mobile/api/optimizedImageUrl";
 import { getMobileEnv } from "@mobile/config/env";
+import { memberCashbackRate } from "@mobile/api/memberCashbackRate";
 import {
   formatFixedAmount,
-  formatMerchantCashback,
   formatPercentValue,
   highestCashbackRate,
   summarizeCashbackRange,
@@ -156,6 +156,9 @@ export function mapProductTypeRates(
  * special one. Per-line upsizes no longer touch this source: the upsized lines
  * are surfaced separately by `resolveUpsizeHighlight` and the base fields keep
  * feeding the hero and the normal list (owner decision, 2026-09-04).
+ *
+ * #3129 — member fields only: the partner's `commissions` are never a member
+ * rate (founder decision, 2026-10-21).
  */
 export function resolveActiveShopCashback(
   offer: MerchantOfferResponse,
@@ -163,19 +166,16 @@ export function resolveActiveShopCashback(
 ): {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;
-  commissions?: MerchantOfferResponse["commissions"];
 } {
   if (isActiveAllProductUpsize(offer, nowMs)) {
     return {
       commission_store: offer.upsize_special_commission,
       product_type: undefined,
-      commissions: undefined,
     };
   }
   return {
     commission_store: offer.commission_store,
     product_type: offer.product_type as ProductTypeCashbackRow[] | undefined,
-    commissions: offer.commissions,
   };
 }
 
@@ -460,8 +460,10 @@ export function mapMerchantOfferToShopDetail<
   // Never fall back to fixture cashback on a live offer — that leaks Grocery Galaxy
   // rates (e.g. 26.5%) onto merchants whose commission fields are empty.
   // #471 — an active all-product upsize overrides the headline commission.
+  // #3129 — the shared member-rate rule: a real member rate or null, never
+  // the partner's rate and never "0%"; null shows no figure ("—" here).
   const cashbackSource = resolveActiveShopCashback(offer);
-  const baseCashback = formatMerchantCashback(cashbackSource);
+  const baseCashback = memberCashbackRate(cashbackSource);
   const apiBaseUrl = getMobileEnv().apiUrl;
   // Upsize highlight — live per-line upsize: upsized lines move to their own
   // box, the normal list keeps every line that was not upsized.

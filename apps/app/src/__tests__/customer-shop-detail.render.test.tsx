@@ -462,7 +462,9 @@ describe("CustomerShopDetailScreen (render)", () => {
       offer_name: "Shopee Affiliate Program",
       offer_name_display: "Shopee",
       categories: "Marketplace",
-      commissions: [{ Commission: "2.02%" }],
+      // #3129 — the member rate is shown; the partner's own 2.89% never is.
+      commission_store: 2.02,
+      commissions: [{ Commission: "2.89%" }],
       logo: "https://media-staging.gogocash.co/brands/shopee-logo.png",
       tracking_link: "https://tracking.example/shopee",
     };
@@ -472,6 +474,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(screen.getAllByText("Shopee").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2.02%").length).toBeGreaterThan(0);
+    expect(screen.queryByText("2.89%")).toBeNull();
     expect(screen.getByTestId("shop-detail-brand-name")).toBeTruthy();
     // The logo circle is desktop-only since 2026-07-10 — on the mobile layout
     // this test renders, the banner above the pill carries the brand instead.
@@ -487,6 +490,8 @@ describe("CustomerShopDetailScreen (render)", () => {
     merchantResourceState.data = {
       _id: "6a49f3e6ce2e0da81d6dc520",
       categories: "Marketplace",
+      // #3129 — the member rate is shown; the partner's own 3% never is.
+      commission_store: 2.1,
       commissions: [{ Commission: "3%" }],
       tracking_link: "https://tracking.example/520",
     };
@@ -495,7 +500,8 @@ describe("CustomerShopDetailScreen (render)", () => {
     renderScreen();
 
     expect(screen.getAllByText("Unnamed shop").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("3%").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2.1%").length).toBeGreaterThan(0);
+    expect(screen.queryByText("3%")).toBeNull();
     expect(screen.queryByText("Grocery Galaxy")).toBeNull();
     expect(screen.queryByText("26.5%")).toBeNull();
   });
@@ -537,7 +543,9 @@ describe("CustomerShopDetailScreen (render)", () => {
       offer_name: "Shopee Affiliate Program",
       offer_name_display: "Shopee",
       categories: "Marketplace",
-      commissions: [{ Commission: "0.29%" }],
+      // #3129 — the title carries the member rate, never the partner's 0.42%.
+      commission_store: 0.29,
+      commissions: [{ Commission: "0.42%" }],
       tracking_link: "https://tracking.example/shopee",
     };
     merchantResourceState.source = "backend";
@@ -3371,7 +3379,9 @@ describe("GoGoCompare placement on the shop page", () => {
       _id: SHOP_ID,
       offer_name: "Shopee Affiliate Program",
       offer_name_display: "Shopee",
-      ...(input.ours ? { commissions: [{ Commission: input.ours }] } : {}),
+      // #3129 — our listed rate is the member rate (commission_store); the
+      // partner's own commissions are never compared or shown.
+      ...(input.ours ? { commission_store: input.ours } : {}),
       tracking_link: "https://tracking.example/shopee",
       ...(input.shopback
         ? {

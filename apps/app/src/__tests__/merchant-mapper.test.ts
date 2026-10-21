@@ -37,9 +37,9 @@ const fixtureShop = {
   rateSummary: { from: "0%", upTo: "0%" },
 } as const;
 
-// Shape verified against the live staging detail response (2026-06-12):
-// no offer_name_display / commission_store on detail docs; cashback lives in
-// commissions[0].Commission as a preformatted string.
+// A live GET /offer/:id doc with only the partner's own terms (commissions)
+// and no member rate. #3129 — the partner's 5.6% is never shown as the
+// member rate; tests that need a rate give the offer a commission_store.
 const liveOffer = {
   _id: "68345f00aa11bb22cc33dd44",
   categories: "Fashion",
@@ -89,7 +89,10 @@ describe("mapMerchantOfferToShopDetail", () => {
   });
 
   it("given a live offer > then overlays identity and media without leaking fixture merchant copy", () => {
-    const shop = mapMerchantOfferToShopDetail(liveOffer, fixtureShop);
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, commission_store: 5.6 },
+      fixtureShop,
+    );
 
     expect(shop.id).toBe("68345f00aa11bb22cc33dd44");
     expect(shop.brand).toBe("Lazada TH");
@@ -433,13 +436,27 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.cashback).toBe("8%");
   });
 
-  it("given a numeric commission without a percent sign > then formats it", () => {
+  it("given a numeric commission_store without a percent sign > then formats it", () => {
     const shop = mapMerchantOfferToShopDetail(
-      { ...liveOffer, commissions: [{ Commission: "7.25" }] },
+      { ...liveOffer, commission_store: "7.25" },
       fixtureShop,
     );
 
     expect(shop.cashback).toBe("7.25%");
+  });
+
+  it("#3129 > given only the partner's commission > then no figure, never the partner's rate", () => {
+    for (const Commission of ["7.25", "5.6%"]) {
+      const shop = mapMerchantOfferToShopDetail(
+        { ...liveOffer, commissions: [{ Commission }] },
+        fixtureShop,
+      );
+
+      expect(shop.cashback).toBe("—");
+      expect(JSON.stringify(shop.productRates)).not.toContain(
+        Commission.replace("%", ""),
+      );
+    }
   });
 
   it("given logo_desktop and legacy logo > then prefers admin desktop logo", () => {
@@ -462,7 +479,8 @@ describe("mapMerchantOfferToShopDetail", () => {
         _id: "6a49f3e6ce2e0da81d6dc375",
         offer_name: "Shopee Affiliate Program",
         offer_name_display: "Shopee",
-        commissions: [{ Commission: "2.02%" }],
+        commission_store: 2.02,
+        commissions: [{ Commission: "2.89%" }],
       },
       fixtureShop,
     );
@@ -1193,10 +1211,10 @@ describe("fixed-amount product-type rows (#3129)", () => {
     expect(shop.cashback).toBe("USD 17.64");
   });
 
-  // #3129 review — pins today's order: with commission_store 0, a percent in
-  // partner commissions[0] heads before a product-type % row. Which rate should
-  // win is #3112; this change keeps the order as is.
-  it("given commission_store 0, partner '21%' first and a 14.7% Team row > then the partner % stays the headline", () => {
+  // #3129 — founder decision (2026-10-21): the partner's rate never heads.
+  // With commission_store 0 the member's 14.7% Team row is the headline, not
+  // the partner's commissions[0] percent (which used to win here).
+  it("given commission_store 0, partner '21%' first and a 14.7% Team row > then the member's 14.7% is the headline", () => {
     const shop = mapMerchantOfferToShopDetail(
       {
         ...expressVpn,
@@ -1209,7 +1227,8 @@ describe("fixed-amount product-type rows (#3129)", () => {
       fixtureShop,
     );
 
-    expect(shop.cashback).toBe("21%");
+    expect(shop.cashback).toBe("14.7%");
+    expect(JSON.stringify(shop)).not.toContain("21%");
   });
 
   // #3129 review — shaped like the Lotus's TH (4760) product_type rows: 14 % rows,

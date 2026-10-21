@@ -84,10 +84,13 @@ import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScre
  * empty state too.
  */
 
-// AccessTrade offer 520 as GET /offer/:id returns it: no offer_name at all.
+// Shaped like AccessTrade offer 520 from GET /offer/:id: no offer_name at all.
+// The page shows its member rate (commission_store), never the partner's own
+// 3% (#3129, founder decision 2026-10-21).
 const namelessOffer = {
   _id: "6a49f3e6ce2e0da81d6dc520",
   categories: "Marketplace",
+  commission_store: 2.1,
   commissions: [{ Commission: "3%" }],
   tracking_link: "https://tracking.example/520",
 };
@@ -150,7 +153,8 @@ describe("#2840 > design-guide brand page (guideBrand, #3605 option A)", () => {
     expect(screen.getByTestId("guide-brand-name").textContent).toBe(
       "Unnamed shop",
     );
-    expect(screen.getAllByText(/3%/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/2\.1%/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/3%/)).toBeNull();
     expectNoDemoShop();
   });
 

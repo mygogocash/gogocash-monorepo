@@ -286,7 +286,11 @@ export function CustomerShopDetailScreen({
     }
 
     const previousTitle = document.title;
-    document.title = `${shop.brand} — Cashback up to ${shop.cashback}`;
+    // #3129 — the hero's rule: the member rate, or no figure.
+    const headlineRate = resolveListRate(shop.cashback);
+    document.title = headlineRate
+      ? `${shop.brand} — Cashback up to ${headlineRate}`
+      : `${shop.brand} — Earn cashback`;
 
     return () => {
       document.title = previousTitle;
@@ -1618,6 +1622,10 @@ function ShopCashbackRail({
   // #3129 — no % row (a rate-less or fixed-amount-only offer) maps to a
   // "0%"–"0%" summary: draw no summary line then, as the v2 rates card does.
   const showRateSummary = resolveListRate(shop.rateSummary.upTo) !== null;
+  // #3129 — no member rate, no figure: "Earn cashback" alone, as the GoGoLink
+  // result says it (founder decision, 2026-10-21). Never "—", "0%" or the
+  // partner's rate.
+  const headlineRate = resolveListRate(shop.cashback);
   // #955 — labeled Max cap from live offer; fixture prose only when no structured cap.
   const maxCapRow =
     shop.maxCap != null ? (
@@ -1665,8 +1673,14 @@ function ShopCashbackRail({
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
-        <Text style={styles.cashbackLabel}>{tc("Cashback up to")}</Text>
-        <Text style={styles.cashbackValue}>{shop.cashback}</Text>
+        {headlineRate ? (
+          <>
+            <Text style={styles.cashbackLabel}>{tc("Cashback up to")}</Text>
+            <Text style={styles.cashbackValue}>{headlineRate}</Text>
+          </>
+        ) : (
+          <Text style={styles.cashbackLabel}>{tc("Earn cashback")}</Text>
+        )}
       </View>
       <View style={styles.tagRow} accessibilityLabel={tc("Offer highlights")}>
         <Link
@@ -1699,8 +1713,14 @@ function ShopCashbackRail({
           <View style={styles.extraTag} testID="shop-detail-extra-cashback-tag">
             <Text style={styles.fireIcon}>🔥</Text>
             <Text style={styles.tagText}>
-              {tc("Extra Cashback")}{" "}
-              <Text style={styles.tagStrong}>{shop.extraCashback}</Text>
+              {tc("Extra Cashback")}
+              {/* #3129 — the hero's figure or none, never "—". */}
+              {headlineRate ? (
+                <>
+                  {" "}
+                  <Text style={styles.tagStrong}>{shop.extraCashback}</Text>
+                </>
+              ) : null}
             </Text>
           </View>
         ) : null}

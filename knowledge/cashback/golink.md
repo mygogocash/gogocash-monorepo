@@ -199,13 +199,15 @@ dropped, so the copy matches the status shown. The new strings live in
 
 ## The rate on a match (#3129)
 
-Both result dialogs show `goLinkCashbackLabel` (`features/goLinkCashbackLabel.ts`):
-the shop page's headline rule (`formatMerchantCashback`: `commission_store`,
-then `product_type` rows, the highest % row, otherwise the highest THB/USD
-fixed amount, cut to 2 decimals) through the v2 shop page's "a real rate, or
-nothing" (`resolveListRate`). Only the member fields go in, never the partner's
-`commissions` text. With no member rate the card says "Earn cashback" and
-shows no figure, never "0%". `product_type` reaches the dialog on `GET /offer`
+Both result dialogs show `goLinkCashbackLabel` (`features/goLinkCashbackLabel.ts`),
+which is the app's one member-rate rule, `memberCashbackRate`
+(`api/memberCashbackRate.ts`), the same one the shop page reads: the headline
+rule (`formatMerchantCashback`: `commission_store`, then `product_type` rows,
+the highest % row, otherwise the highest THB/USD fixed amount, cut to 2
+decimals) through "a real rate, or nothing" (`resolveListRate`). Only the
+member fields go in, never the partner's `commissions` text. With no member
+rate the card says "Earn cashback" and shows no figure, never "0%". See
+[rate-display](./rate-display.md#member-rate-only-3129). `product_type` reaches the dialog on `GET /offer`
 list rows (client path) and on the server decision, which keeps only the rate
 fields of each row. An Xtra shop shows its own boosted rate and never its
 parent's rows.

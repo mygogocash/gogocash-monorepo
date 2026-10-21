@@ -11,6 +11,17 @@ import {
   summarizeCashbackRange,
 } from "@mobile/api/offerCashbackFormat";
 
+/**
+ * A whole offer document as the API sends it: the partner's own terms
+ * (`commissions`) ride along with the member fields. #3129 — they are never
+ * read for the member rate (founder decision, 2026-10-21).
+ */
+function offerDoc(
+  doc: Parameters<typeof formatMerchantCashback>[0] & { commissions?: unknown },
+): Parameters<typeof formatMerchantCashback>[0] {
+  return doc;
+}
+
 describe("offerCashbackFormat", () => {
   const rows = [
     { name: "Fashion", pay_in: "cashback", commission_info: "3.5" },
@@ -54,20 +65,36 @@ describe("offerCashbackFormat", () => {
 
   it("formatMerchantCashback > given store 0 + rows > then uses product rows", () => {
     expect(
-      formatMerchantCashback({
-        commission_store: 0,
-        commissions: [],
-        product_type: rows,
-      }),
+      formatMerchantCashback(
+        offerDoc({
+          commission_store: 0,
+          commissions: [],
+          product_type: rows,
+        }),
+      ),
     ).toBe("7%");
   });
 
-  it("formatMerchantCashback > given partner Commission string > then uses it when store is empty", () => {
+  it("formatMerchantCashback > #3129 > given only the partner's Commission > then null, never the partner's rate", () => {
     expect(
-      formatMerchantCashback({
-        commissions: [{ Commission: "4.2%" }],
-      }),
-    ).toBe("4.2%");
+      formatMerchantCashback(
+        offerDoc({
+          commissions: [{ Commission: "4.2%" }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("formatMerchantCashback > #3129 > given a 0 store, rows and the partner's Commission > then the member's rows head", () => {
+    expect(
+      formatMerchantCashback(
+        offerDoc({
+          commission_store: 0,
+          commissions: [{ Commission: "13.37%" }],
+          product_type: rows,
+        }),
+      ),
+    ).toBe("7%");
   });
 
   it("formatPercentValue > #3106 > cuts a shown rate, never rounds it up", () => {
@@ -220,11 +247,13 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
 
   it("formatMerchantCashback > given commission_store 0 + fixed-amount-only rows > then the highest amount", () => {
     expect(
-      formatMerchantCashback({
-        commission_store: 0,
-        commissions: partnerCommissions,
-        product_type: fixedRows,
-      }),
+      formatMerchantCashback(
+        offerDoc({
+          commission_store: 0,
+          commissions: partnerCommissions,
+          product_type: fixedRows,
+        }),
+      ),
     ).toBe("USD 17.64");
   });
 
@@ -234,11 +263,13 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
       "14.7%",
     );
     expect(
-      formatMerchantCashback({
-        commission_store: 0,
-        commissions: partnerCommissions,
-        product_type,
-      }),
+      formatMerchantCashback(
+        offerDoc({
+          commission_store: 0,
+          commissions: partnerCommissions,
+          product_type,
+        }),
+      ),
     ).toBe("14.7%");
   });
 
@@ -254,17 +285,21 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
   });
 
   it("formatMerchantCashback > given a partner amount as the only value > then never 'USD 9.10%'", () => {
-    const headline = formatMerchantCashback({
-      commissions: [{ Commission: "USD 9.10" }],
-    });
+    const headline = formatMerchantCashback(
+      offerDoc({
+        commissions: [{ Commission: "USD 9.10" }],
+      }),
+    );
     expect(headline).not.toBe("USD 9.10%");
-    expect(headline ?? "").not.toContain("%");
+    expect(headline).toBeNull();
   });
 
-  it("formatMerchantCashback > given a bare numeric partner value > then still reads as a percent", () => {
+  it("formatMerchantCashback > #3129 > given a bare numeric partner value > then null, never the partner's rate", () => {
     expect(
-      formatMerchantCashback({ commissions: [{ Commission: "4.2" }] }),
-    ).toBe("4.2%");
+      formatMerchantCashback(
+        offerDoc({ commissions: [{ Commission: "4.2" }] }),
+      ),
+    ).toBeNull();
   });
 
   it("formatPercentValue > given non-numeric text > then never appends %", () => {
@@ -303,17 +338,32 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
     expect(formatPercentValue("50 THB")).toBeNull();
   });
 
-  // #3129 review — pins today's headline order: with commission_store 0, a
-  // percent in partner commissions[0] heads before a product-type % row.
-  // Which rate should win is #3112; this change keeps the order as is.
-  it("formatMerchantCashback > given commission_store 0, partner '21%' first and a 14.7% Team row > then the partner % heads (order kept for #3112)", () => {
+  // #3129 — founder decision (2026-10-21): the partner's rate never heads.
+  // With commission_store 0, the member's product-type % row is the headline,
+  // never the partner's commissions[0] percent (which used to win here).
+  it("formatMerchantCashback > given commission_store 0, partner '21%' first and a 14.7% Team row > then the member's 14.7% heads", () => {
     expect(
-      formatMerchantCashback({
-        commission_store: 0,
-        commissions: [{ Commission: "21%" }, { Commission: "USD 9.10" }],
-        product_type: [...teamRows, ...fixedRows],
-      }),
-    ).toBe("21%");
+      formatMerchantCashback(
+        offerDoc({
+          commission_store: 0,
+          commissions: [{ Commission: "21%" }, { Commission: "USD 9.10" }],
+          product_type: [...teamRows, ...fixedRows],
+        }),
+      ),
+    ).toBe("14.7%");
+  });
+
+  it("formatCatalogCashback > #3129 > reads the same headline rule as the shop page, '0%' when there is none", () => {
+    for (const doc of [
+      { commission_store: 5.5, product_type: teamRows },
+      { commission_store: 0, product_type: teamRows },
+      { commission_store: 0, product_type: fixedRows },
+      { product_type: [...teamRows, ...fixedRows] },
+    ]) {
+      expect(formatCatalogCashback(doc)).toBe(formatMerchantCashback(doc));
+    }
+    expect(formatCatalogCashback({})).toBe("0%");
+    expect(formatMerchantCashback({})).toBeNull();
   });
 
   it("summarizeCashbackRange > never mixes amounts into the % range", () => {
