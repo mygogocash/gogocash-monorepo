@@ -206,3 +206,252 @@ describe('rank payout schedule', () => {
     );
   });
 });
+
+/**
+ * #3110: the nightly re-read follows the owner's status rule only once
+ * PARTNER_REREAD_BY_STATUS_ENABLED is 1, re-reads Optimise and AccessTrade
+ * only once PARTNER_REREAD_OTHER_NETWORKS_ENABLED is 1 (both off by default,
+ * like every new schedule on the cron owner), and records each partner's
+ * health so ops hear about a partner API that keeps failing or goes quiet.
+ */
+describe('partner re-read flags and health (#3110)', () => {
+  const KEYS = [
+    'CRON_ENABLED',
+    'INVOLVE_RECONCILIATION_ENABLED',
+    'PARTNER_REREAD_BY_STATUS_ENABLED',
+    'PARTNER_REREAD_OTHER_NETWORKS_ENABLED',
+  ] as const;
+  const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+
+  beforeEach(() => {
+    for (const key of KEYS) delete process.env[key];
+  });
+
+  afterEach(() => {
+    for (const key of KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  function build(
+    involve: Record<string, unknown> | Error = {
+      cohorts: [],
+      totalIngested: 3,
+      failedCohorts: [],
+    },
+    others: unknown[] = [],
+  ) {
+    const jobService = {
+      syncConversion: jest.fn().mockResolvedValue({ ingested: 5 }),
+      reconcileInvolveHistoricalCohorts:
+        involve instanceof Error
+          ? jest.fn().mockRejectedValue(involve)
+          : jest.fn().mockResolvedValue(involve),
+      reconcileOtherNetworkCohorts: jest.fn().mockResolvedValue(others),
+    };
+    const flowHealth = {
+      record: jest.fn((_flow: string, work: () => Promise<unknown>) => work()),
+    };
+    const partnerHealth = {
+      recordRun: jest.fn().mockResolvedValue({ alert: null }),
+    };
+    const service = new TasksService(
+      jobService as never,
+      {} as never,
+      flowHealth as never,
+      partnerHealth as never,
+    );
+    return { service, jobService, flowHealth, partnerHealth };
+  }
+
+  it('asks for the status-based months only when PARTNER_REREAD_BY_STATUS_ENABLED is exactly 1', async () => {
+    for (const value of [undefined, '', '0', 'true', 'yes']) {
+      if (value === undefined)
+        delete process.env.PARTNER_REREAD_BY_STATUS_ENABLED;
+      else process.env.PARTNER_REREAD_BY_STATUS_ENABLED = value;
+      const off = build();
+      await off.service.handleHistoricalReconciliation();
+      expect(
+        off.jobService.reconcileInvolveHistoricalCohorts,
+      ).toHaveBeenCalledWith({ monthsBack: 4, includeAllPending: true });
+    }
+
+    process.env.PARTNER_REREAD_BY_STATUS_ENABLED = '1';
+    const on = build();
+    await on.service.handleHistoricalReconciliation();
+    expect(
+      on.jobService.reconcileInvolveHistoricalCohorts,
+    ).toHaveBeenCalledWith({
+      monthsBack: 4,
+      includeAllPending: true,
+      includeByStatus: true,
+    });
+  });
+
+  it('re-reads the other networks only when PARTNER_REREAD_OTHER_NETWORKS_ENABLED is exactly 1', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = 'true';
+    const off = build();
+    await off.service.handleHistoricalReconciliation();
+    expect(off.jobService.reconcileOtherNetworkCohorts).not.toHaveBeenCalled();
+
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const on = build();
+    await on.service.handleHistoricalReconciliation();
+    expect(on.jobService.reconcileOtherNetworkCohorts).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs neither on a stack that does not own the cron', async () => {
+    process.env.CRON_ENABLED = 'false';
+    process.env.PARTNER_REREAD_BY_STATUS_ENABLED = '1';
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const h = build();
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(
+      h.jobService.reconcileInvolveHistoricalCohorts,
+    ).not.toHaveBeenCalled();
+    expect(h.jobService.reconcileOtherNetworkCohorts).not.toHaveBeenCalled();
+    expect(h.partnerHealth.recordRun).not.toHaveBeenCalled();
+  });
+
+  it('records a healthy nightly Involve run with the rows it passed on', async () => {
+    const h = build({ cohorts: [], totalIngested: 7, failedCohorts: [] });
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'ok',
+      ingested: 7,
+    });
+    expect(h.flowHealth.record).toHaveBeenCalledWith(
+      'purchase_pull',
+      expect.any(Function),
+    );
+  });
+
+  it('counts a run with a failed month as a failed run, and tells the flow health', async () => {
+    const h = build({
+      cohorts: [],
+      totalIngested: 4,
+      failedCohorts: ['2026-01', '2026-08'],
+    });
+
+    await expect(h.service.handleHistoricalReconciliation()).rejects.toThrow(
+      /involve.*2026-01, 2026-08/,
+    );
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'failed',
+      failedMonths: ['2026-01', '2026-08'],
+    });
+  });
+
+  it('counts a failed month lookup as a failed run', async () => {
+    const h = build({
+      cohorts: [],
+      totalIngested: 4,
+      failedCohorts: [],
+      discoveryFailed: true,
+    });
+
+    await expect(h.service.handleHistoricalReconciliation()).rejects.toThrow(
+      /involve/,
+    );
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'failed',
+      failedMonths: [],
+    });
+  });
+
+  it('records a run that threw as failed and lets the error through', async () => {
+    const h = build(new Error('Involve sign-in failed'));
+
+    await expect(h.service.handleHistoricalReconciliation()).rejects.toThrow(
+      'Involve sign-in failed',
+    );
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'failed',
+      failedMonths: [],
+    });
+  });
+
+  it('records each other network that ran under its own name, and still fails the run for one bad month', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const h = build(undefined, [
+      {
+        network: 'optimise',
+        ran: true,
+        months: [],
+        ingested: 2,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+      },
+      {
+        network: 'accesstrade',
+        ran: true,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: ['2026-09'],
+        deferredMonths: [],
+      },
+    ]);
+
+    await expect(h.service.handleHistoricalReconciliation()).rejects.toThrow(
+      /accesstrade.*2026-09/,
+    );
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'ok',
+      ingested: 3,
+    });
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('optimise', {
+      kind: 'ok',
+      ingested: 2,
+    });
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('accesstrade', {
+      kind: 'failed',
+      failedMonths: ['2026-09'],
+    });
+  });
+
+  it('does not record a network whose switch is off', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const h = build(undefined, [
+      {
+        network: 'optimise',
+        ran: false,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+      },
+    ]);
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(h.partnerHealth.recordRun).not.toHaveBeenCalledWith(
+      'optimise',
+      expect.anything(),
+    );
+  });
+
+  it('records the 12-hour Involve pull too', async () => {
+    const ok = build();
+    await ok.service.handleCron();
+    expect(ok.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'ok',
+      ingested: 5,
+    });
+
+    const down = build();
+    down.jobService.syncConversion.mockRejectedValue(new Error('Involve 502'));
+    await expect(down.service.handleCron()).rejects.toThrow('Involve 502');
+    expect(down.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
+      kind: 'failed',
+      failedMonths: [],
+    });
+  });
+});

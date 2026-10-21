@@ -17,6 +17,7 @@ them, do not summarise them from memory.
 | Affiliate mint did not credit | [affiliate-mint-reconciliation.md](../../docs/affiliate-mint-reconciliation.md) |
 | Conversions missing after migration | [missing-conversions-migration-runbook.md](../../docs/missing-conversions-migration-runbook.md) |
 | Involve Pending stuck past the 4-month window / Jan-May 2026 one-off (#3098) | [involve-conversion-reconciliation-runbook.md](../../docs/involve-conversion-reconciliation-runbook.md) |
+| Partner re-read failing or finding no orders, status-based re-read, monthly archive (#3110) | [involve-conversion-reconciliation-runbook.md](../../docs/involve-conversion-reconciliation-runbook.md), [partner-reread-archive-runbook.md](../../docs/partner-reread-archive-runbook.md) |
 | Untagged Involve order held `unattributed_manual_link`, member filed a claim (#3103) | [issue-3103-lazada-stuck-conversion-runbook.md](../../docs/issue-3103-lazada-stuck-conversion-runbook.md) |
 | Shopee/Trip.com approvals parked as a merchant-order conflict (#3093) | [merchant-order-identity-repair-runbook.md](../../docs/merchant-order-identity-repair-runbook.md) |
 | Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |

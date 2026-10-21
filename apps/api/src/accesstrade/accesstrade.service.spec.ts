@@ -458,4 +458,46 @@ describe('AccesstradeService', () => {
       expect(rows).toHaveLength(500);
     });
   });
+
+  // #3110: the nightly re-read must not loop on a partner that keeps
+  // answering with full pages.
+  describe('getConversions page cap (#3110)', () => {
+    const provision = { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+    const fullPage = {
+      data: {
+        content: Array.from({ length: 20 }, (_, i) => ({
+          conversionId: `AT-${i}`,
+        })),
+      },
+    };
+
+    it('fails, returning nothing, when the partner has more pages than the cap', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValue(fullPage);
+
+      await expect(
+        service.getConversions('2026-07-01', '2026-07-31', { maxPages: 2 }),
+      ).rejects.toThrow('ACCESSTRADE_CONVERSIONS_PAGE_CAP');
+      // One provisioning call, then exactly two report pages.
+      expect(mockedAxios.get).toHaveBeenCalledTimes(3);
+    });
+
+    it('reads every page that fits under the cap', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce(fullPage)
+        .mockResolvedValueOnce({
+          data: { content: [{ conversionId: 'AT-last' }] },
+        });
+
+      const rows = await service.getConversions('2026-07-01', '2026-07-31', {
+        maxPages: 2,
+      });
+
+      expect(rows).toHaveLength(21);
+    });
+  });
 });

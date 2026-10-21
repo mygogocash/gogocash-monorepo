@@ -1,15 +1,21 @@
 import {
+  CONFIRMED_REREAD_DAYS,
   INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   INVOLVE_RECONCILIATION_BOUNDS,
+  REJECTED_REREAD_DAYS,
   decideInvolveReRead,
+  finalStatusWindowOpen,
+  involveCohortRange,
   involveCohortsBetween,
   isInvolveCohort,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
+  rereadWindowStart,
   selectInvolveReconciliationCohorts,
+  selectStatusBasedReconciliationCohorts,
 } from './involve-reconciliation-cohorts';
 
-describe('involve-reconciliation-cohorts (#3098)', () => {
+describe('involve-reconciliation-cohorts (#3098, #3110)', () => {
   describe('isInvolveCohort', () => {
     it('accepts YYYY-MM calendar months', () => {
       expect(isInvolveCohort('2026-01')).toBe(true);
@@ -208,6 +214,110 @@ describe('involve-reconciliation-cohorts (#3098)', () => {
       expect(decideInvolveReRead('approved', 'rejected', true)).toBe('ingest');
       expect(decideInvolveReRead('approved', 'paid', true)).toBe('ingest');
       expect(decideInvolveReRead('rejected', 'approved', true)).toBe('ingest');
+    });
+  });
+
+  // #3110, the owner's status rule (2 Oct 2026): Pending always, Confirmed
+  // for 30 days, Rejected for 90 days, and the months of open claims.
+  describe('status-based re-read (#3110)', () => {
+    const NOW = new Date('2026-10-20T20:30:00.000Z');
+    const DAY = 24 * 60 * 60 * 1000;
+
+    it('pins the Confirmed and Rejected windows the owner set', () => {
+      expect(CONFIRMED_REREAD_DAYS).toBe(30);
+      expect(REJECTED_REREAD_DAYS).toBe(90);
+    });
+
+    it('rereadWindowStart is that many whole days before now', () => {
+      expect(rereadWindowStart(NOW, 30).toISOString()).toBe(
+        '2026-09-20T20:30:00.000Z',
+      );
+      expect(rereadWindowStart(NOW, 90).toISOString()).toBe(
+        '2026-07-22T20:30:00.000Z',
+      );
+      expect(() => rereadWindowStart(NOW, -1)).toThrow('INVALID_REREAD_DAYS');
+      expect(() => rereadWindowStart(NOW, Number.NaN)).toThrow(
+        'INVALID_REREAD_DAYS',
+      );
+    });
+
+    it('keeps a Confirmed row open for re-read for 30 days after it last changed', () => {
+      for (const status of ['approved', 'paid', ' Approved ']) {
+        expect(
+          finalStatusWindowOpen(
+            status,
+            new Date(NOW.getTime() - 29 * DAY),
+            NOW,
+          ),
+        ).toBe(true);
+        expect(
+          finalStatusWindowOpen(
+            status,
+            new Date(NOW.getTime() - 31 * DAY),
+            NOW,
+          ),
+        ).toBe(false);
+      }
+    });
+
+    it('keeps a Rejected row open for re-read for 90 days after it last changed', () => {
+      for (const status of ['rejected', 'reversed', 'cancelled', 'declined']) {
+        expect(
+          finalStatusWindowOpen(
+            status,
+            new Date(NOW.getTime() - 89 * DAY),
+            NOW,
+          ),
+        ).toBe(true);
+        expect(
+          finalStatusWindowOpen(
+            status,
+            new Date(NOW.getTime() - 91 * DAY),
+            NOW,
+          ),
+        ).toBe(false);
+      }
+    });
+
+    it('never opens a window for an open row, or without a usable date', () => {
+      const recent = new Date(NOW.getTime() - DAY);
+      // Open rows are re-read by the Pending rule, not by a final window.
+      expect(finalStatusWindowOpen('pending', recent, NOW)).toBe(false);
+      expect(finalStatusWindowOpen(undefined, recent, NOW)).toBe(false);
+      for (const changedAt of [undefined, null, 'not a date', {}]) {
+        expect(finalStatusWindowOpen('approved', changedAt, NOW)).toBe(false);
+      }
+      expect(finalStatusWindowOpen('rejected', recent.toISOString(), NOW)).toBe(
+        true,
+      );
+    });
+
+    it('unions Pending, recent Confirmed, recent Rejected and open-claim months, oldest first', () => {
+      expect(
+        selectStatusBasedReconciliationCohorts({
+          pendingCohorts: ['2026-01', '2026-05'],
+          confirmedRecentCohorts: ['2026-09', '2026-01'],
+          rejectedRecentCohorts: ['2026-08'],
+          openClaimCohorts: ['2026-03', 'bad', '2026-13'],
+        }),
+      ).toEqual(['2026-01', '2026-03', '2026-05', '2026-08', '2026-09']);
+      expect(
+        selectStatusBasedReconciliationCohorts({
+          pendingCohorts: [],
+          confirmedRecentCohorts: [],
+          rejectedRecentCohorts: [],
+          openClaimCohorts: [],
+        }),
+      ).toEqual([]);
+    });
+
+    it('involveCohortRange gives the first and last calendar day of the month', () => {
+      expect(involveCohortRange('2026-02')).toEqual({
+        start_date: '2026-02-01',
+        end_date: '2026-02-28',
+      });
+      expect(involveCohortRange('2024-02').end_date).toBe('2024-02-29');
+      expect(() => involveCohortRange('2026-13')).toThrow('INVALID_COHORT');
     });
   });
 });

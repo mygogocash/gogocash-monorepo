@@ -350,7 +350,12 @@ describe('JobService conversion source writes', () => {
       setup: {
         pendingCohorts?: string[];
         pendingCohortsError?: Error;
-        stored?: Record<number, string>;
+        /** #3110: months the Confirmed / Rejected / open-claim lookups find. */
+        confirmedCohorts?: string[];
+        confirmedCohortsError?: Error;
+        rejectedCohorts?: string[];
+        claimCohorts?: string[];
+        stored?: Record<number, string | { status: string; updatedAt: Date }>;
         pages?: Record<string, Page[]>;
         failingCohorts?: string[];
         failingRows?: number[];
@@ -384,16 +389,34 @@ describe('JobService conversion source writes', () => {
         }),
       };
       const stored = setup.stored ?? {};
+      const months = (list?: string[]) =>
+        jest.fn().mockResolvedValue((list ?? []).map((_id) => ({ _id })));
       const conversionModel = {
-        aggregate: jest.fn(() => ({
-          exec: setup.pendingCohortsError
-            ? jest.fn().mockRejectedValue(setup.pendingCohortsError)
-            : jest
-                .fn()
-                .mockResolvedValue(
-                  (setup.pendingCohorts ?? []).map((_id) => ({ _id })),
-                ),
-        })),
+        // The month lookups differ only in the statuses they match.
+        aggregate: jest.fn(
+          (pipeline: Array<{ $match?: { conversion_status?: unknown } }>) => {
+            const status = pipeline[0]?.$match?.conversion_status;
+            const statuses =
+              typeof status === 'string'
+                ? [status]
+                : ((status as { $in?: string[] })?.$in ?? []);
+            if (statuses.includes('approved')) {
+              return {
+                exec: setup.confirmedCohortsError
+                  ? jest.fn().mockRejectedValue(setup.confirmedCohortsError)
+                  : months(setup.confirmedCohorts),
+              };
+            }
+            if (statuses.includes('rejected')) {
+              return { exec: months(setup.rejectedCohorts) };
+            }
+            return {
+              exec: setup.pendingCohortsError
+                ? jest.fn().mockRejectedValue(setup.pendingCohortsError)
+                : months(setup.pendingCohorts),
+            };
+          },
+        ),
         find: jest.fn(
           (filter: { conversion_id: { $in: Array<number | string> } }) => ({
             lean: () => ({
@@ -401,13 +424,22 @@ describe('JobService conversion source writes', () => {
                 filter.conversion_id.$in
                   .map(Number)
                   .filter((id) => stored[id] !== undefined)
-                  .map((id) => ({
-                    conversion_id: id,
-                    conversion_status: stored[id],
-                  })),
+                  .map((id) => {
+                    const entry = stored[id];
+                    return typeof entry === 'string'
+                      ? { conversion_id: id, conversion_status: entry }
+                      : {
+                          conversion_id: id,
+                          conversion_status: entry.status,
+                          updatedAt: entry.updatedAt,
+                        };
+                  }),
             }),
           }),
         ),
+      };
+      const missionOrderModel = {
+        aggregate: jest.fn(() => ({ exec: months(setup.claimCohorts) })),
       };
       const service = new JobService(
         involveService as never,
@@ -416,6 +448,7 @@ describe('JobService conversion source writes', () => {
         undefined,
         undefined,
         conversionModel as never,
+        missionOrderModel as never,
       );
       const fetchedCohorts = () =>
         involveService.getConversionRange.mock.calls.map((call) =>
@@ -429,6 +462,8 @@ describe('JobService conversion source writes', () => {
         service,
         involveService,
         conversionIngestService,
+        conversionModel,
+        missionOrderModel,
         fetchedCohorts,
         ingestedIds,
       };
@@ -607,6 +642,319 @@ describe('JobService conversion source writes', () => {
 
       expect(h.fetchedCohorts()).toEqual(RECENT);
       expect(result.selectedCohorts).toEqual(RECENT);
+    });
+
+    describe('status-based re-read (#3110)', () => {
+      const DAY = 24 * 60 * 60 * 1000;
+      const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
+
+      it('adds older months with a recently changed Confirmed or Rejected row, or an open claim', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-01'],
+          confirmedCohorts: ['2026-02', '2026-08'],
+          rejectedCohorts: ['2026-04'],
+          claimCohorts: ['2026-03'],
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+          includeByStatus: true,
+        });
+
+        expect(result.selectedCohorts).toEqual([
+          '2026-01',
+          '2026-02',
+          '2026-03',
+          '2026-04',
+          ...RECENT,
+        ]);
+        expect(h.fetchedCohorts().sort()).toEqual(result.selectedCohorts);
+        // Confirmed: changed in the last 30 days; Rejected: in the last 90.
+        const matches = h.conversionModel.aggregate.mock.calls.map(
+          ([pipeline]) => (pipeline as Array<{ $match: Row }>)[0].$match,
+        );
+        expect(matches).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              conversion_status: { $in: ['approved', 'paid'] },
+              conversion_id: { $gt: 0 },
+              updatedAt: { $gte: daysAgo(30) },
+            }),
+            expect.objectContaining({
+              conversion_status: {
+                $in: ['rejected', 'reversed', 'cancelled', 'declined'],
+              },
+              conversion_id: { $gt: 0 },
+              updatedAt: { $gte: daysAgo(90) },
+            }),
+          ]),
+        );
+        expect(h.missionOrderModel.aggregate).toHaveBeenCalledTimes(1);
+      });
+
+      it('in such a month, re-reads a final row only while its window is open, and never backwards', async () => {
+        const h = harness({
+          confirmedCohorts: ['2026-02'],
+          stored: {
+            1001: { status: 'approved', updatedAt: daysAgo(5) },
+            1002: { status: 'approved', updatedAt: daysAgo(60) },
+            1003: { status: 'rejected', updatedAt: daysAgo(40) },
+            1004: { status: 'approved', updatedAt: daysAgo(2) },
+            1005: 'pending',
+          },
+          pages: {
+            '2026-02': [
+              {
+                rows: [
+                  // The partner reversed a sale it confirmed 5 days ago.
+                  { conversion_id: 1001, conversion_status: 'rejected' },
+                  // Confirmed 60 days ago: outside the 30-day window.
+                  { conversion_id: 1002, conversion_status: 'rejected' },
+                  // Rejected 40 days ago: inside the 90-day window.
+                  { conversion_id: 1003, conversion_status: 'approved' },
+                  // Final back to open is never passed on.
+                  { conversion_id: 1004, conversion_status: 'pending' },
+                  { conversion_id: 1005, conversion_status: 'approved' },
+                  // A late record we have never stored.
+                  { conversion_id: 1006, conversion_status: 'pending' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+          includeByStatus: true,
+        });
+
+        expect(h.ingestedIds()).toEqual([1001, 1003, 1005, 1006]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-02'),
+        ).toMatchObject({
+          ingested: 4,
+          skippedFinal: 1,
+          skippedBackwards: 1,
+        });
+      });
+
+      it('without includeByStatus runs only the Pending lookup and keeps the older-month rule', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-02'],
+          confirmedCohorts: ['2026-03'],
+          stored: { 1101: { status: 'approved', updatedAt: daysAgo(1) } },
+          pages: {
+            '2026-02': [
+              {
+                rows: [{ conversion_id: 1101, conversion_status: 'rejected' }],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+        });
+
+        expect(result.selectedCohorts).toEqual(['2026-02', ...RECENT]);
+        expect(h.conversionModel.aggregate).toHaveBeenCalledTimes(1);
+        expect(h.missionOrderModel.aggregate).not.toHaveBeenCalled();
+        expect(h.ingestedIds()).toEqual([]);
+        expect(result.discoveryFailed).toBeUndefined();
+      });
+
+      it('reports a failed month lookup and still re-reads everything else', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-01'],
+          confirmedCohortsError: new Error('mongo down'),
+          claimCohorts: ['2026-03'],
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+          includeByStatus: true,
+        });
+
+        expect(result.discoveryFailed).toBe(true);
+        expect(result.selectedCohorts).toEqual([
+          '2026-01',
+          '2026-03',
+          ...RECENT,
+        ]);
+      });
+
+      it('keeps the per-run limit on older months, whatever found them', async () => {
+        const h = harness({
+          pendingCohorts: ['2025-10', '2025-11', '2025-12'],
+          confirmedCohorts: ['2026-01', '2026-02'],
+          rejectedCohorts: ['2026-03', '2026-04'],
+          claimCohorts: ['2026-05', '2026-06'],
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+          includeByStatus: true,
+        });
+
+        const older = h
+          .fetchedCohorts()
+          .filter((cohort) => !RECENT.includes(cohort));
+        expect(older).toHaveLength(6);
+        expect(result.deferredCohorts).toHaveLength(3);
+      });
+    });
+
+    // #3110: Optimise and AccessTrade were never re-read at all.
+    describe('reconcileOtherNetworkCohorts (#3110)', () => {
+      const OPTIMISE = 'ENABLE_OPTIMISE_CONVERSION_INGESTION';
+      const ACCESSTRADE = 'ENABLE_ACCESSTRADE_CONVERSION_INGESTION';
+
+      function networks(
+        setup: {
+          rows?: Record<string, Row[]>;
+          failing?: string[];
+          onFetch?: () => void;
+        } = {},
+      ) {
+        const read = (network: string) =>
+          jest.fn(async (start: string) => {
+            setup.onFetch?.();
+            const key = `${network}:${start.slice(0, 7)}`;
+            if (setup.failing?.includes(key)) throw new Error('Bad Gateway');
+            return setup.rows?.[key] ?? [];
+          });
+        const optimiseService = { getConversions: read('optimise') };
+        const accesstradeService = { getConversions: read('accesstrade') };
+        const conversionIngestService = {
+          upsertFromAuthoritativePull: jest.fn().mockResolvedValue(null),
+        };
+        const service = new JobService(
+          {} as never,
+          conversionIngestService as never,
+          {} as never,
+          optimiseService as never,
+          accesstradeService as never,
+        );
+        return {
+          service,
+          optimiseService,
+          accesstradeService,
+          conversionIngestService,
+        };
+      }
+
+      afterEach(() => {
+        delete process.env[OPTIMISE];
+        delete process.env[ACCESSTRADE];
+      });
+
+      it('re-reads each switched-on network month by month over the 4-month window, page-capped, through ingest', async () => {
+        process.env[OPTIMISE] = 'true';
+        process.env[ACCESSTRADE] = 'true';
+        const h = networks({
+          rows: {
+            'optimise:2026-08': [
+              { conversion_id: 1, conversion_status: 'approved' },
+            ],
+            'accesstrade:2026-10': [
+              { conversion_id: 2, conversion_status: 'pending' },
+              { conversion_id: 3, conversion_status: 'rejected' },
+            ],
+          },
+        });
+        expect(typeof h.service.reconcileOtherNetworkCohorts).toBe('function');
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(h.optimiseService.getConversions.mock.calls).toEqual([
+          ['2026-07-01', '2026-07-31', { maxPages: 50 }],
+          ['2026-08-01', '2026-08-31', { maxPages: 50 }],
+          ['2026-09-01', '2026-09-30', { maxPages: 50 }],
+          // The current month ends today, never in the future.
+          ['2026-10-01', '2026-10-20', { maxPages: 50 }],
+        ]);
+        expect(h.accesstradeService.getConversions).toHaveBeenCalledWith(
+          '2026-07-01',
+          '2026-07-31',
+          { maxPages: 250 },
+        );
+        expect(
+          h.conversionIngestService.upsertFromAuthoritativePull.mock.calls,
+        ).toEqual([
+          [{ conversion_id: 1, conversion_status: 'approved' }, 'optimise'],
+          [{ conversion_id: 2, conversion_status: 'pending' }, 'accesstrade'],
+          [{ conversion_id: 3, conversion_status: 'rejected' }, 'accesstrade'],
+        ]);
+        expect(result).toEqual([
+          expect.objectContaining({
+            network: 'optimise',
+            ran: true,
+            months: RECENT,
+            ingested: 1,
+            failedMonths: [],
+          }),
+          expect.objectContaining({
+            network: 'accesstrade',
+            ran: true,
+            ingested: 2,
+            failedMonths: [],
+          }),
+        ]);
+      });
+
+      it('leaves a network alone while its ingestion switch is off', async () => {
+        process.env[OPTIMISE] = 'true';
+        const h = networks();
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(h.accesstradeService.getConversions).not.toHaveBeenCalled();
+        expect(result).toEqual([
+          expect.objectContaining({ network: 'optimise', ran: true }),
+          expect.objectContaining({ network: 'accesstrade', ran: false }),
+        ]);
+      });
+
+      it('reports a failed month, writes nothing for it, and still reads the others', async () => {
+        process.env[OPTIMISE] = 'true';
+        const h = networks({
+          failing: ['optimise:2026-08'],
+          rows: {
+            'optimise:2026-09': [
+              { conversion_id: 4, conversion_status: 'approved' },
+            ],
+          },
+        });
+
+        const [optimise] = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(h.optimiseService.getConversions).toHaveBeenCalledTimes(4);
+        expect(optimise).toMatchObject({
+          failedMonths: ['2026-08'],
+          ingested: 1,
+        });
+      });
+
+      it('stops between months once its time budget is spent', async () => {
+        process.env[OPTIMISE] = 'true';
+        const h = networks({
+          onFetch: () => jest.setSystemTime(Date.now() + 600),
+        });
+
+        const [optimise] = await h.service.reconcileOtherNetworkCohorts({
+          budgetMs: 1_000,
+        });
+
+        expect(h.optimiseService.getConversions).toHaveBeenCalledTimes(2);
+        expect(optimise).toMatchObject({
+          deferredMonths: ['2026-09', '2026-10'],
+        });
+      });
     });
 
     it('pulls at most 6 older Pending months per run and rotates the rest in on later days', async () => {

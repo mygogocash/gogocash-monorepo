@@ -11,37 +11,34 @@ import {
   ConversionDocument,
 } from 'src/withdraw/schemas/conversion.schema';
 import {
+  MissionOrder,
+  type MissionOrderDocument,
+} from 'src/offer/schemas/missing-order.schema';
+import {
+  CONFIRMED_CONVERSION_STATUSES,
+  CONFIRMED_REREAD_DAYS,
   INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   INVOLVE_RECONCILIATION_BOUNDS,
+  OPEN_CLAIM_STATUSES,
+  REJECTED_CONVERSION_STATUSES,
+  REJECTED_REREAD_DAYS,
   decideInvolveReRead,
+  finalStatusWindowOpen,
+  involveCohortRange,
   involveCohortsBetween,
   isInvolveCohort,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
+  rereadWindowStart,
+  selectStatusBasedReconciliationCohorts,
   type InvolveReReadDecision,
 } from './involve-reconciliation-cohorts';
 
 /**
- * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
- * the Involve cohort reconciliation pulls. Exported for the admin "Refresh
- * from partner" screen (#2889), so its preview names the same days.
+ * The admin "Refresh from partner" screen (#2889) imports the month range
+ * from here; it now lives with the other pure cohort rules.
  */
-export function involveCohortRange(cohort: string): {
-  start_date: string;
-  end_date: string;
-} {
-  const match = /^(\d{4})-(\d{2})$/.exec(cohort);
-  const month = match ? Number(match[2]) : 0;
-  if (!match || month < 1 || month > 12) {
-    throw new Error(`INVALID_COHORT: expected YYYY-MM, got "${cohort}"`);
-  }
-  const year = Number(match[1]);
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return {
-    start_date: `${cohort}-01`,
-    end_date: `${cohort}-${String(lastDay).padStart(2, '0')}`,
-  };
-}
+export { involveCohortRange };
 
 /** Options for {@link JobService.reconcileInvolveHistoricalCohorts} (#3098). */
 export type ReconcileInvolveHistoricalCohortsOptions = {
@@ -56,6 +53,16 @@ export type ReconcileInvolveHistoricalCohortsOptions = {
    * limits below.
    */
   includeAllPending?: boolean;
+  /**
+   * #3110, the owner's status rule on top of the Pending months: an older
+   * month also joins when it holds a Confirmed row changed in the last 30
+   * days, a Rejected row changed in the last 90 days, or the purchase of an
+   * open missing-order claim. Those months share the older-month limits and
+   * rotation, and in them a final row is re-read while its own window is open
+   * (statuses still only move forward). The nightly cron asks for this only
+   * when PARTNER_REREAD_BY_STATUS_ENABLED=1.
+   */
+  includeByStatus?: boolean;
   /**
    * Explicit cohort list (`YYYY-MM`) for a one-off re-read. Replaces the
    * recent window and the Pending discovery; months older than `monthsBack`
@@ -96,6 +103,46 @@ export type ReconcileInvolveHistoricalCohortsResult = {
   failedCohorts?: string[];
   /** Older Pending months left for a later run by the per-run limits. */
   deferredCohorts?: string[];
+  /**
+   * #3110: a month lookup failed, so some older months may be missing from
+   * this run. The rest still ran; the cron counts the run as failed.
+   */
+  discoveryFailed?: boolean;
+};
+
+/** Networks other than Involve that the nightly re-read can cover (#3110). */
+export type OtherRereadNetwork = 'optimise' | 'accesstrade';
+
+/**
+ * #3110: per-run limits for the Optimise / AccessTrade re-read, so a partner
+ * that keeps answering cannot make one run unbounded.
+ */
+const OTHER_NETWORK_REREAD_BOUNDS = {
+  /** Whole months re-read per run: the window that covers 30 and 90 days. */
+  months: INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  /** Partner pages per month (Optimise answers 50 rows a page, AccessTrade 20). */
+  maxPagesPerMonth: { optimise: 50, accesstrade: 250 },
+  /** Wall-clock budget per network, checked before each month. */
+  budgetMs: 20 * 60 * 1000,
+  /** Consecutive row failures that end a month (likely a systemic fault). */
+  maxConsecutiveRowFailures: 20,
+} as const;
+
+/** What {@link JobService.reconcileOtherNetworkCohorts} did for one network. */
+export type OtherNetworkReRead = {
+  network: OtherRereadNetwork;
+  /** False when the network's ingestion switch is off or it is not wired. */
+  ran: boolean;
+  /** Months chosen for this run, oldest first. */
+  months: string[];
+  /** Partner rows passed to the ingest path without an error. */
+  ingested: number;
+  /** Rows the ingest path threw on; retried by the next run. */
+  failedRows: number;
+  /** Months whose partner read failed; nothing was written for them. */
+  failedMonths: string[];
+  /** Months left for the next run by the time budget. */
+  deferredMonths: string[];
 };
 
 /** One partner row in a read-only month preview (#2889). */
@@ -122,6 +169,9 @@ export type InvolveCohortPreview = {
 
 /** Involve rows only; legacy Involve rows have no `source`. */
 const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
+
+/** Our stored row for one Involve `conversion_id`, as the re-read needs it. */
+type StoredInvolveRow = { status: unknown; changedAt: unknown };
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -150,6 +200,13 @@ export class JobService {
     @Optional()
     @InjectModel(Conversion.name)
     private readonly conversionModel?: Model<ConversionDocument>,
+    /**
+     * #3110: finds the purchase months of open missing-order claims. Only
+     * the status-based re-read reads it; without it that lookup is skipped.
+     */
+    @Optional()
+    @InjectModel(MissionOrder.name)
+    private readonly missionOrderModel?: Model<MissionOrderDocument>,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -315,6 +372,146 @@ export class JobService {
   }
 
   /**
+   * #3110: distinct `YYYY-MM` months holding an Involve row in one of
+   * `statuses` whose last write is at or after `changedSince`, oldest first.
+   * Same guards as the Pending lookup (Involve rows only, real partner ids,
+   * a real purchase date).
+   */
+  private async listInvolveRecentFinalCohorts(
+    statuses: readonly string[],
+    changedSince: Date,
+  ): Promise<string[]> {
+    if (!this.conversionModel) return [];
+    const rows = await this.conversionModel
+      .aggregate<{ _id: unknown }>([
+        {
+          $match: {
+            conversion_status: { $in: [...statuses] },
+            source: INVOLVE_SOURCE_MATCH,
+            conversion_id: { $gt: 0 },
+            datetime_conversion: { $type: 'date' },
+            updatedAt: { $gte: changedSince },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .map((row) => String(row._id ?? '').trim())
+      .filter(isInvolveCohort);
+  }
+
+  /**
+   * #3110: purchase months (UTC) of missing-order claims still waiting for
+   * the partner, oldest first, so a late partner record for an old purchase
+   * is read in and the claim can be decided (#3115). A claim filed before
+   * `purchase_date` existed carries only the text `purchaseDate`.
+   */
+  private async listOpenClaimCohorts(): Promise<string[]> {
+    if (!this.missionOrderModel) return [];
+    const rows = await this.missionOrderModel
+      .aggregate<{ _id: unknown }>([
+        { $match: { status: { $in: [...OPEN_CLAIM_STATUSES] } } },
+        {
+          $project: {
+            purchase: {
+              $ifNull: [
+                '$purchase_date',
+                {
+                  $dateFromString: {
+                    dateString: '$purchaseDate',
+                    onError: null,
+                    onNull: null,
+                  },
+                },
+              ],
+            },
+          },
+        },
+        { $match: { purchase: { $type: 'date' } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m', date: '$purchase' } },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .map((row) => String(row._id ?? '').trim())
+      .filter(isInvolveCohort);
+  }
+
+  /**
+   * The older-month candidates for one run, from each lookup in turn (one
+   * query at a time, so the nightly run never stacks them on the database).
+   * A failed lookup is logged and reported; the run goes on without it.
+   */
+  private async discoverOlderCohorts(
+    byStatus: boolean,
+    now: Date,
+  ): Promise<{ cohorts: string[]; discoveryFailed: boolean }> {
+    let discoveryFailed = false;
+    const lookup = async (
+      name: string,
+      run: () => Promise<string[]>,
+    ): Promise<string[]> => {
+      try {
+        return await run();
+      } catch (err) {
+        discoveryFailed = true;
+        this.logger.error(
+          `involve_reconciliation_${name}_lookup_failed reason=${errorMessage(err)}`,
+        );
+        return [];
+      }
+    };
+    const pendingCohorts = await lookup('pending', () =>
+      this.listInvolvePendingCohorts(),
+    );
+    if (!byStatus) {
+      return { cohorts: pendingCohorts, discoveryFailed };
+    }
+    const confirmedRecentCohorts = await lookup('confirmed', () =>
+      this.listInvolveRecentFinalCohorts(
+        CONFIRMED_CONVERSION_STATUSES,
+        rereadWindowStart(now, CONFIRMED_REREAD_DAYS),
+      ),
+    );
+    const rejectedRecentCohorts = await lookup('rejected', () =>
+      this.listInvolveRecentFinalCohorts(
+        REJECTED_CONVERSION_STATUSES,
+        rereadWindowStart(now, REJECTED_REREAD_DAYS),
+      ),
+    );
+    const openClaimCohorts = await lookup('open_claim', () =>
+      this.listOpenClaimCohorts(),
+    );
+    this.logger.log(
+      `involve_reconciliation_status_months pending=${pendingCohorts.length}` +
+        ` confirmed=${confirmedRecentCohorts.length}` +
+        ` rejected=${rejectedRecentCohorts.length}` +
+        ` open_claims=${openClaimCohorts.length}`,
+    );
+    return {
+      cohorts: selectStatusBasedReconciliationCohorts({
+        pendingCohorts,
+        confirmedRecentCohorts,
+        rejectedRecentCohorts,
+        openClaimCohorts,
+      }),
+      discoveryFailed,
+    };
+  }
+
+  /**
    * Reconciles Involve conversions across monthly cohorts (#2092, #3098).
    *
    * A number keeps the old meaning: a fixed recent window of that many months.
@@ -330,6 +527,10 @@ export class JobService {
    * Per-run limits ({@link INVOLVE_RECONCILIATION_BOUNDS}): at most 24 recent
    * months, at most 6 older Pending months (rotating by day), at most 500
    * pages per month, and a 30-minute budget for the older months.
+   *
+   * #3110: with `includeByStatus` the older months also come from the
+   * Confirmed (30 days), Rejected (90 days) and open-claim lookups, under the
+   * same limits; see the option.
    */
   async reconcileInvolveHistoricalCohorts(
     monthsBackOrOptions:
@@ -368,6 +569,8 @@ export class JobService {
     let recent: string[];
     let older: string[] = [];
     let deferred: string[] = [];
+    let discoveryFailed = false;
+    const byStatus = options.includeByStatus === true;
     if (options.cohorts && options.cohorts.length > 0) {
       const explicit = [...new Set(options.cohorts)].sort();
       if (
@@ -382,17 +585,11 @@ export class JobService {
       older = explicit.filter((cohort) => !inLookback.has(cohort));
     } else {
       recent = lookback;
-      if (options.includeAllPending) {
-        let pending: string[] = [];
-        try {
-          pending = await this.listInvolvePendingCohorts();
-        } catch (err) {
-          this.logger.error(
-            `involve_reconciliation_pending_lookup_failed reason=${errorMessage(err)}`,
-          );
-        }
+      if (options.includeAllPending || byStatus) {
+        const found = await this.discoverOlderCohorts(byStatus, now);
+        discoveryFailed = found.discoveryFailed;
         const picked = pickOlderPendingCohorts(
-          pending.filter((cohort) => cohort < lookback[0]),
+          found.cohorts.filter((cohort) => cohort < lookback[0]),
           bounds.maxOlderCohorts,
           now,
         );
@@ -414,6 +611,9 @@ export class JobService {
           cohortInLookback,
           maxPages: bounds.maxPagesPerCohort,
           deadline,
+          // #3110: in an older month, a final row whose own status window
+          // is open is re-read too. The recent window re-reads every row.
+          statusWindowsAt: byStatus && !cohortInLookback ? now : undefined,
         });
         results.push(result);
         totalIngested += result.ingested;
@@ -453,6 +653,7 @@ export class JobService {
       selectedCohorts: [...recent, ...older].sort(),
       failedCohorts: failedCohorts.sort(),
       deferredCohorts: deferred,
+      ...(discoveryFailed ? { discoveryFailed: true } : {}),
     };
   }
 
@@ -511,9 +712,9 @@ export class JobService {
       )
         ? response.data.data
         : [];
-      const stored = await this.storedInvolveStatuses(rows, cohortInLookback);
+      const stored = await this.storedInvolveRows(rows, cohortInLookback);
       for (const row of rows) {
-        const storedStatus = stored.get(String(row.conversion_id));
+        const storedStatus = stored.get(String(row.conversion_id))?.status;
         preview.rows.push({
           row,
           storedStatus,
@@ -536,7 +737,13 @@ export class JobService {
    */
   private async reconcileInvolveCohort(
     cohort: string,
-    limits: { cohortInLookback: boolean; maxPages: number; deadline?: number },
+    limits: {
+      cohortInLookback: boolean;
+      maxPages: number;
+      deadline?: number;
+      /** #3110: judge each final row's own status window at this instant. */
+      statusWindowsAt?: Date;
+    },
   ): Promise<InvolveCohortReconciliation> {
     const { start_date: start, end_date: end } = involveCohortRange(cohort);
     const result: InvolveCohortReconciliation = {
@@ -577,15 +784,23 @@ export class JobService {
       )
         ? response.data.data
         : [];
-      const stored = await this.storedInvolveStatuses(
+      const stored = await this.storedInvolveRows(
         rows,
         limits.cohortInLookback,
       );
       for (const row of rows) {
+        const storedRow = stored.get(String(row.conversion_id));
+        const statusWindowsAt = limits.statusWindowsAt;
         const decision = decideInvolveReRead(
-          stored.get(String(row.conversion_id)),
+          storedRow?.status,
           row.conversion_status,
-          limits.cohortInLookback,
+          limits.cohortInLookback ||
+            (statusWindowsAt !== undefined &&
+              finalStatusWindowOpen(
+                storedRow?.status,
+                storedRow?.changedAt,
+                statusWindowsAt,
+              )),
         );
         if (decision === 'skip_final_outside_lookback') {
           result.skippedFinal += 1;
@@ -630,15 +845,16 @@ export class JobService {
   }
 
   /**
-   * Our stored status per Involve `conversion_id` for one page of partner
-   * rows. Without the model the recent window behaves as before #3098 (every
-   * row passed on); an older month cannot be read safely and fails instead.
+   * Our stored status (and, for the #3110 status windows, when the row last
+   * changed) per Involve `conversion_id` for one page of partner rows.
+   * Without the model the recent window behaves as before #3098 (every row
+   * passed on); an older month cannot be read safely and fails instead.
    */
-  private async storedInvolveStatuses(
+  private async storedInvolveRows(
     rows: ReadonlyArray<Record<string, unknown>>,
     cohortInLookback: boolean,
-  ): Promise<Map<string, unknown>> {
-    const statuses = new Map<string, unknown>();
+  ): Promise<Map<string, StoredInvolveRow>> {
+    const statuses = new Map<string, StoredInvolveRow>();
     if (!this.conversionModel) {
       if (!cohortInLookback) {
         throw new Error('INVOLVE_RECONCILIATION_CONVERSION_MODEL_UNAVAILABLE');
@@ -656,12 +872,21 @@ export class JobService {
     const stored = await this.conversionModel
       .find(
         { conversion_id: { $in: ids }, source: INVOLVE_SOURCE_MATCH },
-        { conversion_id: 1, conversion_status: 1 },
+        { conversion_id: 1, conversion_status: 1, updatedAt: 1 },
       )
-      .lean<Array<{ conversion_id: unknown; conversion_status?: unknown }>>()
+      .lean<
+        Array<{
+          conversion_id: unknown;
+          conversion_status?: unknown;
+          updatedAt?: unknown;
+        }>
+      >()
       .exec();
     for (const row of stored) {
-      statuses.set(String(row.conversion_id), row.conversion_status);
+      statuses.set(String(row.conversion_id), {
+        status: row.conversion_status,
+        changedAt: row.updatedAt,
+      });
     }
     return statuses;
   }
@@ -760,6 +985,130 @@ export class JobService {
         conversion,
         'accesstrade',
       );
+    }
+  }
+
+  /**
+   * #3110: the nightly re-read for Optimise and AccessTrade, which had none.
+   * Whole months over the 4-month window (it covers the 30-day Confirmed and
+   * 90-day Rejected windows), oldest first; each month is pulled page-capped
+   * and passed row by row to the same ingest path as every partner notice,
+   * whose lifecycle keeps statuses moving forward and makes a repeated row a
+   * no-op. A month whose partner read fails writes nothing and is retried by
+   * the next run. A network runs only while its own ingestion switch is on.
+   *
+   * Not covered yet: their Pending rows older than the window, which first
+   * need a collision-free identity for these networks' rows.
+   */
+  async reconcileOtherNetworkCohorts(
+    options: { budgetMs?: number } = {},
+  ): Promise<OtherNetworkReRead[]> {
+    const now = new Date();
+    const months = recentInvolveCohorts(
+      now,
+      OTHER_NETWORK_REREAD_BOUNDS.months,
+    );
+    const today = now.toISOString().slice(0, 10);
+    const networks: Array<{
+      network: OtherRereadNetwork;
+      enabled: boolean;
+      service?: OptimiseService | AccesstradeService;
+    }> = [
+      {
+        network: 'optimise',
+        enabled: process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION === 'true',
+        service: this.optimiseService,
+      },
+      {
+        network: 'accesstrade',
+        enabled: process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION === 'true',
+        service: this.accesstradeService,
+      },
+    ];
+    const results: OtherNetworkReRead[] = [];
+    for (const { network, enabled, service } of networks) {
+      const result: OtherNetworkReRead = {
+        network,
+        ran: false,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+      };
+      results.push(result);
+      if (!enabled || !service) continue;
+      result.ran = true;
+      result.months = [...months];
+      const deadline =
+        Date.now() + (options.budgetMs ?? OTHER_NETWORK_REREAD_BOUNDS.budgetMs);
+      for (const month of months) {
+        if (Date.now() >= deadline) {
+          result.deferredMonths.push(month);
+          continue;
+        }
+        try {
+          await this.reReadOtherNetworkMonth(
+            network,
+            service,
+            month,
+            today,
+            result,
+          );
+        } catch (err) {
+          result.failedMonths.push(month);
+          this.logger.error(
+            `partner_reread_month_failed network=${network} month=${month} reason=${errorMessage(err)}`,
+          );
+        }
+      }
+      this.logger.log(
+        `partner_reread_done network=${network} ingested=${result.ingested}` +
+          ` failed_rows=${result.failedRows}` +
+          ` failed_months=${result.failedMonths.length}` +
+          ` deferred_months=${result.deferredMonths.length}`,
+      );
+    }
+    return results;
+  }
+
+  private async reReadOtherNetworkMonth(
+    network: OtherRereadNetwork,
+    service: OptimiseService | AccesstradeService,
+    month: string,
+    today: string,
+    result: OtherNetworkReRead,
+  ): Promise<void> {
+    const { start_date: start, end_date: monthEnd } = involveCohortRange(month);
+    // The current month ends today: never ask a partner for future days.
+    const end = monthEnd > today ? today : monthEnd;
+    const rows = await service.getConversions(start, end, {
+      maxPages: OTHER_NETWORK_REREAD_BOUNDS.maxPagesPerMonth[network],
+    });
+    let consecutiveRowFailures = 0;
+    for (const row of rows) {
+      try {
+        await this.conversionIngestService.upsertFromAuthoritativePull(
+          row,
+          network,
+        );
+        result.ingested += 1;
+        consecutiveRowFailures = 0;
+      } catch (err) {
+        result.failedRows += 1;
+        consecutiveRowFailures += 1;
+        this.logger.error(
+          `partner_reread_row_failed network=${network} month=${month} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+        );
+        if (
+          consecutiveRowFailures >=
+          OTHER_NETWORK_REREAD_BOUNDS.maxConsecutiveRowFailures
+        ) {
+          throw new Error(
+            `PARTNER_REREAD_ROW_FAILURES: ${consecutiveRowFailures} in a row`,
+          );
+        }
+      }
     }
   }
 }

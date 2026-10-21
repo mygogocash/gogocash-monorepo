@@ -34,6 +34,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
+  'ops.conversion.partner_reread_unhealthy',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -155,6 +156,14 @@ export interface OpsAlertVars {
   readonly reason?: string;
   /** #3133 — the partner's offer id a single record belongs to. */
   readonly offerId?: string;
+  /**
+   * #3110: the partner whose order re-read is unhealthy, by its trading
+   * name, the pre-joined `YYYY-MM` months that failed, and how many hours it
+   * has answered with no orders at all.
+   */
+  readonly partner?: string;
+  readonly failedMonths?: string;
+  readonly quietHours?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -911,6 +920,50 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'Check each order on the partner dashboard. If the partner already approved or rejected it, re-read it in Conversion Management. If the partner still has it open, leave it Pending.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3110: the regular read of a partner's orders (the trusted way statuses
+   * settle and lost notices are found) failed twice in a row, or answered
+   * with no orders at all for 24 hours. A failed read writes nothing, so the
+   * reader learns which partner and since when, that nothing changed, and
+   * when to get a developer. Partner name, counts and months only.
+   */
+  'ops.conversion.partner_reread_unhealthy': {
+    key: 'ops.conversion.partner_reread_unhealthy',
+    label: 'Partner orders not coming back (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const partner = vars.partner?.trim();
+      const count = vars.count?.trim();
+      const hours = vars.quietHours?.trim();
+      if (partner && hours) {
+        return `${partner} sent back no orders for ${hours} hours`;
+      }
+      if (partner && count) {
+        return `${partner} orders could not be read back ${count} times in a row`;
+      }
+      return 'A partner order read needs a look';
+    },
+    lines: (vars) => [
+      vars.quietHours?.trim()
+        ? 'We regularly read our orders back from the partner. It answers, but with no orders at all, which usually means a changed login or account rather than a quiet shop.'
+        : 'We regularly read our orders back from the partner, to catch status changes and orders whose notice never reached us. That read keeps failing.',
+      'Nothing was paid or changed by this: a failed read writes nothing, and the next run tries again.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Partner', vars.partner),
+      ...optionalRow('Failed runs in a row', vars.count),
+      ...optionalRow('Months that failed', vars.failedMonths),
+      ...optionalRow(
+        'No orders for',
+        vars.quietHours?.trim() ? `${vars.quietHours.trim()} hours` : undefined,
+      ),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'Orders from this partner may show an old status until the read works again. If this email comes again tomorrow, send it to a developer.',
     ],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },

@@ -1,0 +1,161 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
+import {
+  advancePartnerRereadHealth,
+  emptyPartnerRereadHealthState,
+  type PartnerRereadHealthAlert,
+  type PartnerRereadHealthState,
+  type PartnerRereadPartner,
+  type PartnerRereadRunOutcome,
+} from './partner-reread-health';
+import {
+  PartnerRereadHealthRecord,
+  type PartnerRereadHealthDocument,
+} from 'src/withdraw/schemas/partner-reread-health.schema';
+
+/** The partner's name as the reader knows it. */
+const PARTNER_NAMES: Record<PartnerRereadPartner, string> = {
+  involve: 'Involve Asia',
+  optimise: 'Optimise',
+  accesstrade: 'AccessTrade',
+};
+
+/** Failed months named in the email before the rest are only counted. */
+const MONTHS_NAMED = 6;
+
+function namedMonths(months: readonly string[]): string {
+  const named = months.slice(0, MONTHS_NAMED).join(', ');
+  const rest = months.length - MONTHS_NAMED;
+  return rest > 0 ? `${named} and ${rest} more` : named;
+}
+
+function asDate(value: unknown): Date | null {
+  if (!(value instanceof Date) && typeof value !== 'string') return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Records each partner re-read run and emails ops when a partner's re-read
+ * keeps failing or keeps finding no orders (#3110).
+ *
+ * Never throws to its caller: a database or mail blip must not turn a
+ * re-read that worked into a failure, or hide the one that did not. The
+ * counters are read, then written, per run (not atomically): the 12-hourly
+ * and nightly runs on the cron owner are hours apart, and at worst an
+ * overlap delays an alert by one run.
+ */
+@Injectable()
+export class PartnerRereadHealthService {
+  private readonly logger = new Logger(PartnerRereadHealthService.name);
+
+  constructor(
+    @Optional()
+    @InjectModel(PartnerRereadHealthRecord.name)
+    private readonly healthModel?: Model<PartnerRereadHealthDocument>,
+    @Optional() private readonly opsAlerts?: OpsAlertService,
+  ) {}
+
+  async recordRun(
+    partner: PartnerRereadPartner,
+    outcome: PartnerRereadRunOutcome,
+    now: Date = new Date(),
+  ): Promise<{ alert: PartnerRereadHealthAlert | null }> {
+    let alert: PartnerRereadHealthAlert | null;
+    try {
+      const previous = await this.load(partner);
+      const next = advancePartnerRereadHealth(previous, outcome, now);
+      await this.save(partner, next.state);
+      alert = next.alert;
+    } catch (err) {
+      this.logger.warn(
+        `partner_reread_health_record_failed partner=${partner}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return { alert: null };
+    }
+    if (alert) {
+      try {
+        await this.dispatch(partner, alert, now);
+      } catch {
+        // OpsAlertService never throws; this keeps a wiring mistake from
+        // reaching the re-read.
+      }
+    }
+    return { alert };
+  }
+
+  private async load(
+    partner: PartnerRereadPartner,
+  ): Promise<PartnerRereadHealthState> {
+    if (!this.healthModel) return emptyPartnerRereadHealthState();
+    const row = await this.healthModel.findById(partner).lean().exec();
+    if (!row) return emptyPartnerRereadHealthState();
+    const failures = Number(row.consecutive_failures ?? 0);
+    const zeroRuns = Number(row.consecutive_zero_row_runs ?? 0);
+    return {
+      consecutiveFailures: Number.isFinite(failures) ? failures : 0,
+      consecutiveZeroRowRuns: Number.isFinite(zeroRuns) ? zeroRuns : 0,
+      firstZeroRowAt: asDate(row.first_zero_row_at),
+      lastOutcome: row.last_outcome ?? null,
+    };
+  }
+
+  private async save(
+    partner: PartnerRereadPartner,
+    state: PartnerRereadHealthState,
+  ): Promise<void> {
+    if (!this.healthModel) return;
+    await this.healthModel.updateOne(
+      { _id: partner },
+      {
+        $set: {
+          consecutive_failures: state.consecutiveFailures,
+          consecutive_zero_row_runs: state.consecutiveZeroRowRuns,
+          first_zero_row_at: state.firstZeroRowAt,
+          last_outcome: state.lastOutcome,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  /** At most one email per partner per Bangkok day for each kind of alert. */
+  private async dispatch(
+    partner: PartnerRereadPartner,
+    alert: PartnerRereadHealthAlert,
+    now: Date,
+  ): Promise<void> {
+    if (!this.opsAlerts) return;
+    const day = bangkokDayKey(now);
+    if (alert.type === 'consecutive_failures') {
+      await this.opsAlerts.dispatch({
+        event: 'ops.conversion.partner_reread_unhealthy',
+        occurrenceId: `partner-reread-failing:${partner}:${day}`,
+        vars: {
+          partner: PARTNER_NAMES[partner],
+          count: String(alert.consecutiveFailures),
+          ...(alert.failedMonths.length > 0
+            ? { failedMonths: namedMonths(alert.failedMonths) }
+            : {}),
+          occurredAt: now.toISOString(),
+        },
+      });
+      return;
+    }
+    await this.opsAlerts.dispatch({
+      event: 'ops.conversion.partner_reread_unhealthy',
+      occurrenceId: `partner-reread-quiet:${partner}:${day}`,
+      vars: {
+        partner: PARTNER_NAMES[partner],
+        quietHours: String(Math.floor(alert.zeroRowForMs / (60 * 60 * 1000))),
+        occurredAt: now.toISOString(),
+      },
+    });
+  }
+}

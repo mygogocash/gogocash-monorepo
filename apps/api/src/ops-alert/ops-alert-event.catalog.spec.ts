@@ -1500,3 +1500,77 @@ describe('ops.daily.report', () => {
     expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });
+
+/**
+ * #3110: the nightly read of a partner's orders keeps failing, or the
+ * partner keeps answering with no orders at all. The reader needs to know
+ * which partner, that nothing was paid or changed by the failure, and when to
+ * get a developer. Partner name, counts and months only: never a member, an
+ * order, a ticket number, a variable name or a hostname.
+ */
+describe('ops.conversion.partner_reread_unhealthy', () => {
+  it('given repeated failures > then it names the partner, the streak and the months, and says nothing changed', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.partner_reread_unhealthy',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.partner_reread_unhealthy',
+      {
+        partner: 'Involve Asia',
+        count: '2',
+        failedMonths: '2026-01, 2026-08',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Involve Asia orders could not be read back 2 times in a row',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Partner', value: 'Involve Asia' }),
+        expect.objectContaining({ label: 'Failed runs in a row', value: '2' }),
+        expect.objectContaining({
+          label: 'Months that failed',
+          value: '2026-01, 2026-08',
+        }),
+        // Bangkok clock: 20:30Z is 03:30 the next day in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '21-10-2026 (03:30)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('Nothing was paid or changed');
+    expect(rendered.text).toContain('developer');
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]|involveasia\.com/);
+  });
+
+  it('given a quiet partner > then it says how long no orders came back', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.partner_reread_unhealthy',
+      { partner: 'Optimise', quietHours: '24' },
+    );
+
+    expect(rendered.subject).toBe('Optimise sent back no orders for 24 hours');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'No orders for', value: '24 hours' }),
+      ]),
+    );
+    expect(rendered.text).not.toContain('Failed runs in a row');
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.partner_reread_unhealthy',
+      {},
+    );
+
+    expect(rendered.subject).toBe('A partner order read needs a look');
+  });
+});

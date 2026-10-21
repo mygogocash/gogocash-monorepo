@@ -93,6 +93,16 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # only. Run `dry-run` for a day, read the `missing_order_partner_record_sync`
 # log, then:
 # railway variables --set 'MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED=1' --service gogocash-worker
+# #3110 nightly partner re-read by the owner's status rule. Opt-in, fail-closed
+# (only the literal `1`); worker only. Before turning it on, confirm the
+# deeplink owner/offer/merchant index is in place
+# (`npm run migrate:deeplink-owner-offer-merchant-index`, dry run reports it), then:
+# railway variables --set 'PARTNER_REREAD_BY_STATUS_ENABLED=1' --service gogocash-worker
+# #3110 nightly Optimise / AccessTrade re-read. Opt-in, fail-closed; worker
+# only, and each network also needs its ingestion switch on the worker:
+# railway variables --set 'ENABLE_OPTIMISE_CONVERSION_INGESTION=true' --service gogocash-worker
+# railway variables --set 'ENABLE_ACCESSTRADE_CONVERSION_INGESTION=true' --service gogocash-worker
+# railway variables --set 'PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

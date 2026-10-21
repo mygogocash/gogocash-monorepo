@@ -380,9 +380,16 @@ export class AccesstradeService {
   }
 
   /** Fetch conversion report from GET /v1/publishers/me/reports/conversion. */
+  /**
+   * `options.maxPages` (#3110, the nightly re-read) caps the pages read: when
+   * the partner still has more, this throws `ACCESSTRADE_CONVERSIONS_PAGE_CAP`
+   * and returns nothing, so a capped month is a failed month, never a silent
+   * partial one. Without it every page is read, as before.
+   */
   async getConversions(
     startDate?: string,
     endDate?: string,
+    options: { maxPages?: number } = {},
   ): Promise<Record<string, unknown>[]> {
     const all: Record<string, unknown>[] = [];
     let page = 1;
@@ -393,6 +400,9 @@ export class AccesstradeService {
     if (endDate) params.until = endDate;
 
     for (;;) {
+      if (options.maxPages !== undefined && page > options.maxPages) {
+        throw new Error('ACCESSTRADE_CONVERSIONS_PAGE_CAP');
+      }
       const data = await this.httpGet<{ content?: Record<string, unknown>[] }>(
         `/v1/publishers/me/reports/conversion`,
         { ...params, page },
