@@ -28,6 +28,7 @@
     "backfill:consent-link-gap:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts --apply",
     "audit:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-legacy-mycashback-companions.ts",
     "audit:usermycashbacks-governance": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-usermycashbacks-governance.ts",
+    "audit:shop-media": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-shop-media.ts",
     "audit:spend-compare-readiness": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-spend-compare-readiness.ts",
     "audit:user-cashback-963": "node scripts/audit-user-cashback-963.mjs",
     "backfill:brand-category-enabled": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts",
