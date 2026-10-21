@@ -374,6 +374,30 @@ describe('bonusDebtRowFrom', () => {
       }).owedSatang,
     ).toBe(12000);
   });
+
+  it('#3106 > values a purchase with saved terms on those terms, cut, not on the live fee', () => {
+    // Saved: 30% fee, no cap. Live: 40% and a 10 cap. The friend is paid
+    // cut(50.935 x 0.7) = 35.65, so that is the debt's base.
+    const row = bonusDebtRowFrom(
+      { system: 40, max_cap: 10 },
+      {
+        payout: 50.935,
+        terms_fee_percent: 30,
+        datetime_conversion: new Date('2026-09-01T00:00:00.000Z'),
+        referral_bonus_dispatch_status: 'exhausted',
+      },
+      new Map(),
+    );
+    expect(row.netCashback).toBe(35.65);
+  });
+});
+
+describe('bonusOwedSatang > cut, never round (#3106)', () => {
+  it('cuts the owed satang', () => {
+    // 0.666 → 0.66; 15% is 9.9 satang → 9 (a round counted 10).
+    expect(bonusOwedSatang(0.666, 15)).toBe(9);
+    expect(bonusOwedSatang(24.958, 15)).toBe(374);
+  });
 });
 
 describe('classifyBonusDebt > after the rounding was removed', () => {

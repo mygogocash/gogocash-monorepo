@@ -5,6 +5,7 @@
 // coerce to safe values so a malformed row can never crash the wallet.
 
 import {
+  cutMoney2,
   isConversionRejectionReasonType,
   type ConversionRejectionReasonType,
 } from "@gogocash/contracts";
@@ -129,8 +130,9 @@ function tsOf(value: unknown): number {
   return 0;
 }
 
+/** #3106: a line is shown cut to 2 decimals, never rounded up. */
 function formatSigned(amount: number, sign: "+" | "-"): string {
-  const abs = Number.isFinite(amount) ? Math.abs(amount) : 0;
+  const abs = Number.isFinite(amount) ? cutMoney2(Math.abs(amount)) : 0;
   return (
     sign +
     abs.toLocaleString("en-US", {

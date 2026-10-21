@@ -3,6 +3,8 @@
  * Keeps product-type fallback rules in one place (#428 review).
  */
 
+import { cutMoney2 } from "@gogocash/contracts";
+
 export type ProductTypeCashbackRow = {
   is_tagline?: unknown;
   pay_in?: unknown;
@@ -23,10 +25,11 @@ export function parsePercentNumber(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A shown rate is cut to 2 decimals, never rounded (#3106). */
 export function formatPercentValue(raw: unknown): string | null {
   const n = parsePercentNumber(raw);
   if (n != null) {
-    return `${Number(n.toFixed(2))}%`;
+    return `${cutMoney2(n)}%`;
   }
   if (typeof raw === "string") {
     const trimmed = raw.trim();

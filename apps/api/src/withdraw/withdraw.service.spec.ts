@@ -5765,6 +5765,81 @@ describe('WithdrawService', () => {
         undatedBalance(new Date('2026-06-01T00:00:00.000Z')),
       ).resolves.toBe(70);
     });
+
+    /*
+     * #3106 — a purchase stored with its brand terms is paid on them, cut to 2
+     * decimals per line; a purchase without them keeps the live terms, uncut.
+     */
+    const balanceOf = async (rows: Record<string, unknown>[]) => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      // Live Fee Structure after an admin edit: 40%, and a 10 cap.
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 40, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue(rows);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest
+        .spyOn(mocks.service, 'convertCurrencyThb')
+        .mockImplementation(async (_currency, amount) => ({
+          amount: amount * 35,
+          exchangeRate: 35,
+        }));
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
+      });
+      return (await mocks.service.checkWithdraw(VALID_USER_ID)).netAmount;
+    };
+    const capped = {
+      currency: 'USD',
+      offer_name: 'Shopee',
+      max_cap: 10,
+      datetime_conversion: new Date('2026-09-01T00:00:00.000Z'),
+    };
+
+    it('checkWithdraw > #3106 > given saved terms > then the line is paid on them, cut, not on the live fee or cap', async () => {
+      // Saved 30%, no cap: cut(50.935 x 0.7) = 35.65. Live (40%, cap 10) = 10.
+      await expect(
+        balanceOf([{ ...capped, payout: 50.935, terms_fee_percent: 30 }]),
+      ).resolves.toBe(35.65);
+      // Saved cap of 0 still pays nothing (#2844 undecided).
+      await expect(
+        balanceOf([
+          { ...capped, payout: 50, terms_fee_percent: 30, terms_max_cap: 0 },
+        ]),
+      ).resolves.toBe(0);
+    });
+
+    it('checkWithdraw > #3106 > given no saved terms > then the amount is exactly what main paid (live terms, uncut)', async () => {
+      const preDisclosure = {
+        ...capped,
+        datetime_conversion: new Date('2026-06-01T00:00:00.000Z'),
+      };
+      // 50.935 x 0.6 = 30.561, never cut for a purchase without saved terms.
+      await expect(
+        balanceOf([{ ...preDisclosure, payout: 50.935 }]),
+      ).resolves.toBe(50.935 - (50.935 * 40) / 100);
+    });
+
+    it('checkWithdraw > #3106 > given both kinds > then the balance is the sum of the lines, never cut again', async () => {
+      await expect(
+        balanceOf([
+          { ...capped, payout: 50.935, terms_fee_percent: 30 },
+          { ...capped, payout: 0.0145, terms_fee_percent: 30 },
+          { ...capped, payout: 100, offer_name: 'reward_conversion_quest' },
+        ]),
+      ).resolves.toBeCloseTo(35.65 + 0.01 + 100, 10);
+    });
   });
 
   describe('checkWithdraw2 on-chain reconciliation', () => {
@@ -6705,55 +6780,122 @@ describe('WithdrawService', () => {
                 },
                 '$payout',
                 {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          { $divide: [{ $multiply: ['$payout', 30] }, 100] },
-                        ],
-                      },
-                      // SEC-9: purchase time, else first stored, else now.
-                      conversionAt: {
-                        $ifNull: [
-                          {
-                            $convert: {
-                              input: '$datetime_conversion',
-                              to: 'date',
-                              onError: null,
-                              onNull: null,
-                            },
+                  // #3106: a purchase with saved brand terms pays on them,
+                  // cut to 2 decimals; every other purchase keeps the rule
+                  // below, unchanged and uncut.
+                  $cond: [
+                    { $isNumber: '$terms_fee_percent' },
+                    {
+                      $divide: [
+                        {
+                          $trunc: {
+                            $round: [
+                              {
+                                $multiply: [
+                                  {
+                                    $let: {
+                                      vars: {
+                                        payoutAfterFee: {
+                                          $subtract: [
+                                            '$payout',
+                                            {
+                                              $divide: [
+                                                {
+                                                  $multiply: [
+                                                    '$payout',
+                                                    '$terms_fee_percent',
+                                                  ],
+                                                },
+                                                100,
+                                              ],
+                                            },
+                                          ],
+                                        },
+                                      },
+                                      in: {
+                                        $cond: [
+                                          { $isNumber: '$terms_max_cap' },
+                                          {
+                                            $cond: [
+                                              {
+                                                $gt: [
+                                                  '$$payoutAfterFee',
+                                                  '$terms_max_cap',
+                                                ],
+                                              },
+                                              '$terms_max_cap',
+                                              '$$payoutAfterFee',
+                                            ],
+                                          },
+                                          '$$payoutAfterFee',
+                                        ],
+                                      },
+                                    },
+                                  },
+                                  100,
+                                ],
+                              },
+                              6,
+                            ],
                           },
-                          {
+                        },
+                        100,
+                      ],
+                    },
+                    {
+                      $let: {
+                        vars: {
+                          payoutAfterFee: {
+                            $subtract: [
+                              '$payout',
+                              {
+                                $divide: [{ $multiply: ['$payout', 30] }, 100],
+                              },
+                            ],
+                          },
+                          // SEC-9: purchase time, else first stored, else now.
+                          conversionAt: {
                             $ifNull: [
                               {
                                 $convert: {
-                                  input: '$createdAt',
+                                  input: '$datetime_conversion',
                                   to: 'date',
                                   onError: null,
                                   onNull: null,
                                 },
                               },
-                              '$$NOW',
+                              {
+                                $ifNull: [
+                                  {
+                                    $convert: {
+                                      input: '$createdAt',
+                                      to: 'date',
+                                      onError: null,
+                                      onNull: null,
+                                    },
+                                  },
+                                  '$$NOW',
+                                ],
+                              },
                             ],
                           },
-                        ],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        { $lt: ['$$conversionAt', cutoff] },
-                        '$$payoutAfterFee',
-                        {
+                        },
+                        in: {
                           $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
+                            { $lt: ['$$conversionAt', cutoff] },
                             '$$payoutAfterFee',
+                            {
+                              $cond: [
+                                { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                                '$max_cap',
+                                '$$payoutAfterFee',
+                              ],
+                            },
                           ],
                         },
-                      ],
+                      },
                     },
-                  },
+                  ],
                 },
               ],
             },

@@ -4,6 +4,7 @@ import {
   buildConversionMaxCapExpression,
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
+import { cutMoney2Expression } from './cut-money';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from './synthetic-payout-conversion';
 import { conversionCapTimeExpression } from './withdraw-conversion-cap';
 
@@ -28,8 +29,15 @@ import { conversionCapTimeExpression } from './withdraw-conversion-cap';
  *     `max_cap` (`buildConversionMaxCapExpression`). The time judged is
  *     `conversionCapTimeExpression()` (SEC-9): the purchase time, else the
  *     row's `createdAt`, else now, so an undated row is capped.
+ *  4. #3106: a purchase stored with its brand terms (`terms_fee_percent`,
+ *     written once at first ingest) pays on THOSE terms instead of steps 2-3:
+ *     `payout - payout * terms_fee_percent / 100`, capped at `terms_max_cap`
+ *     when there is one (a 0 cap is a cap), then cut to 2 decimals. Steps 2-3
+ *     are unchanged and uncut for every purchase without saved terms, so no
+ *     amount a member already has moves.
  *
- * The JS twin is `effectiveMaxCap` + `cappedConversionNet`
+ * The JS twin is `effectiveMaxCap` + `cappedConversionNet`, and
+ * `storedPurchaseTerms` + `purchaseTermsNet` for step 4
  * (withdraw-conversion-cap.ts); test/conversion-payout-parity.e2e-spec.ts runs
  * these stages on a real MongoDB and checks every row against it.
  */
@@ -73,42 +81,82 @@ export function buildConversionPayoutStages(args: {
             },
             '$payout',
             {
-              $let: {
-                vars: {
-                  payoutAfterFee: {
-                    $subtract: [
-                      '$payout',
-                      {
-                        $divide: [
-                          { $multiply: ['$payout', args.feeSystemPercent] },
-                          100,
+              $cond: [
+                { $isNumber: '$terms_fee_percent' },
+                purchaseTermsPayoutExpression(),
+                {
+                  $let: {
+                    vars: {
+                      payoutAfterFee: {
+                        $subtract: [
+                          '$payout',
+                          {
+                            $divide: [
+                              { $multiply: ['$payout', args.feeSystemPercent] },
+                              100,
+                            ],
+                          },
                         ],
                       },
-                    ],
-                  },
-                  // #998 + SEC-9: the same time effectiveMaxCap judges —
-                  // purchase time, else first stored, else capped.
-                  conversionAt: conversionCapTimeExpression(),
-                },
-                in: {
-                  $cond: [
-                    // Pre-disclosure: FeeRate.system only — no Max cap.
-                    { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
-                    '$$payoutAfterFee',
-                    {
+                      // #998 + SEC-9: the same time effectiveMaxCap judges —
+                      // purchase time, else first stored, else capped.
+                      conversionAt: conversionCapTimeExpression(),
+                    },
+                    in: {
                       $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
+                        // Pre-disclosure: FeeRate.system only — no Max cap.
+                        { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
                         '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
                       ],
                     },
-                  ],
+                  },
                 },
-              },
+              ],
             },
           ],
         },
       },
     },
   ];
+}
+
+/**
+ * #3106 — step 4 above: what a purchase with saved brand terms pays. The JS
+ * twin is `purchaseTermsNet(payout, storedPurchaseTerms(row))`.
+ */
+export function purchaseTermsPayoutExpression(): Record<string, unknown> {
+  return cutMoney2Expression({
+    $let: {
+      vars: {
+        payoutAfterFee: {
+          $subtract: [
+            '$payout',
+            {
+              $divide: [{ $multiply: ['$payout', '$terms_fee_percent'] }, 100],
+            },
+          ],
+        },
+      },
+      in: {
+        $cond: [
+          { $isNumber: '$terms_max_cap' },
+          {
+            $cond: [
+              { $gt: ['$$payoutAfterFee', '$terms_max_cap'] },
+              '$terms_max_cap',
+              '$$payoutAfterFee',
+            ],
+          },
+          '$$payoutAfterFee',
+        ],
+      },
+    },
+  });
 }

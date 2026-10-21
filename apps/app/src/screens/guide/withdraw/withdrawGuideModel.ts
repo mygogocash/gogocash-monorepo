@@ -1,17 +1,8 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 
 /** The quick amounts under the box (owner approved, canvas "ถอนเงิน" B1). */
 export const WITHDRAW_QUICK_AMOUNTS = [100, 500, 1000] as const;
-
-/**
- * #3106 twin of `@gogocash/money` cutMoney2 (the app does not depend on that
- * package): cut to 2 decimals, never round. The scaled toFixed absorbs float
- * noise (6.37 × 100).
- */
-function cutMoney2(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.trunc(Number((value * 100).toFixed(6))) / 100;
-}
 
 /** "3,180.24": money as the page shows it, cut to 2 decimals (owner rule, 2026-10-02). */
 export function cutThb(value: number): string {

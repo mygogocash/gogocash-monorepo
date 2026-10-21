@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import {
   applyPlatformFee,
   DEFAULT_PLATFORM_FEE_PERCENT,
@@ -13,10 +14,11 @@ export function commissionFieldsFromPartnerRaw(
   commission_store: number;
 } | null {
   if (!Number.isFinite(rawPercent) || rawPercent <= 0) return null;
-  const rounded = Math.round(rawPercent * 100) / 100;
+  // #3106: a shown rate is cut to 2 decimals, never rounded.
+  const raw = cutMoney2(rawPercent);
   return {
-    commissionRaw: String(rounded),
-    commission_store: applyPlatformFee(rounded, feePercent),
+    commissionRaw: String(raw),
+    commission_store: applyPlatformFee(raw, feePercent),
   };
 }
 

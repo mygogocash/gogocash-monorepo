@@ -15,8 +15,12 @@ describe('bulk-attach-commission fee math', () => {
     expect(applyBulkPlatformFee(10, 20)).toBe(8);
   });
 
-  it('applyBulkPlatformFee > rounds to 2 decimals', () => {
+  it('applyBulkPlatformFee > cuts to 2 decimals, never rounds (#3106)', () => {
     expect(applyBulkPlatformFee(3.33, 30)).toBe(2.33);
+    // 1.234 x 0.8 = 0.9872 → 0.98 (a round would store 0.99).
+    expect(applyBulkPlatformFee(1.234, 20)).toBe(0.98);
+    // 9.1 x 0.7 = 6.369999999999999 in binary: still 6.37.
+    expect(applyBulkPlatformFee(9.1, 30)).toBe(6.37);
   });
 
   it('resolveBulkFeePercent > falls back to 30 when missing / invalid', () => {
