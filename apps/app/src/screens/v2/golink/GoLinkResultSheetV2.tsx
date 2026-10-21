@@ -20,8 +20,8 @@ export type GoLinkResultSheetV2Props = {
   productPreview: GoLinkProductPreview;
   /** API base for the merchant logo URL. */
   apiUrl: string;
-  /** The screen's rate formatter; its output is shown verbatim. */
-  formatCashbackLabel: (offer: GoLinkOfferLike) => string;
+  /** The screen's rate formatter; its output is shown verbatim, null shows no figure. */
+  formatCashbackLabel: (offer: GoLinkOfferLike) => string | null;
   /** The screen's exclusions and T&Cs panel, shown inside this sheet. */
   TermsPanel: ComponentType<{ onBack: () => void }>;
   /** Clears the screen's preview state once the exit animation has finished. */

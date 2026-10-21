@@ -68,21 +68,25 @@ function build(
   } = {},
 ) {
   const filters: Row[] = [];
+  const projections: string[] = [];
   const offerModel = {
     find: (filter: Row) => {
       filters.push(filter);
       const isDomain = 'merchant_domains' in filter;
       return {
-        select: () => ({
-          limit: () => ({
-            lean: async () => {
-              if (options.catalogError) throw options.catalogError;
-              return isDomain
-                ? (options.domainRows ?? [])
-                : (options.tokenRows ?? []);
-            },
-          }),
-        }),
+        select: (projection: string) => {
+          projections.push(projection);
+          return {
+            limit: () => ({
+              lean: async () => {
+                if (options.catalogError) throw options.catalogError;
+                return isDomain
+                  ? (options.domainRows ?? [])
+                  : (options.tokenRows ?? []);
+              },
+            }),
+          };
+        },
       };
     },
   };
@@ -96,7 +100,7 @@ function build(
     offerModel as never,
     { findShopCoverage } as never,
   );
-  return { service, filters, findShopCoverage };
+  return { service, filters, projections, findShopCoverage };
 }
 
 function preview(resolvedUrl: string | null) {
@@ -437,6 +441,88 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
       expect(decision?.offer).not.toHaveProperty(field);
     }
     expect(JSON.stringify(decision)).not.toContain('invol.co');
+  });
+
+  // #3129 — the app picks the member rate with the shop page's rule, which
+  // reads product-type rows (percent rows and fixed amounts) as well as
+  // commission_store. The rows carry only the fields that rule reads.
+  it('carries the product-type rate fields the shop page reads, and nothing else', async () => {
+    const { service, projections } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          commission_store: 0,
+          product_type: [
+            { name: 'Team plans', commission_info: '14.7', is_tagline: false },
+            {
+              name: '12-month plan',
+              pay_in: 'cash',
+              amount: 17.64,
+              currency: 'USD',
+              tracking_link: RAW_LINK,
+              partner_terms: { rate: 25.2 },
+            },
+            'not a row',
+            { tracking_link: RAW_LINK },
+          ],
+        },
+      ],
+    });
+    const decision = await service.resolve('https://shopee.co.th/', {
+      country: 'TH',
+      preview: preview(null),
+    });
+
+    expect(
+      projections.every((p) => p.split(' ').includes('product_type')),
+    ).toBe(true);
+    expect(decision?.offer?.product_type).toEqual([
+      { name: 'Team plans', commission_info: '14.7', is_tagline: false },
+      { name: '12-month plan', pay_in: 'cash', amount: 17.64, currency: 'USD' },
+    ]);
+    expect(JSON.stringify(decision)).not.toContain('invol.co');
+    expect(JSON.stringify(decision)).not.toContain('25.2');
+  });
+
+  it('leaves product_type out when the offer has no usable rows', async () => {
+    for (const product_type of [undefined, [], [{ tracking_link: RAW_LINK }]]) {
+      const { service } = build({ tokenRows: [{ ...SHOPEE, product_type }] });
+      const decision = await service.resolve('https://shopee.co.th/', {
+        country: 'TH',
+        preview: preview(null),
+      });
+      expect(decision?.offer).not.toHaveProperty('product_type');
+    }
+  });
+
+  it("never gives an Xtra shop its parent's product-type rows", async () => {
+    const { service } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          product_type: [{ name: 'Fashion', commission_info: '9' }],
+        },
+      ],
+      xtraRows: [
+        {
+          shopId: 12700335,
+          shopName: 'OPA Official',
+          cashbackRate: 0.7147,
+          trackingLink: RAW_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+    });
+    const decision = await service.resolve(
+      'https://shopee.co.th/opaanlp/12700335/43081183143',
+      { country: 'TH', preview: preview(null) },
+    );
+
+    expect(decision?.offer).toMatchObject({
+      isXtra: true,
+      commission_store: 71.47,
+    });
+    expect(decision?.offer).not.toHaveProperty('product_type');
   });
 
   it('returns only the status, reason, brand token, short-link flag and offer', async () => {

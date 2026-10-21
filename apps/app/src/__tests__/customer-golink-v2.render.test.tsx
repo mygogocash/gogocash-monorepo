@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -165,11 +165,13 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => {
   };
 });
 
+import { mapMerchantOfferToShopDetail } from "@mobile/api/merchantMapper";
 import { ToastProvider } from "@mobile/components/Toast";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
+import { resolveShopV2HeadlineRate } from "@mobile/screens/v2/shop/shopDetailV2Model";
 
 const LEGACY_PLACEHOLDER = "Paste your product or shop link here";
 const SHOPEE_LINK = "https://shopee.co.th/product/123456/7890123";
@@ -411,6 +413,125 @@ describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", 
     await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
     expect(routerMock.push).not.toHaveBeenCalled();
     expect(liveMember.resolutionOpened).toBe(false);
+  });
+});
+
+/*
+ * #3129 — the GoGoLink result shows the member rate the shop page shows for
+ * the same offer, never a rate of its own. Each offer is a GET /offer list row
+ * (what GoGoLink's catalog search returns). The expected rate is what the
+ * shop page's own mapper makes of the same commission_store and product_type,
+ * through the v2 shop page's headline rule: a real rate, or nothing.
+ */
+describe("CustomerGoLinkScreen > the result shows the shop page's member rate (#3129)", () => {
+  const SHOP_PAGE_FIXTURE = {
+    id: "fixture-shop",
+    brand: "Fixture brand",
+    category: "Others",
+    cashback: "26.5%",
+    trackingPeriod: [],
+  };
+
+  function shopPageRate(offer: GoLinkOfferLike): string | null {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        _id: offer._id ?? "offer",
+        offer_name: offer.offer_name,
+        commission_store: offer.commission_store,
+        product_type: offer.product_type ? [...offer.product_type] : undefined,
+      },
+      SHOP_PAGE_FIXTURE,
+    );
+    return resolveShopV2HeadlineRate(shop.cashback);
+  }
+
+  const CASES: ReadonlyArray<{ name: string; offer: GoLinkOfferLike; rate: string | null }> = [
+    {
+      name: "a percent headline",
+      offer: { _id: "offer-agoda", offer_name: "Agoda", commission_store: 2.947 },
+      // Cut to 2 decimals, never rounded (#3106), exactly as the shop page.
+      rate: "2.94%",
+    },
+    {
+      name: "percent product-type rows under a 0 headline",
+      offer: {
+        _id: "offer-agoda-rows",
+        offer_name: "Agoda",
+        commission_store: 0,
+        product_type: [
+          { name: "Hotels & home", commission_info: "2.94" },
+          { name: "Activities", commission_info: "2.45" },
+        ],
+      },
+      rate: "2.94%",
+    },
+    {
+      name: "fixed-amount rows",
+      offer: {
+        _id: "offer-expressvpn",
+        offer_name: "Express VPN",
+        commission_store: 0,
+        product_type: [
+          { name: "1-month plan", pay_in: "cash", amount: 6.37, currency: "USD" },
+          { name: "12-month plan", pay_in: "cash", amount: 17.64, currency: "USD" },
+        ],
+      },
+      rate: "USD 17.64",
+    },
+    {
+      name: "no member rate",
+      // Partner terms on the row must never stand in for the member rate.
+      offer: {
+        _id: "offer-no-member-rate",
+        offer_name: "Legacy shop",
+        commission_store: 0,
+        commissions: [{ Commission: "4.2%" }],
+      } as GoLinkOfferLike,
+      rate: null,
+    },
+  ];
+
+  afterEach(() => {
+    cleanup();
+    liveMember.offer = null;
+  });
+
+  it.each(CASES)("given $name > then the v2 result shows the shop page's rate", async ({ offer, rate }) => {
+    expect(shopPageRate(offer)).toBe(rate);
+    liveMember.offer = offer;
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    const result = await screen.findByTestId("golink-v2-result-matched");
+    const text = result.textContent ?? "";
+    expect(text).toContain("Earn cashback");
+    if (rate) {
+      const figure = within(result).getByTestId("golink-v2-result-rate");
+      expect(figure.getAttribute("aria-label")).toBe(`Earn cashback up to ${rate}`);
+      expect(figure.textContent).toBe(`up to${rate}`);
+    } else {
+      expect(within(result).queryByTestId("golink-v2-result-rate")).toBeNull();
+      expect(text).not.toContain("up to");
+      expect(text).not.toContain("%");
+    }
+  });
+
+  it.each(CASES)("given $name > then the legacy result shows the shop page's rate", async ({ offer, rate }) => {
+    expect(shopPageRate(offer)).toBe(rate);
+    liveMember.offer = offer;
+    clipboardState.text = SHOPEE_LINK;
+    renderScreen(null);
+    fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    const dialog = await screen.findByLabelText("GoGoLink link preview");
+    await waitFor(() => expect(dialog.textContent).toContain("Earn cashback"));
+    const text = dialog.textContent ?? "";
+    if (rate) {
+      expect(text).toContain(`Earn cashbackup to${rate}`);
+    } else {
+      expect(text).not.toContain("up to");
+      expect(text).not.toContain("%");
+    }
   });
 });
 

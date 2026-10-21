@@ -11,6 +11,8 @@
 
 import { cutMoney2 } from "@gogocash/contracts";
 
+import type { ProductTypeCashbackRow } from "@mobile/api/offerCashbackFormat";
+
 export type GoLinkOfferLike = {
   _id?: string;
   offer_id?: number;
@@ -19,6 +21,12 @@ export type GoLinkOfferLike = {
   offer_name_display?: string;
   lookup_value?: string;
   commission_store?: number | string;
+  /**
+   * #3129 — per-product member rates (percent rows and fixed amounts), read by
+   * the shop page's headline rule so the result shows the shop page's rate.
+   * On GET /offer list rows and the server's decision; never on an Xtra shop.
+   */
+  product_type?: readonly ProductTypeCashbackRow[] | null;
   logo?: string;
   logo_circle?: string;
   logo_mobile?: string;

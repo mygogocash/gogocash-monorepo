@@ -48,7 +48,7 @@ const OFFER: GoLinkOfferLike = {
   offer_name_display: "Shopee",
 };
 
-/** What the legacy dialog shows for commission_store "8" (its private formatter). */
+/** What the legacy dialog shows for commission_store "8" (the shared goLinkCashbackLabel, #3129). */
 const LEGACY_RATE_FOR_OFFER = "8%";
 
 const EMPTY_PREVIEW: GoLinkProductPreview = {

@@ -172,4 +172,46 @@ describe("parseGoLinkServerDecision", () => {
     expect(decision?.offer).not.toHaveProperty("tracking_link");
     expect(JSON.stringify(decision)).not.toContain("invol.co");
   });
+
+  // #3129 — the result dialog picks the member rate with the shop page's rule,
+  // which reads product-type rows (percent rows, fixed amounts). Only the
+  // fields that rule reads survive, and only as plain values.
+  it("keeps the product-type fields the shop page's rate rule reads, and nothing else", () => {
+    const decision = parseGoLinkServerDecision({
+      ...DECISION,
+      offer: {
+        ...DECISION.offer,
+        commission_store: 0,
+        product_type: [
+          { name: "Team plans", commission_info: "14.7", is_tagline: false },
+          {
+            name: "12-month plan",
+            pay_in: "cash",
+            amount: 17.64,
+            currency: "USD",
+            tracking_link: "https://invol.co/aff_row",
+            partner: { rate: 25.2 },
+          },
+          "not a row",
+          { tracking_link: "https://invol.co/aff_only" },
+        ],
+      },
+    });
+    expect(decision?.offer?.product_type).toEqual([
+      { name: "Team plans", commission_info: "14.7", is_tagline: false },
+      { name: "12-month plan", pay_in: "cash", amount: 17.64, currency: "USD" },
+    ]);
+    expect(JSON.stringify(decision)).not.toContain("invol.co");
+    expect(JSON.stringify(decision)).not.toContain("25.2");
+  });
+
+  it("leaves product_type out when the server sends no usable rows", () => {
+    for (const product_type of [undefined, null, "rows", [], [{ tracking_link: "x" }]]) {
+      const decision = parseGoLinkServerDecision({
+        ...DECISION,
+        offer: { ...DECISION.offer, product_type },
+      });
+      expect(decision?.offer?.product_type).toBeUndefined();
+    }
+  });
 });

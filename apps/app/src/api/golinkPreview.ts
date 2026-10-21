@@ -1,3 +1,4 @@
+import type { ProductTypeCashbackRow } from "@mobile/api/offerCashbackFormat";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
 import { getSharedMobileApiClient } from "./sharedClient";
@@ -189,6 +190,45 @@ function numberField(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+/**
+ * #3129 — the product-type fields the shop page's rate rule reads
+ * (`ProductTypeCashbackRow`): percent rows and fixed amounts.
+ */
+const PRODUCT_TYPE_RATE_FIELDS = [
+  "name",
+  "commission_info",
+  "minimum",
+  "pay_in",
+  "is_tagline",
+  "amount",
+  "currency",
+] as const;
+
+/** Product-type rows with only those fields, as plain values; none → undefined. */
+function parseServerProductTypes(value: unknown): ProductTypeCashbackRow[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const rows: ProductTypeCashbackRow[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const raw = entry as Record<string, unknown>;
+    const row: Record<string, string | number | boolean> = {};
+    for (const field of PRODUCT_TYPE_RATE_FIELDS) {
+      const fieldValue = raw[field];
+      if (
+        typeof fieldValue === "string" ||
+        typeof fieldValue === "boolean" ||
+        (typeof fieldValue === "number" && Number.isFinite(fieldValue))
+      ) {
+        row[field] = fieldValue;
+      }
+    }
+    if (Object.keys(row).length > 0) rows.push(row);
+  }
+  return rows.length > 0 ? rows : undefined;
+}
+
 /** Validates the offer from JSON; anything untyped is dropped, never trusted. */
 function parseServerOffer(value: unknown): GoLinkOfferLike | null {
   if (!value || typeof value !== "object") {
@@ -204,6 +244,7 @@ function parseServerOffer(value: unknown): GoLinkOfferLike | null {
     offer_name_display: stringField(raw.offer_name_display),
     lookup_value: stringField(raw.lookup_value),
     commission_store: numberField(raw.commission_store) ?? stringField(raw.commission_store),
+    product_type: parseServerProductTypes(raw.product_type),
     logo: stringField(raw.logo),
     logo_circle: stringField(raw.logo_circle),
     logo_mobile: stringField(raw.logo_mobile),
