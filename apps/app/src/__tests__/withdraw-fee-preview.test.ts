@@ -129,16 +129,21 @@ describe("localWithdrawFeePreview", () => {
     ).toMatchObject({ available_balance: 0.3 });
   });
 
-  it("isWithdrawAmountAboveAvailableBalance > given a six-decimal token balance > then cuts at its own scale", () => {
-    expect(isWithdrawAmountAboveAvailableBalance(1, 1.0000009, "USDC")).toBe(
-      false,
-    );
+  // The approval covers whole satang; token lanes keep the six-decimal
+  // comparison, which never loses a micro-unit at large balances.
+  it("isWithdrawAmountAboveAvailableBalance > given a six-decimal token balance > then keeps the six-decimal comparison", () => {
     expect(
       isWithdrawAmountAboveAvailableBalance(1.000001, 1.0000009, "USDC"),
+    ).toBe(false);
+    expect(
+      isWithdrawAmountAboveAvailableBalance(1.000002, 1.0000009, "USDC"),
     ).toBe(true);
     expect(isWithdrawAmountAboveAvailableBalance(10.555, 10.555, "USD")).toBe(
       false,
     );
+    expect(
+      isWithdrawAmountAboveAvailableBalance(12345.000007, 12345.000007, "USDT"),
+    ).toBe(false);
   });
 
   it("localWithdrawFeePreview > given an amount at least one satang above balance > then still rejects", () => {

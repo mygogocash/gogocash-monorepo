@@ -753,10 +753,13 @@ describe('the balance gate cuts the available balance (#3106)', () => {
     expect(aboveBalance(6.37, 6.37)).toBe(false);
   });
 
-  it('given a six-decimal token balance > then cuts at its own scale', () => {
-    expect(aboveBalance(1, 1.0000009, 'USDC')).toBe(false);
-    expect(aboveBalance(1.000001, 1.0000009, 'USDC')).toBe(true);
+  // The approval covers whole satang. Token lanes keep main's six-decimal
+  // comparison, which never loses a micro-unit at large balances.
+  it('given a six-decimal token balance > then keeps the six-decimal comparison', () => {
+    expect(aboveBalance(1.000001, 1.0000009, 'USDC')).toBe(false);
+    expect(aboveBalance(1.000002, 1.0000009, 'USDC')).toBe(true);
     expect(aboveBalance(10.555, 10.555, 'USD')).toBe(false);
+    expect(aboveBalance(12345.000007, 12345.000007, 'USDT')).toBe(false);
   });
 
   it('given 49.999 THB and the 50 THB minimum > then the minimum is not withdrawable', () => {

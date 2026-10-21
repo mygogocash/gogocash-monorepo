@@ -12,7 +12,7 @@ import {
 /**
  * The withdrawal balance gate runs twice: the API refuses the request, and the
  * app mirrors it so the form can say why before anything is sent. #3106
- * (founder approval 2026-10-21) made both cut the available balance instead of
+ * (founder approval 2026-10-21) made both cut a THB balance instead of
  * rounding it, so a member can withdraw at most the balance they are shown.
  *
  * This suite is the guard that the two copies agree on the most a member can
@@ -37,8 +37,11 @@ const CASES: Array<{
   { balance: 0.1 + 0.2, currency: "THB", max: 0.3 },
   { balance: 6.37, currency: "THB", max: 6.37 },
   { balance: 1000, currency: "THB", max: 1000 },
-  { balance: 1.0000009, currency: "USDC", max: 1 },
+  { balance: 1234567.891, currency: "THB", max: 1234567.89 },
+  // Token lanes keep the exact six-decimal comparison.
+  { balance: 1.0000009, currency: "USDC", max: 1.000001 },
   { balance: 10.555, currency: "USDC", max: 10.555 },
+  { balance: 12345.000007, currency: "USDC", max: 12345.000007 },
 ];
 
 describe("withdrawal balance gate parity (API and app, #3106)", () => {

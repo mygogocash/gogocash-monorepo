@@ -30,10 +30,10 @@ export function toWithdrawMinorUnits(value: number, currency: string): number {
 }
 
 /**
- * The available balance in whole minor units, cut and never rounded (#3106,
- * founder approval 2026-10-21): a member can withdraw at most the balance
- * they are shown, so 10.555 THB allows 10.55, never 10.56. THB is the shared
- * satang cut; a six-decimal token lane is the same cut at its own scale.
+ * The available balance in whole minor units (#3106, founder approval
+ * 2026-10-21): a member can withdraw at most the THB balance they are shown,
+ * so 10.555 THB allows 10.55, never 10.56 (the shared `cutMoneyToMinor`).
+ * Six-decimal token lanes keep their exact six-decimal comparison.
  *
  * Mirrors the API gate (`apps/api/src/withdraw/resolve-withdraw-fee.ts`)
  * exactly; `withdraw-gate-parity.test.ts` pins that the two agree. Only the
@@ -43,7 +43,9 @@ export function cutWithdrawBalanceToMinorUnits(
   value: number,
   currency: string,
 ): number {
-  return cutMoneyToMinor(value * (withdrawCurrencyScale(currency) / 100));
+  return currency.toUpperCase() === "THB"
+    ? cutMoneyToMinor(value)
+    : toWithdrawMinorUnits(value, currency);
 }
 
 export function hasWithdrawCurrencyPrecision(
