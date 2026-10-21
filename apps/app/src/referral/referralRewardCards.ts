@@ -22,11 +22,11 @@ import type { CopyValues } from "@mobile/i18n/messages";
  */
 
 /**
- * Kept in step with the API, which is where these are enforced:
- * `REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND` in point/referral-bonus-writer.ts
- * and `REFERRAL_PURCHASE_WINDOW_DAYS` in quest-task-engine/
- * quest-task-progress.service.ts. Copies rather than imports because the app
- * does not build against the API package.
+ * The shipped defaults for the purchase ceiling and the friend's window. Both
+ * are admin settings the engine pays on (#2598), and `GET
+ * /point/referral-programme` sends the live values; these numbers are used only
+ * until that answer arrives, or when it carries none. They match the API's
+ * `REFERRAL_REWARD_DEFAULTS` in point/referral-reward-settings.ts.
  */
 export const REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT = 10;
 export const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
@@ -131,7 +131,7 @@ function splitPoints(points: number): { joined: number; purchased: number } {
   return { joined, purchased: points - joined };
 }
 
-function cashCard(percent: number): ReferralRewardCard {
+function cashCard(percent: number, limit: number): ReferralRewardCard {
   return {
     kind: "cash",
     // Not "Always on": the web catalogue already maps that exact English to a
@@ -159,7 +159,7 @@ function cashCard(percent: number): ReferralRewardCard {
     },
     fine: {
       text: "Counts on their first {limit} approved purchases.",
-      values: { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT },
+      values: { limit },
     },
   };
 }
@@ -170,12 +170,11 @@ function cashCard(percent: number): ReferralRewardCard {
  * `maxReferrals` friends count per quest. Quest points only: nothing here
  * promises cash.
  */
-function pointsCardV2(task: ReferralQuestTaskInput): ReferralRewardCard {
+function pointsCardV2(task: ReferralQuestTaskInput, days: number): ReferralRewardCard {
   const points = task.pointsValue as number;
   const isSplit = task.completionRule === "first_earning_conversion";
   const { joined, purchased } = splitPoints(points);
   const max = task.maxReferrals;
-  const days = REFERRAL_PURCHASE_WINDOW_DAYS;
   const fine: ReferralCopyLine | null = isSplit
     ? max
       ? {
@@ -207,8 +206,8 @@ function pointsCardV2(task: ReferralQuestTaskInput): ReferralRewardCard {
   };
 }
 
-function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
-  if (task.referralRules === "v2") return pointsCardV2(task);
+function pointsCard(task: ReferralQuestTaskInput, days: number): ReferralRewardCard {
+  if (task.referralRules === "v2") return pointsCardV2(task, days);
   const points = task.pointsValue as number;
   const isSplit = task.completionRule === "first_earning_conversion";
   const { joined, purchased } = splitPoints(points);
@@ -230,7 +229,7 @@ function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
     fine: isSplit
       ? {
           text: "They have {days} days from signing up to shop.",
-          values: { days: REFERRAL_PURCHASE_WINDOW_DAYS },
+          values: { days },
         }
       : null,
   };
@@ -238,14 +237,20 @@ function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
 
 export function buildReferralRewardCards(input: {
   bonusPercent: number | null | undefined;
+  /** The live purchase ceiling; the shipped default when absent. */
+  friendPurchaseLimit?: number | null;
+  /** The live window for a newly referred friend; the shipped default when absent. */
+  purchaseWindowDays?: number | null;
   questTasks: readonly ReferralQuestTaskInput[];
 }): readonly ReferralRewardCard[] {
   const cards: ReferralRewardCard[] = [];
+  const limit = input.friendPurchaseLimit ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
+  const days = input.purchaseWindowDays ?? REFERRAL_PURCHASE_WINDOW_DAYS;
   // Cash first: it is the reward that is true every day of the year.
   const percent = payablePercent(input.bonusPercent);
-  if (percent !== null) cards.push(cashCard(percent));
+  if (percent !== null) cards.push(cashCard(percent, limit));
   const task = liveReferralTask(input.questTasks);
-  if (task) cards.push(pointsCard(task));
+  if (task) cards.push(pointsCard(task, days));
   return cards;
 }
 

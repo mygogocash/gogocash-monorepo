@@ -39,9 +39,17 @@ function Step({ line, number, title }: { line: string; number: number; title: st
 }
 
 /** "วิธีชวนเพื่อนง่ายๆ" pop-up: three steps 20 apart, then Understood. */
-export function InviteStepsSheet({ onClose, percent }: { onClose(): void; percent: number | null }) {
+export function InviteStepsSheet({
+  limit = REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT,
+  onClose,
+  percent,
+}: {
+  /** The live purchase ceiling (#2598); the shipped default when absent. */
+  limit?: number;
+  onClose(): void;
+  percent: number | null;
+}) {
   const tc = useCopy();
-  const limit = REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
   return (
     <GuideSheet centerTitle gap={0} headGap={8} onClose={onClose} testID="invite-guide-steps" title={tc(COPY.stepsRow)} visible>
       <View style={{ gap: 20, paddingTop: 16 }}>

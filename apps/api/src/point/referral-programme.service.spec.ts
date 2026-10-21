@@ -83,6 +83,26 @@ describe('ReferralProgrammeService > what the app is served', () => {
     expect(out.copy.th.lead).toBe('ของเงินคืนที่เพื่อนได้รับ');
   });
 
+  it('serves the purchase ceiling and window the engine runs on, shipped defaults when nothing is stored (#2598)', async () => {
+    const service = build(feeRateModel(15), programmeModel(null));
+    const out = await service.getForApp();
+    expect(out.inviter_max_conversions).toBe(10);
+    expect(out.friend_purchase_window_days).toBe(90);
+  });
+
+  it('serves the operator-set ceiling and window, so the card quotes what is paid (#2598)', async () => {
+    const service = build(
+      feeRateModel(15),
+      programmeModel({
+        inviter_max_conversions: 6,
+        friend_purchase_window_days: 45,
+      }),
+    );
+    const out = await service.getForApp();
+    expect(out.inviter_max_conversions).toBe(6);
+    expect(out.friend_purchase_window_days).toBe(45);
+  });
+
   it('withholds a stored sentence that would fail the rule today', async () => {
     const service = build(
       feeRateModel(15),

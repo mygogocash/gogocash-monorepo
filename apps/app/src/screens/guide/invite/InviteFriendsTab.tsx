@@ -44,10 +44,10 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): v
  * how far along they are (today's rule: a quiet pill until they shop, then ten
  * dots for the ten purchases that pay), what you have earned on the right.
  */
-function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
+function FriendRow({ friendPurchaseLimit, last, row }: { friendPurchaseLimit?: number; last: boolean; row: ReferralInviteRow }) {
   const g = useGuide();
   const tc = useCopy();
-  const progress = referralInviteProgress(row);
+  const progress = referralInviteProgress(row, friendPurchaseLimit);
   const label = tc(progress.label.text, progress.label.values);
   return (
     <View
@@ -102,7 +102,16 @@ function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
  * over one Line-edged card of friends. While the list cannot load, its own
  * loading or error card stands in its place.
  */
-export function InviteFriendsTab({ friends, friendsState }: { friends: readonly ReferralInviteRow[] | null; friendsState: ReactNode | null }) {
+export function InviteFriendsTab({
+  friendPurchaseLimit,
+  friends,
+  friendsState,
+}: {
+  /** The live purchase ceiling (#2598); absent keeps the shipped default. */
+  friendPurchaseLimit?: number;
+  friends: readonly ReferralInviteRow[] | null;
+  friendsState: ReactNode | null;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const [chip, setChip] = useState<InviteFriendChip>("all");
@@ -138,7 +147,9 @@ export function InviteFriendsTab({ friends, friendsState }: { friends: readonly 
             wide
           />
         ) : (
-          pageRows.map((row, index) => <FriendRow key={`${row.date}-${row.user}`} last={index === pageRows.length - 1} row={row} />)
+          pageRows.map((row, index) => (
+            <FriendRow friendPurchaseLimit={friendPurchaseLimit} key={`${row.date}-${row.user}`} last={index === pageRows.length - 1} row={row} />
+          ))
         )}
       </View>
       {pageCount > 1 ? (

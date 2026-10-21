@@ -89,3 +89,44 @@ describe("getReferralProgramme", () => {
     expect(out?.copy.en).toEqual({});
   });
 });
+
+/**
+ * #2598: the purchase ceiling and the friend's window are operator settings the
+ * engine pays on, so the card reads them from the same request as the
+ * percentage. Anything that is not a whole number of 1 or more is dropped and
+ * the card keeps its shipped numbers.
+ */
+describe("getReferralProgramme > the ceiling and the window", () => {
+  beforeEach(() => {
+    get.mockReset();
+    vi.resetModules();
+  });
+
+  it("reads the live ceiling and window with the percentage", async () => {
+    get.mockResolvedValue({
+      referral_bonus_percent: 15,
+      inviter_max_conversions: 6,
+      friend_purchase_window_days: 45,
+      copy: { en: {}, th: {} },
+    });
+    const out = await load();
+    expect(out?.maxConversions).toBe(6);
+    expect(out?.windowDays).toBe(45);
+  });
+
+  it("drops a ceiling or window that is not a whole number of 1 or more", async () => {
+    for (const bad of [0, -3, 2.5, "10", null]) {
+      vi.resetModules();
+      get.mockResolvedValue({
+        referral_bonus_percent: 15,
+        inviter_max_conversions: bad,
+        friend_purchase_window_days: bad,
+        copy: { en: {}, th: {} },
+      });
+      const out = await load();
+      expect(out?.percent).toBe(15);
+      expect(out?.maxConversions).toBeUndefined();
+      expect(out?.windowDays).toBeUndefined();
+    }
+  });
+});

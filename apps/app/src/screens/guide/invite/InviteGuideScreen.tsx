@@ -81,6 +81,7 @@ export function InviteGuideScreen({
         // Today's page's own answers: production's referralFaqItems() has no #2586
         // rules switch, so the drawn page answers exactly as today's does.
         faqItems={referralFaqItems()}
+        friendPurchaseLimit={getMobileEnv().accountDataSource === "fixtures" ? undefined : programme?.maxConversions}
         friends={friends}
         friendsState={friendsState}
         inviteCode={inviterQuestionOpen ? invite : null}

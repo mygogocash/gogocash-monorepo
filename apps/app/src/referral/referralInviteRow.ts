@@ -28,11 +28,22 @@ export type ReferralInviteProgress = {
   label: ReferralInviteLabel;
 };
 
-export function referralInviteProgress(row: {
-  category: "account" | "shop";
-  bonusConversionCount: number;
-}): ReferralInviteProgress {
-  const total = REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
+/**
+ * The most dots a row draws. Ten fit beside the name on the smallest phone with
+ * room to spare and twenty still fit; past that the row says the count in words
+ * instead, because the ceiling is an admin setting (#2598) with no upper bound.
+ */
+export const REFERRAL_INVITE_DOTS_MAX = 20;
+
+export function referralInviteProgress(
+  row: {
+    category: "account" | "shop";
+    bonusConversionCount: number;
+  },
+  /** The live purchase ceiling; the shipped default when absent. */
+  limit: number = REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT,
+): ReferralInviteProgress {
+  const total = limit;
 
   /*
    * No dots for a friend who has only joined. The owner's call, and the right
@@ -47,8 +58,10 @@ export function referralInviteProgress(row: {
     ? Math.max(0, Math.floor(row.bonusConversionCount))
     : 0;
 
+  const drawn = total <= REFERRAL_INVITE_DOTS_MAX;
+
   if (count >= total) {
-    return { dots: { filled: total, total }, label: { text: "Completed" } };
+    return { dots: drawn ? { filled: total, total } : null, label: { text: "Completed" } };
   }
 
   /*
@@ -58,7 +71,7 @@ export function referralInviteProgress(row: {
    * that this friend shops without earning.
    */
   return {
-    dots: { filled: count, total },
+    dots: drawn ? { filled: count, total } : null,
     label: { text: "{count} of {limit}", values: { count, limit: total } },
   };
 }

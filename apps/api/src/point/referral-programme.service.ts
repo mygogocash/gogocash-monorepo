@@ -36,6 +36,14 @@ import {
 
 export interface ReferralProgrammeForApp {
   referral_bonus_percent: number;
+  /**
+   * How many of one friend's approved purchases pay the inviter, and the days
+   * a newly referred friend gets to shop (#2598). The card and the invite row
+   * quote these, so they must be the values the engine runs on, not copies
+   * baked into the app.
+   */
+  inviter_max_conversions: number;
+  friend_purchase_window_days: number;
   copy: ReferralProgrammeOverrides;
 }
 
@@ -393,6 +401,8 @@ export class ReferralProgrammeService implements OnModuleInit {
      */
     return {
       referral_bonus_percent: reward.inviter_reward_percent,
+      inviter_max_conversions: reward.inviter_max_conversions,
+      friend_purchase_window_days: reward.friend_purchase_window_days,
       copy: resolveReferralProgrammeOverrides(stored),
     };
   }

@@ -358,3 +358,34 @@ describe("referral reward cards > the bonus is quoted against the friend's cashb
     expect(cash?.body.text.toLowerCase()).toMatch(/untouched|stays|same/);
   });
 });
+
+/**
+ * #2598: the ceiling and the window are admin settings, so the cards quote the
+ * values the engine runs on and fall back to the shipped numbers only when the
+ * API has not said.
+ */
+describe("referral reward cards > live ceiling and window", () => {
+  it("quotes the live purchase ceiling on the cash card", () => {
+    const cash = find(cards({ bonusPercent: 10, friendPurchaseLimit: 6, questTasks: [] }), "cash");
+    expect(cash?.fine?.values).toMatchObject({ limit: 6 });
+  });
+
+  it("quotes the live window on the points card", () => {
+    const points = find(cards({ bonusPercent: 10, purchaseWindowDays: 45, questTasks: [referralTask()] }), "points");
+    expect(points?.fine?.values).toMatchObject({ days: 45 });
+  });
+
+  it("quotes the live window on a v2 points card", () => {
+    const points = find(
+      cards({ bonusPercent: 10, purchaseWindowDays: 30, questTasks: [referralTask({ referralRules: "v2" })] }),
+      "points",
+    );
+    expect(points?.fine?.values).toMatchObject({ days: 30 });
+  });
+
+  it("keeps the shipped numbers when the API has not sent them", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    expect(find(list, "cash")?.fine?.values).toMatchObject({ limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT });
+    expect(find(list, "points")?.fine?.values).toMatchObject({ days: REFERRAL_PURCHASE_WINDOW_DAYS });
+  });
+});

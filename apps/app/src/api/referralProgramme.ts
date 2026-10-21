@@ -23,12 +23,28 @@ import type {
 
 export interface ReferralProgramme {
   percent: number;
+  /**
+   * How many of one friend's approved purchases pay the inviter, and the days a
+   * newly referred friend gets to shop (#2598). Absent when the API did not
+   * send a usable value; the card then keeps the numbers it ships with.
+   */
+  maxConversions?: number;
+  windowDays?: number;
   copy: ReferralCopyOverridePayload;
 }
 
 interface ReferralProgrammeResponse {
   referral_bonus_percent?: unknown;
+  inviter_max_conversions?: unknown;
+  friend_purchase_window_days?: unknown;
   copy?: unknown;
+}
+
+/** A whole number of 1 or more, the only shape the API accepts for both. */
+function positiveWhole(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1
+    ? value
+    : undefined;
 }
 
 const SLOTS: readonly ReferralCopySlot[] = ["tag", "lead", "body", "fine"];
@@ -69,8 +85,12 @@ export async function getReferralProgramme(): Promise<
       return undefined;
     }
     const copy = (res?.copy ?? {}) as { en?: unknown; th?: unknown };
+    const maxConversions = positiveWhole(res?.inviter_max_conversions);
+    const windowDays = positiveWhole(res?.friend_purchase_window_days);
     return {
       percent,
+      ...(maxConversions === undefined ? {} : { maxConversions }),
+      ...(windowDays === undefined ? {} : { windowDays }),
       copy: { en: readSet(copy.en), th: readSet(copy.th) },
     };
   } catch {

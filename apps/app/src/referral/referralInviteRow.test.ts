@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatReferralEarned,
+  REFERRAL_INVITE_DOTS_MAX,
   referralFriendTally,
   referralInviteProgress,
 } from "@mobile/referral/referralInviteRow";
@@ -182,5 +183,40 @@ describe("referral friend tally > the summary above the list", () => {
     // already refuses to call that "Not shopped", and neither does this.
     const shopsButEarnsNothing = { category: "shop" as const, bonusConversionCount: 0 };
     expect(referralFriendTally([shopsButEarnsNothing])).toEqual({ invited: 1, shopped: 1 });
+  });
+});
+
+/**
+ * #2598: the dots count the live ceiling, not a copy of it. Past
+ * REFERRAL_INVITE_DOTS_MAX a row of dots no longer fits a phone, so the row
+ * says the count in words instead.
+ */
+describe("referral invite row > the live ceiling", () => {
+  it("draws one dot per purchase the live ceiling pays", () => {
+    const progress = referralInviteProgress(row({ bonusConversionCount: 2 }), 6);
+    expect(progress.dots).toEqual({ filled: 2, total: 6 });
+    expect(progress.label.values).toMatchObject({ count: 2, limit: 6 });
+  });
+
+  it("completes at the live ceiling", () => {
+    expect(referralInviteProgress(row({ bonusConversionCount: 6 }), 6).label.text).toBe("Completed");
+  });
+
+  it("keeps the shipped ceiling when none is given", () => {
+    expect(referralInviteProgress(row({ bonusConversionCount: 3 })).dots?.total).toBe(REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT);
+  });
+
+  it("says the count in words when the ceiling is too long to draw as dots", () => {
+    const limit = REFERRAL_INVITE_DOTS_MAX + 1;
+    const progress = referralInviteProgress(row({ bonusConversionCount: 4 }), limit);
+    expect(progress.dots).toBeNull();
+    expect(progress.label).toEqual({ text: "{count} of {limit}", values: { count: 4, limit } });
+  });
+
+  it("says Completed without dots past the drawable ceiling", () => {
+    const limit = REFERRAL_INVITE_DOTS_MAX + 5;
+    const progress = referralInviteProgress(row({ bonusConversionCount: limit }), limit);
+    expect(progress.dots).toBeNull();
+    expect(progress.label.text).toBe("Completed");
   });
 });

@@ -70,7 +70,7 @@ import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
-import { useReferralProgramme } from "@mobile/api/referralProgramme";
+import { type ReferralProgramme, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { applyReferralCopyOverrides } from "@mobile/referral/referralRewardOverrides";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import {
@@ -107,6 +107,9 @@ function resolveReferralSocialIconColor(link: SocialLink, colors: ThemeColors): 
 
 export function CustomerReferralScreen() {
   const tc = useCopy();
+  // One read of the offer for the whole screen: the reward card quotes the
+  // percentage, ceiling and window, and the invite rows count the same ceiling.
+  const programme = useReferralProgramme();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
@@ -201,6 +204,7 @@ export function CustomerReferralScreen() {
       {/* Direct children of the frame, not wrapped: a single gapless wrapper swallows the
           frame's locked 24 and the sections render flush. */}
       <ReferralEarnCard
+        programme={programme}
         displayLink={inviteLink.displayLink}
         inviteUrl={inviteLink.inviteUrl}
         isDesktop={isDesktop}
@@ -214,7 +218,11 @@ export function CustomerReferralScreen() {
         onCopyLink={copyReferralLink}
         referralCode={inviteLink.referralCode}
       />
-      <ReferralInvitationPanel liveRows={liveInviteRows} resource={referralResource} />
+      <ReferralInvitationPanel
+        friendPurchaseLimit={programme?.maxConversions}
+        liveRows={liveInviteRows}
+        resource={referralResource}
+      />
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}
@@ -303,6 +311,7 @@ function ReferralEarnCard({
   isDesktop,
   onCopyCode,
   onCopyLink,
+  programme,
   referralCode,
 }: {
   displayLink: string;
@@ -310,6 +319,7 @@ function ReferralEarnCard({
   isDesktop: boolean;
   onCopyCode: () => void;
   onCopyLink: (options?: { shareChannel?: string }) => void;
+  programme: ReferralProgramme | undefined;
   referralCode: string;
 }) {
   const styles = useThemedStyles(createReferralScreenStyles);
@@ -339,7 +349,6 @@ function ReferralEarnCard({
   // the invite mechanics stay, only the rewards go quiet.
   const chrome = useSessionAppChrome();
   const referralLive = resolveMarketLiveFeature(chrome.features.referral, true);
-  const programme = useReferralProgramme();
   const questTasks = useQuestTaskRows();
   // Fixtures mode has neither input — the percentage needs an authenticated GET
   // and the quest rows need a running quest — so the screen would review as its
@@ -348,7 +357,12 @@ function ReferralEarnCard({
     ? buildReferralRewardCards(
         getMobileEnv().accountDataSource === "fixtures"
           ? FIXTURE_REFERRAL_REWARD_INPUT
-          : { bonusPercent: programme?.percent, questTasks: questTasks.rows },
+          : {
+              bonusPercent: programme?.percent,
+              friendPurchaseLimit: programme?.maxConversions,
+              purchaseWindowDays: programme?.windowDays,
+              questTasks: questTasks.rows,
+            },
       )
     : [];
   /*
@@ -775,9 +789,11 @@ function ReferralFriendTallyCard({ rows }: { rows: readonly ReferralInviteRow[] 
 }
 
 function ReferralInvitationPanel({
+  friendPurchaseLimit,
   liveRows,
   resource,
 }: {
+  friendPurchaseLimit: number | undefined;
   liveRows: ReferralInviteRow[] | null;
   resource: CustomerAccountResourceResult<unknown>;
 }) {
@@ -845,6 +861,7 @@ function ReferralInvitationPanel({
       ) : (
         <ReferralInvitationTable
           activeTab={activeTab}
+          friendPurchaseLimit={friendPurchaseLimit}
           liveRows={liveRows}
           onChangePage={setPage}
           // The reset closure lives with the state it clears (the bar and the table own no
@@ -868,11 +885,11 @@ function ReferralInvitationPanel({
  * No quest points and no status word: points are a separate system, and with the
  * points gone the status had nothing left to describe.
  */
-function ReferralInviteRow({ row }: { row: ReferralInviteRow }) {
+function ReferralInviteRow({ friendPurchaseLimit, row }: { friendPurchaseLimit: number | undefined; row: ReferralInviteRow }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const progress = referralInviteProgress(row);
+  const progress = referralInviteProgress(row, friendPurchaseLimit);
   // `tc` substitutes AFTER the lookup, so the number never lands inside the key.
   const label = tc(progress.label.text, progress.label.values);
 
@@ -939,6 +956,7 @@ function ReferralInviteRow({ row }: { row: ReferralInviteRow }) {
 
 function ReferralInvitationTable({
   activeTab,
+  friendPurchaseLimit,
   liveRows,
   onChangePage,
   onClearSearch,
@@ -946,6 +964,7 @@ function ReferralInvitationTable({
   search,
 }: {
   activeTab: number;
+  friendPurchaseLimit: number | undefined;
   liveRows: ReferralInviteRow[] | null;
   onChangePage: (page: number) => void;
   onClearSearch: () => void;
@@ -1006,7 +1025,7 @@ function ReferralInvitationTable({
         )
       ) : (
         pageRows.map((row) => (
-          <ReferralInviteRow key={`${row.date}-${row.user}`} row={row} />
+          <ReferralInviteRow friendPurchaseLimit={friendPurchaseLimit} key={`${row.date}-${row.user}`} row={row} />
         ))
       )}
       {/* Hidden for a single page: a "Page 1 of 1" toolbar is noise, and the empty state

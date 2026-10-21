@@ -29,6 +29,8 @@ export type InviteGuideProps = {
   inviteUrl: string;
   /** The live percent while it is payable; null drops the bonus row and the gift row (none payable, or the market's rewards are off). */
   percent: number | null;
+  /** The live purchase ceiling (#2598); absent keeps the shipped default. */
+  friendPurchaseLimit?: number;
   /** The admin's own line under the bonus title, already in the reader's language; null keeps the drawn words. */
   adminLine: string | null;
   /** The whole list, or null while it cannot show (loading, failed). */
@@ -130,7 +132,7 @@ function Tabs({ onChange, value }: { onChange(tab: Tab): void; value: Tab }) {
  * (already in the reader's language) replaces the drawn one. Owner,
  * 2026-10-18: the badge is green on the Tint disc, as the gift row is.
  */
-function BonusRow({ line, percent }: { line: string | null; percent: number }) {
+function BonusRow({ limit, line, percent }: { limit: number; line: string | null; percent: number }) {
   const g = useGuide();
   const tc = useCopy();
   return (
@@ -143,7 +145,7 @@ function BonusRow({ line, percent }: { line: string | null; percent: number }) {
           {tc(COPY.bonusTitle, { percent })}
         </GText>
         <GText color={g.ink2} size={14}>
-          {line ?? tc(COPY.bonusLine, { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })}
+          {line ?? tc(COPY.bonusLine, { limit })}
         </GText>
       </View>
     </View>
@@ -194,6 +196,7 @@ function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: Ico
 export function InviteGuide(props: InviteGuideProps) {
   const g = useGuide();
   const { adminLine, friends, inviteCode, onBack, onMissingFriend, percent } = props;
+  const limit = props.friendPurchaseLimit ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
   const tc = useCopy();
   const [tab, setTab] = useState<Tab>("invite");
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -206,10 +209,10 @@ export function InviteGuide(props: InviteGuideProps) {
       <View style={{ backgroundColor: g.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 24 }}>
         <Tabs onChange={setTab} value={tab} />
         {tab === "friends" ? (
-          <InviteFriendsTab friends={friends} friendsState={props.friendsState} />
+          <InviteFriendsTab friendPurchaseLimit={limit} friends={friends} friendsState={props.friendsState} />
         ) : (
           <>
-            {percent !== null ? <BonusRow line={adminLine} percent={percent} /> : null}
+            {percent !== null ? <BonusRow limit={limit} line={adminLine} percent={percent} /> : null}
             {/* No outline, and the button 32 under the words (owner, 2026-10-15). */}
             <View style={{ gap: 32, marginTop: 32, paddingVertical: 16 }}>
               {percent !== null ? (
@@ -250,7 +253,7 @@ export function InviteGuide(props: InviteGuideProps) {
           onShare={props.onShare}
         />
       ) : null}
-      {sheet === "steps" ? <InviteStepsSheet onClose={close} percent={percent} /> : null}
+      {sheet === "steps" ? <InviteStepsSheet limit={limit} onClose={close} percent={percent} /> : null}
       {sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}
       {sheet === "code" && inviteCode ? <InviteCodeSheet entry={inviteCode} onClose={close} /> : null}
     </View>
