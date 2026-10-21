@@ -831,6 +831,54 @@ export type TrackingLivenessListResponse = {
   };
 };
 
+/**
+ * #3112 accept this list: the short-list guard's state for one partner
+ * (`GET /admin/partner-lists`). List sizes and dates only.
+ */
+export type PartnerListStatus = {
+  source: "involve" | "optimise";
+  partner: string;
+  last_good_count: number | null;
+  last_good_at: string | null;
+  /** The smallest list that may hide brands today. */
+  minimum_count: number | null;
+  /** The latest refused list, only while no good run has followed it. */
+  refused: {
+    count: number;
+    at: string;
+    why: "short_list" | "feed_incomplete";
+  } | null;
+  can_accept: boolean;
+  cannot_accept_reason:
+    "nothing_refused" | "feed_incomplete" | "empty_list" | null;
+  last_accepted: {
+    count: number | null;
+    previous_count: number | null;
+    at: string | null;
+    by_label: string | null;
+  } | null;
+};
+
+/** `POST /admin/partner-lists/:source/accept/preview` (super admin). */
+export type PartnerListAcceptPreview = PartnerListStatus & {
+  accept: {
+    refused_count: number;
+    refused_at: string;
+    new_last_good_count: number;
+    new_minimum_count: number;
+  } | null;
+};
+
+/** `POST /admin/partner-lists/:source/accept` (super admin). */
+export type PartnerListAcceptResult = {
+  status: "accepted" | "already_accepted";
+  source: "involve" | "optimise";
+  last_good_count: number | null;
+  previous_last_good_count: number | null;
+  accepted_at: string | null;
+  accepted_by_label: string | null;
+};
+
 export const OFFER_COMPETITOR_PLATFORMS = ["shopback", "magpie"] as const;
 export type OfferCompetitorPlatform =
   (typeof OFFER_COMPETITOR_PLATFORMS)[number];

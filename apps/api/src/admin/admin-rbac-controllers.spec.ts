@@ -33,6 +33,7 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
+import { PartnerListsController } from './partner-lists/partner-lists.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -82,6 +83,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     UniversalSearchController,
     UntaggedOrdersAdminController,
     ProgrammeRulesController,
+    // #3112: accepting a smaller partner list as the new baseline.
+    PartnerListsController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -241,6 +244,19 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   // tracking the order goes through (#2835). Reads are `viewer`; every write,
   // and the Xtra import preview that leads to one, is superadmin with no
   // catalog permission, like the brand pages.
+  // #3112 accept this list: the read is viewer; preview and accept move the
+  // short-list guard's baseline for a whole partner, so they are superadmin
+  // with no permission a custom role could use to get below it.
+  it('partner-list routes: read is viewer, preview and accept are superadmin with no permission', () => {
+    expect(rolesOnMethod(PartnerListsController, 'status')).toEqual(['viewer']);
+    for (const method of ['preview', 'accept']) {
+      expect(rolesOnMethod(PartnerListsController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(PartnerListsController, method)).toEqual([]);
+    }
+  });
+
   it('shop-link routes: reads are viewer, writes superadmin with no catalog permission', () => {
     for (const method of ['list', 'programmes', 'get']) {
       expect(rolesOnMethod(ShopLinksController, method)).toEqual(['viewer']);

@@ -41,6 +41,9 @@ import type {
   AffiliateCatalogSourceCoverage,
   AffiliateSyncOffersResponse,
   ClearRefusal,
+  PartnerListAcceptPreview,
+  PartnerListAcceptResult,
+  PartnerListStatus,
   StuckReservationRow,
   TrackingLivenessListResponse,
   TrackingLivenessRow,
@@ -1600,6 +1603,49 @@ export async function postTrackingLivenessCatalogSync(): Promise<{
 }> {
   const { data } = await client.post<{ run_id: string; status: string }>(
     "/admin/tracking-liveness/catalog-sync",
+  );
+  return data;
+}
+
+/**
+ * #3112 accept this list: the short-list guard's state per partner. Every
+ * admin may read it.
+ */
+export async function getPartnerLists(): Promise<{
+  data: PartnerListStatus[];
+}> {
+  const { data } = await client.get<{ data: PartnerListStatus[] }>(
+    "/admin/partner-lists",
+  );
+  return data;
+}
+
+/** Super admin only. Shows what accepting the refused list changes. */
+export async function postPartnerListAcceptPreview(
+  source: PartnerListStatus["source"],
+): Promise<PartnerListAcceptPreview> {
+  const { data } = await client.post<PartnerListAcceptPreview>(
+    `/admin/partner-lists/${encodeURIComponent(source)}/accept/preview`,
+  );
+  return data;
+}
+
+/**
+ * Super admin only. Accepts exactly the refused list the preview showed; a
+ * newer list since answers 409 and has to be previewed again.
+ */
+export async function postPartnerListAccept(
+  source: PartnerListStatus["source"],
+  body: {
+    reason: string;
+    confirm: true;
+    refused_at: string;
+    refused_count: number;
+  },
+): Promise<PartnerListAcceptResult> {
+  const { data } = await client.post<PartnerListAcceptResult>(
+    `/admin/partner-lists/${encodeURIComponent(source)}/accept`,
+    body,
   );
   return data;
 }

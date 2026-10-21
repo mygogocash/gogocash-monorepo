@@ -2152,6 +2152,17 @@ describe('WithdrawService', () => {
   // backs both the customer withdraw screen and the admin per-user ledger, so a
   // single mixed-case row was enough to break them.
   describe('CUSD reporting currency normalisation', () => {
+    // These tests prove the peg is resolved locally; the USD -> THB step that
+    // follows must not depend on the live FX provider, or a provider outage
+    // fails CI on every PR. A fixed rate keeps them offline and deterministic.
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      jest.spyOn(global, 'fetch' as never).mockResolvedValue({
+        ok: true,
+        json: async () => ({ rates: { THB: 36.5, USD: 1 } }),
+      } as never);
+    });
+
     it('listCheckWithdrawNew > given a cUSD withdrawal row > then the summary still resolves instead of 503ing', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
@@ -8104,6 +8115,16 @@ describe('WithdrawService', () => {
   // withdrawn" and "pending withdrawal" tiles must treat it like a rejection:
   // in neither total.
   describe('listCheckWithdrawNew returned transfers (#3113)', () => {
+    // The summary converts each currency to USD; keep that offline with a
+    // fixed rate so a live FX provider outage cannot fail this test.
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      jest.spyOn(global, 'fetch' as never).mockResolvedValue({
+        ok: true,
+        json: async () => ({ rates: { USD: 0.0274, THB: 36.5 } }),
+      } as never);
+    });
+
     it('listCheckWithdrawNew > given a returned THB transfer > then it is in neither the withdrawn nor the pending total', async () => {
       const userId = new Types.ObjectId(VALID_USER_ID);
       mocks.userModel.findOne.mockResolvedValue({

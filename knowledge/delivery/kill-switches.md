@@ -99,6 +99,38 @@ not-a-kill-switch with a reason in `apps/api/src/audit/kill-switch-inventory.spe
 That guard exists because this table silently missed six switches, three of
 which describe themselves as kill switches in their own doc comments.
 
+## Catalogue short-list guard: accepting a smaller partner list (#3112)
+
+Not a switch: the guard is on from release and has nothing to turn off. An
+Involve or Optimise catalogue sync hides nothing when its brand list is under
+80% of that partner's last good list, stopped at its page budget, or the last
+good list cannot be read. It still saves rates and new programmes, and emails
+`ops.affiliate.catalogue_short_list` (ops mailbox, super admins, admins)
+instead. Each partner's last good list size is one document in
+`partner_feed_baselines` (`_id` `involve` / `optimise`).
+
+If the partner really lost more than 20% of its brands, every later list is
+short too and the guard keeps refusing. A **super admin** accepts the list in
+admin: **Brands › Tracking liveness**, the "<Partner>'s last list looked
+short" card, **Accept this list**. It previews the change (last good list from
+X to Y brands, and the smallest list that may hide afterwards), then asks for a
+reason and a confirm. Accepting writes only that partner's baseline, with who,
+when and why, plus one `catalogue.partner_list_accepted` row in the admin
+activity log, in one transaction. It hides and shows nothing itself: the next
+sync (the daily 05:00 run when on, the monthly sync, or Sync Involve catalog)
+compares against the new baseline and hides the brands the partner no longer
+lists through the normal guarded path. Accepting the same list again changes
+nothing. A list cut short at its page budget cannot be accepted, since the
+guard refuses those whatever the baseline; the next complete list is checked
+as usual.
+
+API: `GET /admin/partner-lists` (any admin, list sizes and dates only),
+`POST /admin/partner-lists/{source}/accept/preview` and
+`POST /admin/partner-lists/{source}/accept` (`superadmin`, no permission below
+it, HQ only). Do not delete a baseline document by hand: that skips the audit,
+and the next list, however short, then hides unchecked and becomes the new
+baseline.
+
 ## What admins see: the Feature status page
 
 Admin → **Feature status** (`GET /admin/feature-status`, every admin role,

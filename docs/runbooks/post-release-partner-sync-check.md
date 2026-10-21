@@ -108,6 +108,14 @@ present=true`); `synced_since` should be at least 1.
   - `FAIL` lists the failure codes, for example `provider_request_failed`.
   - `live` already leaves out any programme flagged
     `cashback_allowed: false` (#2874).
+- **Short-list guard (#3112)**. A worker line
+  `Involve catalogue sync hid nothing: short-list guard refused (...)` (or the
+  Optimise twin), with the "sent a short brand list" ops email, means the sync
+  saved rates and new programmes but hid nothing. If the partner really lost
+  those brands, a super admin accepts the list in admin (Brands › Tracking
+  liveness, **Accept this list**); the next sync then hides them. Never delete
+  a `partner_feed_baselines` document by hand. See
+  [kill-switches](../../knowledge/delivery/kill-switches.md#catalogue-short-list-guard-accepting-a-smaller-partner-list-3112).
 
 ## 4. #2850 release checks and the #2844 back-pay count
 
