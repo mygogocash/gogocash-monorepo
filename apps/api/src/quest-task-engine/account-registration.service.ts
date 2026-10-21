@@ -42,6 +42,12 @@ import {
 export type ReferralFriendJoinedNotifyHook = (input: {
   userId: string;
   idempotencyKey: string;
+  /**
+   * The `referral_bonus_eligible` stamp saved on the new friend in the same
+   * write that created them (#3101), or `null` when none was saved. Decides
+   * whether the message may promise the inviter a cash share.
+   */
+  friendBonusEligible: boolean | null;
 }) => Promise<unknown>;
 
 /**
@@ -53,6 +59,13 @@ export type ReferralFriendJoinedNotifyHook = (input: {
 export const REFERRAL_FRIEND_JOINED_NOTIFY = Symbol(
   'REFERRAL_FRIEND_JOINED_NOTIFY',
 );
+
+/** A committed invite, captured for the post-commit friend-joined message. */
+interface JoinedReferralPair {
+  refereeId: string;
+  referrerId: string;
+  friendBonusEligible: boolean | null;
+}
 
 /**
  * Supplies the purchase window to stamp on a newly referred friend (#2598).
@@ -373,7 +386,7 @@ export class AccountRegistrationService {
   ): Promise<VerifiedRegistrationResult> {
     const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
-    let joinedPair: { refereeId: string; referrerId: string } | null = null;
+    let joinedPair: JoinedReferralPair | null = null;
     try {
       await session.withTransaction(async () => {
         const existing = await this.userModel.findOne(
@@ -398,12 +411,13 @@ export class AccountRegistrationService {
           userId,
           session,
         );
+        const referralFields = await this.referralFieldsFor(referrerId, userId);
         const userDocument = {
           ...input.user,
           _id: userId,
           // The bonus stamp on every account (#3101); `referred_by` only when
           // somebody invited them.
-          ...(await this.referralFieldsFor(referrerId, userId)),
+          ...referralFields,
           ...(referrerId ? {} : { referred_by: undefined }),
         };
         const [user] = await this.userModel.create([userDocument], { session });
@@ -421,6 +435,12 @@ export class AccountRegistrationService {
           ? {
               refereeId: userId.toHexString(),
               referrerId: referrerId.toHexString(),
+              // The stamp exactly as written above, so the message and every
+              // later payout for this friend read the same answer (#3101).
+              friendBonusEligible:
+                typeof referralFields.referral_bonus_eligible === 'boolean'
+                  ? referralFields.referral_bonus_eligible
+                  : null,
             }
           : null;
         // No points are written here. Referral points come from a live quest's
@@ -496,7 +516,7 @@ export class AccountRegistrationService {
    * same grain as the ledger's.
    */
   private async notifyReferrerOfJoinBestEffort(
-    pair: { refereeId: string; referrerId: string } | null,
+    pair: JoinedReferralPair | null,
     signupSource: string,
   ): Promise<void> {
     if (!pair) {
@@ -517,6 +537,7 @@ export class AccountRegistrationService {
       await this.referralJoinNotify({
         userId: pair.referrerId,
         idempotencyKey: `referral:base:v1:referrer:${pair.referrerId}:referee:${pair.refereeId}`,
+        friendBonusEligible: pair.friendBonusEligible,
       });
     } catch {
       // Intentionally silent — see above.

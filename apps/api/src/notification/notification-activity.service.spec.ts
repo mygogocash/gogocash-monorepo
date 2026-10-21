@@ -1,10 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
-import { NotificationDelivery } from './schemas/notification-delivery.schema';
+import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from './schemas/notification-delivery.schema';
 
 const USER_ID = new Types.ObjectId().toHexString();
 const ROW_ID = new Types.ObjectId();
@@ -298,5 +301,70 @@ describe('NotificationActivityService.list', () => {
     const page = await service.list(USER_ID);
 
     expect(page.data[0].locale).toBe('en');
+  });
+});
+
+/**
+ * #3101 — the Activity row for an invited friend says what the email said.
+ *
+ * The list re-renders every row from its stored `vars`, so the selector that
+ * picks the cash-share sentence has to survive the write. The vars subdocument
+ * strips any field it does not declare, which would quietly turn a promised
+ * share into the neutral sentence on the member's screen.
+ */
+describe('NotificationActivityService.list > referral.friend_joined', () => {
+  it('given a row stored with the cash selector > then it repeats the cash share', async () => {
+    const { service } = await buildService({
+      rows: [
+        row({
+          event_key: 'referral.friend_joined',
+          vars: { inviterReward: 'cash' },
+        }),
+      ],
+    });
+
+    const page = await service.list(USER_ID);
+
+    expect(page.data[0].body).toContain('You earn your share');
+    expect(page.data[0].path).toBe('/referral');
+  });
+
+  it.each([
+    ['no selector', {}],
+    ['a legacy row with no vars', undefined],
+  ])(
+    'given %s > then it announces the friend and promises nothing',
+    async (_label, vars) => {
+      const { service } = await buildService({
+        rows: [row({ event_key: 'referral.friend_joined', vars })],
+      });
+
+      const page = await service.list(USER_ID);
+
+      expect(page.data[0].body).toContain(
+        'Someone you invited just created their account.',
+      );
+      expect(page.data[0].body).not.toMatch(/share|earn|cashback|bonus/i);
+    },
+  );
+
+  it('given the selector is written > then the stored vars keep it and still drop undeclared fields', () => {
+    const Delivery =
+      mongoose.models.NotificationDeliveryVarsSpec ??
+      mongoose.model(
+        'NotificationDeliveryVarsSpec',
+        NotificationDeliverySchema,
+      );
+
+    const doc = new Delivery({
+      user_id: new Types.ObjectId(),
+      event_key: 'referral.friend_joined',
+      channel: 'in_app',
+      idempotency_key: 'referral.friend_joined:in_app:k',
+      vars: { inviterReward: 'cash', refereeEmail: 'friend@example.com' },
+    });
+
+    const stored = doc.toObject().vars as Record<string, unknown>;
+    expect(stored).toEqual({ inviterReward: 'cash' });
   });
 });
