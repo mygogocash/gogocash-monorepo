@@ -330,35 +330,35 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
               {tc(cashbackCaption)}
             </Text>
             {cashbackFigure === null ? null : (
-            <Text
-              style={
-                props.size === "L"
-                  ? [
-                      styles.brandCashback,
-                      {
-                        fontSize: largeMetrics!.cashbackValueFontSize,
-                        lineHeight: largeMetrics!.cashbackValueLineHeight,
-                      },
-                      // brandCashbackLarge is a static 18px FLOOR for wide cards,
-                      // written when scale could not exceed 1 so 18 was also the
-                      // ceiling. Once a phone card grows past canonical the scaled
-                      // value is already >= 18, and this override would drag the
-                      // cashback figure — the one number on the card — back down.
-                      wide && !props.scaleWithWidth
-                        ? styles.brandCashbackLarge
-                        : null,
-                    ]
-                  : [
-                      styles.compactCashbackValue,
-                      {
-                        fontSize: compactMetrics!.cashbackValueFontSize,
-                        lineHeight: compactMetrics!.cashbackValueLineHeight,
-                      },
-                    ]
-              }
-            >
-              {cashbackFigure}
-            </Text>
+              <Text
+                style={
+                  props.size === "L"
+                    ? [
+                        styles.brandCashback,
+                        {
+                          fontSize: largeMetrics!.cashbackValueFontSize,
+                          lineHeight: largeMetrics!.cashbackValueLineHeight,
+                        },
+                        // brandCashbackLarge is a static 18px FLOOR for wide cards,
+                        // written when scale could not exceed 1 so 18 was also the
+                        // ceiling. Once a phone card grows past canonical the scaled
+                        // value is already >= 18, and this override would drag the
+                        // cashback figure — the one number on the card — back down.
+                        wide && !props.scaleWithWidth
+                          ? styles.brandCashbackLarge
+                          : null,
+                      ]
+                    : [
+                        styles.compactCashbackValue,
+                        {
+                          fontSize: compactMetrics!.cashbackValueFontSize,
+                          lineHeight: compactMetrics!.cashbackValueLineHeight,
+                        },
+                      ]
+                }
+              >
+                {cashbackFigure}
+              </Text>
             )}
           </View>
         )}

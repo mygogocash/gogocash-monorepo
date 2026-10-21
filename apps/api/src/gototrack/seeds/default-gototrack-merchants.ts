@@ -101,9 +101,9 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // own the brand.
   //
   // The payout consequence is large and was accepted knowingly: production
-  // `commission_store` is 18.13 on 5030 against 0.29 on 5031, and neither offer
-  // carries a parseable `commissions[]` percentage (both are "-" placeholders),
-  // so `deriveCashbackRate` falls through to `commission_store`. Customer
+  // `commission_store` is 18.13 on 5030 against 0.29 on 5031, and
+  // `deriveCashbackRate` shows the member rate, `commission_store` (since #3129
+  // it never reads the partner's `commissions[]`, which are "-" here). Customer
   // cashback therefore drops from roughly 12.7% to roughly 0.2% at the 30%
   // platform fee. If 0.29 turns out to be a provider data defect rather than a
   // real CPS rate, this row is where to correct it.

@@ -205,7 +205,7 @@ export function buildMerchantUpdate(
 
   // `cashback_rate` is catalogue-owned and belongs in `$set` — but ONLY when the
   // seed actually has a value. Every seed row ships `''` because the rate is
-  // derived from the offer's commissions by `map-gototrack-merchants.ts`, so an
+  // the offer's member rate, set by `map-gototrack-merchants.ts` (#3129), so an
   // unconditional `$set` meant each re-seed silently wiped a mapped rate back to
   // empty, leaving the row activatable but with no rate to show. That is the same
   // footgun the A2 fix closed for the ids, still open for the rate.
