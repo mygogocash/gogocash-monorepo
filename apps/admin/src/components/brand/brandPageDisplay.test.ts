@@ -58,6 +58,10 @@ describe("formatRate", () => {
     [18.13, "18.13%"],
     [3.5, "3.50%"],
     [null, "—"],
+    // #3106: cut, never rounded.
+    [24.958, "24.95%"],
+    [0.1 + 0.2, "0.30%"],
+    [97.87000000000012, "97.87%"],
   ])("given %s > then %s", (value, label) => {
     expect(formatRate(value)).toBe(label);
   });

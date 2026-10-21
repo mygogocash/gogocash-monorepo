@@ -5,6 +5,12 @@
  * to audit conversions stuck in `pending` status across historical monthly cohorts.
  */
 
+import {
+  cutMoney2,
+  cutMoney2Expression,
+  sumMoneyLines,
+} from '../withdraw/cut-money';
+
 export type CohortVerdict = 'FROZEN' | 'SETTLING' | 'RESOLVED';
 
 export interface CohortAuditStats {
@@ -177,9 +183,20 @@ export function buildCohortAggregationPipeline(filter?: {
             $cond: [{ $eq: ['$conversion_status', 'quarantined'] }, 1, 0],
           },
         },
+        // #3106: each pending payout is cut to 2 decimals before it is added.
+        // A payout that is not a number adds nothing, as `$sum` would skip it.
         pendingPayoutThb: {
           $sum: {
-            $cond: [{ $eq: ['$conversion_status', 'pending'] }, '$payout', 0],
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$conversion_status', 'pending'] },
+                  { $isNumber: '$payout' },
+                ],
+              },
+              cutMoney2Expression('$payout'),
+              0,
+            ],
           },
         },
         newestUpdatedAt: {
@@ -209,14 +226,14 @@ export function compileAuditSummary(
   let totalConversions = 0;
   let totalPending = 0;
   let totalFrozenPending = 0;
-  let totalLockedPayoutThb = 0;
+  const lockedPayoutLines: number[] = [];
   const frozenCohorts: string[] = [];
 
   const rows: EvaluatedCohortAuditRow[] = statsList.map((stats) => {
     const evaluated = classifyCohortHealth(stats, now);
     totalConversions += stats.totalCount;
     totalPending += stats.pendingCount;
-    totalLockedPayoutThb += stats.pendingPayoutThb;
+    lockedPayoutLines.push(stats.pendingPayoutThb);
 
     if (evaluated.verdict === 'FROZEN') {
       totalFrozenPending += stats.pendingCount;
@@ -234,7 +251,8 @@ export function compileAuditSummary(
     totalConversions,
     totalPending,
     totalFrozenPending,
-    totalLockedPayoutThb: Math.round(totalLockedPayoutThb * 100) / 100,
+    // #3106: the sum of the cohort lines, each already cut, never rounded.
+    totalLockedPayoutThb: sumMoneyLines(lockedPayoutLines),
     frozenCohorts,
   };
 }
@@ -293,7 +311,7 @@ export function formatCohortAuditReport(report: AuditSummaryReport): string {
           9,
           true,
         ),
-        pad(row.pendingPayoutThb.toFixed(2), 14, true),
+        pad(cutMoney2(row.pendingPayoutThb).toFixed(2), 14, true),
         pad(lastTouchStr, 13),
         pad(dormantStr, 8, true),
         pad(row.verdict, 9),

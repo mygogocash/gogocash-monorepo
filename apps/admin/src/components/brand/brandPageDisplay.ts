@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type { BrandListRow, ProgrammeState } from "@/types/brandPages";
 
 type AdminCountrySet = "all" | readonly string[];
@@ -44,9 +45,10 @@ export function brandPageHref(row: BrandListRow, country: string): string {
   return `/brands/${row.offer_id}`;
 }
 
+/** #3106: a shown rate is cut to 2 decimals, never rounded. */
 export function formatRate(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value)
-    ? `${value.toFixed(2)}%`
+    ? `${cutMoney2(value).toFixed(2)}%`
     : "—";
 }
 

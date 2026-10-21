@@ -7,6 +7,7 @@ import {
   draftFrom,
   draftProblem,
   emptyDraft,
+  formatShopRate,
   inputFromDraft,
   marketplaceForBrand,
   shopCountries,
@@ -107,5 +108,17 @@ describe("shopLinkDisplay", () => {
   it("labels the Xtra window", () => {
     expect(xtraWindowLabel(SHOP)).toBe("From 2026-10-01");
     expect(xtraWindowLabel({ ...SHOP, xtra_valid_from: null })).toBe("—");
+  });
+});
+
+describe("formatShopRate", () => {
+  it.each([
+    [7, "7.00%"],
+    [24.958, "24.95%"],
+    [0.1 + 0.2, "0.30%"],
+    [97.87000000000012, "97.87%"],
+    [Number.NaN, "—"],
+  ])("given %s > then %s, cut and never rounded (#3106)", (rate, label) => {
+    expect(formatShopRate(rate)).toBe(label);
   });
 });

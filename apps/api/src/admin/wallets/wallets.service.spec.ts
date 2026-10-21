@@ -144,4 +144,26 @@ describe('WalletsService', () => {
       service.freeze(validId, { id: 'admin1', label: 'Admin' }),
     ).rejects.toThrow(NotFoundException);
   });
+
+  // #3106: the refusal prints the available balance cut, never rounded. The
+  // comparison itself is unchanged.
+  it('prints the available balance cut to 2 decimals when a debit exceeds it (#3106)', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, market: 'TH' });
+    walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+    withdrawService.checkWithdraw.mockResolvedValue({
+      netAmount: 100,
+      netAmountTHB: 24.958,
+    });
+
+    await expect(
+      service.adjust(
+        validId,
+        { amount: 30, currency: 'THB', reason: 'Correction', type: 'debit' },
+        { id: 'admin1', label: 'Admin' },
+        'idem-debit-cut',
+      ),
+    ).rejects.toThrow('Debit exceeds available balance (24.95 THB)');
+    expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+  });
 });

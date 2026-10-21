@@ -10,6 +10,7 @@ import {
 } from './share-card';
 import { escapeMarkup } from './share-escape';
 import { SHARE_FONT_FAMILY } from './share-og-font';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 
 /** Open Graph's large-card size; LINE, Messenger and X all crop to it. */
 export const OG_IMAGE_WIDTH = 1200;
@@ -115,7 +116,8 @@ function pill(x: number, y: number, label: string, width: number): string {
 }
 
 function baht(amount: number, currency: string): string {
-  const value = Math.round(amount).toLocaleString('en-US');
+  // #3106: whole baht, cut and never rounded up (999.99 is 999).
+  const value = Math.trunc(cutMoney2(amount)).toLocaleString('en-US');
   return currency === 'THB' ? `฿${value}` : `${value} ${currency}`;
 }
 

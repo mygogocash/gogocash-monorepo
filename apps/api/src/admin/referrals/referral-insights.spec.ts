@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { sumAccumulator } from '../../test-support/payout-new-evaluator';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
@@ -50,7 +51,7 @@ describe('ReferralsService.getInsights', () => {
   it('reports the people, the money and the join-to-shop rate', async () => {
     const { service } = makeService(
       [{ friends_joined: 12, friends_shopped: 5, inviters: 8 }],
-      [{ bonus_paid: 340.5 }],
+      [{ bonus_paid_satang: 34050 }],
     );
 
     await expect(
@@ -65,6 +66,39 @@ describe('ReferralsService.getInsights', () => {
       join_to_shop_percent: 41.7,
       bonus_paid: 340.5,
     });
+  });
+
+  /*
+   * #3106: the tile is the sum of the paid bonuses, each cut to 2 decimals,
+   * added in whole satang. Never a rounding of a float sum: 24.958 + 0.1 + 0.2
+   * + 97.87000000000012 is 123.12, where a rounded float sum says 123.13.
+   */
+  it('adds the paid bonuses as cut lines in whole satang, never rounding the total (#3106)', async () => {
+    const paid = [
+      { bonus_amount: 24.958 },
+      { bonus_amount: 0.1 },
+      { bonus_amount: 0.2 },
+      { bonus_amount: 97.87000000000012 },
+      // A row that is not a number counts as nothing, as MongoDB's $sum does.
+      { bonus_amount: null },
+    ];
+    const { service, payoutAggregate } = makeService([]);
+    payoutAggregate.mockImplementation(
+      async (pipeline: Record<string, unknown>[]) => {
+        const group = pipeline.find((stage) => '$group' in stage)?.$group as
+          Record<string, unknown> | undefined;
+        if (!group) return [];
+        const row: Record<string, number> = {};
+        for (const [field, accumulator] of Object.entries(group)) {
+          if (field !== '_id') row[field] = sumAccumulator(accumulator, paid);
+        }
+        return [row];
+      },
+    );
+
+    const result = await service.getInsights({ range: '30d' }, TH_ACCESS);
+
+    expect(result.bonus_paid).toBe(123.12);
   });
 
   /*

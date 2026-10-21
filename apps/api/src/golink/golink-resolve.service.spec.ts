@@ -307,6 +307,26 @@ describe('GolinkResolveService.resolve', () => {
       expect(JSON.stringify(decision)).not.toContain('invol.co');
     });
 
+    it('shows the boosted rate cut to 2 decimals, never rounded (#3106)', async () => {
+      const { service } = build({
+        tokenRows: [SHOPEE],
+        xtraRows: [
+          {
+            shopId: 12700335,
+            shopName: 'OPA Official',
+            cashbackRate: 0.012489,
+            trackingLink: 'https://invol.co/aff_x',
+            offerId: 'offer-shopee',
+          },
+        ],
+      });
+      const decision = await service.resolve('https://s.shopee.co.th/abc', {
+        country: 'TH',
+        preview: preview(PRODUCT),
+      });
+      expect(decision?.offer).toMatchObject({ commission_store: 1.24 });
+    });
+
     it('does not call a shop row without a tracking link coverage', async () => {
       const { service } = build({
         tokenRows: [SHOPEE],

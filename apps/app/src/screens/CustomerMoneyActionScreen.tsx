@@ -112,6 +112,7 @@ import {
   PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS,
   PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS,
   canonicalThaiMobile,
+  cutMoney2,
 } from "@gogocash/contracts";
 import {
   resolveWithdrawAvailableBalance,
@@ -360,11 +361,20 @@ function firstSearchParam(value: string | string[] | undefined): string {
   return typeof raw === "string" ? raw.trim().toUpperCase() : "";
 }
 
-function formatThb(value: number): string {
-  return value.toLocaleString("en-US", {
+/** #3106: every figure on this screen is cut to 2 decimals, never rounded. */
+export function formatThb(value: number): string {
+  return cutMoney2(value).toLocaleString("en-US", {
     maximumFractionDigits: 2,
     minimumFractionDigits: 2,
   });
+}
+
+/**
+ * A bare amount for the withdrawal copy ("{amount} THB"), with 2 decimals, cut
+ * and never rounded (#3106).
+ */
+export function formatWithdrawAmountText(amount: number): string {
+  return cutMoney2(amount).toFixed(2);
 }
 
 type SelectOption = {
@@ -1442,7 +1452,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         // Interpolate the {min} placeholder AFTER translation so the localized copy shows the real
         // floor; a no-op for errors without the placeholder.
         const minLabel = isMiniPayWithdraw
-          ? `${decisionMin.toFixed(2)} ${manualCurrency}`
+          ? `${formatWithdrawAmountText(decisionMin)} ${manualCurrency}`
           : `${formatThb(effectiveMinWithdraw)} THB`;
         setErrors([
           tc(decision.error)
@@ -1588,7 +1598,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               tc(
                 "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
               )
-                .replace("{amount}", decision.amount.toFixed(2))
+                .replace("{amount}", formatWithdrawAmountText(decision.amount))
                 .replace("{currency}", manualCurrency),
             );
             return;
@@ -1692,7 +1702,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             tc(
               "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
             )
-              .replace("{amount}", decision.amount.toFixed(2))
+              .replace("{amount}", formatWithdrawAmountText(decision.amount))
               .replace("{bank}", selectedMethod.bankName),
           );
           recordGuideReceipt(decision.amount, selectedMethod, withdrawConfirmationId(confirmation));
@@ -1791,7 +1801,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         tc(
           "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
         )
-          .replace("{amount}", decision.amount.toFixed(2))
+          .replace("{amount}", formatWithdrawAmountText(decision.amount))
           .replace("{currency}", manualCurrency),
       );
       return;
@@ -1806,7 +1816,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       tc(
         "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
       )
-        .replace("{amount}", decision.amount.toFixed(2))
+        .replace("{amount}", formatWithdrawAmountText(decision.amount))
         .replace("{bank}", selectedMethod.bankName),
     );
     recordGuideReceipt(decision.amount, selectedMethod, null);

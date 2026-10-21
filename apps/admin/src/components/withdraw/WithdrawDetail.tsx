@@ -43,6 +43,8 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
+import { formatCutAmount } from "@/lib/currencyFormat";
+import { sumMoneyLines } from "@gogocash/contracts";
 import {
   withdrawStatusTextClass,
   withdrawWalletLabel,
@@ -575,7 +577,7 @@ const WithdrawDetail = () => {
           const ggc = Number(params.value ?? 0);
           return (
             <span>
-              {ggc.toFixed(2)} {params?.row?.currency}
+              {formatCutAmount(ggc)} {params?.row?.currency}
             </span>
           );
         },
@@ -594,7 +596,7 @@ const WithdrawDetail = () => {
           const net = Number(params.value ?? 0);
           return (
             <span>
-              {net.toFixed(2)} {params?.row?.currency}
+              {formatCutAmount(net)} {params?.row?.currency}
             </span>
           );
         },
@@ -633,7 +635,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span>
-              {params.value?.toFixed(2)} {params?.row?.currency}
+              {formatCutAmount(params.value)} {params?.row?.currency}
             </span>
           );
         },
@@ -645,7 +647,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span>
-              {params.value?.toFixed(2)} {params?.row?.currency}
+              {formatCutAmount(params.value)} {params?.row?.currency}
             </span>
           );
         },
@@ -1786,7 +1788,7 @@ const WithdrawDetail = () => {
                     Total earned cashback
                   </div>
                   <p className="mt-1 text-base font-semibold text-gray-900 dark:text-white">
-                    {`${totalEarnedCashback(withdrawDetail).toFixed(2)} THB`}
+                    {`${formatCutAmount(totalEarnedCashback(withdrawDetail))} THB`}
                   </p>
                 </div>
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/25 dark:bg-emerald-500/10">
@@ -1897,9 +1899,12 @@ const WithdrawDetail = () => {
                     Approved
                   </div>
                   <p className="mt-1 text-base font-semibold text-emerald-800 dark:text-emerald-300">
-                    {withdrawDetail?.totalsByStatusAndCurrency
-                      ?.find((item) => item.status === "approved")
-                      ?.totalTHB?.toFixed(2) ?? "0"}{" "}
+                    {formatCutAmount(
+                      withdrawDetail?.totalsByStatusAndCurrency?.find(
+                        (item) => item.status === "approved",
+                      )?.totalTHB,
+                      "0",
+                    )}{" "}
                     THB
                   </p>
                 </div>
@@ -1921,9 +1926,12 @@ const WithdrawDetail = () => {
                     Pending
                   </div>
                   <p className="mt-1 text-base font-semibold text-amber-800 dark:text-amber-300">
-                    {withdrawDetail?.totalsByStatusAndCurrency
-                      ?.find((item) => item.status === "pending")
-                      ?.totalTHB?.toFixed(2) ?? "0"}{" "}
+                    {formatCutAmount(
+                      withdrawDetail?.totalsByStatusAndCurrency?.find(
+                        (item) => item.status === "pending",
+                      )?.totalTHB,
+                      "0",
+                    )}{" "}
                     THB
                   </p>
                 </div>
@@ -1945,9 +1953,12 @@ const WithdrawDetail = () => {
                     Rejected
                   </div>
                   <p className="mt-1 text-base font-semibold text-red-800 dark:text-red-300">
-                    {withdrawDetail?.totalsByStatusAndCurrency
-                      ?.find((item) => item.status === "rejected")
-                      ?.totalTHB?.toFixed(2) ?? "0"}{" "}
+                    {formatCutAmount(
+                      withdrawDetail?.totalsByStatusAndCurrency?.find(
+                        (item) => item.status === "rejected",
+                      )?.totalTHB,
+                      "0",
+                    )}{" "}
                     THB
                   </p>
                 </div>
@@ -2048,7 +2059,7 @@ const WithdrawDetail = () => {
                           {byCurrency
                             ? Object.keys(byCurrency).map((currency) => (
                                 <span key={currency}>
-                                  {`${byCurrency[currency]?.netAmount?.toFixed(2)} ${currency} `}
+                                  {`${formatCutAmount(byCurrency[currency]?.netAmount)} ${currency} `}
                                 </span>
                               ))
                             : "—"}
@@ -2074,10 +2085,14 @@ const WithdrawDetail = () => {
                     Total Withdrawn
                   </div>
                   <p className="mt-1 text-base font-semibold text-gray-900 dark:text-white">
+                    {/* #3106: the sum of the cut lines, never rounded. */}
                     {withdrawDetail?.withdrawList
-                      ?.filter((w) => isSettledWithdrawStatus(w.status))
-                      .reduce((sum, w) => sum + (w.amount_net ?? 0), 0)
-                      .toFixed(2) ?? "0"}{" "}
+                      ? sumMoneyLines(
+                          withdrawDetail.withdrawList
+                            .filter((w) => isSettledWithdrawStatus(w.status))
+                            .map((w) => w.amount_net ?? 0),
+                        ).toFixed(2)
+                      : "0"}{" "}
                     THB
                   </p>
                 </div>

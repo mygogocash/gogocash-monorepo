@@ -74,6 +74,14 @@ describe('questCard', () => {
     expect(card.description).not.toMatch(/days? left/i);
   });
 
+  it('given a prize with satang > then the whole-baht prize is cut, never rounded up (#3106)', () => {
+    const card = questCard(
+      ggq({ rewards: [{ rank: 1, reward: 1499.99, currency: 'THB' }] }),
+      NOW,
+    );
+    expect(card.description).toContain('the winner gets 1,499 baht');
+  });
+
   it('given an end just after midnight in Bangkok > then the date is the Bangkok date', () => {
     const card = questCard(
       ggq({ end_date: new Date('2026-10-31T17:30:00.000Z') }),

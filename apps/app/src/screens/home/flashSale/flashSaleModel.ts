@@ -14,6 +14,7 @@ import {
   type FlashSaleItem,
   type FlashSaleItemKind,
   type FlashSaleStatus,
+  cutMoney2,
 } from "@gogocash/contracts";
 
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
@@ -481,12 +482,13 @@ function groupThousands(digits: string): string {
 export function formatFlashSalePromoValue(value: EngagementPromoValue | null): string | null {
   if (!isDisplayablePromoValue(value)) return null;
   if (value.type === "percent") {
-    const rounded = Number.isInteger(value.percent)
+    // #3106: cut to 2 decimals, never rounded.
+    const cut = Number.isInteger(value.percent)
       ? value.percent
-      : Math.round(value.percent * 100) / 100;
-    // A tiny share that rounds to "0%" gets no tag, never "0% off".
-    if (rounded <= 0) return null;
-    return `${rounded}%`;
+      : cutMoney2(value.percent);
+    // A tiny share that cuts to "0%" gets no tag, never "0% off".
+    if (cut <= 0) return null;
+    return `${cut}%`;
   }
   const major = Math.floor(value.amountMinor / 100);
   const minor = value.amountMinor % 100;

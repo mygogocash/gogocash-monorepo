@@ -7,7 +7,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, typography } from "@mobile/theme/tokens";
 import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { questMediaAspectRatio } from "@gogocash/contracts";
+import { questMediaAspectRatio, cutMoney2 } from "@gogocash/contracts";
 
 /**
  * One live quest, as a card in the Quest tab list.
@@ -73,7 +73,8 @@ export const QUEST_CARD_ASPECT_RATIO = resolveCardAspectRatio();
  * added up something else.
  */
 function formatPrize(total: number): string {
-  return `฿${Math.round(total).toLocaleString("en-US")}`;
+  // #3106: whole baht, cut and never rounded up (4,999.99 is ฿4,999).
+  return `฿${Math.trunc(cutMoney2(total)).toLocaleString("en-US")}`;
 }
 
 export type QuestListCardProps = {

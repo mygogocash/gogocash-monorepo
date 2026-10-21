@@ -14,6 +14,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { amountBand } from '@gogocash/analytics-schema';
 import { buildWithdrawUserSummary } from './admin-user-summary';
+import { cutMoney2 } from './cut-money';
 import {
   buildMyCashbackLinkOwnerFilter,
   resolveLinkedMyCashbackIds,
@@ -578,7 +579,8 @@ export class WithdrawService {
         // resolves to the same record cannot produce a second alert.
         occurrenceId: input.withdrawalId,
         vars: {
-          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
+          // #3106: cut to 2 decimals, never rounded.
+          amount: Number.isFinite(amount) ? cutMoney2(amount).toFixed(2) : '',
           currency: input.currency ?? '',
           method: input.withdrawMethod,
           reference: input.withdrawalId,
@@ -613,7 +615,8 @@ export class WithdrawService {
         event: 'ops.withdrawal.paid',
         occurrenceId: input.withdrawalId,
         vars: {
-          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
+          // #3106: cut to 2 decimals, never rounded.
+          amount: Number.isFinite(amount) ? cutMoney2(amount).toFixed(2) : '',
           currency: input.currency ?? '',
           method: input.withdrawMethod,
           reference: input.withdrawalId,
@@ -3434,7 +3437,8 @@ export class WithdrawService {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        `Requested amount exceeds available balance (${available.toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
+        // #3106: the text prints the balance cut; the gate above is unchanged.
+        `Requested amount exceeds available balance (${cutMoney2(available).toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
@@ -4387,7 +4391,8 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
+              // #3106: the text prints the balance cut; the gate is unchanged.
+              `Requested amount exceeds available balance (${cutMoney2(availableUsd).toFixed(2)} USD)`,
             );
           }
 

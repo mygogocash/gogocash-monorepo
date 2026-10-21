@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type { QuestStatus } from "@/lib/questStatus";
 
 /**
@@ -57,8 +58,9 @@ export type QuestStepState = {
   label: string;
 };
 
+/** Whole baht. #3106: cut, never rounded up (2,999.99 is ฿2,999). */
 const thb = (amount: number): string =>
-  "฿" + Math.round(amount).toLocaleString("en-US");
+  "฿" + Math.trunc(cutMoney2(amount)).toLocaleString("en-US");
 
 function generalState(input: QuestStepInput): QuestStepState {
   const missingDates = !input.startDate?.trim() || !input.endDate?.trim();

@@ -49,6 +49,20 @@ describe('withdrawalNotificationInput', () => {
     });
   });
 
+  it('given an amount with more than 2 decimals > then it is cut, never rounded (#3106)', () => {
+    const amountOf = (amount_net: number) =>
+      withdrawalNotificationInput('withdrawal.paid', {
+        _id: id,
+        user_id: userId,
+        amount_net,
+      }).vars?.amount;
+
+    expect(amountOf(24.958)).toBe('24.95');
+    expect(amountOf(0.1 + 0.2)).toBe('0.30');
+    expect(amountOf(97.87000000000012)).toBe('97.87');
+    expect(amountOf(0.999)).toBe('0.99');
+  });
+
   it('given a non-finite amount > then the amount is left blank for the copy fallback', () => {
     const input = withdrawalNotificationInput('withdrawal.paid', {
       _id: id,

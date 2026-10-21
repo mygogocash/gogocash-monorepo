@@ -1,6 +1,7 @@
 import {
   bangkokDayStartUtcMs,
   nextBangkokMidnight as contractsNextBangkokMidnight,
+  cutMoney2,
 } from "@gogocash/contracts";
 
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
@@ -185,8 +186,9 @@ export function dealCountLabel(count: number, tc: Translate): string {
   return count === 1 ? tc("1 coupon") : tc("{count} coupons", { count });
 }
 
+/** #3106: cut to 2 decimals, never rounded. */
 function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return Number.isInteger(value) ? String(value) : cutMoney2(value).toFixed(2);
 }
 
 /**

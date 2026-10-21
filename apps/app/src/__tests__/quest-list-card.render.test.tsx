@@ -40,6 +40,13 @@ describe("QuestListCard", () => {
     expect(screen.getByText("Shop at Lotus's and win.")).toBeTruthy();
   });
 
+  it("given a prize with satang > then the whole-baht prize is cut, never rounded up (#3106)", () => {
+    render(createElement(QuestListCard, { card: { ...card, prizeTotal: 4999.99 } } as never));
+
+    expect(screen.getByText("฿4,999")).toBeTruthy();
+    expect(screen.queryByText("฿5,000")).toBeNull();
+  });
+
   it("given a window > then the dates print under the bar", () => {
     renderCard();
 

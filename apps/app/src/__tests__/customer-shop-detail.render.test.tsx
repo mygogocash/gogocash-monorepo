@@ -1272,6 +1272,14 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   }
 
+  it("cuts a discount past 2 decimals on the coupon, never rounding it (#3106)", () => {
+    renderSocialCoupon({ discount: 24.958 });
+
+    expect(screen.getByTestId("coupon-headline").textContent).toBe(
+      "24.95% off, up to THB 100",
+    );
+  });
+
   it("lays the coupon out as the brand's social coupon, fed only by admin fields", () => {
     renderSocialCoupon();
 

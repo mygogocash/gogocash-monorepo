@@ -17,6 +17,13 @@ describe("formatPrice", () => {
   it("returns N/A for NaN", () => {
     expect(formatPrice(Number("abc"))).toBe("N/A");
   });
+
+  it("cuts to 2 decimals, never rounds (#3106)", () => {
+    expect(formatPrice(24.958)).toBe("24.95");
+    expect(formatPrice(0.1 + 0.2)).toBe("0.30");
+    expect(formatPrice(97.87000000000012)).toBe("97.87");
+    expect(formatPrice(1234.999)).toBe("1,234.99");
+  });
 });
 
 describe("pathImage", () => {

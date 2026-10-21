@@ -78,6 +78,14 @@ describe("home promotions model", () => {
     expect(promoHeroValue(coupon({ discountType: null }))).toBeNull();
   });
 
+  it("cuts a saving past 2 decimals, never rounding it (#3106)", () => {
+    expect(promoHeroValue(coupon({ discount: 24.958, discountType: "percent" }))?.amount).toBe(
+      "24.95%",
+    );
+    expect(promoHeroValue(coupon({ discount: 0.1 + 0.2 }))?.amount).toBe("0.30");
+    expect(promoHeroValue(coupon({ discount: 97.87000000000012 }))?.amount).toBe("97.87");
+  });
+
   it("keeps live coupons with a brand page, in server order, capped", () => {
     const list = [
       coupon({ id: "expired", endDate: "2026-10-01" }),

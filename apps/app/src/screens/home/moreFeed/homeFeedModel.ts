@@ -12,6 +12,7 @@ import {
   type HomeFeedDealItem,
   type HomeFeedItem,
   type HomeFeedResponse,
+  cutMoney2,
 } from "@gogocash/contracts";
 import type { HomeFeedEndReason } from "@gogocash/analytics-schema";
 import type { NativeScrollEvent } from "react-native";
@@ -468,10 +469,13 @@ export function formatFeedMoney(money: EngagementMoney): string | null {
   return currency === "THB" ? `฿${number}` : `${currency} ${number}`;
 }
 
-/** "10%", "12.5%"; null when it would round to "0%" (never a "0% off" tag). */
+/**
+ * "10%", "12.5%"; null when it would cut to "0%" (never a "0% off" tag).
+ * #3106: cut to 2 decimals, never rounded.
+ */
 function formatPercent(percent: number): string | null {
-  const rounded = Math.round(percent * 100) / 100;
-  return rounded > 0 ? `${rounded}%` : null;
+  const cut = cutMoney2(percent);
+  return cut > 0 ? `${cut}%` : null;
 }
 
 /** The image tag: a real saving ("฿20 off", "10% off"), else "Code", else nothing. */

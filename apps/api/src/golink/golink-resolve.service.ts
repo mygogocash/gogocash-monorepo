@@ -20,6 +20,7 @@ import {
   type XtraShopCoverageRow,
 } from 'src/involve-xtra/explore.service';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 
 /** Offer sources the customer app can mint through. */
 const GOLINK_OFFER_SOURCES = new Set([
@@ -164,7 +165,8 @@ function toXtraDecisionOffer(
     offer_name: parent?.offer_name ?? optionalString(row.parentOfferName),
     offer_name_display: shopName,
     lookup_value: parent?.lookup_value,
-    commission_store: Number((rate * 100).toFixed(2)),
+    // #3106: shown cut to 2 decimals, never rounded (mirrors the app).
+    commission_store: cutMoney2(rate * 100),
     logo: parent?.logo,
     logo_circle: parent?.logo_circle,
     logo_mobile: parent?.logo_mobile,

@@ -1,3 +1,5 @@
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
+
 /**
  * Turns the two raw signals about a member's invited friends into one answer
  * per friend, for the referral invitation list.
@@ -26,9 +28,12 @@ export interface ReferralPayoutRow {
  * rendered next to a member's balance. Accumulating floats directly drifts —
  * 0.1 + 0.2 is 0.30000000000000004 — so every amount is converted to minor
  * units, summed as integers, and converted back once at the end.
+ *
+ * #3106: each amount is cut to whole satang, never rounded (`cutMoneyToMinor`
+ * also counts a non-finite amount as 0).
  */
 function toMinorUnits(amount: number): number {
-  return Number.isFinite(amount) ? Math.round(amount * 100) : 0;
+  return cutMoneyToMinor(amount);
 }
 
 export function summariseReferralFriends(input: {

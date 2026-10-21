@@ -2,6 +2,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { cutMoney2 } from 'src/withdraw/cut-money';
+
 import { OpsAlertService } from './ops-alert.service';
 import { ReferralDebtReportService } from './referral-debt-report.service';
 import { SCHEDULER_HEARTBEAT_STALE_AFTER_MS } from './scheduler-heartbeat-watchdog.service';
@@ -85,9 +87,12 @@ function bangkokStamp(value: Date): string {
   return `${at('day')}-${at('month')}-${at('year')} (${at('hour')}:${at('minute')})`;
 }
 
-/** Satang as baht, for a person reading an email rather than a ledger. */
+/**
+ * Satang as baht, for a person reading an email rather than a ledger. #3106:
+ * cut to whole satang, never rounded.
+ */
 function baht(satang: number): string {
-  return (Math.round(satang) / 100).toFixed(2);
+  return cutMoney2(satang / 100).toFixed(2);
 }
 
 /**

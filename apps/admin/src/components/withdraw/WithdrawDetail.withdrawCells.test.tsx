@@ -224,3 +224,99 @@ describe("WithdrawDetail > withdraw grid Status cell", () => {
     expect(cellText(status.renderCell?.({ value: "paid" }))).toBe("paid");
   });
 });
+
+/*
+ * #3106: every amount on the page is cut to 2 decimals, never rounded, and a
+ * total is the sum of lines that were already cut.
+ */
+describe("WithdrawDetail > amounts are cut, never rounded (#3106)", () => {
+  const detail = mocks.detail as Record<string, unknown>;
+  const originalWithdrawList = mocks.detail.withdrawList;
+
+  afterEach(() => {
+    mocks.detail.withdrawList = originalWithdrawList;
+    delete detail.withdrawSumByCurrency;
+    delete detail.totalsByStatusAndCurrency;
+  });
+
+  it("withdraw grid > prints the requested and net amounts cut", async () => {
+    const columns = await withdrawColumns();
+    const row = { currency: "THB" };
+
+    for (const field of ["amount_total", "amount_net"]) {
+      const column = columnByField(columns, field);
+      expect(cellText(column.renderCell?.({ value: 24.958, row }))).toBe(
+        "24.95 THB",
+      );
+      expect(cellText(column.renderCell?.({ value: 0.1 + 0.2, row }))).toBe(
+        "0.30 THB",
+      );
+    }
+  });
+
+  it("conversion grid > prints the GGC and member earnings cut", async () => {
+    mocks.searchParams = new URLSearchParams("tab=conversion");
+    renderDetail();
+    const columns = await waitFor(() => {
+      const set = mocks.columnSets.find((candidate) =>
+        candidate.some((column) => column.field === "payout_user"),
+      );
+      if (!set) throw new Error("conversion column set not captured yet");
+      return set;
+    });
+    const row = { currency: "THB" };
+
+    for (const field of ["payout_ggc", "payout_user"]) {
+      const column = columnByField(columns, field);
+      expect(cellText(column.renderCell?.({ value: 24.958, row }))).toBe(
+        "24.95 THB",
+      );
+      expect(
+        cellText(column.renderCell?.({ value: 97.87000000000012, row })),
+      ).toBe("97.87 THB");
+    }
+  });
+
+  it("withdraw tab > the status tiles and Total Withdrawn add cut lines", async () => {
+    mocks.detail.withdrawList = [
+      { _id: "w1", status: "paid", amount_net: 24.958, currency: "THB" },
+      { _id: "w2", status: "paid", amount_net: 0.999, currency: "THB" },
+    ];
+    detail.withdrawSumByCurrency = { pending: { THB: { netAmount: 10.559 } } };
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WithdrawDetail />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      // 24.95 + 0.99, never a rounding of 25.957.
+      expect(container.textContent).toContain("25.94 THB");
+    });
+    expect(container.textContent).toContain("10.55 THB");
+    expect(container.textContent).not.toContain("25.96");
+    expect(container.textContent).not.toContain("10.56");
+  });
+
+  it("conversion tab > the earned and per-status tiles are cut", async () => {
+    mocks.searchParams = new URLSearchParams("tab=conversion");
+    detail.totalsByStatusAndCurrency = [
+      { status: "approved", totalTHB: 24.958 },
+      { status: "pending", totalTHB: 0.999 },
+      { status: "rejected", totalTHB: 0.1 + 0.2 },
+    ];
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WithdrawDetail />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("24.95 THB");
+    });
+    expect(container.textContent).toContain("0.99 THB");
+    expect(container.textContent).toContain("0.30 THB");
+    expect(container.textContent).not.toContain("24.96");
+    expect(container.textContent).not.toContain("1.00 THB");
+  });
+});

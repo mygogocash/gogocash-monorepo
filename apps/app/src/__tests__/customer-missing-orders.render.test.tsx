@@ -464,6 +464,39 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     expect(screen.queryByText("Pending")).toBeNull();
   });
 
+  it("prints a claim's order amount cut to 2 decimals, never rounded (#3106)", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    backendClient({
+      claims: {
+        data: [
+          {
+            id: "c-cut",
+            merchantName: "Cut",
+            orderId: "ORDER-CUT",
+            orderAmount: 24.958,
+            currency: "THB",
+            purchaseDate: "2026-07-01T00:00:00.000Z",
+            remarks: "",
+            status: "pending",
+            submittedDate: "2026-07-01T01:00:00.000Z",
+            resolvedAt: null,
+          },
+        ],
+        limit: 10,
+        page: 1,
+        total: 1,
+        totalPages: 1,
+      },
+    });
+
+    renderMissingOrders();
+    await openClaimList();
+
+    expect(await screen.findByText("ORDER-CUT")).toBeTruthy();
+    expect(screen.getAllByText(/24\.95/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/24\.96/)).toBeNull();
+  });
+
   it("renders exact claim-list errors with retry and uses field validation copy unrelated to attachments", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     const client = backendClient({

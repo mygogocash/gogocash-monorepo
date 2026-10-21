@@ -11,6 +11,7 @@ import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
 
 import {
   compareBrandTokenFromCatalog,
@@ -25,7 +26,6 @@ import {
   estimateCashbackMinor,
   parseCustomerNetRatePercent,
   resolveOfferMaxCapMajor,
-  STICKER_MINOR_PER_MAJOR,
   type CompareItemStatus,
   type CompareRankedItem,
   type CompareRateSource,
@@ -244,10 +244,9 @@ export class CompareService {
       brandToken;
     const estimatesVisible = args.feeSystemPercent != null;
     const offerCap = resolveOfferMaxCapMajor(offer);
+    // #3106: the cap shown is cut to whole satang, never rounded up.
     const maxCapMinor =
-      estimatesVisible && offerCap != null
-        ? Math.round(offerCap * STICKER_MINOR_PER_MAJOR)
-        : null;
+      estimatesVisible && offerCap != null ? cutMoneyToMinor(offerCap) : null;
     const conversionCap = offerCap ?? args.feeMaxCap;
     const competitorRates = Array.isArray(offer.competitor_rates)
       ? offer.competitor_rates

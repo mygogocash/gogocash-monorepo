@@ -85,6 +85,28 @@ describe('CompareService.rank', () => {
     ]);
   });
 
+  it('shows the Max cap cut to whole satang, never rounded up (#3106)', async () => {
+    const capped = new CompareService(
+      {
+        find: () => ({
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc({ max_cap: 200.559 })],
+            }),
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await capped.rank({
+      authenticated: false,
+      items: [
+        { url: 'https://shopee.co.th/product/1', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].max_cap_minor).toBe(20_055);
+  });
+
   it('hides baht estimates when FeeRate.system is missing, including for guests', async () => {
     feeFindOne.mockResolvedValue(null);
     const result = await service.rank({

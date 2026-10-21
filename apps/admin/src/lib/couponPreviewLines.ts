@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type { CouponRequestForm } from "@/types/coupon";
 
 /**
@@ -60,7 +61,10 @@ function text(value: unknown): string | null {
 function formatDiscount(form: CouponRequestForm): string | null {
   const discount = Number(form.discount);
   if (!form.discount_type || !Number.isFinite(discount)) return null;
-  const value = Number.isInteger(discount) ? discount : discount.toFixed(2);
+  // #3106: cut to 2 decimals, never rounded.
+  const value = Number.isInteger(discount)
+    ? discount
+    : cutMoney2(discount).toFixed(2);
   if (form.discount_type === "cash") {
     const currency = text(form.discount_currency);
     return currency ? `${currency} ${value} off` : `${value} off`;

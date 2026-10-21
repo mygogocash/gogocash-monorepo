@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { cutMoney2 } from "@gogocash/contracts";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, { Circle } from "react-native-svg";
@@ -46,8 +47,9 @@ export type PromoHeroValue = {
   readonly percent: boolean;
 };
 
+/** #3106: cut to 2 decimals, never rounded. */
 function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return Number.isInteger(value) ? String(value) : cutMoney2(value).toFixed(2);
 }
 
 /** The coupon's own saving, split for the big creative type — or null. */

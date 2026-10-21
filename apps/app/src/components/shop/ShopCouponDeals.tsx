@@ -1,4 +1,5 @@
 import { Image, StyleSheet, View } from "react-native";
+import { cutMoney2 } from "@gogocash/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 
@@ -51,7 +52,8 @@ type ShopCouponDealsProps = {
 function formatDiscount(coupon: ShopCoupon): string | null {
   const { discount } = coupon;
   if (discount === null || coupon.discountType === null) return null;
-  const value = Number.isInteger(discount) ? discount : discount.toFixed(2);
+  // #3106: cut to 2 decimals, never rounded.
+  const value = Number.isInteger(discount) ? discount : cutMoney2(discount).toFixed(2);
   return coupon.discountType === "cash"
     ? coupon.discountCurrency
       ? `${coupon.discountCurrency} ${value} off`

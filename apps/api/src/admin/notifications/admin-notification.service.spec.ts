@@ -304,6 +304,29 @@ describe('AdminNotificationService', () => {
       expect(items[0].primary).toBe(expected);
     });
 
+    it.each([
+      [24.958, '24.95 THB'],
+      [0.999, '0.99 THB'],
+      [97.87000000000012, '97.87 THB'],
+      [1500, '1,500 THB'],
+    ])(
+      'prints amount %p cut to 2 decimals, never rounded (#3106)',
+      async (amount_net, expected) => {
+        const { service } = await buildHarness({
+          withdrawals: [withdrawal({ amount_net })],
+        });
+
+        const { items } = await service.list(
+          { filter: 'all' },
+          ADMIN_ID,
+          HQ_ACCESS,
+          AS_SUPERADMIN,
+        );
+
+        expect(items[0].secondary).toBe(expected);
+      },
+    );
+
     it('says so when the amount is unusable instead of printing NaN', async () => {
       const { service } = await buildHarness({
         withdrawals: [withdrawal({ amount_net: undefined })],

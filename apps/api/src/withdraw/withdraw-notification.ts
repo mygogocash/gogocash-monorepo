@@ -1,4 +1,5 @@
 import type { NotificationDispatchInput } from 'src/notification/notification.service';
+import { cutMoney2 } from './cut-money';
 
 /** The member-facing withdrawal lifecycle events. */
 export type WithdrawalNotificationEvent =
@@ -45,7 +46,8 @@ export function withdrawalNotificationInput(
     event,
     occurrenceId: reference,
     vars: {
-      amount: Number.isFinite(amountNet) ? amountNet.toFixed(2) : '',
+      // #3106: cut to 2 decimals, never rounded.
+      amount: Number.isFinite(amountNet) ? cutMoney2(amountNet).toFixed(2) : '',
       currency: String(record.currency ?? ''),
       method: String(record.method ?? ''),
       reference,

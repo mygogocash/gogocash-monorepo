@@ -1,3 +1,5 @@
+import { formatCutAmount } from "@/lib/currencyFormat";
+
 /**
  * Cashback total derivations for the user withdraw/finance view.
  *
@@ -86,7 +88,8 @@ export function ggcWithdrawableDisplay(state: GgcWithdrawableState): string {
   // A missing or non-finite value is indistinguishable from "we do not know", so
   // it is reported as unknown rather than coerced to a number.
   if (typeof net !== "number" || !Number.isFinite(net)) return "Unavailable";
-  return `${net.toFixed(2)} THB`;
+  // #3106: cut, never rounded.
+  return `${formatCutAmount(net)} THB`;
 }
 
 export interface McbWalletDetail {
@@ -177,13 +180,14 @@ export function mcbWalletDisplay(state: McbWalletState): McbWalletDisplay {
 
   const row = (label: string, amount: number | null | undefined) =>
     typeof amount === "number" && Number.isFinite(amount)
-      ? [{ label, value: `${amount.toFixed(2)} THB` }]
+      ? [{ label, value: `${formatCutAmount(amount)} THB` }]
       : [];
 
   return {
     // Kept alone in its own node: the amount is the tile's headline, and the
     // caption that names it lives beside it rather than inside it.
-    headline: `${available.toFixed(2)} THB`,
+    // #3106: every figure on the tile is cut, never rounded.
+    headline: `${formatCutAmount(available)} THB`,
     hasAmount: true,
     caption: available < 0 ? "over-drawn" : "left to withdraw",
     breakdown: [

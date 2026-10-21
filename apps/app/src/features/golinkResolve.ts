@@ -9,6 +9,8 @@
  * then matches against offer names / lookup slugs from the public catalog.
  */
 
+import { cutMoney2 } from "@gogocash/contracts";
+
 export type GoLinkOfferLike = {
   _id?: string;
   offer_id?: number;
@@ -442,7 +444,8 @@ export function mapXtraShopToGoLinkOffer(
   ) {
     return null;
   }
-  const commissionStore = Number((rate * 100).toFixed(2));
+  // #3106: cut to 2 decimals, never rounded (mirrors the API decision).
+  const commissionStore = cutMoney2(rate * 100);
   const mongoId =
     typeof row.offerId === "string" && row.offerId.trim()
       ? row.offerId.trim()

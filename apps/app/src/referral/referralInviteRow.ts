@@ -1,4 +1,5 @@
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
+import { cutMoney2 } from "@gogocash/contracts";
 
 /**
  * One row of the referral invitation list, as the screen needs it.
@@ -84,7 +85,8 @@ export function referralInviteProgress(
  * shown as "4.5" invites reading the 5 as satang.
  */
 export function formatReferralEarned(amount: number, currency: string): string {
-  const safe = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  // #3106: cut to 2 decimals, never rounded.
+  const safe = Number.isFinite(amount) && amount > 0 ? cutMoney2(amount) : 0;
   const money = safe.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
