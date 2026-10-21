@@ -4,6 +4,7 @@ import {
   PUBLIC_OFFER_DETAIL_FIELDS,
   PUBLIC_OFFER_EXTRA_POINT_FIELDS,
   PUBLIC_OFFER_LIST_FIELDS,
+  RAW_PARTNER_LINK_FIELDS,
 } from './public-offer-fields';
 
 /*
@@ -220,7 +221,7 @@ describe('public offer detail > customer app contract', () => {
     const fields = declaredFields(merchantTypes, 'MerchantOfferResponse');
 
     expect(fields).toEqual(
-      expect.arrayContaining(['tracking_link', 'tracking_period', 'max_cap']),
+      expect.arrayContaining(['tracking_period', 'max_cap']),
     );
     for (const field of fields) {
       expect(allowed).toContain(field);
@@ -255,6 +256,51 @@ describe('public offer detail > customer app contract', () => {
       expect(PUBLIC_OFFER_DETAIL_FIELDS as readonly string[]).not.toContain(
         field,
       );
+    }
+  });
+});
+
+/*
+ * #3130 — no raw partner link in any public offer response. None of them
+ * carries the member tag, so a purchase through one credits no member and a
+ * signed-out caller could pass it on outside GoGoCash. Shop Now and a coupon's
+ * Use ask the signed-in mint (or `POST /involve/xtra-click`) for a tagged link.
+ */
+describe('public offer > no raw partner link (#3130)', () => {
+  const rawLinks: readonly string[] = RAW_PARTNER_LINK_FIELDS;
+
+  it('names every stored raw partner link field', () => {
+    expect([...rawLinks].sort()).toEqual(
+      [
+        'app_deeplink',
+        'directory_page',
+        'preview_url',
+        'shop_now_url',
+        'tracking_link',
+      ].sort(),
+    );
+  });
+
+  it.each([
+    ['GET /offer/:id', PUBLIC_OFFER_DETAIL_FIELDS],
+    ['GET /offer, /offer/extra', PUBLIC_OFFER_LIST_FIELDS],
+    ['GET /offer/extra-point', PUBLIC_OFFER_EXTRA_POINT_FIELDS],
+  ] as const)('%s never lists one', (_route, fields) => {
+    for (const field of rawLinks) {
+      expect(fields as readonly string[]).not.toContain(field);
+    }
+  });
+
+  it('the app offer types declare none of them', () => {
+    const fields = [
+      ...declaredFields(catalogTypes, 'OfferRecord'),
+      ...declaredFields(merchantTypes, 'MerchantOfferResponse'),
+      ...declaredFields(golinkResolve, 'GoLinkOfferLike'),
+    ];
+
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of rawLinks) {
+      expect(fields).not.toContain(field);
     }
   });
 });

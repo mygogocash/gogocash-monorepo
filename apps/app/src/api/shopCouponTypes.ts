@@ -10,7 +10,6 @@ export type ShopCoupon = {
   code: string | null;
   codeEnabled: boolean;
   description: string | null;
-  destinationUrl: string | null;
   discount: number | null;
   discountCurrency: string | null;
   discountType: "percent" | "cash" | null;
@@ -20,12 +19,11 @@ export type ShopCoupon = {
   id: string;
   link: string | null;
   /**
-   * Whether a code-less coupon can be used (the design-mix coupon cards read
-   * this, as gogocash-v2 #3130 does). The mapper sets it to exactly
-   * `destinationUrl !== null`, the same gate the shop page's coupon hand-off
-   * applies; optional so hand-built legacy coupons need not carry it.
+   * #3130 — whether a code-less coupon can be used. The public read never
+   * carries the partner tracking link: Use always asks the signed-in mint for
+   * a member-tagged link.
    */
-  linkAvailable?: boolean;
+  linkAvailable: boolean;
   maxCap: number | null;
   maxCapCurrency: string | null;
   minimumSpend: string | null;

@@ -73,6 +73,13 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
+/**
+ * #3130 — public offer responses no longer carry `tracking_link`, and the app
+ * model has no field for it. An older API may still send one on a catalog row,
+ * so these fixtures keep it to prove the click-out never opens it.
+ */
+type LegacyGoLinkOffer = GoLinkOfferLike & { tracking_link?: string };
+
 // #6 — mintUserTrackingLink returns null on every mint timeout (2500ms client
 // abort vs 10s+ server provider calls per its own doc comment), so the raw
 // offer.tracking_link fallback branch below is routinely hit, not an edge
@@ -133,7 +140,6 @@ describe("openGoLinkTracked", () => {
    */
   it("given a web click-out > then navigates the current tab and never calls Linking.openURL", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 1,
       offer_id: 7,
     };
@@ -162,7 +168,6 @@ describe("openGoLinkTracked", () => {
    */
   it("given a resolved short link > then mints against the product URL, not the short one", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=9",
       merchant_id: 104001,
       offer_id: 6001,
     };
@@ -194,7 +199,6 @@ describe("openGoLinkTracked", () => {
    */
   it("given Shop Now is tapped before preview state settles > then resolves at the click boundary before opening", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=xtra",
       merchant_id: 103876,
       offer_id: 5030,
       isXtra: true,
@@ -237,7 +241,6 @@ describe("openGoLinkTracked", () => {
    */
   it("#1410 > given a click target expanding to a Shopee product on a NON-Xtra offer > then fails closed before mint", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -277,7 +280,6 @@ describe("openGoLinkTracked", () => {
     "#2254 FAIL revert > given parent involve 5031/103877 and former dogfood shop %s > then fails closed",
     async (_shopId, productUrl) => {
       const offer: GoLinkOfferLike = {
-        tracking_link: "https://invl.me/aff_m?offer_id=5031",
         source: "involve",
         merchant_id: 103877,
         offer_id: 5031,
@@ -296,7 +298,6 @@ describe("openGoLinkTracked", () => {
 
   it("#2254 dogfood > given parent 5031/103877 and a non-allowlisted empty-Xtra shop > then still fails closed", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=5031",
       source: "involve",
       merchant_id: 103877,
       offer_id: 5031,
@@ -318,7 +319,6 @@ describe("openGoLinkTracked", () => {
 
   it("#1410 > given the product target already resolved in state > then still fails closed without minting", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -343,7 +343,6 @@ describe("openGoLinkTracked", () => {
    */
   it("#1410 > given a scheme-less Shopee short link > then the redirect-only gate still applies", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -369,7 +368,6 @@ describe("openGoLinkTracked", () => {
   // touched.
   it("#1410 > given a Shopee product click-out in another region > then the guard does not fire", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=11",
       merchant_id: 103900,
       offer_id: 5100,
     };
@@ -389,7 +387,6 @@ describe("openGoLinkTracked", () => {
 
   it("given a Shopee short link still cannot be resolved > then fails closed before mint or navigation", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -412,7 +409,6 @@ describe("openGoLinkTracked", () => {
 
   it("given no resolved URL > then mints against the pasted URL unchanged", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -434,7 +430,6 @@ describe("openGoLinkTracked", () => {
    */
   it("given an unsafe resolved URL > then falls back to the pasted URL", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
       offer_id: 5030,
     };
@@ -455,7 +450,7 @@ describe("openGoLinkTracked", () => {
   it("given a mint timeout and an intent:// fallback tracking_link > then Linking.openURL is never called", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);
-    const offer: GoLinkOfferLike = {
+    const offer: LegacyGoLinkOffer = {
       tracking_link: "intent://evil#Intent;scheme=http;end",
       merchant_id: 1,
       offer_id: 2,
@@ -469,7 +464,7 @@ describe("openGoLinkTracked", () => {
   it("given a mint timeout and a javascript: fallback tracking_link > then Linking.openURL is never called", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);
-    const offer: GoLinkOfferLike = {
+    const offer: LegacyGoLinkOffer = {
       tracking_link: "javascript:alert(1)",
       merchant_id: 1,
       offer_id: 2,
@@ -483,7 +478,7 @@ describe("openGoLinkTracked", () => {
   it("given a mint timeout and a valid shared tracking_link > then blocks the unattributed redirect", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);
-    const offer: GoLinkOfferLike = {
+    const offer: LegacyGoLinkOffer = {
       tracking_link: "https://invl.me/aff_m?offer_id=1",
       merchant_id: 1,
       offer_id: 2,
@@ -494,12 +489,14 @@ describe("openGoLinkTracked", () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
+  // #3130 — the offer carries no `tracking_link` any more (the server decision
+  // and GET /explore/shops dropped it). The Xtra path keys on isXtra +
+  // xtraShopId; the API loads the shop link and stamps the member tag.
   it("given an Xtra offer > then opens the exact server-owned member link with the product URL", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockClear();
     registerXtraClick.mockClear();
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=xtra",
       merchant_id: 103877,
       offer_id: 5031,
       isXtra: true,
@@ -528,7 +525,6 @@ describe("openGoLinkTracked", () => {
 
     await openGoLinkTracked(
       {
-        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
         merchant_id: 103877,
         offer_id: 5031,
         isXtra: true,
@@ -552,7 +548,6 @@ describe("openGoLinkTracked", () => {
 
     const outcome = await openGoLinkTracked(
       {
-        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
         merchant_id: 103877,
         offer_id: 5031,
         isXtra: true,
@@ -580,7 +575,6 @@ describe("openGoLinkTracked", () => {
     try {
       const result = await openGoLinkTracked(
         {
-          tracking_link: "https://invl.me/aff_m?offer_id=xtra",
           merchant_id: 103876,
           offer_id: 5030,
           isXtra: true,
@@ -663,7 +657,7 @@ describe("openGoLinkTracked > terms re-acceptance", () => {
         return null;
       },
     );
-    const offer: GoLinkOfferLike = {
+    const offer: LegacyGoLinkOffer = {
       tracking_link: "https://invl.me/aff_m?offer_id=1",
       merchant_id: 1,
       offer_id: 2,
@@ -686,7 +680,7 @@ describe("openGoLinkTracked > terms re-acceptance", () => {
         return null;
       },
     );
-    const offer: GoLinkOfferLike = {
+    const offer: LegacyGoLinkOffer = {
       tracking_link: "https://invl.me/aff_m?offer_id=1",
       merchant_id: 1,
       offer_id: 2,
@@ -714,7 +708,6 @@ describe("openGoLinkTracked > outcome", () => {
 
     const outcome = await openGoLinkTracked(
       {
-        tracking_link: "https://invl.me/aff_m?offer_id=1",
         merchant_id: 1,
         offer_id: 2,
       },
@@ -737,7 +730,6 @@ describe("openGoLinkTracked > outcome", () => {
 
     const outcome = await openGoLinkTracked(
       {
-        tracking_link: "https://invl.me/aff_m?offer_id=1",
         merchant_id: 1,
         offer_id: 2,
       },
@@ -760,7 +752,6 @@ describe("openGoLinkTracked > outcome", () => {
 
     const outcome = await openGoLinkTracked(
       {
-        tracking_link: "https://invl.me/aff_m?offer_id=1",
         merchant_id: 1,
         offer_id: 2,
       },

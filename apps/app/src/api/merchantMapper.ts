@@ -21,7 +21,6 @@ import {
   resolveOfferDisplayCategory,
 } from "@mobile/api/offerDisplayCategory";
 import { isUpsizeActiveNow } from "@mobile/api/upsizeStatus";
-import { safeHttpUrl } from "./safeHttpUrl";
 
 type ShopDetailIdentity = {
   brand: string;
@@ -30,7 +29,6 @@ type ShopDetailIdentity = {
   customTerms?: string;
   id: string;
   policyCategoryId?: string;
-  trackingUrl?: string;
 };
 
 export type ProductRate = {
@@ -588,7 +586,6 @@ export function mapMerchantOfferToShopDetail<
     trackingPeriod:
       buildTrackingPeriodSteps(offer.tracking_period) ??
       fixtureShop.trackingPeriod,
-    trackingUrl: safeHttpUrl(offer.tracking_link) ?? undefined,
     competitorRateLabels: mapCompetitorRateLabels(offer.competitor_rate_labels),
   };
 }

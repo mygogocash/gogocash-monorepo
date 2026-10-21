@@ -18,7 +18,10 @@ import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import {
+  Deeplink,
+  XTRA_CLICK_SOURCE,
+} from 'src/involve/schemas/deeplink.schema';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -665,6 +668,11 @@ function pickPublicCoupon(coupon: Record<string, any>) {
     coupon.offer_id && typeof coupon.offer_id === 'object'
       ? coupon.offer_id
       : null;
+  // #3130 — whether a code-less coupon can be used, never the URL itself. The
+  // offer's `tracking_link` carries no member tag: the coupon's Use button asks
+  // the signed-in mint for a member-tagged link, so the populated link is read
+  // here and never leaves.
+  result.link_available = false;
   if (populatedOffer) {
     // `logo_circle` is only populated by the cross-brand browse (#2611), where
     // the list has to say whose coupon each row is. Absent fields are skipped
@@ -680,8 +688,9 @@ function pickPublicCoupon(coupon: Record<string, any>) {
       }
       return offer;
     }, {});
-    const destination = safeCouponDestination(populatedOffer.tracking_link);
-    if (destination) result.destination_url = destination;
+    result.link_available = Boolean(
+      safeCouponDestination(populatedOffer.tracking_link),
+    );
   }
   result.remaining_quantity = result.unlimited_amount_enabled
     ? null
@@ -751,6 +760,27 @@ function parseProductTypeRows(value: unknown): any[] {
 /** POST /offer/my-offers page size: the app asks for 10. */
 const MY_OFFERS_DEFAULT_LIMIT = 10;
 const MY_OFFERS_MAX_LIMIT = 50;
+
+/**
+ * #3130 — `POST /offer/my-offers` lists the member's own links, and the
+ * profile's My offers screen lets them copy one. A minted row's `deeplink` is
+ * the provider's member-tagged link. An Xtra click row (`XTRA_CLICK_SOURCE`)
+ * stores the shop's shared pre-minted link without the member tag
+ * (`registerXtraClick` adds it only to its own response), so the row gets the
+ * same `aff_sub` here. A stored link that is not a safe http(s) URL is left
+ * out rather than served.
+ */
+function withMemberTaggedXtraClickLink<
+  T extends { source?: string; deeplink?: string },
+>(row: T, userId: Types.ObjectId): T {
+  if (row.source !== XTRA_CLICK_SOURCE) return row;
+  const { deeplink, ...rest } = row;
+  const safe = safeTrackingUrlOrNull(deeplink);
+  if (!safe) return rest as T;
+  const tagged = new URL(safe);
+  tagged.searchParams.set('aff_sub', `user_id:${userId.toHexString()}`);
+  return { ...rest, deeplink: tagged.toString() } as T;
+}
 @Injectable()
 export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
@@ -2111,7 +2141,7 @@ export class OfferService implements OnApplicationBootstrap {
       ]),
     );
     return list.map((item) => ({
-      ...item,
+      ...withMemberTaggedXtraClickLink(item, user._id),
       offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
     }));
   }

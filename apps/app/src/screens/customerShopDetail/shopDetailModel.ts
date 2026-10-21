@@ -46,7 +46,6 @@ export type ShopDetail = Omit<
   /** Admin "Expire in {n} days" tag; null/absent when off. */
   expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
-  trackingUrl?: string;
   competitorRateLabels?: ShopCompetitorRateLabel[];
   /** Upsize highlight — upsized lines (new rate only) boxed above the normal list while live. */
   upsizeRates?: readonly {

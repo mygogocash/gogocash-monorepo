@@ -1336,6 +1336,49 @@ describe('GototrackService settings and timeline', () => {
     });
   });
 
+  // #3130 — a manual offer's activation row stores the offer's raw partner
+  // link with no member tag (the tagged copy is only in the activate
+  // response). The timeline is history: it never serves a stored link.
+  it('member timeline > given activation rows storing links > then no row carries the link', async () => {
+    const { activationEventModel, service } = makeService();
+    activationEventModel.find.mockReturnValue(
+      makeQueryResult([
+        {
+          _id: 'manual-activation',
+          user_id: '507f1f77bcf86cd799439011',
+          source: 'shop_detail_manual',
+          offer_id: 42,
+          deeplink: 'https://invl.me/raw-manual-offer',
+        },
+        {
+          _id: 'gototrack-activation',
+          user_id: '507f1f77bcf86cd799439011',
+          offer_id: 7,
+          deeplink: 'https://invl.me/minted?aff_sub2=gototrack-activation',
+        },
+      ]),
+    );
+
+    const timeline = await service.getMemberTimeline(
+      '507f1f77bcf86cd799439011',
+    );
+
+    expect(timeline.activations).toEqual([
+      {
+        _id: 'manual-activation',
+        user_id: '507f1f77bcf86cd799439011',
+        source: 'shop_detail_manual',
+        offer_id: 42,
+      },
+      {
+        _id: 'gototrack-activation',
+        user_id: '507f1f77bcf86cd799439011',
+        offer_id: 7,
+      },
+    ]);
+    expect(JSON.stringify(timeline)).not.toContain('invl.me');
+  });
+
   it('screenshot recovery > given new job > then writes a 24 hour expiry', async () => {
     const now = Date.parse('2026-05-23T09:00:00.000Z');
     const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);

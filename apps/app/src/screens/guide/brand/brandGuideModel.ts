@@ -40,9 +40,6 @@ export function guideSampleCoupon(
 ): ShopCoupon {
   return {
     brandId: null, brandLogoUri: null, brandName, code: null, codeEnabled: false, description: null,
-    // Production's coupon still carries its destination; a preview coupon has none, so the
-    // shop page's coupon hand-off (which gates on it) never mints for one.
-    destinationUrl: null,
     discount, discountCurrency: discountType === "cash" ? "THB" : null, discountType, endDate, endTime: null, eligibility: null, id,
     link: null, linkAvailable: true, maxCap: null, maxCapCurrency: null, minimumSpend: null, minimumSpendCurrency: null, name, oneTimeUse: null,
     remainingQuantity: null, startDate: null, startTime: null, termsAndConditions: null, totalQuantity: null, usagePerUser: null,

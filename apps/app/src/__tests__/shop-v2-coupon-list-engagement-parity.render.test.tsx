@@ -53,9 +53,6 @@ const codeCoupon: ShopCoupon = {
   code: "GOTRAVEL2026",
   codeEnabled: true,
   description: null,
-  // Production's coupon still carries its destination: the legacy card shows Use
-  // only with one, the v2 ticket reads linkAvailable.
-  destinationUrl: null,
   linkAvailable: true,
   discount: 8,
   discountCurrency: null,
@@ -83,7 +80,6 @@ const linkCoupon: ShopCoupon = {
   ...codeCoupon,
   code: null,
   codeEnabled: false,
-  destinationUrl: "https://tracking.example.test/no-code-deal",
   linkAvailable: true,
   discount: 100,
   discountCurrency: "THB",

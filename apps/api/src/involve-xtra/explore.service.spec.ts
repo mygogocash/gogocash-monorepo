@@ -422,3 +422,82 @@ describe('ExploreService.listShopsByIds', () => {
     expect(shopModel.find).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * #3130 — `/explore/shops` and `/explore/deals` are unauthenticated. The raw
+ * partner `trackingLink` carries no member tag, so a purchase through it
+ * credits no member and the link can be passed around outside GoGoCash. Shop
+ * Now goes through `POST /involve/xtra-click`, which reads the link from the
+ * database itself, so neither public projection needs it.
+ */
+describe('ExploreService raw partner link (#3130)', () => {
+  const RAW_XTRA_LINK = 'https://invol.co/aff_x';
+
+  function projectionOf(model: ReturnType<typeof chainModel>): string[] {
+    return String(model.__chain.select.mock.calls[0][0]).split(/\s+/);
+  }
+
+  it('listShops > given a stored row with a trackingLink > then the page never carries it', async () => {
+    const shopModel = chainModel(
+      [
+        {
+          shopId: 2422275,
+          shopName: 'OPA Official',
+          cashbackRate: 0.7147,
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const res = await service.listShops({}, NOW);
+
+    expect(res.data).toEqual([
+      {
+        shopId: 2422275,
+        shopName: 'OPA Official',
+        cashbackRate: 0.7147,
+        offerId: 'offer-shopee',
+      },
+    ]);
+    expect(projectionOf(shopModel)).not.toContain('trackingLink');
+    expect(JSON.stringify(res)).not.toContain('trackingLink');
+    expect(JSON.stringify(res)).not.toContain('invol.co');
+  });
+
+  it('listDeals > given a stored campaign with a trackingLink > then the page never carries it', async () => {
+    const campaignModel = chainModel(
+      [
+        {
+          campaignName: 'Shopee voucher',
+          voucherCode: 'SAVE',
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    const res = await service.listDeals({}, NOW);
+
+    expect(res.data).toEqual([
+      {
+        campaignName: 'Shopee voucher',
+        voucherCode: 'SAVE',
+        offerId: 'offer-shopee',
+      },
+    ]);
+    expect(projectionOf(campaignModel)).not.toContain('trackingLink');
+    expect(JSON.stringify(res)).not.toContain('trackingLink');
+    expect(JSON.stringify(res)).not.toContain('invol.co');
+  });
+});

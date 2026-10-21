@@ -126,8 +126,8 @@ const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
  * degrades silently to merchant-only when the preview endpoint fails.
  *
  * For Shopee TH product URLs with an embedded shopId, prefer an Involve
- * Commission Xtra shop (boosted rate + pre-minted trackingLink) over the
- * parent Shopee catalog offer.
+ * Commission Xtra shop (boosted rate; the API loads its shop link and adds the
+ * member tag on click, #3130) over the parent Shopee catalog offer.
  */
 export function useGoLinkResolution(
   open: boolean,
@@ -601,7 +601,9 @@ export async function openGoLinkTracked(
     return { attributed: true };
   }
 
-  if (isLiveXtraOffer(offer) && offer.tracking_link) {
+  // #3130 — keyed on the Xtra row identity, not a client-held link: the API
+  // loads the shop link and stamps the member tag (registerXtraClick).
+  if (isLiveXtraOffer(offer) && offer.xtraShopId) {
     const attributed = await registerXtraClick({
       apiUrl,
       offerId: offer.offer_id,

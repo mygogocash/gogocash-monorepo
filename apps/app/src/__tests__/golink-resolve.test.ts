@@ -253,38 +253,49 @@ describe("shouldLookupGoLinkXtraShop / buildGoLinkXtraShopQuery", () => {
 });
 
 describe("mapXtraShopToGoLinkOffer", () => {
-  it("given an Xtra row + parent catalog offer > then maps boosted rate, pre-minted link, and parent ids", () => {
-    const mapped = mapXtraShopToGoLinkOffer(
-      {
-        shopId: 2422275,
-        shopName: "B&W.th",
-        cashbackRate: 0.7147,
-        trackingLink: "https://invl.me/aff_m?offer_id=xtra-shop",
-        offerId: "6a49f3e6ce2e0da81d6dc374",
-      },
-      OFFERS[0],
-    );
+  it("given an Xtra row + parent catalog offer > then maps boosted rate, shop identity, and parent ids", () => {
+    const row = {
+      shopId: 2422275,
+      shopName: "B&W.th",
+      cashbackRate: 0.7147,
+      // An older API still sends the raw shop link; it must not ride along.
+      trackingLink: "https://invl.me/aff_m?offer_id=xtra-shop",
+      offerId: "6a49f3e6ce2e0da81d6dc374",
+    };
+    const mapped = mapXtraShopToGoLinkOffer(row, OFFERS[0]);
     expect(mapped).toMatchObject({
       _id: "6a49f3e6ce2e0da81d6dc374",
       offer_id: 5031,
       merchant_id: 103877,
       offer_name_display: "B&W.th",
-      tracking_link: "https://invl.me/aff_m?offer_id=xtra-shop",
       commission_store: 71.47,
       isXtra: true,
       xtraShopId: 2422275,
     });
+    expect(mapped).not.toHaveProperty("tracking_link");
+    expect(JSON.stringify(mapped)).not.toContain("invl.me");
   });
 
-  it("given a row without trackingLink or cashback > then returns null", () => {
-    expect(
-      mapXtraShopToGoLinkOffer({ shopId: 1, shopName: "X", cashbackRate: 0.1 }, OFFERS[0]),
-    ).toBeNull();
+  // #3130 — GET /explore/shops no longer returns `trackingLink`. Coverage is the
+  // shop row itself; the server loads the link when it registers the click.
+  it("given a row from the public projection (no trackingLink) > then it still maps the Xtra shop", () => {
     expect(
       mapXtraShopToGoLinkOffer(
-        { shopId: 1, shopName: "X", trackingLink: "https://invl.me/x", cashbackRate: 0 },
+        { shopId: 2422275, shopName: "B&W.th", cashbackRate: 0.7147 },
         OFFERS[0],
       ),
+    ).toMatchObject({ isXtra: true, xtraShopId: 2422275, commission_store: 71.47 });
+  });
+
+  it("given a row without a shop id, a name, or cashback > then returns null", () => {
+    expect(
+      mapXtraShopToGoLinkOffer({ shopName: "X", cashbackRate: 0.1 }, OFFERS[0]),
+    ).toBeNull();
+    expect(
+      mapXtraShopToGoLinkOffer({ shopId: 1, cashbackRate: 0.1 }, OFFERS[0]),
+    ).toBeNull();
+    expect(
+      mapXtraShopToGoLinkOffer({ shopId: 1, shopName: "X", cashbackRate: 0 }, OFFERS[0]),
     ).toBeNull();
   });
 });

@@ -134,7 +134,8 @@ beforeEach(() => {
   mocks.routerReplace.mockReset();
   mocks.routerCanGoBack.mockReturnValue(true);
   mocks.coupons = [
-    { _id: "coupon-link-only", name: "Link-only deal", code_enabled: false, destination_url: "https://tracking.example/exact?coupon=1" },
+    // #3130 — the public coupon read answers `link_available`, never the partner URL.
+    { _id: "coupon-link-only", name: "Link-only deal", code_enabled: false, link_available: true },
   ];
 });
 
@@ -187,7 +188,10 @@ describe.each(PAGES)("design-mix $piece page · the screen's own Shop Now", (pag
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("a no-code coupon > Use mints from its verified destination, as the legacy card does", async () => {
+  // #3130 — a no-code coupon's only destination was the offer's own partner
+  // link, which the public read no longer sends: Use asks for a general
+  // member-tagged mint, as the legacy card does.
+  it("a no-code coupon > Use mints a member-tagged link, as the legacy card does", async () => {
     renderScreen();
     const use = page.useCoupon();
     if (!use) throw new Error("no coupon button");
@@ -195,10 +199,10 @@ describe.each(PAGES)("design-mix $piece page · the screen's own Shop Now", (pag
     fireEvent.click(use);
 
     expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
-      expect.objectContaining({ deeplink: "https://tracking.example/exact?coupon=1", merchantId: 7339, offerId: 339 }),
+      expect.objectContaining({ deeplink: "", merchantId: 7339, offerId: 339 }),
     );
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://attributed.example/user-link"));
-    expect(navigate).not.toHaveBeenCalledWith("https://tracking.example/exact?coupon=1");
+    expect(navigate).not.toHaveBeenCalledWith("https://merchant.example/general");
   });
 });
 

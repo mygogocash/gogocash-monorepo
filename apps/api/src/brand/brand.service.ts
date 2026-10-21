@@ -109,7 +109,8 @@ import { toPublicBrand, type PublicBrand } from './public-brand';
 /**
  * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
  * same public-field allowlist as `GET /offer/:id` — the raw Offer carries
- * admin identities, competitor rates and partner sync errors.
+ * admin identities, competitor rates, partner sync errors and the raw partner
+ * links (#3130).
  */
 function publicVariant(brand: BrandLean, variant: VariantLean): VariantLean {
   return pickPublicOfferDetail(
@@ -1103,7 +1104,8 @@ export class BrandService {
   /**
    * Resolve the customer-facing variant for a brand and a given user country.
    * Mirrors the customer-app helper but server-side so deep-links (e.g. `/open/brand/apple`)
-   * pick the right tracking link without a client round-trip.
+   * pick the right variant without a client round-trip. Signed-out route: the
+   * variant never carries a raw partner link (#3130); Shop Now mints one.
    */
   async resolveVariant(
     brandSlug: string,
