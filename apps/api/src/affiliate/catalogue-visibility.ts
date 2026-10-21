@@ -21,7 +21,7 @@ import type { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema
  */
 
 /** "under ~80% of the last good run", as a whole percent (no float maths). */
-export const SHORT_LIST_MIN_PERCENT = 80;
+const SHORT_LIST_MIN_PERCENT = 80;
 
 /** Who hid or returned a programme. A sync or a probe is `system`. */
 export type CatalogueActor = {
@@ -81,7 +81,7 @@ export const PARTNER_HIDDEN_CLEARED = {
 } as const;
 
 /** Plain-words reason for emails and the audit trail. */
-export function hiddenReasonLabel(reason: unknown): string {
+function hiddenReasonLabel(reason: unknown): string {
   switch (reason) {
     case 'partner_dropped':
       return 'the partner no longer lists it';

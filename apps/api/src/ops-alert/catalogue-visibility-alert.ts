@@ -17,7 +17,7 @@ const MAX_NAMED = 25;
  * switch: it is the "alert instead" of a refused hide, and the only sign that
  * the partner's list looked broken.
  */
-export const CATALOGUE_VISIBILITY_EMAILS_ENABLED_ENV =
+const CATALOGUE_VISIBILITY_EMAILS_ENABLED_ENV =
   'CATALOGUE_VISIBILITY_EMAILS_ENABLED';
 
 export function isCatalogueVisibilityEmailEnabled(

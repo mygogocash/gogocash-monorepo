@@ -14,7 +14,7 @@ import {
  * `MULTI_LINK_RATE_REFRESH_ENABLED`: only the literal `1` turns it on; unset,
  * `0`, `true` and `' 1 '` keep it off. Read on every tick.
  */
-export const CATALOGUE_DAILY_RUN_ENABLED_ENV = 'CATALOGUE_DAILY_RUN_ENABLED';
+const CATALOGUE_DAILY_RUN_ENABLED_ENV = 'CATALOGUE_DAILY_RUN_ENABLED';
 
 export function isCatalogueDailyRunEnabled(
   raw: string | undefined = process.env[CATALOGUE_DAILY_RUN_ENABLED_ENV],

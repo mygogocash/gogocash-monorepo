@@ -40,8 +40,7 @@ import {
  * run is report-only: it checks every candidate and logs what it would bring
  * back, and changes nothing. Read on every run.
  */
-export const CATALOGUE_AUTO_RETURN_ENABLED_ENV =
-  'CATALOGUE_AUTO_RETURN_ENABLED';
+const CATALOGUE_AUTO_RETURN_ENABLED_ENV = 'CATALOGUE_AUTO_RETURN_ENABLED';
 
 export function isCatalogueAutoReturnEnabled(
   raw: string | undefined = process.env[CATALOGUE_AUTO_RETURN_ENABLED_ENV],
