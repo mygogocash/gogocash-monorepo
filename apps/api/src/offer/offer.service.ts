@@ -166,6 +166,14 @@ import {
 } from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { resolveCustomerOfferName } from './offer-display-name';
+import {
+  MARKET_DEDUPE_BRAND_SELECT,
+  MARKET_DEDUPE_SELECT,
+  type MarketDedupeBrand,
+  type MarketDedupeCandidate,
+  selectMarketDuplicateLosers,
+} from './offer-market-dedupe';
 import {
   type Mintability,
   type MintabilityInput,
@@ -181,6 +189,8 @@ import {
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
+/** #2839 — customer reads show the customer-facing shop name. */
+const CUSTOMER_NAME = { customerName: true } as const;
 
 /**
  * #1433 — how far back a missing-order claim may reach, in days.
@@ -274,11 +284,12 @@ function toTopBrandCard(offer: unknown, canonicalBrand?: Brand): TopBrandCard {
   return {
     _id: String(row._id),
     offer_id: row.offer_id,
-    brand:
-      canonicalBrand?.brand_name?.trim() ||
-      projected.offer_name_display?.trim() ||
-      projected.offer_name?.trim() ||
-      '',
+    // #2839 — Brand name, else the display/partner name minus programme text.
+    brand: resolveCustomerOfferName({
+      brandName: canonicalBrand?.brand_name,
+      offer_name_display: projected.offer_name_display,
+      offer_name: projected.offer_name,
+    }),
     logo: resolvePublicOfferLogo(projected),
     cashback: resolveOfferCashbackLabel(projected),
   };
@@ -1055,7 +1066,14 @@ export class OfferService implements OnApplicationBootstrap {
         });
       }
     }
-    let listQuery = this.offerModel.find(filter);
+    // #2839 — one card per shop in a market. Excluded in the query, not the
+    // page, so pagination and `total` agree. Rules: offer-market-dedupe.ts.
+    let listFilter = filter;
+    if (!admin && listCountry) {
+      const losers = await this.findMarketDuplicateLosers(filter, listCountry);
+      if (losers.length) listFilter = { ...filter, _id: { $nin: losers } };
+    }
+    let listQuery = this.offerModel.find(listFilter);
     if (!admin) {
       // Follow-up to #2842 — named fields only (`PUBLIC_OFFER_LIST_FIELDS`),
       // so a field added to the Offer schema later stays private by default.
@@ -1081,6 +1099,7 @@ export class OfferService implements OnApplicationBootstrap {
         : data;
     const presented = await this.projectLinkedBrandPresentation(rankedData, {
       preserveAdminPartnerFallback: admin,
+      customerName: !admin,
     });
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
@@ -1088,9 +1107,44 @@ export class OfferService implements OnApplicationBootstrap {
       : presented.map((offer) =>
           pickPublicOfferListItem(offer as unknown as Record<string, any>),
         );
-    const total = await this.offerModel.countDocuments(filter);
+    const total = await this.offerModel.countDocuments(listFilter);
     const totalPages = Math.ceil(total / limit);
     return { page, limit, total, totalPages, data: presentedData };
+  }
+
+  /**
+   * #2839 — the `_id`s of same-shop duplicates in one market's public list.
+   * Reads a narrow projection of every row the list filter matches (the live
+   * catalogue is a few hundred rows) plus their enabled Brands' names and
+   * main-link picks, so a Brand's main link for the market is never hidden.
+   */
+  private async findMarketDuplicateLosers(
+    filter: Record<string, unknown>,
+    country: string,
+  ): Promise<string[]> {
+    const rows = (await this.offerModel
+      .find(filter)
+      .select(MARKET_DEDUPE_SELECT)
+      .lean()) as unknown as MarketDedupeCandidate[];
+    if (!Array.isArray(rows) || rows.length < 2) return [];
+    const brandIds = [
+      ...new Set(
+        rows
+          .map((row) => row.brand_id)
+          .filter((id) => Boolean(id))
+          .map((id) => String(id)),
+      ),
+    ];
+    const brands = brandIds.length
+      ? ((await this.brandModel
+          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .select(MARKET_DEDUPE_BRAND_SELECT)
+          .lean()) as unknown as Array<MarketDedupeBrand & { _id: unknown }>)
+      : [];
+    const brandById = new Map<string, MarketDedupeBrand>(
+      (brands ?? []).map((brand) => [String(brand._id), brand]),
+    );
+    return selectMarketDuplicateLosers(rows, country, brandById);
   }
 
   private async rankPublicSearchResults(
@@ -1235,7 +1289,10 @@ export class OfferService implements OnApplicationBootstrap {
       .sort({ extra_store_sort: 1 })
       .lean();
 
-    const presented = await this.projectLinkedBrandPresentation(dataExtra);
+    const presented = await this.projectLinkedBrandPresentation(
+      dataExtra,
+      CUSTOMER_NAME,
+    );
     return presented.map((offer) =>
       pickPublicOfferListItem(offer as unknown as Record<string, any>),
     );
@@ -1262,7 +1319,10 @@ export class OfferService implements OnApplicationBootstrap {
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
-    const [presentedOffer] = await this.projectLinkedBrandPresentation([offer]);
+    const [presentedOffer] = await this.projectLinkedBrandPresentation(
+      [offer],
+      CUSTOMER_NAME,
+    );
     const picked = pickPublicOfferDetail(
       presentedOffer as Record<string, any> | null,
     );
@@ -2147,8 +2207,10 @@ export class OfferService implements OnApplicationBootstrap {
         (offer): offer is Record<string, unknown> =>
           typeof offer === 'object' && offer !== null && '_id' in offer,
       );
-    const presentedOffers =
-      await this.projectLinkedBrandPresentation(populatedOffers);
+    const presentedOffers = await this.projectLinkedBrandPresentation(
+      populatedOffers,
+      CUSTOMER_NAME,
+    );
     const presentedById = new Map(
       presentedOffers.map((offer) => [String(offer._id), offer]),
     );
@@ -2354,7 +2416,17 @@ export class OfferService implements OnApplicationBootstrap {
    */
   private async projectLinkedBrandPresentation<T>(
     offers: readonly T[],
-    options: { preserveAdminPartnerFallback?: boolean } = {},
+    options: {
+      preserveAdminPartnerFallback?: boolean;
+      /**
+       * #2839 — required so every caller decides. `true` (customer reads)
+       * replaces `offer_name_display` with the customer-facing name: the
+       * Brand name, else the display/partner name minus programme text.
+       * `offer_name` stays raw. Admin reads pass `false` so editors see and
+       * edit the stored value.
+       */
+      customerName: boolean;
+    },
   ): Promise<T[]> {
     const rows = offers
       .filter((offer): offer is NonNullable<T> => offer != null)
@@ -2412,10 +2484,19 @@ export class OfferService implements OnApplicationBootstrap {
                 : {}),
             }
           : row;
-      return projectIntegrationWithBrandPresentation(
+      const projected = projectIntegrationWithBrandPresentation(
         brand ?? EMPTY_BRAND_PRESENTATION,
         candidateRow as unknown as Offer,
       );
+      if (!options.customerName) return projected;
+      return {
+        ...projected,
+        offer_name_display: resolveCustomerOfferName({
+          brandName: brand?.brand_name,
+          offer_name_display: projected.offer_name_display,
+          offer_name: projected.offer_name,
+        }),
+      };
     }) as T[];
   }
 
@@ -2856,7 +2937,10 @@ export class OfferService implements OnApplicationBootstrap {
         } as any)
         .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
-      const presentedOffers = await this.projectLinkedBrandPresentation(offers);
+      const presentedOffers = await this.projectLinkedBrandPresentation(
+        offers,
+        CUSTOMER_NAME,
+      );
       const offerById = new Map(
         presentedOffers.map((offer) => [String((offer as any)._id), offer]),
       );
@@ -2905,7 +2989,10 @@ export class OfferService implements OnApplicationBootstrap {
       .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    const presented = await this.projectLinkedBrandPresentation(offers);
+    const presented = await this.projectLinkedBrandPresentation(
+      offers,
+      CUSTOMER_NAME,
+    );
     return presented.map((offer) => {
       const row = offer as unknown as Record<string, any>;
       return {
