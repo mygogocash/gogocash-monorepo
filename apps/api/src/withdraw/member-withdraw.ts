@@ -1,0 +1,113 @@
+import type { Withdraw } from './schemas/withdraw.schema';
+
+/**
+ * The only withdraw fields a signed-in member may read about their own
+ * withdrawals: `POST /withdraw/list-check` (`withdrawList`), `GET /withdraw`
+ * (`data`) and `GET /withdraw/detail/:id`.
+ *
+ * The customer app reads these in three places, and
+ * `member-withdraw.contract.spec.ts` keeps this list in step with each:
+ *  - the wallet feed (`mapWithdraw` in apps/app/src/api/walletTransactions.ts),
+ *  - the bank-details correction panel (`selectAwaitingPayoutCorrections` in
+ *    apps/app/src/withdraw/payoutDetailCorrection.ts),
+ *  - the support chat withdrawal picker (`parseWithdrawalOptions` in
+ *    apps/app/src/screens/v2/activity/support/supportContextOptions.ts).
+ *
+ * `payout_correction_fields` and `payout_correction_note` are written by an
+ * admin, but they are written FOR the member: the correction panel shows the
+ * note and the fields name what to fix. They are the only admin-authored text
+ * kept here.
+ *
+ * Everything else stays server-side: staff notes (`admin_flag_reason`,
+ * `rejection_reason`, which the schema keeps admin-only until someone decides
+ * to show it, and the machine-owned `flag_reason`), admin ids (`approved_by`,
+ * `paid_by`, `payout_correction_requested_by`), command and signing internals
+ * (`idempotency_key`, `idempotency_effect_hash`, every `authorization_*` and
+ * `chain_record_*` field), MyCashback companion bookkeeping, fee and coupon
+ * snapshots, and the previous account snapshot. Admin routes keep the full
+ * record behind admin auth.
+ */
+export const MEMBER_WITHDRAW_FIELDS = [
+  '_id',
+  'status',
+  'method',
+  'currency',
+  'amount_net',
+  'amount_total',
+  'bank_name',
+  'account_number',
+  'account_name',
+  'payout_correction_fields',
+  'payout_correction_note',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export type MemberWithdrawField = (typeof MEMBER_WITHDRAW_FIELDS)[number];
+
+/** A withdraw row as Mongo returns it (`lean()`), timestamps included. */
+type StoredWithdraw = Withdraw & {
+  _id: unknown;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+};
+
+export type MemberWithdraw = Partial<Pick<StoredWithdraw, MemberWithdrawField>>;
+
+/**
+ * Allowlist projection for one stored withdraw row.
+ *
+ * Values are copied as stored, never coerced: the app falls back from
+ * `amount_net` to `amount_total` and from `createdAt` to `updatedAt`, so
+ * writing a 0 or an empty string for a missing field would change the number
+ * or the date a member sees. A field absent on the row stays absent here.
+ *
+ * A field added to the withdraw schema later stays private until it is added
+ * to `MEMBER_WITHDRAW_FIELDS` on purpose.
+ */
+export function toMemberWithdraw(row: object): MemberWithdraw {
+  const projected: Record<string, unknown> = {};
+  if (!row || typeof row !== 'object') return projected;
+  const stored = row as Record<string, unknown>;
+  for (const field of MEMBER_WITHDRAW_FIELDS) {
+    const value = stored[field];
+    if (value !== undefined) projected[field] = value;
+  }
+  return projected as MemberWithdraw;
+}
+
+/** `GET /withdraw/detail/:id`: a missing row stays `null`. */
+export function toMemberWithdrawDetail(
+  row: object | null | undefined,
+): MemberWithdraw | null {
+  return row ? toMemberWithdraw(row) : null;
+}
+
+/**
+ * `POST /withdraw/list-check` for the member. Every other key (summaries,
+ * conversions, fee, saved methods, the member's own profile summary) is passed
+ * through untouched, so the wallet balance and history totals are the very
+ * values the admin route returns. Only the withdraw rows are projected.
+ */
+export function toMemberListCheck<T extends { withdrawList?: unknown }>(
+  result: T,
+): Omit<T, 'withdrawList'> & { withdrawList: MemberWithdraw[] } {
+  const rows: unknown[] = Array.isArray(result?.withdrawList)
+    ? result.withdrawList
+    : [];
+  return {
+    ...result,
+    withdrawList: rows.map((row) => toMemberWithdraw(row as object)),
+  };
+}
+
+/** `GET /withdraw` for the member: counters untouched, rows projected. */
+export function toMemberWithdrawPage<T extends { data?: unknown }>(
+  page: T,
+): Omit<T, 'data'> & { data: MemberWithdraw[] } {
+  const rows: unknown[] = Array.isArray(page?.data) ? page.data : [];
+  return {
+    ...page,
+    data: rows.map((row) => toMemberWithdraw(row as object)),
+  };
+}

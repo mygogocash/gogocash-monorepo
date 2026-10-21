@@ -61,6 +61,11 @@ import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
+import {
+  toMemberListCheck,
+  toMemberWithdrawDetail,
+  toMemberWithdrawPage,
+} from './member-withdraw';
 
 const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
 
@@ -214,10 +219,15 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('list-check')
-  listCheckWithdraw(@Req() req: Request) {
+  async listCheckWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.listCheckWithdrawNew(id);
+    // Same computation as the admin route below; the member gets the withdraw
+    // rows through the allowlist (`member-withdraw.ts`). Amounts and totals are
+    // passed through untouched.
+    return toMemberListCheck(
+      await this.withdrawService.listCheckWithdrawNew(id),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -451,22 +461,27 @@ export class WithdrawController {
   // @Query, not @Param: the route has no path params, so validating the empty
   // params object against a DTO with required page/limit rejected every call
   // (the support chat's withdrawal picker always failed).
-  findAll(@Query() params: GetWithdrawTransactionsDTO, @Req() req: Request) {
+  async findAll(
+    @Query() params: GetWithdrawTransactionsDTO,
+    @Req() req: Request,
+  ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.findAll(params, id);
+    return toMemberWithdrawPage(await this.withdrawService.findAll(params, id));
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('detail/:id')
-  withdrawDetail(@Req() req: Request, @Param('id') id: string) {
+  async withdrawDetail(@Req() req: Request, @Param('id') id: string) {
     // IDOR fix: scope the lookup to the authenticated requester so a user can
     // only read their own withdrawal (was readable for ANY ObjectId, leaking
     // email/mobile/amount/tx_hash).
     const requesterId = (req.user as { sub?: string } | undefined)?.sub;
-    return this.withdrawService.detailWithdraw(id, requesterId);
+    return toMemberWithdrawDetail(
+      await this.withdrawService.detailWithdraw(id, requesterId),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)

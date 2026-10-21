@@ -41,6 +41,13 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PLAY_INTEGRITY_ACTION_KEY } from 'src/play-integrity/play-integrity-action.decorator';
+import { MEMBER_WITHDRAW_FIELDS } from './member-withdraw';
+import {
+  STAFF_ONLY_MARKER,
+  STAFF_ONLY_WITHDRAW_FIELDS,
+  storedListCheck,
+  storedWithdraw,
+} from 'src/test-support/stored-withdraw';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -733,6 +740,147 @@ describe('WithdrawController', () => {
         'withdraw-42',
         undefined,
       );
+    });
+  });
+
+  // Follow-up to #2842: the member withdraw reads returned whole withdraw
+  // documents, so staff notes, admin ids and signing internals reached the
+  // customer app. Each member route now answers with the allowlist in
+  // `member-withdraw.ts`; the admin route keeps the full record.
+  describe('member withdraw reads (allowlist)', () => {
+    function expectNoStaffOnlyData(result: unknown) {
+      const json = JSON.stringify(result);
+      expect(json).not.toContain(STAFF_ONLY_MARKER);
+      for (const field of STAFF_ONLY_WITHDRAW_FIELDS) {
+        expect(json).not.toContain(`"${field}"`);
+      }
+    }
+
+    it('listCheckWithdraw > given stored rows with staff-only fields > then none reach the member JSON', async () => {
+      service.listCheckWithdrawNew.mockResolvedValue(
+        storedListCheck() as never,
+      );
+
+      const result = await controller.listCheckWithdraw(
+        reqWithUser('user-self'),
+      );
+
+      expectNoStaffOnlyData(result);
+      expect(result.withdrawList).toHaveLength(3);
+      for (const row of result.withdrawList) {
+        for (const key of Object.keys(row)) {
+          expect(MEMBER_WITHDRAW_FIELDS).toContain(key);
+        }
+      }
+    });
+
+    it('listCheckWithdraw > given the full result > then balances, totals and row amounts are identical', async () => {
+      const full = storedListCheck();
+      service.listCheckWithdrawNew.mockResolvedValue(full as never);
+
+      const result = await controller.listCheckWithdraw(
+        reqWithUser('user-self'),
+      );
+
+      expect(result.totalsByStatusAndCurrency).toBe(
+        full.totalsByStatusAndCurrency,
+      );
+      expect(result.withdrawSumThbApproved).toBe(full.withdrawSumThbApproved);
+      expect(result.withdrawSumThbPending).toBe(full.withdrawSumThbPending);
+      expect(result.withdrawSumByCurrency).toBe(full.withdrawSumByCurrency);
+      expect(result.allConversions).toBe(full.allConversions);
+      expect(
+        result.withdrawList.map((row) => [
+          String(row._id),
+          row.amount_net,
+          row.amount_total,
+          row.currency,
+          row.status,
+        ]),
+      ).toEqual(
+        full.withdrawList.map((row) => [
+          String(row._id),
+          row.amount_net,
+          row.amount_total,
+          row.currency,
+          row.status,
+        ]),
+      );
+    });
+
+    it('listCheckWithdrawAdmin > given the same rows > then the admin still gets the full document', async () => {
+      const full = storedListCheck();
+      service.listCheckWithdrawNew.mockResolvedValue(full as never);
+
+      const result = await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+
+      expect(result).toBe(full);
+      expect(result.withdrawList[0]).toMatchObject({
+        approved_by: expect.stringContaining(STAFF_ONLY_MARKER),
+        admin_flag_reason: expect.stringContaining(STAFF_ONLY_MARKER),
+        rejection_reason: expect.stringContaining(STAFF_ONLY_MARKER),
+        idempotency_key: expect.stringContaining(STAFF_ONLY_MARKER),
+      });
+      expect(JSON.stringify(result)).toContain(STAFF_ONLY_MARKER);
+    });
+
+    it('findAll > given stored rows with staff-only fields > then rows are projected and counters unchanged', async () => {
+      const page = {
+        data: [storedWithdraw()],
+        pagination: { total: 1, page: 1, limit: 10, totalPages: 1 },
+        totalAmount: 1230.25,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+      };
+      service.findAll.mockResolvedValue(page as never);
+
+      const result = await controller.findAll(
+        { page: 1, limit: 10 },
+        reqWithUser('owner-1'),
+      );
+
+      expectNoStaffOnlyData(result);
+      expect(result).toMatchObject({
+        pagination: page.pagination,
+        totalAmount: 1230.25,
+      });
+      expect(result.data[0]).toMatchObject({
+        _id: page.data[0]._id,
+        status: 'awaiting_payout_details',
+        createdAt: page.data[0].createdAt,
+      });
+    });
+
+    it('withdrawDetail > given a populated stored row > then the member projection without user or staff data', async () => {
+      service.detailWithdraw.mockResolvedValue({
+        ...storedWithdraw(),
+        user_id: {
+          _id: '6a10000000000000000000aa',
+          email: 'member@example.com',
+          mobile: '+66800000000',
+        },
+      } as never);
+
+      const result = await controller.withdrawDetail(
+        reqWithUser('requester-1'),
+        'withdraw-42',
+      );
+
+      expectNoStaffOnlyData(result);
+      expect(result).not.toHaveProperty('user_id');
+      expect(result).toMatchObject({ amount_net: 1230.25, currency: 'THB' });
+    });
+
+    it('withdrawDetail > given no row for this member > then null', async () => {
+      service.detailWithdraw.mockResolvedValue(null as never);
+
+      await expect(
+        controller.withdrawDetail(reqWithUser('requester-1'), 'withdraw-42'),
+      ).resolves.toBeNull();
     });
   });
 
