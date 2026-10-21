@@ -32,10 +32,16 @@ the shop page (legacy and v2 bodies, the drawn brand page) and the GoGoLink
 result. Catalog cards use the same headline rule (`formatCatalogCashback`).
 With no member rate the shop page's hero says "Earn cashback" with no figure.
 
-Still open: the API's `resolveOfferCashbackLabel`
-(`apps/api/src/offer/top-brand.contract.ts`) estimates 70% of the partner's
-rate when `commission_store` is missing, for top brands, the home feed,
-flash sale, GoGoTrack merchants and share cards.
+The API follows the same rule. Every rate label it derives goes through
+`memberCashbackRate` in `apps/api/src/offer/member-cashback-rate.ts`, a
+line-for-line port of the app's rule (`member-cashback-rate-api-parity.test.ts`
+in the app runs both over one corpus). It feeds `resolveOfferCashbackLabel`
+(top brands, landing rails, home feed, flash sale, the GoGoTrack catalogue,
+share cards, the admin rail previews), GoGoCompare's rate and the GoGoTrack
+mapping script. With no member rate the label is empty: cards say "Earn
+cashback" with no figure, and GoGoCompare returns the offer as
+`zero_commission`, never the winner. No API label reads `commissions`, and
+the projections behind them no longer select it.
 
 ## Related
 

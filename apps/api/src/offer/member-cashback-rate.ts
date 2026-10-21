@@ -14,8 +14,10 @@ import { cutMoney2 } from '@gogocash/contracts';
  * This is the app's rule, line for line: `memberCashbackRate`
  * (`apps/app/src/api/memberCashbackRate.ts`, PR #3856), which reads
  * `formatMerchantCashback` and `resolveListRate`. The app's own cases are in
- * `member-cashback-rate.spec.ts`. Every shown figure is cut to 2 decimals with
- * the shared money rule, never rounded (#3106).
+ * `member-cashback-rate.spec.ts`, and the app's
+ * `member-cashback-rate-api-parity.test.ts` runs both rules over one corpus, so
+ * they cannot drift apart silently. Every shown figure is cut to 2 decimals
+ * with the shared money rule, never rounded (#3106).
  *
  * It decides what is shown only. Payouts, stored rates and the member-rate
  * ceiling (`member-rate-rule.ts`, #3112) do not read it. That go-live check is

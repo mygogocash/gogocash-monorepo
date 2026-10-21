@@ -8,8 +8,9 @@ import {
  * #3129 (founder decision, 2026-10-21): the API shows a member rate only when
  * one is set, by the same rule as the app's `memberCashbackRate`
  * (`apps/app/src/api/memberCashbackRate.ts`, PR #3856). The cases below are
- * the app's own (`shop-member-rate-only.test.ts`, `offer-cashback-format`),
- * so the two cannot drift without a red build on one side.
+ * the app's own (`shop-member-rate-only.test.ts`, `offer-cashback-format`).
+ * The app's `member-cashback-rate-api-parity.test.ts` also runs both rules
+ * over one corpus, so the two cannot drift without a red build.
  */
 
 /** A distinctive partner rate, so any leak of it is easy to spot. */

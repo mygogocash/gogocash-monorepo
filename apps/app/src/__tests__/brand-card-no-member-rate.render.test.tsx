@@ -2,7 +2,10 @@ import { createElement } from "react";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { mapBackendTopBrands, type TopBrandsPayload } from "@mobile/account/topBrandResource";
+import {
+  mapBackendTopBrands,
+  type TopBrandsPayload,
+} from "@mobile/account/topBrandResource";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { translateCopy } from "@mobile/i18n/messages";
 
@@ -17,9 +20,24 @@ import { translateCopy } from "@mobile/i18n/messages";
 
 const TOP_BRANDS_PAYLOAD: TopBrandsPayload = {
   dataMobile: [
-    { _id: "68345f00aa11bb22cc33dd01", offer_id: 1, brand: "Partner Only", cashback: "" },
-    { _id: "68345f00aa11bb22cc33dd02", offer_id: 2, brand: "Member Rows", cashback: "6.66%" },
-    { _id: "68345f00aa11bb22cc33dd03", offer_id: 3, brand: "Fixed Amount", cashback: "USD 17.64" },
+    {
+      _id: "68345f00aa11bb22cc33dd01",
+      offer_id: 1,
+      brand: "Partner Only",
+      cashback: "",
+    },
+    {
+      _id: "68345f00aa11bb22cc33dd02",
+      offer_id: 2,
+      brand: "Member Rows",
+      cashback: "6.66%",
+    },
+    {
+      _id: "68345f00aa11bb22cc33dd03",
+      offer_id: 3,
+      brand: "Fixed Amount",
+      cashback: "USD 17.64",
+    },
   ],
 };
 
@@ -53,7 +71,9 @@ function renderCompact(cashback: string | null) {
 
 describe("BrandCard with no member rate (#3129)", () => {
   it("given a Top Brands card the API sent with no rate > then it says Earn cashback with no figure", () => {
-    const card = topBrandCards().find((entry) => entry.brand === "Partner Only");
+    const card = topBrandCards().find(
+      (entry) => entry.brand === "Partner Only",
+    );
     expect(card?.cashback).toBe("");
 
     const { container } = renderLarge(card!);
@@ -85,13 +105,16 @@ describe("BrandCard with no member rate (#3129)", () => {
     ["a blank label", "  "],
     ["the catalog's 0% sentinel", "0%"],
     ["a dash", "—"],
-  ])("given %s on a compact card > then Earn cashback and no figure", (_name, cashback) => {
-    const { container } = renderCompact(cashback);
-    const text = container.textContent ?? "";
+  ])(
+    "given %s on a compact card > then Earn cashback and no figure",
+    (_name, cashback) => {
+      const { container } = renderCompact(cashback);
+      const text = container.textContent ?? "";
 
-    expect(text).toContain("Earn cashback");
-    expect(text).not.toMatch(/Cashback up to|0%|undefined|—/);
-  });
+      expect(text).toContain("Earn cashback");
+      expect(text).not.toMatch(/Cashback up to|0%|undefined|—/);
+    },
+  );
 
   it("given null (a surface that leaves the rate out on purpose) > then no rate line at all, as before", () => {
     const { container } = renderCompact(null);
