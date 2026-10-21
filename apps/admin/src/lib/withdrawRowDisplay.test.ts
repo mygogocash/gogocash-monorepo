@@ -66,6 +66,15 @@ describe("withdrawStatusTextClass", () => {
     expect(withdrawStatusTextClass("REJECTED")).toBe(ERROR_TONE);
   });
 
+  // #3113: the money came back to the member's balance. It is not a refusal
+  // and not a payout, so it gets its own tone rather than borrowing either.
+  it("tones a returned transfer distinctly from settled, pending and rejected", () => {
+    const tone = withdrawStatusTextClass(" Returned ");
+    expect(tone).toBe("text-brand-700 dark:text-brand-400");
+    expect(tone).not.toBe(ERROR_TONE);
+    expect(tone).not.toBe(SETTLED_TONE);
+  });
+
   it("keeps a genuinely unknown status neutral rather than red or green", () => {
     // An unrecognised value is not a rejection, and must not borrow the colour
     // of a settled payout either.

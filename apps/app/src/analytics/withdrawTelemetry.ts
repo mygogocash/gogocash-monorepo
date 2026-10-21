@@ -1,4 +1,8 @@
 import type { WithdrawBlockedProps } from "@gogocash/analytics-schema";
+import {
+  PAYOUT_ACCOUNT_RETURNED_CODE,
+  PAYOUT_ACCOUNT_RETURNED_USER_COPY,
+} from "@mobile/withdraw/payoutDetailCorrection";
 
 /**
  * Client-side withdraw funnel telemetry mapping.
@@ -10,6 +14,10 @@ import type { WithdrawBlockedProps } from "@gogocash/analytics-schema";
  */
 export const WITHDRAW_FROZEN_USER_COPY =
   "Your wallet is frozen. Contact support before withdrawing.";
+
+// #3113: `409 PAYOUT_ACCOUNT_RETURNED`, matched on the code. Re-exported so
+// withdraw screens keep one import for their failure copy.
+export { PAYOUT_ACCOUNT_RETURNED_CODE, PAYOUT_ACCOUNT_RETURNED_USER_COPY };
 
 const INSUFFICIENT_CLIENT_COPY = "Insufficient available balance.";
 const INSUFFICIENT_SERVER_COPY = "Insufficient cashback balance.";
@@ -114,6 +122,12 @@ export function userCopyForWithdrawFailure(error: unknown): string | null {
         : "";
   if (message === WITHDRAW_FROZEN_USER_COPY) {
     return WITHDRAW_FROZEN_USER_COPY;
+  }
+  if (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === PAYOUT_ACCOUNT_RETURNED_CODE
+  ) {
+    return PAYOUT_ACCOUNT_RETURNED_USER_COPY;
   }
   if (message === INSUFFICIENT_SERVER_COPY || message === INSUFFICIENT_CLIENT_COPY) {
     return INSUFFICIENT_CLIENT_COPY;

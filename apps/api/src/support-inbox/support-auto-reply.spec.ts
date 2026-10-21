@@ -131,6 +131,8 @@ describe('status answer (source status only)', () => {
     ['paid', 'Paid'],
     ['completed', 'Completed'],
     ['rejected', 'Rejected'],
+    // #3113: the bank sent the transfer back; the money is in Available.
+    ['returned', 'Returned by your bank'],
   ])('quotes a withdrawal status %s as %s', (raw, label) => {
     const draft = buildStatusAnswer('withdrawal', {
       source_status: raw,
@@ -173,6 +175,22 @@ describe('status answer (source status only)', () => {
       'th',
     );
     expect(text).toContain('จ่ายแล้ว');
+  });
+
+  it('renders a returned transfer in Thai (#3113)', () => {
+    const draft = buildStatusAnswer('withdrawal', {
+      source_status: 'returned',
+      occurred_at: occurred,
+    });
+    const text = renderSupportSystemBody(
+      {
+        systemCode: 'status_answer',
+        systemVars: draft.system_vars,
+        snapshot: { source_status: 'returned', occurred_at: occurred },
+      },
+      'th',
+    );
+    expect(text).toContain('ธนาคารตีกลับ');
   });
 });
 

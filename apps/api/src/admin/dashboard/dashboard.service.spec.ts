@@ -1292,6 +1292,29 @@ describe('DashboardService response contract', () => {
     expect(statistics.year.series[2].data).toEqual([100, 900, 500]);
   });
 
+  // #3113: a returned bank transfer released its reservation like a reject.
+  // It is neither owed nor paid, so it counts with the rejected requests,
+  // adds nothing to the financial totals, and is not an unknown status.
+  it('folds returned transfers into the rejected bucket without money or an unknown-status alert', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([
+      { _id: 'rejected', count: 2, totalAmount: 300 },
+      { _id: 'returned', count: 1, totalAmount: 120 },
+    ]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    const result = await service.getInsights('30d');
+
+    expect(result.withdrawByStatus.rejected).toEqual({ count: 3, total: 0 });
+    expect(result.alerts).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'withdraw-status-unknown' }),
+      ]),
+    );
+  });
+
   it('returns null prior user and conversion KPIs for all range', async () => {
     userModel.countDocuments
       .mockResolvedValueOnce(11)

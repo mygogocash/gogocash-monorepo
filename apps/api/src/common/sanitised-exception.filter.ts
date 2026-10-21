@@ -145,6 +145,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // the stored one (changing it is a brand page edit).
   CASHBACK_ALLOWED_UNANSWERED,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  // Returned bank transfer (#3113): the app words "fix the bank details
+  // first" and the ambiguous-correction way out from these codes. Only the
+  // code passes; no account details ride with it.
+  'PAYOUT_ACCOUNT_RETURNED',
+  'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

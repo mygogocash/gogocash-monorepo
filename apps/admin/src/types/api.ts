@@ -1274,6 +1274,14 @@ export interface DataWithdrawsList {
   slip_file: string;
   payout_correction_fields?: string[];
   payout_correction_note?: string;
+  /**
+   * #3113 — set when the bank sent a confirmed transfer back. Reason and
+   * evidence are admin-only: the API returns them on the admin list only.
+   */
+  returned_at?: string | Date;
+  return_reason?: string;
+  return_evidence_file?: string;
+  return_fixed_at?: string | Date | null;
   /** "auto" — user signed on-chain; "manual" — MiniPay request, admin pays. */
   withdraw_mode?: "auto" | "manual";
   chain?: string;

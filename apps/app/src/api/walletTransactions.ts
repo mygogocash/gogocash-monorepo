@@ -151,6 +151,19 @@ function isAwaitingPayoutDetailsStatus(raw: string): boolean {
   return raw.trim().toLowerCase() === "awaiting_payout_details";
 }
 
+/**
+ * #3113: a confirmed bank transfer the bank sent back. The full amount, fee
+ * included, is in the balance again, so the row ended without the money
+ * arriving, like a rejection.
+ */
+function isReturnedWithdrawStatus(raw: unknown): boolean {
+  return (
+    String(raw ?? "")
+      .trim()
+      .toLowerCase() === "returned"
+  );
+}
+
 function mapStatus(raw: string): WalletTxStatus {
   // Trim before comparing, mirroring the API canonicaliser: a padded legacy
   // "  PAID  " would otherwise fall through to "pending" and a settled row
@@ -638,7 +651,11 @@ function withdrawDestination(w: Record<string, unknown>): string {
 
 function mapWithdraw(raw: unknown, i: number): WalletTxRow {
   const w = (raw ?? {}) as Record<string, unknown>;
-  const status = mapStatus(str(w.status));
+  // #3113: the bank sent the transfer back and the full amount is in the
+  // balance again. Withdraw-only, so the shared earn/withdraw mapStatus is left
+  // alone: it ended without the money arriving, like a rejection.
+  const returned = isReturnedWithdrawStatus(w.status);
+  const status = returned ? "failed" : mapStatus(str(w.status));
   const ts = tsOf(w.createdAt ?? w.updatedAt);
   const amount = num(w.amount_net ?? w.amount_total);
   const isBank = /bank/i.test(str(w.method)) || !!str(w.bank_name);
@@ -662,9 +679,11 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     infoIsStatusFallback: !destination,
     kind: "withdraw",
     status,
-    statusLabel: isAwaitingPayoutDetailsStatus(str(w.status))
-      ? "Update bank details"
-      : STATUS_LABEL[status],
+    statusLabel: returned
+      ? "Returned"
+      : isAwaitingPayoutDetailsStatus(str(w.status))
+        ? "Update bank details"
+        : STATUS_LABEL[status],
     ts,
   };
 }

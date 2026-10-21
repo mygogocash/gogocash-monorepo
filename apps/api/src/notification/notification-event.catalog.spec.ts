@@ -28,6 +28,7 @@ describe('notification event catalog', () => {
         'withdrawal.paid',
         'withdrawal.rejected',
         'withdrawal.requested',
+        'withdrawal.returned',
       ].sort(),
     );
   });
@@ -64,8 +65,22 @@ describe('notification event catalog', () => {
         'withdrawal.approved',
         'withdrawal.paid',
         'withdrawal.rejected',
+        'withdrawal.returned',
       ].sort(),
     );
+  });
+
+  // #3113: a returned bank transfer is a money event the member has to act on
+  // (fix the payout method), so it goes out like a rejection and respects the
+  // opt-out like every money event.
+  it('catalog > given a returned transfer > then it reaches the member like the other withdrawal outcomes and respects the opt-out', () => {
+    expect(NOTIFICATION_EVENT_CATALOG['withdrawal.returned']).toEqual({
+      key: 'withdrawal.returned',
+      category: 'money',
+      channels: NOTIFICATION_EVENT_CATALOG['withdrawal.rejected'].channels,
+      alwaysSend: false,
+      label: 'Withdrawal returned by the bank',
+    });
   });
 
   it('catalog > keeps unwired and always-send security events off push', () => {

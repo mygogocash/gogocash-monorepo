@@ -291,6 +291,16 @@ export class UpdateRequestWithdrawDto {
   @IsOptional()
   @IsString()
   payout_correction_note?: string;
+
+  /**
+   * Why the bank sent a confirmed transfer back (#3113). Admin-only, like
+   * `rejection_reason`: optional HERE and required in the service when
+   * `status === 'returned'`, together with an evidence file.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  return_reason?: string;
 }
 
 export class ProductTypeDto {
