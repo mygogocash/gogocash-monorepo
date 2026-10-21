@@ -4,10 +4,12 @@ import type { CopyValues } from "@mobile/i18n/messages";
  * The two rewards the referral screen has to sell, and the rules for when each
  * one is true.
  *
- * CASH is always on. The brand pays, the friend keeps their usual share, and
- * the inviter's cut comes out of GoGoCash's own fee — so the friend is never
- * worse off for having been invited. It stops after that friend's tenth
- * approved purchase.
+ * CASH shows only while the admin "Referral bonus" switch is on (#3101): the
+ * caller passes the percentage through `referralCashBonusPercent`, which is
+ * null while the switch is off or unknown, and a null percentage drops the
+ * card. The brand pays, the friend keeps their usual share, and the inviter's
+ * cut comes out of GoGoCash's own fee — so the friend is never worse off for
+ * having been invited. It stops after that friend's tenth approved purchase.
  *
  * QUEST POINTS exist only while a referral quest is running. When the task asks
  * for a purchase as well as a sign-up the points arrive in two halves, and the
@@ -80,7 +82,7 @@ export type ReferralQuestTaskInput = {
 };
 
 /** Payable range, matching `buildReferralCardCopy` — never advertise a 0%. */
-function payablePercent(percent: number | null | undefined): number | null {
+export function payablePercent(percent: number | null | undefined): number | null {
   return typeof percent === "number" &&
     Number.isFinite(percent) &&
     percent > 0 &&
@@ -246,7 +248,7 @@ export function buildReferralRewardCards(input: {
   const cards: ReferralRewardCard[] = [];
   const limit = input.friendPurchaseLimit ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
   const days = input.purchaseWindowDays ?? REFERRAL_PURCHASE_WINDOW_DAYS;
-  // Cash first: it is the reward that is true every day of the year.
+  // Cash first, whenever the caller says it may be promised.
   const percent = payablePercent(input.bonusPercent);
   if (percent !== null) cards.push(cashCard(percent, limit));
   const task = liveReferralTask(input.questTasks);

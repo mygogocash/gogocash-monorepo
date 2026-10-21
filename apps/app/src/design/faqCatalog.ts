@@ -76,9 +76,13 @@ export type CustomerFaqGroup = {
  * `referralRules` (#2586) is `liveReferralRules(questRows)` — the gate the
  * referral points card uses. "v2" swaps in the verified-phone payout answer;
  * omitted, the referral group keeps the v1 answers.
+ *
+ * `cashBonus` (#3101) is whether the cash bonus may be promised right now; off
+ * or omitted, the two answers that describe it are dropped.
  */
 export function customerFaqGroups(
   options: {
+    cashBonus?: boolean;
     referralLive?: boolean;
     referralRules?: "v2" | null;
     /** The live referral ceiling and window (#2598); shipped defaults when absent. */
@@ -102,6 +106,7 @@ export function customerFaqGroups(
       heading: webReferralPage.faq.title,
       id: "referral",
       items: referralFaqItems({
+        cashBonus: options.cashBonus,
         friendPurchaseLimit: options.friendPurchaseLimit,
         purchaseWindowDays: options.purchaseWindowDays,
         referralRules,

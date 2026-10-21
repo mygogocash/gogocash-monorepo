@@ -119,7 +119,7 @@ import {
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
-import { useReferralBonusPercent } from "@mobile/api/referralBonus";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import {
   buildReferralCardCopy,
   type ReferralCardCopy,
@@ -292,14 +292,16 @@ export function CustomerShopDetailScreen({
       document.title = previousTitle;
     };
   }, [merchantReady, shop.brand, shop.cashback]);
-  // Dynamic "Share & earn {n}%" copy from the live FeeRate.referral_bonus_percent
-  // (single source of truth). Falls back to the fixture copy until/if the public
-  // read resolves, so the card never flashes a broken or 0% bonus.
-  const referralBonusPercent = useReferralBonusPercent();
-  const referralCopy = buildReferralCardCopy(
-    referralBonusPercent,
-    shop.referral,
-  );
+  // Dynamic "Share & earn {n}%" copy, from the same offer read the referral
+  // screen uses (the rate the payout engine runs on), and only while the admin
+  // bonus switch is on (#3101). Off, unknown or still loading, the card is not
+  // drawn: it has no other promise to make, and the fixture's figure must never
+  // stand in for the live one.
+  const referralBonusPercent = referralCashBonusPercent(useReferralProgramme());
+  const referralCopy =
+    referralBonusPercent === null
+      ? null
+      : buildReferralCardCopy(referralBonusPercent, shop.referral);
   const policyResource = useCustomerAccountResource<
     CategoryPolicyPayload | null,
     CategoryPolicyPayload
@@ -1084,10 +1086,12 @@ export function CustomerShopDetailScreen({
             />
           ) : null}
           <ShopTrackingPeriod shop={shop} />
-          <ShopReferralCard
-            onShare={handleShareReferral}
-            referralCopy={referralCopy}
-          />
+          {referralCopy ? (
+            <ShopReferralCard
+              onShare={handleShareReferral}
+              referralCopy={referralCopy}
+            />
+          ) : null}
           {isDesktop ? <ShopTermsPanel terms={shopTerms} /> : null}
         </View>
         <View
@@ -1262,11 +1266,13 @@ export function CustomerShopDetailScreen({
       }
       redirecting={redirecting}
       referralSlot={
-        <ShopV2ReferralCard
-          bonusPercent={referralBonusPercent}
-          onShare={handleShareReferral}
-          referralCopy={referralCopy}
-        />
+        referralCopy && referralBonusPercent !== null ? (
+          <ShopV2ReferralCard
+            bonusPercent={referralBonusPercent}
+            onShare={handleShareReferral}
+            referralCopy={referralCopy}
+          />
+        ) : null
       }
       refreshControl={refreshControl}
       relatedSlot={

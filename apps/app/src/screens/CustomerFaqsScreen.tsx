@@ -26,7 +26,7 @@ import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
-import { useReferralProgramme } from "@mobile/api/referralProgramme";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
@@ -64,6 +64,8 @@ export function CustomerFaqsScreen() {
   // #2598 — the window answer quotes the live ceiling and window.
   const programme = useReferralProgramme();
   const groups = customerFaqGroups({
+    // #3101 — the cash-bonus answers show only while the admin switch is on.
+    cashBonus: referralCashBonusPercent(programme) !== null,
     friendPurchaseLimit: programme?.maxConversions,
     purchaseWindowDays: programme?.windowDays,
     referralLive: resolveMarketLiveFeature(chrome.features.referral, true),

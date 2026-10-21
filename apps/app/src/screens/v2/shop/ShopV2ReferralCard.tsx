@@ -24,11 +24,12 @@ const ART_SIZE = 56;
  * v2 referral promo (Gojek promo-card pattern): a vivid referral-hue band with
  * the Invite Friends illustration, then the SAME copy the legacy card shows.
  * `referralCopy` is the controller's buildReferralCardCopy(
- * useReferralBonusPercent(), …) — the live FeeRate percent, never a number
- * typed here — and `onShare` is the controller's handleShareReferral (a
- * guest signs in first; a member copies their own invite link, then toasts).
- * The percent shows only once `bonusPercent` is live; until then (and if the
- * read fails) the card reads a number-free headline, never the fixture's
+ * referralCashBonusPercent(useReferralProgramme()), …) — the live percent,
+ * never a number typed here — and `onShare` is the controller's
+ * handleShareReferral (a guest signs in first; a member copies their own
+ * invite link, then toasts). The controller draws this card only while the
+ * admin bonus switch is on and the percent is live (#3101); the number-free
+ * headline remains for a caller that passes no percent, never the fixture's
  * figure. The title carries the percent, so it stays strong ink: colour marks
  * the band, never the figure.
  */
@@ -37,7 +38,7 @@ export function ShopV2ReferralCard({
   onShare,
   referralCopy: controllerCopy,
 }: {
-  /** The live FeeRate percent (useReferralBonusPercent); undefined until it resolves. */
+  /** The live percent (referralCashBonusPercent); undefined when none is known. */
   readonly bonusPercent: number | undefined;
   readonly onShare: () => void;
   readonly referralCopy: ReferralCardCopy;

@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { announcePolitely } from "@mobile/a11y/announce";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { StatusChip } from "@mobile/components/v2/StatusChip";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -31,10 +32,16 @@ import {
   type UseNameInviterOptions,
 } from "./useNameInviter";
 
-/** The sentence for each answer; the Invite friends design's code sheet says the same. */
-export function feedbackCopy(feedback: NameInviterFeedback): string {
+/**
+ * The sentence for each answer; the Invite friends design's code sheet says the same.
+ *
+ * `bonus` is whether the inviter's cash bonus may be promised right now (#3101). Off,
+ * success confirms who was named and promises nothing.
+ */
+export function feedbackCopy(feedback: NameInviterFeedback, bonus: boolean): string {
   switch (feedback.kind) {
     case "success":
+      if (!bonus) return feedback.inviterName ? COPY.found : COPY.successNoBonus;
       return feedback.inviterName ? COPY.successNamed : COPY.success;
     case "closed":
       return feedback.reason === "already_referred"
@@ -91,6 +98,8 @@ export function NameInviterCard({
   const success = v2StatusTone(colors, "success");
   const tc = useCopy();
   const invite = useNameInviter({ source, lookUp, submit });
+  // #3101 — the success line promises the inviter a bonus only while the admin switch is on.
+  const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
   const [rowOpen, setRowOpen] = useState(false);
   const isRow = source === "referral_page";
 
@@ -103,7 +112,7 @@ export function NameInviterCard({
           ? tc(COPY.missed)
           : null;
   const feedbackText = invite.feedback
-    ? tc(feedbackCopy(invite.feedback), {
+    ? tc(feedbackCopy(invite.feedback, bonus), {
         name:
           invite.feedback.kind === "success"
             ? (invite.feedback.inviterName ?? "")

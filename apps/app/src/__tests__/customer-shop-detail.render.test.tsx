@@ -118,6 +118,15 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
   }),
 }));
 
+// The referral card draws only while the admin bonus switch is on (#3101);
+// this harness reads the offer as on at the parity fixture's 10%, so the card
+// and its place on the page stay under test. The off state lives in
+// referral-bonus-switch.render.test.tsx.
+vi.mock("@mobile/api/referralProgramme", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/api/referralProgramme")>()),
+  useReferralProgramme: () => ({ bonusEnabled: true, copy: { en: {}, th: {} }, percent: 10 }),
+}));
+
 const merchantResourceState = vi.hoisted(() => ({
   data: null as unknown,
   status: "ready" as "ready" | "loading" | "empty" | "error" | "offline",

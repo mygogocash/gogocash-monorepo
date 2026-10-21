@@ -28,7 +28,11 @@ export type InviteGuideProps = {
   onBack(): void;
   code: string;
   inviteUrl: string;
-  /** The live percent while it is payable; null drops the bonus row and the gift row (none payable, or the market's rewards are off). */
+  /**
+   * The live percent while it may be promised; null drops every bonus promise: the hero's
+   * bonus words, the bonus row, the gift row, step 3 and the invite code answer's bonus line
+   * (none payable, the admin bonus switch off or unknown, or the market's rewards are off).
+   */
   percent: number | null;
   /** The live purchase ceiling (#2598); absent keeps the shipped default. */
   friendPurchaseLimit?: number;
@@ -54,8 +58,12 @@ export type InviteGuideProps = {
 type Tab = "invite" | "friends";
 type Sheet = "share" | "steps" | "faq" | "code" | null;
 
-/** Green band: back, the page name, the gift and the three lines (drawn 16 16 48). */
-function Band({ onBack }: { onBack(): void }) {
+/**
+ * Green band: back, the page name, the gift and the three lines (drawn 16 16 48).
+ * With no bonus to promise (#3101) the title is the page's own "Invite friends" and
+ * the bonus line goes; the win-win line stays.
+ */
+function Band({ bonus, onBack }: { bonus: boolean; onBack(): void }) {
   const g = useGuide();
   const tc = useCopy();
   // The band runs under the status bar; its back row starts below it.
@@ -78,14 +86,16 @@ function Band({ onBack }: { onBack(): void }) {
           <Gift color={GUIDE_ON_BAND.greenText} size={32} />
         </View>
         <GText bold color={g.white} size={22} style={{ marginTop: 16, textAlign: "center" }}>
-          {tc(COPY.heroTitle)}
+          {bonus ? tc(COPY.heroTitle) : tc(COPY.tabInvite)}
         </GText>
         <GText color={g.onBandWords} size={14} style={{ marginTop: 4, textAlign: "center" }}>
           {tc(COPY.heroLine)}
         </GText>
-        <GText color={g.onBandWordsSoft} size={12} style={{ textAlign: "center" }}>
-          {tc(COPY.heroFine)}
-        </GText>
+        {bonus ? (
+          <GText color={g.onBandWordsSoft} size={12} style={{ textAlign: "center" }}>
+            {tc(COPY.heroFine)}
+          </GText>
+        ) : null}
       </View>
     </View>
   );
@@ -206,7 +216,7 @@ export function InviteGuide(props: InviteGuideProps) {
   const close = () => setSheet(null);
   return (
     <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }} testID="invite-guide-screen">
-      <Band onBack={onBack} />
+      <Band bonus={percent !== null} onBack={onBack} />
       <View style={{ backgroundColor: g.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 24 }}>
         <Tabs onChange={setTab} value={tab} />
         {tab === "friends" ? (
@@ -256,7 +266,7 @@ export function InviteGuide(props: InviteGuideProps) {
       ) : null}
       {sheet === "steps" ? <InviteStepsSheet limit={limit} onClose={close} percent={percent} /> : null}
       {sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}
-      {sheet === "code" && inviteCode ? <InviteCodeSheet entry={inviteCode} onClose={close} /> : null}
+      {sheet === "code" && inviteCode ? <InviteCodeSheet bonus={percent !== null} entry={inviteCode} onClose={close} /> : null}
     </View>
   );
 }

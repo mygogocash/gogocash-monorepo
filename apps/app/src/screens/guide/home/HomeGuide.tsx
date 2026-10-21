@@ -5,6 +5,7 @@ import { Image, Pressable, ScrollView, View, useWindowDimensions } from "react-n
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { getMobileEnv } from "@mobile/config/env";
@@ -106,6 +107,8 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
   const router = useRouter();
   const metrics = useGuideWalletMetrics();
   const withdrawable = metrics?.find((metric) => metric.metricId === "gogocashWithdrawable");
+  // #3101 — the invite card promises a bonus only while the admin switch is on.
+  const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
   return (
     <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
       <QuickCard
@@ -116,7 +119,7 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
         value={withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined)}
       />
       {onCheckIn ? <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} testID="guide-home-checkin" value={tc("Get points")} /> : null}
-      <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={tc("Get a bonus")} />
+      <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={bonus ? tc("Get a bonus") : tc("Share now")} />
     </ScrollView>
   );
 }

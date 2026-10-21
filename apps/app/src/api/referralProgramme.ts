@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
+import { payablePercent } from "@mobile/referral/referralRewardCards";
 import type {
   ReferralCopyOverridePayload,
   ReferralCopySlot,
@@ -30,11 +31,18 @@ export interface ReferralProgramme {
    */
   maxConversions?: number;
   windowDays?: number;
+  /**
+   * The admin "Referral bonus" switch (#3101): whether a friend who signs up
+   * now earns their inviter the cash bonus. True only when the API sent the
+   * literal `true`; an API older than the switch reads as off.
+   */
+  bonusEnabled: boolean;
   copy: ReferralCopyOverridePayload;
 }
 
 interface ReferralProgrammeResponse {
   referral_bonus_percent?: unknown;
+  referral_bonus_enabled?: unknown;
   inviter_max_conversions?: unknown;
   friend_purchase_window_days?: unknown;
   copy?: unknown;
@@ -91,11 +99,29 @@ export async function getReferralProgramme(): Promise<
       percent,
       ...(maxConversions === undefined ? {} : { maxConversions }),
       ...(windowDays === undefined ? {} : { windowDays }),
+      // Only the literal true, the rule the API applies to the stored value.
+      bonusEnabled: res?.referral_bonus_enabled === true,
       copy: { en: readSet(copy.en), th: readSet(copy.th) },
     };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The cash-bonus percentage the app may promise right now, or null (#3101).
+ *
+ * Every surface that shows or implies the inviter's cash bonus reads it through
+ * this one rule. A percentage is promised only while the admin switch is on and
+ * the percentage is payable. Off, an answer without the switch, and no answer
+ * yet (or a failed read) all promise nothing: the same rule the cash card
+ * already applies to a missing percentage, because money that may not be paid
+ * must never be promised. Quest points are not part of it.
+ */
+export function referralCashBonusPercent(
+  programme: ReferralProgramme | undefined,
+): number | null {
+  return programme?.bonusEnabled === true ? payablePercent(programme.percent) : null;
 }
 
 /**

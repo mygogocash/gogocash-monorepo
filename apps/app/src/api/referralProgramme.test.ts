@@ -130,3 +130,103 @@ describe("getReferralProgramme > the ceiling and the window", () => {
     }
   });
 });
+
+/**
+ * #3101: the referral bonus is switched on and off from admin
+ * (`referral_bonus_enabled`, off by default), and the app must not promise the
+ * cash bonus while it is off. Only the literal `true` is on, the same rule the
+ * API applies to the stored value. A missing field (an API older than the
+ * switch), a string or a number is off: the app never promises money that may
+ * not be paid.
+ */
+describe("getReferralProgramme > the admin bonus switch (#3101)", () => {
+  beforeEach(() => {
+    get.mockReset();
+    vi.resetModules();
+  });
+
+  it("reads the switch on from the same request as the percentage", async () => {
+    get.mockResolvedValue({
+      referral_bonus_percent: 15,
+      referral_bonus_enabled: true,
+      copy: { en: {}, th: {} },
+    });
+    const out = await load();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(out?.bonusEnabled).toBe(true);
+  });
+
+  it("reads the switch off", async () => {
+    get.mockResolvedValue({
+      referral_bonus_percent: 15,
+      referral_bonus_enabled: false,
+      copy: { en: {}, th: {} },
+    });
+    expect((await load())?.bonusEnabled).toBe(false);
+  });
+
+  it("treats an API that does not send the switch as off", async () => {
+    get.mockResolvedValue({ referral_bonus_percent: 15, copy: { en: {}, th: {} } });
+    const out = await load();
+    expect(out?.percent).toBe(15);
+    expect(out?.bonusEnabled).toBe(false);
+  });
+
+  it.each([["true"], [1], [null], [{}]])("treats %j as off: only the literal true is on", async (value) => {
+    get.mockResolvedValue({
+      referral_bonus_percent: 15,
+      referral_bonus_enabled: value,
+      copy: { en: {}, th: {} },
+    });
+    expect((await load())?.bonusEnabled).toBe(false);
+  });
+
+  it("keeps the rest of the offer while the switch is off", async () => {
+    // The invite rows still count each friend's purchases against the ceiling,
+    // and the points card still quotes the window, whatever the switch says.
+    get.mockResolvedValue({
+      referral_bonus_percent: 15,
+      referral_bonus_enabled: false,
+      inviter_max_conversions: 6,
+      friend_purchase_window_days: 45,
+      copy: { en: { lead: "of their cashback" }, th: {} },
+    });
+    const out = await load();
+    expect(out?.maxConversions).toBe(6);
+    expect(out?.windowDays).toBe(45);
+    expect(out?.copy.en.lead).toBe("of their cashback");
+  });
+});
+
+/**
+ * The one rule every cash-bonus surface reads (#3101): a percentage may be
+ * promised only while the switch is on and the percentage is payable. Anything
+ * the app cannot confirm promises nothing, exactly as a missing percentage
+ * already drops the cash card.
+ */
+describe("referralCashBonusPercent (#3101)", () => {
+  const cashBonus = async () =>
+    (await import("@mobile/api/referralProgramme")).referralCashBonusPercent;
+  const programme = (over: Record<string, unknown> = {}) =>
+    ({ bonusEnabled: true, copy: { en: {}, th: {} }, percent: 15, ...over }) as never;
+
+  it("promises the live percentage while the switch is on", async () => {
+    expect((await cashBonus())(programme())).toBe(15);
+  });
+
+  it("promises nothing while the switch is off", async () => {
+    expect((await cashBonus())(programme({ bonusEnabled: false }))).toBeNull();
+  });
+
+  it("promises nothing when the answer carries no switch", async () => {
+    expect((await cashBonus())(programme({ bonusEnabled: undefined }))).toBeNull();
+  });
+
+  it("promises nothing before the read arrives, or when it fails", async () => {
+    expect((await cashBonus())(undefined)).toBeNull();
+  });
+
+  it.each([[0], [120], [Number.NaN]])("never promises an unpayable percentage (%s) even with the switch on", async (percent) => {
+    expect((await cashBonus())(programme({ percent }))).toBeNull();
+  });
+});

@@ -113,7 +113,16 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<Custom
  * "มีรหัสเชิญไหม?" pop-up. Not drawn: the row's own entry, in guide pieces —
  * today's words and today's checks (useNameInviter), Confirm, then the answer.
  */
-export function InviteCodeSheet({ entry, onClose }: { entry: InviteCodeEntry; onClose(): void }) {
+export function InviteCodeSheet({
+  bonus,
+  entry,
+  onClose,
+}: {
+  /** Whether the inviter's cash bonus may be promised (#3101); off, the answer promises nothing. */
+  bonus: boolean;
+  entry: InviteCodeEntry;
+  onClose(): void;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const lookupLine =
@@ -125,7 +134,7 @@ export function InviteCodeSheet({ entry, onClose }: { entry: InviteCodeEntry; on
           ? { color: g.red, text: tc(NAME_INVITER_COPY.missed) }
           : null;
   const answer = entry.feedback
-    ? tc(feedbackCopy(entry.feedback), { name: entry.feedback.kind === "success" ? (entry.feedback.inviterName ?? "") : "" })
+    ? tc(feedbackCopy(entry.feedback, bonus), { name: entry.feedback.kind === "success" ? (entry.feedback.inviterName ?? "") : "" })
     : null;
   return (
     <GuideSheet centerTitle gap={0} headGap={8} onClose={onClose} testID="invite-guide-code" title={tc(COPY.codeRow)} visible>

@@ -3,6 +3,7 @@ import { Image, Pressable, ScrollView, View } from "react-native";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { countReferralInvites } from "@mobile/api/referralMapper";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
 import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
@@ -98,11 +99,17 @@ function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: 
   );
 }
 
-/** Invite card A on card B's background (owner pick): link field with a dark Copy button. */
+/**
+ * Invite card A on card B's background (owner pick): link field with a dark Copy button.
+ * It promises cash, at the live purchase ceiling, only while the admin bonus switch is on
+ * (#3101); otherwise it simply invites.
+ */
 function InviteCard() {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
+  const programme = useReferralProgramme();
+  const bonus = referralCashBonusPercent(programme) !== null;
   const inviteLink = useReferralInviteLink();
   const [copied, flagCopied] = useGuideCopiedFlag();
   const referral = useCustomerAccountResource({ fixtureData: [] as ReferralPointRecord[], resourceId: "referral" });
@@ -119,10 +126,12 @@ function InviteCard() {
         </View>
         <View style={{ flex: 1 }}>
           <GText bold size={16}>
-            {tc("Invite friends, get cash every time they shop")}
+            {bonus ? tc("Invite friends, get cash every time they shop") : tc("Invite friends")}
           </GText>
           <GText color={g.ink2} size={12}>
-            {tc("Counts their first {limit} approved orders", { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })}
+            {bonus
+              ? tc("Counts their first {limit} approved orders", { limit: programme?.maxConversions ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })
+              : tc("Share your link and invite your friends.")}
           </GText>
         </View>
       </View>

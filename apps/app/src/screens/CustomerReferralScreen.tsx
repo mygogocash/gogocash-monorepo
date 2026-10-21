@@ -70,7 +70,11 @@ import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
-import { type ReferralProgramme, useReferralProgramme } from "@mobile/api/referralProgramme";
+import {
+  type ReferralProgramme,
+  referralCashBonusPercent,
+  useReferralProgramme,
+} from "@mobile/api/referralProgramme";
 import { applyReferralCopyOverrides } from "@mobile/referral/referralRewardOverrides";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import {
@@ -110,6 +114,19 @@ export function CustomerReferralScreen() {
   // One read of the offer for the whole screen: the reward card quotes the
   // percentage, ceiling and window, and the invite rows count the same ceiling.
   const programme = useReferralProgramme();
+  // #3101 — whether this page may promise the cash bonus at all: the admin
+  // switch on and the percentage payable, and the market's rewards live (the
+  // reward card's own gate). The steps and the FAQs follow the same answer.
+  // Fixtures mode keeps the fixture offer, as the reward card does.
+  const referralRewardsLive = resolveMarketLiveFeature(
+    useSessionAppChrome().features.referral,
+    true,
+  );
+  const cashBonus =
+    referralRewardsLive &&
+    (getMobileEnv().accountDataSource === "fixtures"
+      ? FIXTURE_REFERRAL_REWARD_INPUT.bonusPercent
+      : referralCashBonusPercent(programme)) !== null;
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
@@ -223,7 +240,7 @@ export function CustomerReferralScreen() {
         liveRows={liveInviteRows}
         resource={referralResource}
       />
-      <ReferralStepsSection />
+      <ReferralStepsSection cashBonus={cashBonus} />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}
       {/* "Report your Missing Invite" joins Withdraw here rather than sitting
@@ -232,7 +249,7 @@ export function CustomerReferralScreen() {
           report. Same route the missing-orders claim takes from its own host
           page. */}
       <ShortcutCardGroup cards={["withdraw", "missingInvite"]} />
-      <ReferralFaqsSection programme={programme} />
+      <ReferralFaqsSection cashBonus={cashBonus} programme={programme} />
     </ProfileSubPageFrame>
   );
 }
@@ -341,8 +358,9 @@ function ReferralEarnCard({
   // and must not be looked up again.
   const tcLine = useCopyLine();
   const locale = useActiveLocale();
-  // What this screen can honestly promise today: cash whenever the live
-  // percentage is payable, quest points only while a referral quest runs.
+  // What this screen can honestly promise today: cash only while the admin
+  // bonus switch is on and the live percentage is payable (#3101), quest
+  // points only while a referral quest runs.
   // The per-market kill switch an operator flips in Country OS. It used to be
   // read alongside the ฿20 environment flag; that flag is gone, so the market
   // state is the whole gate now. A market set to "hidden" promises nothing —
@@ -358,7 +376,7 @@ function ReferralEarnCard({
         getMobileEnv().accountDataSource === "fixtures"
           ? FIXTURE_REFERRAL_REWARD_INPUT
           : {
-              bonusPercent: programme?.percent,
+              bonusPercent: referralCashBonusPercent(programme),
               friendPurchaseLimit: programme?.maxConversions,
               purchaseWindowDays: programme?.windowDays,
               questTasks: questTasks.rows,
@@ -1046,20 +1064,28 @@ function ReferralInvitationTable({
   );
 }
 
+/** The step that promises cash; it shows only while the cash bonus may be promised (#3101). */
+const REFERRAL_CASH_STEP: string = webReferralPage.steps.bullets[2];
+
 const REFERRAL_INVITE_PAGE_SUMMARY_TEMPLATE =
   "Page {page} of {pageCount} · {total} invites";
 
 // Premium "how it works": the 3 fixture steps as numbered cards (was a single flat banner image),
 // so the copy → share → earn flow is scannable at a glance.
-function ReferralStepsSection() {
+function ReferralStepsSection({ cashBonus }: { cashBonus: boolean }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
+  // #3101 — with the bonus off the step that promises cash is dropped, the
+  // way the invite guide's steps sheet drops its own third step.
+  const bullets = webReferralPage.steps.bullets.filter(
+    (bullet) => cashBonus || bullet !== REFERRAL_CASH_STEP,
+  );
   return (
     <View style={styles.stepsSection}>
       <Text style={styles.stepsKicker}>{tc(webReferralPage.steps.kicker)}</Text>
       <Text style={styles.stepsTitle}>{tc(webReferralPage.steps.title)}</Text>
       <View style={styles.stepsList}>
-        {webReferralPage.steps.bullets.map((bullet, index) => (
+        {bullets.map((bullet, index) => (
           <View key={bullet} style={styles.stepCard}>
             <View style={styles.stepNumberBadge}>
               <Text style={styles.stepNumberText}>{index + 1}</Text>
@@ -1072,7 +1098,13 @@ function ReferralStepsSection() {
   );
 }
 
-function ReferralFaqsSection({ programme }: { programme: ReferralProgramme | undefined }) {
+function ReferralFaqsSection({
+  cashBonus,
+  programme,
+}: {
+  cashBonus: boolean;
+  programme: ReferralProgramme | undefined;
+}) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   // #2586 — same quest rows (react-query dedupes the GET) and the same gate the
@@ -1087,6 +1119,7 @@ function ReferralFaqsSection({ programme }: { programme: ReferralProgramme | und
           took their place, and Tracking Disclaimers always shows. */}
       <CustomerFaqAccordion
         items={referralFaqItems({
+          cashBonus,
           friendPurchaseLimit: programme?.maxConversions,
           purchaseWindowDays: programme?.windowDays,
           referralRules,

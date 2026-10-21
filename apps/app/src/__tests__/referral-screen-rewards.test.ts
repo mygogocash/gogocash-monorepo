@@ -58,9 +58,10 @@ describe("referral screen > it renders the two reward cards", () => {
   it("reads the live percentage rather than hardcoding one", () => {
     // One read for the whole offer: the percentage and the operator's own
     // sentences arrive together, so the card can never show a rate from one
-    // moment beside wording from another.
+    // moment beside wording from another. The percentage reaches the card only
+    // through the admin bonus switch (#3101).
     expect(screenSource).toContain("useReferralProgramme");
-    expect(screenSource).toContain("programme?.percent");
+    expect(screenSource).toContain("referralCashBonusPercent(programme)");
   });
 
   it("lays the operator's admin wording over the copy that ships here", () => {
@@ -101,14 +102,16 @@ describe("referral screen > the FAQs answer the rules we actually run", () => {
     );
   });
 
-  it("answers the two questions the new rules actually raise", () => {
-    const questions = referralFaqItems().map((item) => item.question);
+  it("answers the two questions the new rules actually raise, while the bonus is promised (#3101)", () => {
+    const questions = referralFaqItems({ cashBonus: true }).map((item) => item.question);
     expect(questions).toContain("When do I get paid?");
     expect(questions).toContain("How long does my friend have to shop?");
   });
 
-  it("takes no required argument — nothing is flag-gated here", () => {
-    // #2586's optional `referralRules` only swaps the payout answer.
+  it("takes no required argument", () => {
+    // #2586's optional `referralRules` only swaps the payout answer; #3101's
+    // optional `cashBonus` is off when left out, so a forgotten argument
+    // promises nothing.
     expect(referralFaqItems).toHaveLength(0);
   });
 });
@@ -120,8 +123,9 @@ describe("referral screen > the FAQs answer the rules we actually run", () => {
  * a raw placeholder.
  */
 describe("referral FAQ > live ceiling and window", () => {
+  // The answer describes the cash bonus too, so it shows only while that is promised (#3101).
   const windowItem = (options?: Parameters<typeof referralFaqItems>[0]) =>
-    referralFaqItems(options).find((item) => item.question === REFERRAL_FRIEND_WINDOW_QUESTION);
+    referralFaqItems({ cashBonus: true, ...options }).find((item) => item.question === REFERRAL_FRIEND_WINDOW_QUESTION);
 
   it("carries the shipped 90 days and 10 purchases when nothing live is known", () => {
     expect(windowItem()?.values).toEqual({ days: 90, limit: 10 });

@@ -38,8 +38,12 @@ function screenCode(): string {
 }
 
 describe("FAQs page — the catalogue behind it", () => {
+  // While the referral bonus is promised (#3101); with it off, the two cash
+  // answers drop out (referral-bonus-switch.test.ts).
+  const bonusOn = { cashBonus: true } as const;
+
   it("groups > all three sets are present, in page order", () => {
-    const groups = customerFaqGroups();
+    const groups = customerFaqGroups(bonusOn);
 
     expect(groups.map((group) => group.heading)).toEqual([
       webMissingOrdersPage.faqTitle,
@@ -55,7 +59,7 @@ describe("FAQs page — the catalogue behind it", () => {
   it("groups > carries the SAME item objects the three pages render", () => {
     // Identity, not deep equality: a copy would pass a value check and still drift the
     // moment one side is reworded.
-    const groups = customerFaqGroups();
+    const groups = customerFaqGroups(bonusOn);
 
     expect(groups[0]!.items).toBe(webMissingOrdersPage.faqs);
     expect(groups[2]!.items).toBe(MEMBERSHIP_FAQ_ITEMS);
@@ -78,7 +82,7 @@ describe("FAQs page — the catalogue behind it", () => {
   it("groups > never re-promises the deleted ฿20 reward on a page of its own", () => {
     // This page renders the same referral answers the Referral screen does. Three
     // of them presupposed a reward that no longer exists in any build.
-    const referral = customerFaqGroups()[1]!;
+    const referral = customerFaqGroups(bonusOn)[1]!;
 
     expect(referral.items.map((item) => item.question)).toEqual([
       "When do I get paid?",
@@ -88,7 +92,7 @@ describe("FAQs page — the catalogue behind it", () => {
   });
 
   it("groups > every question and answer reaches Thai", () => {
-    const untranslated = customerFaqGroups()
+    const untranslated = customerFaqGroups(bonusOn)
       .flatMap((group) => [group.heading, ...group.items.flatMap((i) => [i.question, i.answer])])
       .filter((english) => {
         const key = EN_VALUE_TO_KEY.get(english);
