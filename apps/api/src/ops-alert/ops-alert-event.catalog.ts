@@ -44,6 +44,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.account.erasure_incomplete',
   'ops.daily.report',
   'ops.affiliate.programme_rules_changed',
+  'ops.affiliate.catalogue_short_list',
+  'ops.affiliate.catalogue_brands_hidden',
+  'ops.affiliate.catalogue_brands_returned',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -178,6 +181,11 @@ export interface OpsAlertVars {
    * text`). Programme data only, never a member.
    */
   readonly cashbackRule?: string;
+  /**
+   * #3112 S1: how many programmes the partner's last good catalogue list had,
+   * the baseline the short-list guard compares a new list against.
+   */
+  readonly lastGoodCount?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -1286,6 +1294,96 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({
       label: 'Open programme rules',
       href: adminUrl('/brands/programme-rules'),
+    }),
+  },
+  // #3112 S1: the short-list guard refused to hide anything this run.
+  'ops.affiliate.catalogue_short_list': {
+    key: 'ops.affiliate.catalogue_short_list',
+    label: 'Partner list looked short, nothing was hidden (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const partner = vars.partner?.trim() || 'A partner';
+      return `${partner} sent a short brand list, so no brand was hidden`;
+    },
+    lines: (vars) => {
+      switch (vars.reason?.trim()) {
+        case 'feed_incomplete':
+          return [
+            'The brand list stopped before its last page, so it is incomplete. A brand missing from it may still be live with the partner.',
+          ];
+        case 'baseline_unavailable':
+          return [
+            'The size of the last good list could not be read, so this list could not be checked. Nothing was hidden.',
+          ];
+        default:
+          return [
+            "This list is under 80% of the partner's last good list, which looks like an outage rather than brands leaving. Hiding every brand missing from it would hide brands that are still live.",
+          ];
+      }
+    },
+    rows: (vars) => [
+      ...optionalRow('Partner', vars.partner, 1),
+      ...optionalRow('Brands in this list', vars.count, 1),
+      ...optionalRow('Brands in the last good list', vars.lastGoodCount, 1),
+      ...optionalRow('Smallest list that may hide brands', vars.threshold, 1),
+      ...optionalRow('Run ref', vars.reference, 2),
+    ],
+    closingLines: (vars) => [
+      'Rates and new brands from this list were still saved. Brands that were live stay live.',
+      vars.reason?.trim() === 'short_list'
+        ? "Check the partner's dashboard. If the brands really did leave, every list stays this short and nothing is hidden until an engineer accepts it as the new normal."
+        : "Check the partner's dashboard. The next complete list hides any brand that really left.",
+    ],
+    cta: () => ({
+      label: 'Open brands',
+      href: adminUrl('/brands'),
+    }),
+  },
+  // #3112 S2: "alert email when a brand hides or returns" (owner decision A5).
+  'ops.affiliate.catalogue_brands_hidden': {
+    key: 'ops.affiliate.catalogue_brands_hidden',
+    label: 'Brands hidden because the partner stopped listing them (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const partner = vars.partner?.trim() || 'the partner';
+      return count
+        ? `${count} brand(s) hidden: no longer listed by ${partner}`
+        : `Brands hidden: no longer listed by ${partner}`;
+    },
+    lines: () => [
+      "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    closingLines: () => [
+      'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+    ],
+    cta: () => ({
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
+    }),
+  },
+  'ops.affiliate.catalogue_brands_returned': {
+    key: 'ops.affiliate.catalogue_brands_returned',
+    label: 'Hidden brands brought back (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} brand(s) are back: listed again and the link opens the shop`
+        : 'Brands are back: listed again and the link opens the shop';
+    },
+    lines: () => [
+      'These brands were hidden because the partner dropped or paused them. The partner lists them again and their link opens the shop, so members can see them again.',
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    cta: () => ({
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
     }),
   },
 };

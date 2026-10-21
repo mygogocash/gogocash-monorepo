@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -11,13 +12,31 @@ import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
+  keepStoredPayoutCap,
   resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
   isUpstreamNotFound,
+  type CatalogueSyncOptions,
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
+import {
+  auditCatalogueVisibility,
+  catalogueSyncActor,
+  hideProgrammesMissingFromFeed,
+  isFeedRefused,
+  readFeedBaseline,
+  recordFeedVerdict,
+  shortListVerdict,
+} from 'src/affiliate/catalogue-visibility';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  dispatchCatalogueShortListAlert,
+  dispatchCatalogueVisibilityAlert,
+} from 'src/ops-alert/catalogue-visibility-alert';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   appendOptimiseUid,
@@ -27,6 +46,12 @@ import {
 
 const OPTIMISE_TIMEOUT_MS = 10_000;
 const OPTIMISE_PAGE_LIMIT = 50;
+/**
+ * #3112 S3: the catalogue read's page budget (5,000 campaigns). A read that
+ * reaches it stops, and the list counts as incomplete, so the #3112 S1 guard
+ * hides nothing from it. Before this the loop had no bound.
+ */
+export const OPTIMISE_CATALOG_MAX_PAGES = 100;
 /** Optimise's Kong gateway hard-caps every account at 5 requests/minute. */
 const OPTIMISE_MIN_CALL_INTERVAL_MS = 12_000;
 const OPTIMISE_DEFAULT_BASE = 'https://public.api.optimisemedia.com/v1';
@@ -59,6 +84,14 @@ export class OptimiseService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    // #3112 S1: the short-list guard's baseline, the hide audit trail and the
+    // emails. Optional only for hand-built specs: without the baseline store
+    // the guard fails closed and the sync hides nothing.
+    @Optional()
+    @InjectModel(PartnerFeedBaseline.name)
+    private readonly feedBaselines?: Model<PartnerFeedBaseline>,
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
   private base(): string {
@@ -135,9 +168,20 @@ export class OptimiseService {
 
   /** Page through GET /campaigns/ (publisher scope), respecting X-Total-Count. */
   async fetchAllCampaigns(): Promise<OptimiseCampaign[]> {
+    return (await this.fetchCampaignFeed()).campaigns;
+  }
+
+  /**
+   * The paged read, saying whether it reached the last page. Stops at
+   * `OPTIMISE_CATALOG_MAX_PAGES` with `complete: false`.
+   */
+  async fetchCampaignFeed(): Promise<{
+    campaigns: OptimiseCampaign[];
+    complete: boolean;
+  }> {
     const all: OptimiseCampaign[] = [];
     let offset = 0;
-    for (;;) {
+    for (let page = 1; ; page++) {
       const { data, headers } = await this.httpGet<OptimiseCampaign[]>(
         '/campaigns/',
         {
@@ -147,16 +191,23 @@ export class OptimiseService {
           offset,
         },
       );
-      const page = Array.isArray(data) ? data : [];
-      all.push(...page);
+      const rows = Array.isArray(data) ? data : [];
+      all.push(...rows);
       const total = Number(
         headers['x-total-count'] ?? headers['X-Total-Count'],
       );
       offset += OPTIMISE_PAGE_LIMIT;
-      if (page.length < OPTIMISE_PAGE_LIMIT) break;
+      if (rows.length < OPTIMISE_PAGE_LIMIT) break;
       if (Number.isFinite(total) && offset >= total) break;
+      if (page >= OPTIMISE_CATALOG_MAX_PAGES) {
+        this.logger.error(
+          `Optimise catalogue read hit OPTIMISE_CATALOG_MAX_PAGES=${OPTIMISE_CATALOG_MAX_PAGES}; ` +
+            `returning ${all.length} campaigns, the partner reports more`,
+        );
+        return { campaigns: all, complete: false };
+      }
     }
-    return all;
+    return { campaigns: all, complete: true };
   }
 
   /**
@@ -177,20 +228,24 @@ export class OptimiseService {
    * approve/reject. `type`/`disabled` DO track upstream availability every pass,
    * matching Involve.
    */
-  async syncOffers(): Promise<{ upserted: number }> {
-    const campaigns = await this.fetchAllCampaigns();
+  async syncOffers(
+    options: CatalogueSyncOptions = {},
+  ): Promise<{ upserted: number }> {
+    const { campaigns, complete } = await this.fetchCampaignFeed();
     const ids: number[] = [];
     for (const campaign of campaigns) {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
-      const update = buildManagedAffiliateSyncUpdate(
+      const built = buildManagedAffiliateSyncUpdate(
         'optimise',
         mapped,
         new Date(),
         resolveConfiguredSyncMarket(process.env.OPTIMISE_MARKET),
       );
-      if (!update) continue;
+      if (!built) continue;
+      // #3112 S3: the daily run keeps each stored programme's max_cap.
+      const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
       await this.offerModel.updateOne(
         { source: 'optimise', offer_id: offerId },
@@ -198,13 +253,72 @@ export class OptimiseService {
         { upsert: true },
       );
     }
-    if (ids.length > 0) {
-      await this.offerModel.updateMany(
-        { source: 'optimise', offer_id: { $nin: ids } },
-        { $set: unavailableAffiliateSyncPatch() },
-      );
-    }
+    await this.hideMissingCampaigns(ids, complete);
     return { upserted: ids.length };
+  }
+
+  /**
+   * #3112 S1: hide the campaigns this list does not have, unless the
+   * short-list guard refuses ("refuse to hide anything when the list is under
+   * ~80% of the last good run; alert instead"). Saves why on each programme it
+   * hides, audits it, and emails the live ones (when the email switch is on).
+   */
+  private async hideMissingCampaigns(
+    ids: readonly number[],
+    complete: boolean,
+  ): Promise<void> {
+    const now = new Date();
+    const baseline = await readFeedBaseline(this.feedBaselines, 'optimise');
+    const verdict = shortListVerdict({
+      feedCount: new Set(ids).size,
+      feedComplete: complete,
+      baselineCount: baseline.count,
+      baselineUnavailable: baseline.unavailable,
+    });
+    if (isFeedRefused(verdict)) {
+      this.logger.warn(
+        `Optimise catalogue sync hid nothing: short-list guard refused (${verdict.why}); ` +
+          `list ${verdict.feedCount}, last good ${verdict.baselineCount ?? 'none'}`,
+      );
+      await recordFeedVerdict(this.feedBaselines, 'optimise', verdict, now);
+      await dispatchCatalogueShortListAlert(this.opsAlerts, {
+        source: 'optimise',
+        why: verdict.why,
+        feedCount: verdict.feedCount,
+        baselineCount: verdict.baselineCount,
+        minimumCount: verdict.minimumCount,
+        now,
+      });
+      return;
+    }
+    // A transient empty pull never hides the whole catalogue (and `$nin: []`
+    // would match every row).
+    if (ids.length === 0) return;
+    const actor = catalogueSyncActor('optimise');
+    const hidden = await hideProgrammesMissingFromFeed({
+      offerModel: this.offerModel,
+      filter: { source: 'optimise', offer_id: { $nin: [...ids] } },
+      patch: unavailableAffiliateSyncPatch(now),
+      actor,
+      now,
+    });
+    await recordFeedVerdict(this.feedBaselines, 'optimise', verdict, now);
+    await auditCatalogueVisibility(this.adminActivity, {
+      kind: 'hidden',
+      reason: 'partner_dropped',
+      actor,
+      rows: hidden,
+      now,
+    });
+    const live = hidden.filter((row) => row.live === true);
+    await dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+      kind: 'hidden',
+      source: 'optimise',
+      programmeIds: live.map((row) => String(row._id)),
+      names: live.map((row) => row.name),
+      reason: 'partner_dropped',
+      now,
+    });
   }
 
   /** Live single-campaign lookup for the admin commission refresh. */

@@ -6,10 +6,12 @@ import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
+  keepStoredPayoutCap,
   resolveConfiguredSyncMarket,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
   isUpstreamNotFound,
+  type CatalogueSyncOptions,
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import { memberTagUnavailable } from 'src/affiliate/member-tag';
@@ -204,20 +206,24 @@ export class AccesstradeService {
    * affiliated for a reason we do not model. A correct sweep needs a full
    * enumeration; until then this sync only ever adds and refreshes.
    */
-  async syncOffers(): Promise<{ upserted: number }> {
+  async syncOffers(
+    options: CatalogueSyncOptions = {},
+  ): Promise<{ upserted: number }> {
     const campaigns = await this.fetchAllCampaigns();
     const ids: number[] = [];
     for (const campaign of campaigns) {
       const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
-      const update = buildManagedAffiliateSyncUpdate(
+      const built = buildManagedAffiliateSyncUpdate(
         'accesstrade',
         mapped,
         new Date(),
         resolveConfiguredSyncMarket(process.env.ACCESSTRADE_MARKET),
       );
-      if (!update) continue;
+      if (!built) continue;
+      // #3112 S3: the daily run keeps each stored programme's max_cap.
+      const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
       await this.offerModel.updateOne(
         { source: 'accesstrade', offer_id: offerId },

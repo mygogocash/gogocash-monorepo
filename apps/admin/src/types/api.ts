@@ -779,6 +779,11 @@ export type TrackingLivenessRow = {
   applied_by_label: string | null;
   applied_at: string | null;
   unhide_override_reason: string | null;
+  /** #3112 S1: why the hide in force was made; null when not hidden. */
+  hidden_reason?: "partner_dropped" | "link_paused" | "mint_failures" | null;
+  hidden_at?: string | null;
+  hidden_by_type?: "admin" | "system" | null;
+  hidden_by_label?: string | null;
   skip_auto_hide: boolean;
   can_relink: boolean;
   can_unhide: boolean;

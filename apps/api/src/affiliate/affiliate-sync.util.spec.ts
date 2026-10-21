@@ -216,4 +216,52 @@ describe('affiliate-sync.util', () => {
       { source: 'impact', status: 'skipped', reason: 'disabled' },
     ]);
   });
+
+  describe('#3112 S3 run options', () => {
+    it('passes the run options to every network and calls the monthly sync without any', async () => {
+      const involve = fakeProvider('involve', true);
+      const optimise = fakeProvider('optimise', true);
+      const registry = new AffiliateProviderRegistry([involve, optimise]);
+      const logger = new Logger('CatalogueDailyRunCron');
+
+      await syncEnabledAffiliateProviders(registry, logger, undefined, {
+        keepPayoutCap: true,
+        deadlineAt: Date.now() + 60_000,
+      });
+      expect(involve.syncOffers).toHaveBeenCalledWith({ keepPayoutCap: true });
+      expect(optimise.syncOffers).toHaveBeenCalledWith({ keepPayoutCap: true });
+
+      await syncEnabledAffiliateProviders(registry, logger);
+      expect((involve.syncOffers as jest.Mock).mock.calls[1]).toEqual([]);
+    });
+
+    it('skips a network not started within the time budget', async () => {
+      let clock = 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => clock);
+      const slow = fakeProvider(
+        'involve',
+        true,
+        jest.fn(async () => {
+          clock = 5_000;
+          return { upserted: 3 };
+        }),
+      );
+      const late = fakeProvider('optimise', true);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const registry = new AffiliateProviderRegistry([slow, late]);
+
+      const report = await syncEnabledAffiliateProviders(
+        registry,
+        new Logger('CatalogueDailyRunCron'),
+        undefined,
+        { keepPayoutCap: true, deadlineAt: 2_000 },
+      );
+
+      expect(late.syncOffers).not.toHaveBeenCalled();
+      expect(report.providers).toEqual([
+        { source: 'involve', status: 'upserted', upserted: 3 },
+        { source: 'optimise', status: 'skipped', reason: 'time_budget' },
+      ]);
+    });
+  });
 });

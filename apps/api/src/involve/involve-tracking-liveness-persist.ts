@@ -1,6 +1,11 @@
 import type { Model, Types } from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  auditCatalogueVisibility,
+  partnerHiddenFields,
+  type CatalogueActivityWriter,
+} from 'src/affiliate/catalogue-visibility';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { InvolveTrackingHopObservation } from './involve-tracking-hop';
@@ -14,6 +19,8 @@ export type TrackingLivenessActor = {
 
 export type PersistHopResult = {
   hidden: boolean;
+  /** #3112 S1: this probe hid a row that was not hidden before. */
+  newlyHidden?: boolean;
   observation: InvolveTrackingHopObservation;
 };
 
@@ -25,6 +32,12 @@ function hideMatched(result: { matchedCount?: number; n?: number }): boolean {
  * Persist hop fields. Hide only on paused_interstitial when skip_auto_hide is
  * not set — the hide predicate, not a JS check, so an override racing the
  * GET still wins.
+ *
+ * #3112 S1: the hide saves why (`link_paused`), who and when, but only on a
+ * row that was not hidden already, so an older hide keeps its own reason and
+ * date. That is the first write; a row already hidden falls through to the
+ * hide exactly as before. A system probe that hides a row also appends one
+ * audit row (`activity`); an admin probe is audited by its caller.
  */
 export async function persistHopObservationAndMaybeHide(input: {
   offerModel: Model<Offer>;
@@ -32,6 +45,11 @@ export async function persistHopObservationAndMaybeHide(input: {
   observation: InvolveTrackingHopObservation;
   actor: TrackingLivenessActor;
   now?: Date;
+  activity?: CatalogueActivityWriter;
+  /** The programme's name, for the audit summary. */
+  label?: string;
+  /** The caller only probes live rows (`ACTIVE_OFFER_FILTER`). */
+  wasLive?: boolean;
 }): Promise<PersistHopResult> {
   const now = input.now ?? new Date();
   const hopFields = trackingHopPersistFields(input.observation, now);
@@ -43,21 +61,56 @@ export async function persistHopObservationAndMaybeHide(input: {
     return { hidden: false, observation: input.observation };
   }
 
+  const hideSet = {
+    ...unavailableAffiliateSyncPatch(now),
+    ...hopFields,
+    tracking_liveness_applied_by_type: input.actor.type,
+    tracking_liveness_applied_by_id: input.actor.id,
+    tracking_liveness_applied_by_label: input.actor.label,
+    tracking_liveness_applied_at: now,
+  };
+  const fresh = await input.offerModel.updateOne(
+    {
+      _id: input.offerId,
+      tracking_liveness_skip_auto_hide: { $ne: true },
+      partner_availability: { $ne: 'unavailable' },
+    },
+    {
+      $set: {
+        ...hideSet,
+        ...partnerHiddenFields('link_paused', input.actor, now),
+      },
+    },
+  );
+  if (hideMatched(fresh)) {
+    if (input.actor.type === 'system') {
+      await auditCatalogueVisibility(input.activity, {
+        kind: 'hidden',
+        reason: 'link_paused',
+        actor: input.actor,
+        rows: [
+          {
+            _id: input.offerId,
+            name: input.label?.trim() || String(input.offerId),
+            ...(input.wasLive === undefined ? {} : { live: input.wasLive }),
+          },
+        ],
+        now,
+      });
+    }
+    return {
+      hidden: true,
+      newlyHidden: true,
+      observation: input.observation,
+    };
+  }
+
   const hide = await input.offerModel.updateOne(
     {
       _id: input.offerId,
       tracking_liveness_skip_auto_hide: { $ne: true },
     },
-    {
-      $set: {
-        ...unavailableAffiliateSyncPatch(now),
-        ...hopFields,
-        tracking_liveness_applied_by_type: input.actor.type,
-        tracking_liveness_applied_by_id: input.actor.id,
-        tracking_liveness_applied_by_label: input.actor.label,
-        tracking_liveness_applied_at: now,
-      },
-    },
+    { $set: hideSet },
   );
   if (!hideMatched(hide)) {
     await input.offerModel.updateOne(
@@ -66,7 +119,7 @@ export async function persistHopObservationAndMaybeHide(input: {
     );
     return { hidden: false, observation: input.observation };
   }
-  return { hidden: true, observation: input.observation };
+  return { hidden: true, newlyHidden: false, observation: input.observation };
 }
 
 export function appliedByFields(

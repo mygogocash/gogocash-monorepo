@@ -43,6 +43,19 @@ export type OfferSyncMode = 'manual' | 'managed';
 export type PartnerAvailability = 'unknown' | 'available' | 'unavailable';
 export type PartnerSyncState = 'never' | 'succeeded' | 'failed';
 
+/**
+ * #3112 S1: why a programme was last hidden (`partner_availability` set to
+ * `unavailable`). `partner_dropped`: the partner's list no longer has it.
+ * `link_paused`: its link reaches a pause page instead of the shop.
+ * `mint_failures`: the mint circuit tripped.
+ */
+export const PARTNER_HIDDEN_REASONS = [
+  'partner_dropped',
+  'link_paused',
+  'mint_failures',
+] as const;
+export type PartnerHiddenReason = (typeof PARTNER_HIDDEN_REASONS)[number];
+
 /** Admin curation state. `'approved'` is the default so legacy Involve offers stay visible. */
 export type OfferStatus = 'pending_review' | 'approved' | 'rejected';
 
@@ -375,6 +388,29 @@ export class Offer {
 
   @Prop({ type: String, required: false, maxlength: 1000 })
   partner_last_sync_error?: string | null;
+
+  /**
+   * #3112 S1: who hid this programme, when and why. Every hide writes all
+   * five fields in the same update that sets `partner_availability` to
+   * `unavailable`, and only when the row was not already hidden, so they
+   * describe the hide that is in force. They mean something only while the
+   * row is `unavailable`; the #3112 S2 auto-return clears them. History lives
+   * in `admin_activity_events` (`catalogue.brand_hidden` / `_returned`).
+   */
+  @Prop({ type: String, required: false, enum: [...PARTNER_HIDDEN_REASONS] })
+  partner_hidden_reason?: PartnerHiddenReason | null;
+
+  @Prop({ type: Date, required: false })
+  partner_hidden_at?: Date | null;
+
+  @Prop({ type: String, required: false, enum: ['admin', 'system'] })
+  partner_hidden_by_type?: 'admin' | 'system' | null;
+
+  @Prop({ type: String, required: false, maxlength: 128 })
+  partner_hidden_by_id?: string | null;
+
+  @Prop({ type: String, required: false, maxlength: 320 })
+  partner_hidden_by_label?: string | null;
 
   @Prop({
     type: String,

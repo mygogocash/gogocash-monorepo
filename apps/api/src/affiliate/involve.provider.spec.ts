@@ -112,6 +112,59 @@ describe('InvolveAffiliateProvider', () => {
       await expect(provider.syncOffers()).rejects.toThrow('upstream down');
       expect(programmeRules.recordPartnerTerms).not.toHaveBeenCalled();
     });
+
+    describe('#3112 S2/S3', () => {
+      it('passes the daily run options to findAll', async () => {
+        involveService.findAll.mockResolvedValue([]);
+
+        await provider.syncOffers({ keepPayoutCap: true });
+
+        expect(involveService.findAll).toHaveBeenCalledWith({
+          keepPayoutCap: true,
+        });
+      });
+
+      it('runs the auto-return with this sync list, after the terms are recorded', async () => {
+        const order: string[] = [];
+        programmeRules.recordPartnerTerms.mockImplementation(async () => {
+          order.push('terms');
+          return { failed: false };
+        });
+        const autoReturn = {
+          returnRelistedInvolve: jest.fn(async () => {
+            order.push('auto-return');
+            return {};
+          }),
+        };
+        const rows = [{ offer_id: 3317 }];
+        involveService.findAll.mockResolvedValue(rows);
+        const withAutoReturn = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+        );
+
+        await expect(withAutoReturn.syncOffers()).resolves.toEqual({
+          upserted: 1,
+        });
+
+        expect(autoReturn.returnRelistedInvolve).toHaveBeenCalledWith(rows);
+        expect(order).toEqual(['terms', 'auto-return']);
+      });
+
+      it('never runs the auto-return when the sync fails', async () => {
+        const autoReturn = { returnRelistedInvolve: jest.fn() };
+        involveService.findAll.mockRejectedValue(new Error('upstream down'));
+        const withAutoReturn = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+        );
+
+        await expect(withAutoReturn.syncOffers()).rejects.toThrow();
+        expect(autoReturn.returnRelistedInvolve).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('involveTermsObservations', () => {

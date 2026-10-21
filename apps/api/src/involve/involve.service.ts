@@ -66,7 +66,10 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
-import type { OfferLookupOptions } from 'src/affiliate/affiliate-provider.interface';
+import type {
+  CatalogueSyncOptions,
+  OfferLookupOptions,
+} from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -84,11 +87,30 @@ import {
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
   buildManagedAffiliateSyncUpdate,
+  keepStoredPayoutCap,
   missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
   availableAffiliateSyncPatch,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  auditCatalogueVisibility,
+  catalogueSyncActor,
+  hideProgrammesMissingFromFeed,
+  isFeedRefused,
+  partnerHiddenFields,
+  readFeedBaseline,
+  recordFeedVerdict,
+  shortListVerdict,
+  type CatalogueVisibilityRow,
+  type FeedVerdict,
+} from 'src/affiliate/catalogue-visibility';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import {
+  dispatchCatalogueShortListAlert,
+  dispatchCatalogueVisibilityAlert,
+} from 'src/ops-alert/catalogue-visibility-alert';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   buildInPlaceInvolveTrackingRelinkPatch,
   findUniqueInvolveTrackingReplacement,
@@ -124,6 +146,22 @@ export type InvolveOfferImportResult = {
     status: string | null;
     name: string | null;
   };
+};
+
+/** #3112 S1: what one sync's missing-from-feed sweep decided and did. */
+type InvolveSweepOutcome = {
+  verdict: FeedVerdict | null;
+  /** The sweep ran (a non-empty list the guard let through). */
+  swept: boolean;
+  /** Programmes this run hid that were not hidden before. */
+  hidden: CatalogueVisibilityRow[];
+};
+
+/** #3112 S1: who hides a programme when its mint circuit trips. */
+const MINT_CIRCUIT_ACTOR = {
+  type: 'system' as const,
+  id: 'mint-circuit:involve',
+  label: 'Involve mint circuit',
 };
 
 function omitAvailabilityRevive(
@@ -536,6 +574,14 @@ export class InvolveService implements OnModuleInit {
     private readonly categoryIntegrity: CategoryIntegrityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
+    // #3112 S1: the hide audit trail and the short-list guard's baseline.
+    // Optional only for hand-built specs: without the baseline store the guard
+    // fails closed and the sync hides nothing (involve.module.spec asserts the
+    // model is registered).
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(PartnerFeedBaseline.name)
+    private readonly feedBaselines?: Model<PartnerFeedBaseline>,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
   }
@@ -2276,6 +2322,34 @@ export class InvolveService implements OnModuleInit {
     ) {
       return;
     }
+    // #3112 S1: the hide saves why, but only on a row not hidden already,
+    // so an older hide keeps its own reason and date. A row already hidden
+    // gets the same write as before.
+    const fresh = await this.offerModel
+      .updateOne(
+        {
+          _id: offerObjectId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          partner_availability: { $ne: 'unavailable' },
+        },
+        {
+          $set: {
+            ...unavailableAffiliateSyncPatch(now),
+            ...partnerHiddenFields('mint_failures', MINT_CIRCUIT_ACTOR, now),
+          },
+        },
+      )
+      .catch(() => undefined);
+    if ((fresh?.matchedCount ?? 0) > 0) {
+      await auditCatalogueVisibility(this.adminActivity, {
+        kind: 'hidden',
+        reason: 'mint_failures',
+        actor: MINT_CIRCUIT_ACTOR,
+        rows: [{ _id: offerObjectId, name: String(offerObjectId) }],
+        now,
+      });
+      return;
+    }
     await this.offerModel
       .updateOne(
         {
@@ -3177,21 +3251,91 @@ export class InvolveService implements OnModuleInit {
     };
   }
 
-  async findAll() {
+  async findAll(options: CatalogueSyncOptions = {}) {
     // Never hold the integrity transaction open while paging a provider API.
     // The fetched array is commercial input only; persistence remains fenced
     // below and still cannot mutate Brand/Offer presentation or curation.
-    const offers = await this.fetchInvolveCommercialOffers();
+    const feed = await this.fetchInvolveCommercialFeed();
+    const offers = feed.rows;
+    const sweep: InvolveSweepOutcome = {
+      verdict: null,
+      swept: false,
+      hidden: [],
+    };
+    const persistOptions = {
+      feedComplete: feed.complete,
+      sweep,
+      keepPayoutCap: options.keepPayoutCap === true,
+    };
     const persisted = await this.categoryIntegrity.withNormalWrite({
-      legacy: () => this.persistInvolveCommercialData(offers),
+      legacy: () =>
+        this.persistInvolveCommercialData(offers, undefined, persistOptions),
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(offers, session),
+          this.persistInvolveCommercialData(offers, session, persistOptions),
         ),
     });
+    // The audit trail, the baseline and the emails follow the write, so a
+    // rolled-back sync never reports a hide it did not make.
+    await this.finishCatalogueSweep(sweep, new Date());
     // Hop probes are HTTP. Keep them outside the integrity transaction.
     await this.hidePausedInvolveTrackingHops();
     return persisted;
+  }
+
+  /**
+   * #3112 S1, after the sync is saved: record the run against the short-list
+   * guard's baseline, audit each programme the run hid, and send the emails.
+   * A refused run hid nothing; it is recorded beside the baseline (never as
+   * the new one) and alerts the ops mailbox instead.
+   */
+  private async finishCatalogueSweep(
+    sweep: InvolveSweepOutcome,
+    now: Date,
+  ): Promise<void> {
+    const verdict = sweep.verdict;
+    if (!verdict) return;
+    if (isFeedRefused(verdict)) {
+      this.logger.warn(
+        `Involve catalogue sync hid nothing: short-list guard refused (${verdict.why}); ` +
+          `list ${verdict.feedCount}, last good ${verdict.baselineCount ?? 'none'}, ` +
+          `minimum ${verdict.minimumCount ?? 'n/a'}`,
+      );
+      await recordFeedVerdict(this.feedBaselines, 'involve', verdict, now);
+      await dispatchCatalogueShortListAlert(this.opsAlerts, {
+        source: 'involve',
+        why: verdict.why,
+        feedCount: verdict.feedCount,
+        baselineCount: verdict.baselineCount,
+        minimumCount: verdict.minimumCount,
+        now,
+      });
+      return;
+    }
+    if (!sweep.swept) return;
+    await recordFeedVerdict(this.feedBaselines, 'involve', verdict, now);
+    if (sweep.hidden.length === 0) return;
+    const actor = catalogueSyncActor('involve');
+    await auditCatalogueVisibility(this.adminActivity, {
+      kind: 'hidden',
+      reason: 'partner_dropped',
+      actor,
+      rows: sweep.hidden,
+      now,
+    });
+    const live = sweep.hidden.filter((row) => row.live === true);
+    if (live.length === 0) return;
+    this.logger.warn(
+      `Involve catalogue sync hid ${live.length} live brand(s) the partner no longer lists`,
+    );
+    await dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+      kind: 'hidden',
+      source: 'involve',
+      programmeIds: live.map((row) => String(row._id)),
+      names: live.map((row) => row.name),
+      reason: 'partner_dropped',
+      now,
+    });
   }
 
   /**
@@ -3358,6 +3502,19 @@ export class InvolveService implements OnModuleInit {
    * used by the commercial-field allowlist in persistInvolveCommercialData.
    */
   async fetchInvolveCommercialOffers(): Promise<Record<string, unknown>[]> {
+    return (await this.fetchInvolveCommercialFeed()).rows;
+  }
+
+  /**
+   * The paged catalogue read, saying whether it reached the last page.
+   * `complete: false` means the read stopped at `OFFER_INDEX_MAX_PAGES` with
+   * the partner still reporting more, so the list is known to be short and
+   * the #3112 S1 guard must not hide anything missing from it.
+   */
+  private async fetchInvolveCommercialFeed(): Promise<{
+    rows: Record<string, unknown>[];
+    complete: boolean;
+  }> {
     const res = await this.getOfferAll();
     let allOffers = res.data.data;
     let currentPage = 1;
@@ -3379,9 +3536,12 @@ export class InvolveService implements OnModuleInit {
           `returning ${Array.isArray(allOffers) ? allOffers.length : 0} offers, provider still reports more`,
       );
     }
-    return Array.isArray(allOffers)
-      ? (allOffers as Record<string, unknown>[])
-      : [];
+    return {
+      rows: Array.isArray(allOffers)
+        ? (allOffers as Record<string, unknown>[])
+        : [],
+      complete: !res.data.nextPage,
+    };
   }
 
   /**
@@ -3448,9 +3608,23 @@ export class InvolveService implements OnModuleInit {
   private async persistInvolveCommercialData(
     offers: readonly Record<string, unknown>[],
     session?: import('mongoose').ClientSession,
-    options?: { markMissingUnavailable?: boolean },
+    options?: {
+      markMissingUnavailable?: boolean;
+      /** #3112 S1: false when the read stopped before the last page. */
+      feedComplete?: boolean;
+      /** #3112 S1: filled with what the missing-from-feed sweep did. */
+      sweep?: InvolveSweepOutcome;
+      /** #3112 S3: keep each stored programme's `max_cap`. */
+      keepPayoutCap?: boolean;
+    },
   ) {
     const now = new Date();
+    // A transaction may run this callback again: start from a clean outcome.
+    if (options?.sweep) {
+      options.sweep.verdict = null;
+      options.sweep.swept = false;
+      options.sweep.hidden = [];
+    }
     const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
     const feedRows: InvolveTrackingFeedRow[] = [];
     for (const mapped of offers) {
@@ -3507,13 +3681,16 @@ export class InvolveService implements OnModuleInit {
     const writeOptions = session ? { session } : {};
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
-      const update = buildManagedAffiliateSyncUpdate(
+      const built = buildManagedAffiliateSyncUpdate(
         'involve',
         mapped,
         now,
         market,
       );
-      if (!update) continue;
+      if (!built) continue;
+      const update = options?.keepPayoutCap
+        ? keepStoredPayoutCap(built)
+        : built;
       ids.push(offerId);
       const keepUnavailable =
         !claimedFeedOfferIds.has(offerId) && catalogUnavailableIds.has(offerId);
@@ -3538,13 +3715,31 @@ export class InvolveService implements OnModuleInit {
         { upsert: true, ...writeOptions },
       );
     }
-    if (ids.length > 0 && options?.markMissingUnavailable !== false) {
-      const filter = missingFromFeedUnavailableFilter(ids) as never;
-      const update = { $set: unavailableAffiliateSyncPatch(now) };
-      if (session) {
-        await this.offerModel.updateMany(filter, update, { session });
-      } else {
-        await this.offerModel.updateMany(filter, update);
+    if (options?.markMissingUnavailable !== false) {
+      // #3112 S1: "refuse to hide anything when the list is under ~80% of the
+      // last good run; alert instead." The alert and the baseline write follow
+      // the sync's own write (finishCatalogueSweep).
+      const baseline = await readFeedBaseline(this.feedBaselines, 'involve');
+      const verdict = shortListVerdict({
+        feedCount: new Set(ids).size,
+        feedComplete: options?.feedComplete !== false,
+        baselineCount: baseline.count,
+        baselineUnavailable: baseline.unavailable,
+      });
+      if (options?.sweep) options.sweep.verdict = verdict;
+      if (ids.length > 0 && verdict.hide) {
+        const hidden = await hideProgrammesMissingFromFeed({
+          offerModel: this.offerModel,
+          filter: missingFromFeedUnavailableFilter(ids),
+          patch: unavailableAffiliateSyncPatch(now),
+          actor: catalogueSyncActor('involve'),
+          now,
+          session,
+        });
+        if (options?.sweep) {
+          options.sweep.swept = true;
+          options.sweep.hidden = hidden;
+        }
       }
     }
     return offers;
@@ -3586,17 +3781,21 @@ export class InvolveService implements OnModuleInit {
       const url = safeTrackingUrlOrNull(row.tracking_link);
       if (!url) return;
       const observation = await probeInvolveTrackingHop(url);
+      const name = String(
+        row.offer_name_display || row.offer_name || row.offer_id,
+      );
       const persist = await persistHopObservationAndMaybeHide({
         offerModel: this.offerModel,
         offerId: row._id,
         observation,
         actor,
+        activity: this.adminActivity,
+        label: name,
+        wasLive: true,
       });
       if (persist.hidden) {
         hidden += 1;
-        hiddenNames.push(
-          String(row.offer_name_display || row.offer_name || row.offer_id),
-        );
+        hiddenNames.push(name);
       }
     });
     if (hidden > 0) {

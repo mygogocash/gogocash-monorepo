@@ -1680,3 +1680,73 @@ describe('ops.conversion.untagged_orders', () => {
     expect(whole).not.toMatch(/conversion id|member ref/i);
   });
 });
+
+describe('#3112 catalogue visibility alerts', () => {
+  it('says the short list hid nothing, with the counts the guard compared', () => {
+    const rendered = renderOpsAlertEvent('ops.affiliate.catalogue_short_list', {
+      partner: 'Involve',
+      reason: 'short_list',
+      count: '12',
+      lastGoodCount: '141',
+      threshold: '113',
+      reference: 'abc',
+    });
+
+    expect(rendered.subject).toBe(
+      'Involve sent a short brand list, so no brand was hidden',
+    );
+    expect(rendered.lines[0]).toContain('under 80%');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Brands in this list', value: '12' }),
+        expect.objectContaining({
+          label: 'Brands in the last good list',
+          value: '141',
+        }),
+        expect.objectContaining({
+          label: 'Smallest list that may hide brands',
+          value: '113',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('Brands that were live stay live.');
+    // A real drop keeps every list short, so the guard keeps refusing.
+    expect(rendered.text).toContain('until an engineer accepts it');
+  });
+
+  it('explains an incomplete list in its own words', () => {
+    const rendered = renderOpsAlertEvent('ops.affiliate.catalogue_short_list', {
+      reason: 'feed_incomplete',
+    });
+    expect(rendered.subject).toBe(
+      'A partner sent a short brand list, so no brand was hidden',
+    );
+    expect(rendered.lines[0]).toContain('stopped before its last page');
+    expect(rendered.text).toContain('The next complete list hides');
+  });
+
+  it('lists the hidden brands and says how they come back', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      { count: '2', partner: 'Optimise', items: 'Shop A, Shop B' },
+    );
+    expect(rendered.subject).toBe(
+      '2 brand(s) hidden: no longer listed by Optimise',
+    );
+    expect(rendered.items).toEqual(['Shop A', 'Shop B']);
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).toContain('comes back by itself');
+  });
+
+  it('lists the brands that came back', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_returned',
+      { count: '1', items: 'Double A' },
+    );
+    expect(rendered.subject).toBe(
+      '1 brand(s) are back: listed again and the link opens the shop',
+    );
+    expect(rendered.items).toEqual(['Double A']);
+    expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
+  });
+});

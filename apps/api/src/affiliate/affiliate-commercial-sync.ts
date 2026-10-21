@@ -110,6 +110,12 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   // #3112: "Partner allows cashback" is the admin's answer. A new row is born
   // unanswered (null, in $setOnInsert below); no feed ever writes it.
   'cashback_allowed',
+  // #3112 S1: why a programme is hidden is written by the hide itself.
+  'partner_hidden_reason',
+  'partner_hidden_at',
+  'partner_hidden_by_type',
+  'partner_hidden_by_id',
+  'partner_hidden_by_label',
 ] as const;
 
 /**
@@ -336,6 +342,21 @@ export function buildManagedAffiliateSyncUpdate(
         : {}),
     },
   };
+}
+
+/**
+ * #3112 S3: the daily catalogue run's form of a sync update. `max_cap` moves
+ * from `$set` to `$setOnInsert`, so a stored programme keeps its cap and a new
+ * one is still born with the partner's. See `CatalogueSyncOptions`.
+ */
+export function keepStoredPayoutCap(
+  update: ManagedAffiliateSyncUpdate,
+): ManagedAffiliateSyncUpdate {
+  if (!Object.prototype.hasOwnProperty.call(update.$set, 'max_cap')) {
+    return update;
+  }
+  const { max_cap: maxCap, ...$set } = update.$set;
+  return { $set, $setOnInsert: { ...update.$setOnInsert, max_cap: maxCap } };
 }
 
 /**

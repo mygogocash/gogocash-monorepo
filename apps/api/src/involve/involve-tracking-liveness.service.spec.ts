@@ -197,6 +197,53 @@ describe('InvolveTrackingLivenessService', () => {
     expect(cold.can_relink).toBe(false);
   });
 
+  // #3112 S1: the admin reads why, when and by whom the hide in force was made.
+  it('shows the saved hide reason only while the row is hidden', () => {
+    const { service } = makeService();
+    const toRow = (
+      service as unknown as {
+        toRow: (
+          offer: Record<string, unknown>,
+          feed: unknown[],
+          warm: boolean,
+        ) => Record<string, unknown>;
+      }
+    ).toRow.bind(service);
+    const saved = {
+      partner_hidden_reason: 'partner_dropped',
+      partner_hidden_at: new Date('2026-10-01T12:00:00.000Z'),
+      partner_hidden_by_type: 'system',
+      partner_hidden_by_label: 'Involve catalogue sync',
+    };
+
+    expect(toRow(offerDoc(saved), [], false)).toEqual(
+      expect.objectContaining({
+        hidden_reason: 'partner_dropped',
+        hidden_at: '2026-10-01T12:00:00.000Z',
+        hidden_by_type: 'system',
+        hidden_by_label: 'Involve catalogue sync',
+      }),
+    );
+    expect(
+      toRow(
+        offerDoc({ ...saved, partner_availability: 'available' }),
+        [],
+        false,
+      ),
+    ).toEqual(
+      expect.objectContaining({
+        hidden_reason: null,
+        hidden_at: null,
+        hidden_by_type: null,
+        hidden_by_label: null,
+      }),
+    );
+    // A row hidden before #3112 has no saved reason.
+    expect(toRow(offerDoc(), [], false)).toEqual(
+      expect.objectContaining({ hidden_reason: null, hidden_at: null }),
+    );
+  });
+
   it('refuses unhide unless this request sees a merchant hop', async () => {
     const offer = offerDoc();
     const { service, offerModel } = makeService();

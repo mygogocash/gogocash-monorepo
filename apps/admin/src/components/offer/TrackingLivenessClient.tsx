@@ -21,6 +21,7 @@ import {
   postTrackingLivenessRelinkScan,
   postTrackingLivenessUnhide,
 } from "@/lib/api/adminModulesApi";
+import { catalogueHiddenReasonText } from "@/lib/catalogueHiddenReason";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
   InvolveTrackingHopClass,
@@ -348,6 +349,11 @@ export default function TrackingLivenessClient() {
                   <td className="px-4 py-3">
                     {row.partner_availability}
                     {row.skip_auto_hide ? " (skip auto-hide)" : ""}
+                    {catalogueHiddenReasonText(row) ? (
+                      <div className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                        {catalogueHiddenReasonText(row)}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3">{formatUtc(row.hop_probed_at)}</td>
                   <td className="px-4 py-3">{row.applied_by_label || "—"}</td>

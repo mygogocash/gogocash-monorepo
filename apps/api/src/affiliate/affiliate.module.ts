@@ -22,6 +22,10 @@ import { BackupPartnerResolver } from './backup-partner';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
+import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 
 /**
  * The affiliate provider seam.
@@ -45,6 +49,10 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     TrackingTapModule,
     // #3130 slice D: the Involve sync records programme terms changes.
     ProgrammeRulesModule,
+    // #3112 S2/S3: the auto-return's audit trail and "returned" email, and the
+    // daily run's "awaiting review" alert. Leaf modules, no import cycle.
+    AdminActivityModule,
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
@@ -78,6 +86,9 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     BackupPartnerResolver,
     MultiLinkRateRefreshService,
     MultiLinkRateRefreshCron,
+    // #3112 S2 auto-return and S3 daily 05:00 catalogue run.
+    CatalogueAutoReturnService,
+    CatalogueDailyRunCron,
     JwtService,
     RateLimitGuard,
   ],

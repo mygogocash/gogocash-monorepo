@@ -5,6 +5,7 @@ import {
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
   fenceAffiliateSyncPatch,
+  keepStoredPayoutCap,
   seedOnlyPartnerPreviewUrl,
   unavailableAffiliateSyncPatch,
   missingFromFeedUnavailableFilter,
@@ -380,5 +381,46 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       $nor: [{ provider_offer_id: { $in: [5103] } }],
       tracking_liveness_skip_auto_hide: { $ne: true },
     });
+  });
+});
+
+describe('keepStoredPayoutCap (#3112 S3)', () => {
+  it('moves max_cap from $set to $setOnInsert and leaves everything else alone', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      {
+        offer_id: 5116,
+        merchant_id: 9,
+        max_cap: 750,
+        commissions: [{ Commission: '4%' }],
+      },
+      new Date('2026-10-21T22:00:00.000Z'),
+    );
+    if (!update) throw new Error('expected an update');
+
+    const kept = keepStoredPayoutCap(update);
+
+    expect(kept.$set).not.toHaveProperty('max_cap');
+    expect(kept.$set).toEqual(
+      expect.objectContaining({ commissions: [{ Commission: '4%' }] }),
+    );
+    expect(kept.$setOnInsert).toEqual({ ...update.$setOnInsert, max_cap: 750 });
+    // The input is not mutated, so the monthly path is unaffected.
+    expect(update.$set).toHaveProperty('max_cap', 750);
+  });
+
+  it('returns an update without max_cap unchanged', () => {
+    const update = { $set: { currency: 'THB' }, $setOnInsert: { offer_id: 1 } };
+    expect(keepStoredPayoutCap(update)).toBe(update);
+  });
+
+  it('fences the saved hide reason from provider payloads (#3112 S1)', () => {
+    expect(
+      fenceAffiliateSyncPatch({
+        partner_hidden_reason: 'partner_dropped',
+        partner_hidden_at: new Date(),
+        currency: 'THB',
+      }),
+    ).toEqual({ currency: 'THB' });
   });
 });

@@ -45,6 +45,10 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
 import {
+  PartnerFeedBaseline,
+  PartnerFeedBaselineSchema,
+} from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import {
   RejectionReasonNoteMap,
   RejectionReasonNoteMapSchema,
 } from './schemas/rejection-reason-note-map.schema';
@@ -110,6 +114,13 @@ import {
       {
         name: RejectionReasonNoteMap.name,
         schema: RejectionReasonNoteMapSchema,
+      },
+      // #3112 S1 — the short-list guard's baseline. InvolveService injects it
+      // @Optional() for hand-built specs, and the guard fails closed without
+      // it, so involve.module.spec asserts it is registered.
+      {
+        name: PartnerFeedBaseline.name,
+        schema: PartnerFeedBaselineSchema,
       },
     ]),
   ],

@@ -58,7 +58,7 @@ export interface AffiliateNetworkProvider {
    * Pull the network's offer catalogue and upsert it into the local store.
    * @returns the number of offers upserted this run.
    */
-  syncOffers(): Promise<{ upserted: number }>;
+  syncOffers(options?: CatalogueSyncOptions): Promise<{ upserted: number }>;
 
   /**
    * Mint (or reuse) a user-scoped tracking deeplink for an offer.
@@ -122,6 +122,21 @@ export interface RefreshOfferOptions {
 }
 
 /** Options for a network service's single-offer lookup. */
+/**
+ * #3112 S3: how a catalogue sync run differs from the monthly one. Absent or
+ * empty is the monthly sync, unchanged.
+ */
+export interface CatalogueSyncOptions {
+  /**
+   * Keep every stored programme's `max_cap` (a new programme is still seeded
+   * with the partner's). The daily 05:00 run sets it: the withdraw balance
+   * reads `max_cap` live, so refreshing it daily would change what members can
+   * withdraw on purchases they already made, which the owner decision does not
+   * cover. The monthly sync keeps refreshing it as before.
+   */
+  keepPayoutCap?: boolean;
+}
+
 export interface OfferLookupOptions {
   /**
    * Throw when the partner could not be asked (transport error, timeout, 5xx,
