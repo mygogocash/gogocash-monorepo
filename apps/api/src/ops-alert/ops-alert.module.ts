@@ -55,6 +55,8 @@ import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
 import { OverdueConfirmationCron } from './overdue-confirmation.cron';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
+import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
+import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 import {
   PartnerOrderNotice,
   PartnerOrderNoticeSchema,
@@ -102,9 +104,10 @@ import {
       { name: Deeplink.name, schema: DeeplinkSchema },
       // Read-only: who holds which admin role, resolved live per alert.
       { name: UserAdmin.name, schema: UserAdminSchema },
-      // Read-only for the daily on-hold digest: it lists frozen conversions
-      // and never writes one. Registering the schema here rather than
-      // importing WithdrawModule keeps this module's surface to schemas.
+      // Read-only for the daily on-hold digest and the untagged-order counts
+      // (#3130): they list or count conversions and never write one.
+      // Registering the schema here rather than importing WithdrawModule
+      // keeps this module's surface to schemas.
       { name: Conversion.name, schema: ConversionSchema },
       // The fee singleton: the referral money line values a friend's cashback
       // with the payment engine's own formula, which needs the fee and cap.
@@ -148,6 +151,10 @@ import {
     InvolveNoticeSilenceCron,
     OverdueConfirmationService,
     OverdueConfirmationCron,
+    // #3130 slice C: untagged orders per shop per Bangkok ISO week. The
+    // service also backs the admin page, so it is exported below.
+    UntaggedOrdersWeeklyService,
+    UntaggedOrdersWeeklyCron,
   ],
   exports: [
     OpsAlertService,
@@ -158,6 +165,8 @@ import {
     ScheduledFlowHealthService,
     // #3133 — the Involve postback (InvolveModule) records every notice.
     PartnerOrderNoticeService,
+    // #3130: Conversion management → Untagged orders reads the same counts.
+    UntaggedOrdersWeeklyService,
   ],
 })
 export class OpsAlertModule {}

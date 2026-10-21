@@ -67,6 +67,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
   // #3110: a partner's orders not coming back; the same conversion operators.
   'ops.conversion.partner_reread_unhealthy': ['superadmin', 'approver'],
+  // #3130 — untagged orders over the weekly level: the same conversion
+  // operators until the email alert plan (#3127) names who gets this one.
+  'ops.conversion.untagged_orders': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.

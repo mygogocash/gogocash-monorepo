@@ -115,6 +115,7 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
+import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -447,6 +448,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // #3132: one admin search box across members, partner records, claims,
     // taps and payouts (read-only, country-scoped, access-logged).
     UniversalSearchController,
+    // #3130 slice C: read-only untagged-order counts; the service comes from
+    // OpsAlertModule, which also runs the alert.
+    UntaggedOrdersAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,

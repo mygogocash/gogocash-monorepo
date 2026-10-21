@@ -26,6 +26,7 @@ export default function ConversionSubNav() {
   const isPayoutsPage = pathname === "/referral-payouts";
   const isHeldPage = pathname === "/conversion/held";
   const isRefreshPage = pathname === "/conversion/refresh";
+  const isUntaggedPage = pathname === "/conversion/untagged";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -33,7 +34,8 @@ export default function ConversionSubNav() {
     !isTransactionsPage &&
     !isPayoutsPage &&
     !isHeldPage &&
-    !isRefreshPage;
+    !isRefreshPage &&
+    !isUntaggedPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const transactionsActive = isTransactionsPage;
@@ -89,6 +91,18 @@ export default function ConversionSubNav() {
         }}
       >
         Refresh from partner
+      </Link>
+      {/* #3130: orders with no member tag, per shop per week. Read only. */}
+      <Link
+        href="/conversion/untagged"
+        role="tab"
+        aria-selected={isUntaggedPage}
+        className={tabButtonClass(isUntaggedPage)}
+        ref={(node) => {
+          if (isUntaggedPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Untagged orders
       </Link>
       <Link
         href="/transactions"

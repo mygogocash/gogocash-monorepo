@@ -80,6 +80,9 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.overdue_confirmation',
       // #3110: a partner's orders not coming back, for the conversion operators.
       'ops.conversion.partner_reread_unhealthy',
+      // #3130 — untagged orders over the weekly level: the same conversion
+      // operators until the email alert plan (#3127) names its own audience.
+      'ops.conversion.untagged_orders',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

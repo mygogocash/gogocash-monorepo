@@ -92,6 +92,14 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # railway variables --set 'INVOLVE_NOTICE_SILENCE_ALERT_ENABLED=1' --service gogocash-worker
 # railway variables --set 'OVERDUE_CONFIRMATION_ALERT_ENABLED=1' --service gogocash-worker
 # railway variables --set 'CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1' --service gogocash-api
+# 06:30 Bangkok untagged-order alert (#3130). Opt-in, fail-closed (only the literal
+# `1` sends). Set UNTAGGED_ORDER_ALERT_ENABLED (and UNTAGGED_ORDER_WEEKLY_THRESHOLD,
+# default 5 a shop a week, if it changes) on gogocash-api AND gogocash-worker
+# together: the worker (the CRON_ENABLED owner) sends, the API shows the same values
+# on the admin page. No index step: the read is bounded on datetime_conversion_1.
+# Off until the email alert plan names recipients; then run both:
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-worker
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-api
 # #3115 missing-order claims decided by the partner's own record. Opt-in,
 # fail-closed (only the literal `1` writes; `dry-run` only logs counts); worker
 # only. Run `dry-run` for a day, read the `missing_order_partner_record_sync`

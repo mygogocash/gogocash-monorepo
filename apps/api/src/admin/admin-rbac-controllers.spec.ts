@@ -31,6 +31,7 @@ import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -78,6 +79,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     FeatureStatusController,
     RejectionReasonsAdminController,
     UniversalSearchController,
+    UntaggedOrdersAdminController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -207,6 +209,15 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(permissionsOnMethod(C, 'listUnmapped')).toEqual([]);
     expect(rolesOnMethod(C, 'mapNote')).toEqual(['approver']);
     expect(permissionsOnMethod(C, 'mapNote')).toEqual(['conversion:manage']);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3130: the weekly untagged-order counts are a read at `viewer`, like the
+  // held-conversion list; the controller refuses anyone below head office.
+  it('untagged-order counts are a viewer read', () => {
+    const C = UntaggedOrdersAdminController;
+    expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

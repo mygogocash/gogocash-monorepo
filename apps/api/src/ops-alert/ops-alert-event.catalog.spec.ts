@@ -1574,3 +1574,61 @@ describe('ops.conversion.partner_reread_unhealthy', () => {
     expect(rendered.subject).toBe('A partner order read needs a look');
   });
 });
+
+/**
+ * #3130 slice C — a shop whose untagged orders reached the weekly alert level.
+ * An untagged order pays GoGoCash and no member, so the reader needs which
+ * shop, how many, against what level, and where to look. Counts and shop
+ * names only: no order number, no member.
+ */
+describe('ops.conversion.untagged_orders', () => {
+  it('given a shop at the level > then it names the week, the level and the shop with its count', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain('ops.conversion.untagged_orders');
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.untagged_orders',
+      { count: '1', threshold: '5', week: '28-09-2026 to 04-10-2026' },
+      [['Involve Asia', 'Lazada Talent', '36', '0']],
+    );
+
+    expect(rendered.subject).toBe(
+      '1 shop(s) had 5 or more orders with no member tag in one week',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Week (Bangkok)', value: '28-09-2026 to 04-10-2026' },
+      { label: 'Alert level', value: '5 untagged orders per shop per week' },
+    ]);
+    expect(rendered.tableHeader).toEqual([
+      'Partner',
+      'Shop',
+      'Untagged orders',
+      'Week before',
+    ]);
+    expect(rendered.text).toContain('1. Involve Asia — Lazada Talent — 36 — 0');
+    expect(rendered.text).toMatch(/no member gets the cashback/);
+    expect(rendered.cta).toEqual({
+      label: 'Open untagged orders',
+      href: expect.stringMatching(/\/conversion\/untagged$/),
+    });
+  });
+
+  it('given no numbers > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.untagged_orders', {});
+
+    expect(rendered.subject).toBe(
+      'Shops reached the weekly alert level for orders with no member tag',
+    );
+    expect(rendered.rows ?? []).toEqual([]);
+  });
+
+  it('keeps internal vocabulary and member data out', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.untagged_orders',
+      { count: '1', threshold: '5', week: '28-09-2026 to 04-10-2026' },
+      [['Involve Asia', 'Shopee TH', '6', '1']],
+    );
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/aff_sub|user_id|quarantin|#3130|orphan/i);
+    expect(whole).not.toMatch(/conversion id|member ref/i);
+  });
+});

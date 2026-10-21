@@ -376,6 +376,13 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "conversion:view",
       },
+      {
+        // #3130: orders with no member tag, per shop per week. Read only.
+        name: "Untagged orders",
+        path: "/conversion/untagged",
+        pro: false,
+        permission: "conversion:view",
+      },
       // No "Add conversion" row (#3114): orders come only from partner
       // records, and the API refuses a hand-made one with 410.
       {

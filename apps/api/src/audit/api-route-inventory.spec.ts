@@ -662,6 +662,12 @@ describe('API route inventory', () => {
     //   literal `1` (read per request). The inventory is static metadata and
     //   cannot read the flag, so the route stays counted `public`, its
     //   default (flag unset) and the conservative answer. No count moves.
+    // 2026-10-21 (#3130 slice C, ports archive d678c1afd):
+    //   UntaggedOrdersAdminController (+1 controller) with GET
+    //   /admin/untagged-orders/weekly (+1 path, +1 total, +1 role_gated):
+    //   `viewer`, HQ-only in the controller. Counts of orders with no member
+    //   tag per shop per Bangkok ISO week; no order number, no member. Read
+    //   only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -705,12 +711,14 @@ describe('API route inventory', () => {
       // (#3132): UniversalSearchController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-21 (#3112 S4): GET
       // /admin/offer/{id}/member-rate-check, described above.
-      total: 633,
-      controllers: 102,
-      paths: 547,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
+      // (#3130): UntaggedOrdersAdminController, described above.
+      total: 634,
+      controllers: 103,
+      paths: 548,
       public: 100,
       authenticated: 145,
-      role_gated: 381,
+      role_gated: 382,
       partner_scoped: 1,
       internal: 6,
     });
@@ -771,6 +779,18 @@ describe('API route inventory', () => {
         roles: [role],
       });
     }
+  });
+
+  // #3130 slice C: the untagged-order weekly counts are a `viewer` read;
+  // the controller refuses anyone below head office.
+  it('classifies the untagged-orders weekly route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/untagged-orders/weekly'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #3132: one admin search box (member, partner record, claim, tap, payout)

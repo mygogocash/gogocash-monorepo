@@ -26,6 +26,8 @@ import { PartnerOrderNotice } from './schemas/partner-order-notice.schema';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
+import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
+import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -78,6 +80,13 @@ describe('OpsAlertModule wiring', () => {
     expect(moduleRef.get(OverdueConfirmationService)).toBeInstanceOf(
       OverdueConfirmationService,
     );
+    // #3130 — the untagged-order counts and their alert resolve too.
+    expect(moduleRef.get(UntaggedOrdersWeeklyService)).toBeInstanceOf(
+      UntaggedOrdersWeeklyService,
+    );
+    expect(moduleRef.get(UntaggedOrdersWeeklyCron)).toBeInstanceOf(
+      UntaggedOrdersWeeklyCron,
+    );
   });
 
   it('exports PartnerOrderNoticeService so the Involve postback can log notices (#3133)', () => {
@@ -85,6 +94,13 @@ describe('OpsAlertModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
         unknown[] | undefined) ?? [];
     expect(exports).toContain(PartnerOrderNoticeService);
+  });
+
+  it('exports UntaggedOrdersWeeklyService so the admin page reads the same counts (#3130)', () => {
+    const exports =
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
+        unknown[] | undefined) ?? [];
+    expect(exports).toContain(UntaggedOrdersWeeklyService);
   });
 
   /**
