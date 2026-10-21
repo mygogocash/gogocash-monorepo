@@ -389,6 +389,15 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "conversion:view",
       },
+      {
+        // #3131: partner notes on rejected orders the rules could not sort.
+        // The list is HQ `viewer` on the API; choosing a type is gated on the
+        // page (`approver` + conversion:manage).
+        name: "Rejection notes",
+        path: "/conversion/rejection-notes",
+        pro: false,
+        permission: "conversion:view",
+      },
       // No "Add conversion" row (#3114): orders come only from partner
       // records, and the API refuses a hand-made one with 410.
       {
