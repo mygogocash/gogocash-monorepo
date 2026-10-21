@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   APPROVED_LAZADA_OFFER_ID,
+  assertMirroredMedia,
   buildAssetCatalog,
   buildDriveAssetCatalog,
   buildMediaFormData,
@@ -13,6 +14,7 @@ import {
   latestJournalState,
   normalizeBrandName,
   parseArgs,
+  publicClassification,
   selectCanaryTargets,
   selectResumeTargets,
   verifySourceFingerprint,
@@ -620,5 +622,136 @@ test("canary selection takes the lowest offer id for each required asset slug", 
   assert.deepEqual(
     selectCanaryTargets(targets).map((target) => target.offer._id),
     ["agoda-a", "adidas-a", "shopee-a", "trip-a", "sephora-a"],
+  );
+});
+
+test("verification accepts the square logo mirrored into logo_circle", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const live = offer({
+    logo,
+    logo_desktop: logo,
+    logo_mobile: logo,
+    logo_circle: logo,
+    banner,
+    banner_mobile: banner,
+  });
+
+  assert.deepEqual(assertMirroredMedia(live), { logo, banner });
+  assert.throws(
+    () => assertMirroredMedia({ ...live, logo_circle: banner }),
+    /did not mirror logo_circle/,
+  );
+});
+
+test("dry-run report flags live offers that show no logo or cover", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const report = publicClassification({
+    ambiguous: [],
+    protected: [],
+    unmatched: [
+      {
+        offer: offer({ _id: "blank", logo: "", banner: "" }),
+        reason: "no-asset-match",
+      },
+    ],
+    update: [
+      {
+        offer: offer({ _id: "shown", logo, banner }),
+        asset: { slug: "acme" },
+      },
+    ],
+  });
+
+  assert.equal(report.unmatched[0].missingMedia, true);
+  assert.equal(report.update[0].missingMedia, undefined);
+});
+
+test("dry-run report flags an offer missing only its logo or only its cover", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const report = publicClassification({
+    ambiguous: [],
+    protected: [],
+    unmatched: [],
+    update: [
+      {
+        offer: offer({ _id: "logo-only", logo, banner: "" }),
+        asset: { slug: "acme" },
+      },
+      {
+        offer: offer({ _id: "cover-only", logo: "", banner }),
+        asset: { slug: "acme" },
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    report.update.map((entry) => [entry.offerId, entry.missingMedia]),
+    [
+      ["logo-only", true],
+      ["cover-only", true],
+    ],
+  );
+});
+
+test("verification still refuses unmanaged media and any field that drifts from it", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const live = offer({
+    logo,
+    logo_desktop: logo,
+    logo_mobile: logo,
+    logo_circle: logo,
+    banner,
+    banner_mobile: banner,
+  });
+  // The public API blanks media that is not on a trusted GoGo media origin
+  // (trustedMediaUrl in apps/api/src/brand/brand-presentation.ts), so an
+  // untrusted host reaches this check as "". Plain http, Drive links and bare
+  // Drive ids are refused here too.
+  for (const unmanaged of [
+    "",
+    "http://media.gogocash.co/brands/acme/logo.webp",
+    "https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOp",
+    "1AbCdEfGhIjKlMnOp",
+  ]) {
+    assert.throws(
+      () =>
+        assertMirroredMedia({
+          ...live,
+          logo: unmanaged,
+          logo_desktop: unmanaged,
+          logo_mobile: unmanaged,
+          logo_circle: unmanaged,
+        }),
+      /did not return managed HTTPS media URLs/,
+    );
+    assert.throws(
+      () =>
+        assertMirroredMedia({
+          ...live,
+          banner: unmanaged,
+          banner_mobile: unmanaged,
+        }),
+      /did not return managed HTTPS media URLs/,
+    );
+  }
+  assert.throws(
+    () =>
+      assertMirroredMedia({
+        ...live,
+        logo_circle: "https://cdn.partner.example/acme/logo.webp",
+      }),
+    /did not mirror logo_circle/,
+  );
+  assert.throws(
+    () =>
+      assertMirroredMedia({
+        ...live,
+        banner_mobile: "https://cdn.partner.example/acme/banner.webp",
+      }),
+    /did not mirror banner_mobile/,
   );
 });

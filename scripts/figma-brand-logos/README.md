@@ -115,6 +115,12 @@ printf '%s' "$ADMIN_SESSION_COOKIE" |
     --only-asset=tiktok_shop
 ```
 
+The dry-run summary also counts `missingMedia` (live offers whose public `logo`
+or `banner` is empty, so customers see an initials tile and no cover) and
+`missingMediaNoAsset` (those offers with no matching source asset). In
+`classification.json`, each of those offers carries `missingMedia: true`. Add the
+missing source files to the asset library before an apply can fill them.
+
 Safety rules:
 
 - Without `--asset-root`, the checked-in `manifest.json` and its `logo-circle`
@@ -131,5 +137,11 @@ Safety rules:
   the run.
 - Apply is sequential and stops on the first archive, upload, or verification
   failure. Resume uses the append-only run journal.
+- Verification re-reads `GET /offer`. `logo_desktop` and `banner` must be
+  HTTPS URLs that are not Google Drive links or bare Drive ids, `logo`,
+  `logo_mobile` and `logo_circle` must equal the square `logo_desktop`, and
+  `banner_mobile` must equal `banner`. The API has already blanked any image
+  that is not on a trusted GoGo media origin, so an untrusted host fails
+  this check.
 - Direct full apply is rejected. A five-offer canary and one targeted rollback
   rehearsal must be journaled before resume unlocks the remaining offers.

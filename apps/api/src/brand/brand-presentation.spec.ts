@@ -257,4 +257,104 @@ describe('Brand presentation projection', () => {
     expect(result.logo_circle).toBe('');
     expect(result.banner).toBe(cover);
   });
+
+  // #2838 — `npm run brand-media:sync` verifies each upload by reading
+  // GET /offer and requiring logo_circle to equal the square logo
+  // (assertMirroredMedia in scripts/figma-brand-logos/sync-live-brand-media.mjs).
+  // These pin that public contract, and that the GoGo media-origin check
+  // still blanks every untrusted host before the script ever sees it.
+  describe('given an offer as an admin logo and cover upload stores it', () => {
+    const square = 'https://media.gogocash.co/brands/acme/logo.webp';
+    const cover = 'https://media.gogocash.co/brand-banners/acme/cover.webp';
+    const uploaded = {
+      _id: 'offer-1',
+      logo: square,
+      logo_desktop: square,
+      logo_mobile: square,
+      logo_circle: square,
+      banner: cover,
+      banner_mobile: cover,
+    } as unknown as Offer;
+    const media = (offer: Offer) => ({
+      logo: offer.logo,
+      logo_desktop: offer.logo_desktop,
+      logo_mobile: offer.logo_mobile,
+      logo_circle: offer.logo_circle,
+      banner: offer.banner,
+      banner_mobile: offer.banner_mobile,
+    });
+
+    it('> then the public offer mirrors the square logo into logo_circle, not the cover', () => {
+      process.env.R2_PUBLIC_BASE_URL = 'https://media.gogocash.co';
+
+      const result = projectIntegrationWithBrandPresentation(
+        {} as Brand,
+        uploaded,
+      );
+
+      expect(media(result)).toEqual({
+        logo: square,
+        logo_desktop: square,
+        logo_mobile: square,
+        logo_circle: square,
+        banner: cover,
+        banner_mobile: cover,
+      });
+    });
+
+    it('> then a production deployment serves no untrusted host in any media field', () => {
+      const originalRailway = process.env.RAILWAY_ENVIRONMENT_NAME;
+      process.env.R2_PUBLIC_BASE_URL = 'https://media.gogocash.co';
+      process.env.R2_TRUSTED_EXTRA_ORIGINS =
+        'https://media-staging.gogocash.co, https://cdn.partner.example';
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      try {
+        for (const origin of [
+          'https://media-staging.gogocash.co',
+          'https://cdn.partner.example',
+          'http://media.gogocash.co',
+          'https://media.gogocash.co.evil.example',
+        ]) {
+          const logo = `${origin}/brands/acme/logo.webp`;
+          const banner = `${origin}/brand-banners/acme/cover.webp`;
+          const result = projectIntegrationWithBrandPresentation(
+            {} as Brand,
+            {
+              _id: 'offer-1',
+              logo,
+              logo_desktop: logo,
+              logo_mobile: logo,
+              logo_circle: logo,
+              banner,
+              banner_mobile: banner,
+            } as unknown as Offer,
+          );
+
+          expect(media(result)).toEqual({
+            logo: '',
+            logo_desktop: '',
+            logo_mobile: '',
+            logo_circle: '',
+            banner: '',
+            banner_mobile: '',
+          });
+        }
+
+        const untrustedCircle = projectIntegrationWithBrandPresentation(
+          {} as Brand,
+          {
+            ...uploaded,
+            logo_circle: 'https://cdn.partner.example/acme/circle.webp',
+          } as unknown as Offer,
+        );
+        expect(untrustedCircle.logo_circle).toBe(square);
+      } finally {
+        if (originalRailway === undefined) {
+          delete process.env.RAILWAY_ENVIRONMENT_NAME;
+        } else {
+          process.env.RAILWAY_ENVIRONMENT_NAME = originalRailway;
+        }
+      }
+    });
+  });
 });
