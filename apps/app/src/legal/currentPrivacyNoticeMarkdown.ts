@@ -519,9 +519,8 @@ function applyPrivacyNotice33(document: string): string {
 /**
  * Bundled Privacy Notice 3.3 (#2819). Legal Management must publish exactly
  * these bytes (PRIVACY_3_3_CONTENT_SHA256 in the API) on preview and
- * production. 3.2 (SHA e49519a3…, published 2026-09-07) stays pinned in the
- * API as the previous live revision; 3.1 remains pinned for historical Mongo
- * rows in legal-availability-readiness.
+ * production. It supersedes 3.2 (SHA e49519a3…, published 2026-09-07); 3.1
+ * remains pinned for historical Mongo rows in legal-availability-readiness.
  */
 export const currentPrivacyNoticeMarkdown = applyPrivacyNotice33(
   applyPrivacyNotice32(buildCurrentPrivacyNoticeMarkdown()),

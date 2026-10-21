@@ -3,12 +3,12 @@ export const TERMS_2_2_CONTENT_SHA256 =
 /** Live Mongo 3.1 pin. Readiness still checks this version's row. */
 export const PRIVACY_3_1_CONTENT_SHA256 =
   '03bbc1b14af14c45919c3173bede7f218bd14dd5d608b424cc962fc5d1a49ba1';
-/** Privacy Notice 3.2 (#2231), published by Legal Management 2026-09-07. */
-export const PRIVACY_3_2_CONTENT_SHA256 =
-  'e49519a39273c9cc0eb8ab3219a4b4f3d046a893c5c045dab868bb3b53a1eb04';
 /**
  * Bundled Privacy Notice 3.3 (#2819: people who open an invitation link
- * without an account). Publish the same bytes via Legal Management.
+ * without an account). Publish the same bytes via Legal Management. It
+ * supersedes 3.2 (#2231, published by Legal Management 2026-09-07, SHA
+ * e49519a39273c9cc0eb8ab3219a4b4f3d046a893c5c045dab868bb3b53a1eb04), whose
+ * pin is no longer read by the seed or readiness.
  */
 export const PRIVACY_3_3_CONTENT_SHA256 =
   '4634efa6552a16e5270d7818ff29c86e96b019b045d28fb8c9eb72ffbb164d6a';
