@@ -410,8 +410,9 @@ export class UserController {
    * Both answer a constant shape rather than an error, because a privacy screen
    * that fails reads as a refusal to the person standing in front of it.
    *
-   * Neither is gated on the recording switch. Rows outlive the switch, and a
-   * screen that went quiet with it would claim we hold nothing while we do.
+   * Recording has had no switch since #3101, and neither of these depends on
+   * one: both answer from the rows actually held, so the screen can never
+   * claim we hold nothing while we do.
    */
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })

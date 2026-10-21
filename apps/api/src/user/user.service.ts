@@ -1147,10 +1147,10 @@ export class UserService {
    * What we still hold about this visitor's invite landings, for the privacy
    * screen (C2).
    *
-   * Deliberately NOT gated on the recording switch. Rows outlive the switch:
-   * turning recording off stops new ones and erases nothing, so a screen that
-   * went quiet with the switch would tell a visitor we hold nothing while we
-   * still held their record.
+   * Answers from the rows actually held. Recording has had no switch since
+   * #3101, and this must never grow a gate of its own: a screen that went
+   * quiet while rows still existed would tell a visitor we hold nothing while
+   * we still held their record.
    */
   async summariseReferralView(input: {
     consentId?: string | null;
@@ -1166,9 +1166,9 @@ export class UserService {
   /**
    * The visitor asked us to forget them before the 90 days are up (C2).
    *
-   * Ungated for the same reason as the summary above, and limited to rows that
-   * are still anonymous — see referral-view-forget for why a converted row is
-   * out of reach from here.
+   * Ungated, like the summary above, and limited to rows that are still
+   * anonymous — see referral-view-forget for why a converted row is out of
+   * reach from here.
    */
   async forgetReferralView(input: {
     consentId?: string | null;

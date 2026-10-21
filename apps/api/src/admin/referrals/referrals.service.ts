@@ -909,9 +909,11 @@ export class ReferralsService {
    * Scoped like the receipt it sits beside: the friend has to be inside this
    * operator's markets before anything is read about them.
    *
-   * Answers an empty list rather than a 404 when nothing was recorded. Tracking
-   * has an off switch and a ninety-day expiry, so "no trail" is an ordinary
-   * state for a real member, not a missing person.
+   * Answers an empty list rather than a 404 when nothing was recorded. A member
+   * who joined before tracking existed, signed up on a different install from
+   * the one that opened the invite, or stayed away ninety days before signing
+   * up has no trail, so "no trail" is an ordinary state for a real member, not
+   * a missing person.
    */
   async getFriendJourney(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const friendObjectId = requireObjectId(friendId, 'friend id');
