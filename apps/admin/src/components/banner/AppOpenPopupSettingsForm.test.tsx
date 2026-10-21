@@ -81,6 +81,13 @@ function deferred<T>() {
 const desktopInput = () =>
   document.querySelectorAll<HTMLInputElement>('input[type="file"]')[0];
 
+// The file inputs render only once the load resolves, so waiting for the fetch
+// call alone races that render under load ("please provide a DOM element").
+const loadedDesktopInput = async () => {
+  await waitFor(() => expect(desktopInput()).toBeDefined());
+  return desktopInput();
+};
+
 const saveButton = () =>
   screen.getByRole("button", { name: /save configuration/i });
 
@@ -153,7 +160,7 @@ describe("AppOpenPopupSettingsForm > artwork upload", () => {
     render(<AppOpenPopupSettingsForm isActive />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
-    fireEvent.change(desktopInput(), { target: { files: [file] } });
+    fireEvent.change(await loadedDesktopInput(), { target: { files: [file] } });
 
     await waitFor(() => expect(uploadMock).toHaveBeenCalledWith(file));
     await waitFor(() => expect(saveButton()).toBeEnabled());
@@ -178,7 +185,7 @@ describe("AppOpenPopupSettingsForm > artwork upload", () => {
     render(<AppOpenPopupSettingsForm isActive />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
-    fireEvent.change(desktopInput(), { target: { files: [file] } });
+    fireEvent.change(await loadedDesktopInput(), { target: { files: [file] } });
 
     await waitFor(() =>
       expect(screen.getByText(/uploading/i)).toBeInTheDocument(),
@@ -202,7 +209,7 @@ describe("AppOpenPopupSettingsForm > artwork upload", () => {
     render(<AppOpenPopupSettingsForm isActive />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
-    fireEvent.change(desktopInput(), { target: { files: [file] } });
+    fireEvent.change(await loadedDesktopInput(), { target: { files: [file] } });
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
