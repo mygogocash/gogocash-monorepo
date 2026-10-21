@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -333,7 +333,9 @@ export class OptimiseService {
       OPTIMISE_RETRY_MAX_MS,
       OPTIMISE_RETRY_BASE_MS * 2 ** (attempt - 1),
     );
-    return Math.round(step / 2 + Math.random() * (step / 2));
+    // randomInt, not Math.random: the API source sweep allows no Math.random.
+    const half = Math.floor(step / 2);
+    return half + randomInt(0, half + 1);
   }
 
   /**
