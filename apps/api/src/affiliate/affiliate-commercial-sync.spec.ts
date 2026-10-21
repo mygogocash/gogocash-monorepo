@@ -4,6 +4,7 @@ import {
   availableAffiliateSyncPatch,
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
+  fenceAffiliateSyncPatch,
   seedOnlyPartnerPreviewUrl,
   unavailableAffiliateSyncPatch,
   missingFromFeedUnavailableFilter,
@@ -74,6 +75,28 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       expect(update?.$set).not.toHaveProperty(field);
     }
     expect(update?.$setOnInsert).not.toHaveProperty('merchant_domains');
+  });
+
+  // #3112: "Partner allows cashback" has no default. A new programme is born
+  // unanswered (null), and a resync never writes the admin's answer.
+  it('seeds cashback_allowed as null on insert only, never on an existing row', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      {
+        offer_id: 5116,
+        merchant_id: 5116,
+        offer_name: 'New partner programme',
+        cashback_allowed: true,
+      },
+      syncedAt,
+    );
+
+    expect(update?.$setOnInsert).toHaveProperty('cashback_allowed', null);
+    expect(update?.$set).not.toHaveProperty('cashback_allowed');
+    expect(AFFILIATE_SYNC_FORBIDDEN_FIELDS).toContain('cashback_allowed');
+    expect(
+      fenceAffiliateSyncPatch({ cashback_allowed: true, currency: 'THB' }),
+    ).toEqual({ currency: 'THB' });
   });
 
   it('refuses malformed provider identities instead of inventing one', () => {

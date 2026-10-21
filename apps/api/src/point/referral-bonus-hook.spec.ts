@@ -7,6 +7,7 @@ import {
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
+import { OfferMaxCapIndexMissingError } from 'src/withdraw/conversion-offer-identity.util';
 import type { ReferralBonusResult } from './referral-bonus-writer';
 import {
   cappedConversionNet,
@@ -701,7 +702,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
     // sourceMaxCap is the offer's; 100 caps the 140 down to 100 -> 15 of that.
     const result = await pay(
       { referral_bonus_percent: 15, system: 30, max_cap: 50 },
-      { sourceMaxCap: 100 },
+      { sourceMaxCap: () => 100 },
     );
     expect(paidBonus(result)).toBe(15);
   });
@@ -711,7 +712,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
     // change out: the fee-wide 1000 limit must not replace the shop's 0.
     const result = await pay(
       { referral_bonus_percent: 15, system: 30, max_cap: 1000 },
-      { sourceMaxCap: 0 },
+      { sourceMaxCap: () => 0 },
     );
     expect(result.status).toBe('zero_bonus');
   });
@@ -835,6 +836,127 @@ describe('the operator can stop referral payouts without a deploy', () => {
     const result = await buildReferralBonusHook(deps(false))(purchase);
 
     expect(result.status).not.toBe('paid');
+  });
+});
+
+/**
+ * The purchase's cap arrives unresolved. Choosing a partner shop's cap needs
+ * the batch's offers read, and without it the choice throws to fail closed
+ * (#2847). That throw belongs only where a payout is possible: with payouts
+ * switched off or paused the answer is 'disabled', which spends no retry.
+ */
+describe('buildReferralBonusHook > the cap is resolved only once a payout is possible', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  function harness(paused: boolean) {
+    const conversionModel = { updateOne: jest.fn(async () => ({})) };
+    const referralPayoutModel = {
+      updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+      countDocuments: jest.fn(async () => 0),
+    };
+    const hook = buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({
+          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 15, system: 30 }),
+        })),
+      } as never,
+      referralPayoutModel: referralPayoutModel as never,
+      conversionModel: conversionModel as never,
+      rewardSettings: async () => ({
+        ...REFERRAL_REWARD_DEFAULTS,
+        referral_bonus_paused: paused,
+      }),
+    });
+    return { hook, conversionModel, referralPayoutModel };
+  }
+
+  /** A partner purchase whose batch offers read failed. */
+  const unreadableCap = () =>
+    jest.fn((): number | null => {
+      throw new OfferMaxCapIndexMissingError();
+    });
+
+  const purchase = (sourceMaxCap: () => number | null) => ({
+    refereeUserId: REFEREE,
+    sourceRawPayout: 200,
+    sourceCurrency: 'THB',
+    sourceConversionId: 42,
+    sourcePayoutKey: 'legacy:purchase:conversion:42',
+    sourceMaxCap,
+  });
+
+  it.each([
+    ['switched off', '', false],
+    ['paused by an operator', 'true', true],
+  ])(
+    'given payouts are %s > then it answers disabled without asking for the cap',
+    async (_label, flag, paused) => {
+      process.env.REFERRAL_BONUS_ENABLED = flag;
+      const cap = unreadableCap();
+      const { hook, conversionModel } = harness(paused);
+
+      await expect(hook(purchase(cap) as never)).resolves.toEqual({
+        status: 'disabled',
+      });
+      expect(cap).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given payouts are on > then an unreadable cap fails closed and credits nobody', async () => {
+    const cap = unreadableCap();
+    const { hook, conversionModel, referralPayoutModel } = harness(false);
+
+    await expect(hook(purchase(cap) as never)).rejects.toBeInstanceOf(
+      OfferMaxCapIndexMissingError,
+    );
+    expect(cap).toHaveBeenCalledTimes(1);
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Bonuses already paid are never changed by #2847. The nightly sweep only
+   * selects unsettled purchases, and even a replay of a paid one at the new,
+   * capped amount writes insert-only: the credit and its receipt keep the
+   * amount that was paid. Remedying past overpayment is a founder decision.
+   */
+  it('given a bonus already paid before the fix > then a replay at the capped amount cannot change the paid credit or its receipt', async () => {
+    const { hook, conversionModel, referralPayoutModel } = harness(false);
+    // The receipt already exists: this purchase's bonus was paid.
+    referralPayoutModel.updateOne.mockResolvedValue({
+      upsertedCount: 0,
+      matchedCount: 1,
+    } as never);
+
+    const result = await hook({
+      ...purchase(() => 50),
+      sourceRawPayout: 2000,
+    } as never);
+
+    expect(result).toMatchObject({ status: 'paid', bonus: 7.5, fresh: false });
+    const [, creditUpdate, creditOptions] = conversionModel.updateOne.mock
+      .calls[0] as unknown as [unknown, Record<string, unknown>, unknown];
+    expect(Object.keys(creditUpdate)).toEqual(['$setOnInsert']);
+    expect(creditOptions).toEqual({ upsert: true });
+    const [, receiptUpdate] = referralPayoutModel.updateOne.mock
+      .calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(Object.keys(receiptUpdate)).toEqual(['$setOnInsert']);
   });
 });
 

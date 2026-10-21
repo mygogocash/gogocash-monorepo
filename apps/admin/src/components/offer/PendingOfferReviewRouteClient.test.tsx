@@ -1,8 +1,17 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import type { PendingOfferReviewPage } from "./PendingOfferReviewContent";
 
 const mocks = vi.hoisted(() => ({
   getOffers: vi.fn(),
@@ -10,11 +19,7 @@ const mocks = vi.hoisted(() => ({
   rejectOffer: vi.fn(),
   countrySet: "all" as "all" | readonly string[],
   push: vi.fn(),
-  lastPageProps: null as {
-    onClose: () => void;
-    onApprove: (offer: { _id: string }) => void;
-    onReject: (offer: { _id: string; offer_name?: string }) => void;
-  } | null,
+  lastPageProps: null as ComponentProps<typeof PendingOfferReviewPage> | null,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -41,16 +46,22 @@ vi.mock("@/components/common/PageBreadCrumb", () => ({
   default: () => null,
 }));
 
-vi.mock("./PendingOfferReviewContent", () => ({
-  PendingOfferReviewPage: (props: {
-    onClose: () => void;
-    onApprove: (offer: { _id: string }) => void;
-    onReject: (offer: { _id: string; offer_name?: string }) => void;
-  }) => {
-    mocks.lastPageProps = props;
-    return <div data-testid="pending-review-page" />;
-  },
-}));
+vi.mock("./PendingOfferReviewContent", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./PendingOfferReviewContent")>();
+  return {
+    PendingOfferReviewPage: (
+      props: ComponentProps<typeof PendingOfferReviewPage>,
+    ) => {
+      mocks.lastPageProps = props;
+      return (
+        <div data-testid="pending-review-page">
+          <actual.PendingOfferReviewPage {...props} />
+        </div>
+      );
+    },
+  };
+});
 
 // `reject` calls `toast(...)` directly for its custom icon, while `approve`
 // calls `toast.success(...)`. A plain object mock throws on the first, which
@@ -167,29 +178,139 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
-    mocks.lastPageProps!.onApprove({ _id: "o1" });
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(true));
+    mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
     );
   });
 
-  it("returns to the queue after rejecting", async () => {
-    mocks.rejectOffer.mockResolvedValue({ ok: true });
-    // happy-dom ships no window.confirm, so there is nothing to spy on.
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
+  // #3112: the answer picked on this page is sent with the approval, and an
+  // unanswered programme is never sent for approval at all.
+  it("sends the picked cashback answer with the approval", async () => {
+    mocks.approveOffer.mockResolvedValue({ ok: true });
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
-    mocks.lastPageProps!.onReject({ _id: "o1", offer_name: "Merchant One" });
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(false));
+    await waitFor(() =>
+      expect(mocks.lastPageProps!.cashbackAllowed).toBe(false),
+    );
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", false),
+    );
+  });
+
+  it("does not approve while the cashback question is unanswered", async () => {
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    expect(mocks.lastPageProps!.cashbackAllowed).toBeNull();
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "Answer “Partner allows cashback” before approving.",
+        { selector: "[role=alert]" },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("returns to the queue after rejecting", async () => {
+    mocks.rejectOffer.mockResolvedValue({ ok: true });
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onReject(mocks.lastPageProps!.offer));
+    fireEvent.change(screen.getByLabelText("Rejection reason"), {
+      target: { value: "  Not available in our market  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject brand" }));
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
     );
-    vi.unstubAllGlobals();
+    expect(mocks.rejectOffer).toHaveBeenCalledWith(
+      "o1",
+      "Not available in our market",
+    );
+  });
+
+  it("requires a nonblank reason and lets the admin cancel without rejecting", async () => {
+    renderPending();
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onReject(mocks.lastPageProps!.offer));
+    const submit = screen.getByRole("button", { name: "Reject brand" });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Rejection reason"), {
+      target: { value: "   " },
+    });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Rejection reason")).not.toBeInTheDocument();
+    expect(mocks.rejectOffer).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reason and shows the API error when rejection fails", async () => {
+    mocks.rejectOffer.mockRejectedValue({
+      response: { data: { message: "Offer is outside your country scope" } },
+    });
+    renderPending();
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onReject(mocks.lastPageProps!.offer));
+    fireEvent.change(screen.getByLabelText("Rejection reason"), {
+      target: { value: "Not suitable" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject brand" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Offer is outside your country scope",
+    );
+    expect(screen.getByLabelText("Rejection reason")).toHaveValue(
+      "Not suitable",
+    );
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("shows the partner name and makes approval-only and the setup link explicit", async () => {
+    mocks.getOffers.mockResolvedValue({
+      data: [{ _id: "o1", partner_display_name: "Big C (TH)", disabled: true }],
+    });
+    renderPending();
+    await screen.findByTestId("pending-review-page");
+    expect(screen.getAllByText("Big C (TH)").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Approval does not publish/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open brand setup" }),
+    ).toHaveAttribute("href", "/brands/o1");
+    // #3112 wins over "Approve only": it stays off until "Partner allows
+    // cashback" is answered, then the answer goes out with the approval.
+    const approveOnly = screen.getByRole("button", { name: "Approve only" });
+    expect(approveOnly).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Yes"));
+    await waitFor(() => expect(approveOnly).toBeEnabled());
+  });
+
+  it("disables both decisions during a rejection request and submits once", async () => {
+    mocks.rejectOffer.mockReturnValue(new Promise(() => {}));
+    renderPending();
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    fireEvent.change(screen.getByLabelText("Rejection reason"), {
+      target: { value: "Not suitable" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject brand" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Rejecting…" })).toBeDisabled(),
+    );
+    expect(screen.getByRole("button", { name: "Approve only" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(mocks.rejectOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
   });
 });
 
@@ -221,6 +342,7 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
           offer_name_display: "Merchant One",
           status: "pending_review",
           countries: "Thailand",
+          cashback_allowed: true,
         },
       ],
       total: 1,
@@ -232,9 +354,11 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
-    mocks.lastPageProps!.onApprove({ _id: "o1" });
+    mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
-    await waitFor(() => expect(mocks.approveOffer).toHaveBeenCalledWith("o1"));
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", true),
+    );
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -252,7 +252,8 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
 
   it('says which of those the daily debt note already shows as owed today', async () => {
     const s = await summarise([
-      // Partner purchase: the debt note values it at the safety limit.
+      // Partner purchase: since #2847 the debt note values it at the shop's
+      // live cap, as the wallet pays it, so a 0-cap shop owes nothing there.
       conversion({
         payout: 100,
         referral_bonus_dispatch_status: 'settled',
@@ -271,7 +272,7 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
     expect(s.referral_owed.THB).toEqual({
       count: 2,
       owed_minor: 2100,
-      already_in_debt_note: 1,
+      already_in_debt_note: 0,
     });
   });
 

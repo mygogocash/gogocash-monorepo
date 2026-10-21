@@ -19,6 +19,7 @@ import {
   // ConversionData,
   CreateAffiliateAiDto,
   CreateAffiliateDto,
+  ImportInvolveOfferDto,
   RegisterXtraClickDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
@@ -173,6 +174,20 @@ export class InvolveController {
   @Get()
   findAll() {
     return this.involveService.findAll();
+  }
+
+  // #2885 — import ONE Involve-approved brand as a review draft, so launching
+  // a brand no longer waits for the monthly sync or a catalogue-wide resync.
+  // Same tier as the full sync above; insert-only, never touches other brands.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ImportInvolveOfferDto })
+  @Roles('superadmin')
+  @AdminWriteOperation()
+  @Post('import-offer')
+  importOffer(@Body() dto: ImportInvolveOfferDto) {
+    return this.involveService.importOfferFromFeed(dto.offer_id);
   }
 
   // V-5/stubs: admin-only. Per-method guards (this controller has no class-level

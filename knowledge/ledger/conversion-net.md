@@ -3,17 +3,24 @@ type: Policy
 title: Conversion net (fee + Max cap)
 description: Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-10-17T00:00:00Z
+timestamp: 2026-10-20T00:00:00Z
 ---
 
 # Conversion net (fee + Max cap)
 
 Single source of truth:
-`apps/api/src/withdraw/withdraw-conversion-cap.ts`.
+`apps/api/src/withdraw/withdraw-conversion-cap.ts` (JS) and its aggregation
+twin `apps/api/src/withdraw/conversion-payout-stages.ts`
+(`buildConversionPayoutStages`).
 
-Both **Wallet / admin list** (`listCheckWithdrawNew` → `payoutNew`) and the
-**withdraw balance gate** (`checkWithdraw`) must use this formula. Drift between
-display and withdrawable balance is a money bug (F7).
+The **wallet** (`listCheckWithdrawNew` → `payoutNew`), the **admin conversion
+list** (`getConversionAll`) and the **customer purchase list**
+(`getConversationAllPage`) all build `payoutNew` from
+`buildConversionPayoutStages` (#2848); the **withdraw balance gate**
+(`checkWithdraw`) and the **referral bonus engine** use the JS formula. Drift
+between display and withdrawable balance is a money bug (F7).
+`apps/api/test/conversion-payout-parity.e2e-spec.ts` runs the stages on a real
+MongoDB and checks every row against the JS formula.
 
 ## Formula
 
@@ -27,7 +34,8 @@ For non-quest conversions:
    - Env: `MAX_CAP_ENFORCE_FROM` (ISO UTC)
    - Default: `2026-07-26T16:02:40.000Z` (#955 — Max cap first shown on
      customer shop detail)
-   - Cap value: `offer.max_cap ?? fee.max_cap`
+   - Cap value: `offer.max_cap ?? fee.max_cap` (manual-link purchases: the
+     click-time `catalog_max_cap` snapshot). A cap of `0` caps the net at 0.
    - Pre-cutoff: **fee only**, ignore Max cap even if admin has caps set
    - Missing or unreadable `datetime_conversion` (SEC-9, 2026-10-17): judged
      by the row's `createdAt` instead (when we first stored it, which a
@@ -55,10 +63,22 @@ offer (`deeplinks.createdAt`) is quarantined as `predates_mint`; a purchase
 cannot precede its click. Pull rows are not held: they come from the network's
 own API. See `ConversionIngestService.applyPostbackTrust`.
 
-## Quest rewards
+## Payouts GoGoCash minted
 
-`offer_name === 'reward_conversion_quest'`: **fee-exempt and uncapped**.
-Handled by the caller, not `cappedConversionNet`.
+Quest prizes and referral bonuses (`SYNTHETIC_PAYOUT_OFFER_NAMES`) and any row
+flagged `quest_synthetic_reward` are **fee-exempt and uncapped**
+(`isFeeExemptConversion`). Handled by the caller, not `cappedConversionNet`.
+
+## Referral bonus base (#2847)
+
+The inviter's share is a percentage of this net, the amount the wallet pays the
+friend. For partner-shop purchases the cap is the shop's live `offer.max_cap`,
+read once per batch (`loadOfferMaxCapIndex` + `conversionConfiguredMaxCap`);
+without that read a partner bonus fails closed and waits for the nightly sweep.
+A shop Max cap of 0 leaves the friend 0, so the inviter is owed 0 (main's rule;
+#2844 is undecided). Bonuses already paid are never changed.
+`npm run audit:referral-cap-overpayment` counts bonuses paid before this fix on
+the uncapped amount (read-only), with 0-cap shops on their own line.
 
 ## Why the cutoff exists (#998)
 

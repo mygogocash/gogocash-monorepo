@@ -130,6 +130,62 @@ describe("adminModulesApi", () => {
     });
   });
 
+  it("getMembershipUsers__given_the_real_membership_documents__then_maps_them_to_table_rows", async () => {
+    // What GET /admin/membership/users actually returns: lean Mongo documents
+    // with user_id and tier_id populated (#2887).
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            _id: "m1",
+            user_id: { _id: "u1", email: "a@example.com", username: "anna" },
+            tier_id: { _id: "t1", name: "GoGoPass Plus" },
+            status: "active",
+            start_date: "2026-09-01T00:00:00.000Z",
+            end_date: "2026-10-01T00:00:00.000Z",
+            will_renew: true,
+          },
+          {
+            _id: "m2",
+            user_id: "u2",
+            tier_id: "t1",
+            status: "expired",
+            start_date: "2026-01-01T00:00:00.000Z",
+            end_date: "2026-02-01T00:00:00.000Z",
+          },
+        ],
+        meta: { total: 2, page: 1, limit: 10, totalPages: 1 },
+      },
+    });
+
+    const page = await getMembershipUsers({ page: 1, limit: 10 });
+
+    expect(page.data).toEqual([
+      {
+        userId: "u1",
+        userName: "anna",
+        email: "a@example.com",
+        tierId: "t1",
+        tierName: "GoGoPass Plus",
+        startDate: "2026-09-01T00:00:00.000Z",
+        expiryDate: "2026-10-01T00:00:00.000Z",
+        autoRenew: true,
+        status: "active",
+      },
+      {
+        userId: "u2",
+        userName: "",
+        email: "",
+        tierId: "t1",
+        tierName: "",
+        startDate: "2026-01-01T00:00:00.000Z",
+        expiryDate: "2026-02-01T00:00:00.000Z",
+        autoRenew: false,
+        status: "expired",
+      },
+    ]);
+  });
+
   it("getTrackingLinks__given_the_real_list_contract__then_maps_rows_and_forwards_filters", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {

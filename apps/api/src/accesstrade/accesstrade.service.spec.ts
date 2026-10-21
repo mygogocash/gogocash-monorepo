@@ -1,3 +1,4 @@
+import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
 import { AccesstradeService } from './accesstrade.service';
 import { buildAccesstradeProvisioningAuth } from './accesstrade.auth';
@@ -151,6 +152,32 @@ describe('AccesstradeService', () => {
 
       httpGet.mockRejectedValueOnce(new Error('boom') as never);
       await expect(service.findOfferByOfferId(99)).resolves.toBeNull();
+    });
+
+    // #2881 gap 1 — the daily refresh must tell an outage from a delisting.
+    it('given throwOnRequestError > then a 404 is null and any other failure throws', async () => {
+      const { service } = makeService();
+      const httpGet = spyPrivate(service, 'httpGet');
+
+      httpGet.mockRejectedValueOnce(
+        new BadGatewayException({
+          code: 'ACCESSTRADE_UPSTREAM_ERROR',
+          upstreamStatusCode: 404,
+        }) as never,
+      );
+      await expect(
+        service.findOfferByOfferId(99, { throwOnRequestError: true }),
+      ).resolves.toBeNull();
+
+      httpGet.mockRejectedValueOnce(
+        new BadGatewayException({
+          code: 'ACCESSTRADE_UPSTREAM_ERROR',
+          upstreamStatusCode: 502,
+        }) as never,
+      );
+      await expect(
+        service.findOfferByOfferId(99, { throwOnRequestError: true }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
     });
   });
 

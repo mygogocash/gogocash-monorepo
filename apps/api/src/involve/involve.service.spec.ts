@@ -3,6 +3,7 @@ import {
   BadGatewayException,
   HttpException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -15,6 +16,14 @@ import {
   PROVIDER_TIMEOUT_MS,
 } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import {
+  PAYOUT_PARITY_CASES,
+  PAYOUT_PARITY_FEE,
+  payoutNewOf,
+} from 'src/test-support/payout-new-evaluator';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
@@ -30,6 +39,7 @@ import {
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
+import { buildManagedAffiliateSyncUpdate } from 'src/affiliate/affiliate-commercial-sync';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 
@@ -4077,6 +4087,97 @@ describe('InvolveService', () => {
         JSON.stringify({ $eq: ['$source', 'involve'] }),
       );
     });
+
+    // #2848: the purchase list must show what the wallet pays. The wallet pays
+    // every payout GoGoCash minted — quest prizes, referral bonuses and
+    // quest-synthetic rewards — in full; this list exempted quest prizes only.
+    it('getConversationAllPage > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const payoutNew = pipeline.find((s) => s.$addFields?.payoutNew)
+        ?.$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: a member's purchase list shows what the wallet pays, conversion
+    // for conversion — the same table the wallet spec asserts.
+    it('getConversationAllPage > given the shared parity conversions > then it shows each the amount the wallet pays', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ ...PAYOUT_PARITY_FEE }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      expect(
+        PAYOUT_PARITY_CASES.map(({ name, conversion }) => [
+          name,
+          payoutNewOf(pipeline, conversion),
+        ]),
+      ).toEqual(PAYOUT_PARITY_CASES.map(({ name, wallet }) => [name, wallet]));
+    });
+
+    // #2848: the same builder as the wallet, so this list cannot drift again.
+    it("getConversationAllPage > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const capIndex = pipeline.findIndex(
+        (s) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 30,
+          feeMaxCap: 1000,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
+      );
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -4230,6 +4331,105 @@ describe('InvolveService', () => {
         expect(update.$set).not.toHaveProperty('status');
         expect(update.$set).not.toHaveProperty('categories');
       }
+    });
+
+    /*
+     * #3112 — "Not for us" (admin reject) must survive every sync: the feed
+     * still lists the programme, but status and disabled are insert-only, so
+     * the stored rejection stands. Applied with real upsert semantics against
+     * a stored row rather than by reading the update shape.
+     */
+    it('findAll > a programme rejected as "Not for us" stays rejected and off through a resync', async () => {
+      primeFindAll();
+      const rejected: Record<string, unknown> = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        status: 'rejected',
+        disabled: true,
+        rejection_reason: 'Not for us',
+        reviewed_by: 'admin-1',
+      };
+      const store: Record<string, unknown>[] = [rejected];
+      const matches = (
+        filter: Record<string, unknown>,
+        row: Record<string, unknown>,
+      ): boolean =>
+        Object.entries(filter).every(([key, condition]) => {
+          if (key === '$or') {
+            return (condition as Record<string, unknown>[]).some((arm) =>
+              matches(arm, row),
+            );
+          }
+          if (
+            condition &&
+            typeof condition === 'object' &&
+            '$in' in condition
+          ) {
+            // Mongo: `$in: [null]` also matches a missing field.
+            return (condition as { $in: unknown[] }).$in.includes(
+              row[key] ?? null,
+            );
+          }
+          return row[key] === condition;
+        });
+      offerModel.updateOne = jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = store.find((candidate) => matches(filter, candidate));
+          if (row) {
+            Object.assign(row, update.$set);
+            return { matchedCount: 1, upsertedCount: 0 };
+          }
+          if (options?.upsert) {
+            store.push({
+              source: 'involve',
+              offer_id: filter.offer_id,
+              ...update.$setOnInsert,
+              ...update.$set,
+            });
+            return { matchedCount: 0, upsertedCount: 1 };
+          }
+          return { matchedCount: 0, upsertedCount: 0 };
+        },
+      );
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            // The partner lists it as live; that must not undo the rejection.
+            { offer_id: 1, merchant_id: 77, offer_name: 'Rejected campaign' },
+            { offer_id: 2, merchant_id: 88, offer_name: 'New campaign' },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      expect(rejected).toMatchObject({
+        status: 'rejected',
+        disabled: true,
+        rejection_reason: 'Not for us',
+        reviewed_by: 'admin-1',
+        // Commercial refresh still lands on the row.
+        partner_last_sync_state: 'succeeded',
+      });
+      // The relink pass only reads live catalogue rows, so it cannot claim it.
+      expect(offerModel.find.mock.calls[0][0]).toMatchObject({
+        status: { $nin: ['pending_review', 'rejected'] },
+      });
+      // A newly seen programme is still born waiting for review.
+      expect(store.find((row) => row.offer_id === 2)).toMatchObject({
+        status: 'pending_review',
+        disabled: true,
+      });
     });
 
     it('findAll > ignores partner logos, banners, and R2 proof fields completely', async () => {
@@ -4622,6 +4822,32 @@ describe('InvolveService', () => {
       });
     });
 
+    // #2881 gap 1 — the daily refresh must tell "Involve is down" from "the
+    // offer is gone". Default callers keep the swallow-to-null contract.
+    it('findOfferByOfferId > given throwOnRequestError and the catalogue read fails > then throws instead of returning null', async () => {
+      mockedAxios.post.mockRejectedValue(new Error('socket hang up'));
+
+      await expect(
+        service.findOfferByOfferId(1234, { throwOnRequestError: true }),
+      ).rejects.toThrow('socket hang up');
+    });
+
+    it('findOfferByOfferId > given throwOnRequestError and the catalogue lacks the offer > then returns null', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 85 }] } },
+      } as never);
+
+      await expect(
+        service.findOfferByOfferId(1234, { throwOnRequestError: true }),
+      ).resolves.toBeNull();
+    });
+
+    it('findOfferByOfferId > given the catalogue read fails and no option > then still returns null', async () => {
+      mockedAxios.post.mockRejectedValue(new Error('socket hang up'));
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toBeNull();
+    });
+
     // THE REGRESSION THE TWO TESTS ABOVE COULD NOT CATCH.
     //
     // Both of them mock a response whose row[0] IS the requested offer — i.e. they
@@ -4829,6 +5055,223 @@ describe('InvolveService', () => {
 
       await expect(service.findOfferByOfferId(4341)).resolves.toBeNull();
       expect(mockedAxios.post.mock.calls.length).toBeLessThanOrEqual(4);
+    });
+  });
+  // #2885 — an admin brings in ONE brand Involve has approved, without the
+  // full catalogue sync. The full sync marks every brand missing from its feed
+  // unavailable and relinks identities by uniqueness across the whole feed, so
+  // this path must do neither: one insert-only draft, or nothing.
+  describe('importOfferFromFeed (#2885)', () => {
+    const feedRow = {
+      offer_id: 5120,
+      merchant_id: 9120,
+      offer_name: 'Makro PRO (TH)',
+      description: 'Wholesale',
+      tracking_link: 'https://invol.co/makro',
+      preview_url: 'https://www.makro.pro',
+      currency: 'THB',
+      commissions: [{ Commission: '3%' }],
+      countries: 'Thailand',
+    };
+
+    function primeFeed(rows: Record<string, unknown>[]) {
+      offerModel.updateMany = jest.fn().mockResolvedValue({});
+      return jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: { data: rows, nextPage: null },
+      } as never);
+    }
+
+    it('importOfferFromFeed > given an id that is not a positive whole number > then it refuses before any read or write', async () => {
+      const getOfferAll = primeFeed([feedRow]);
+      for (const bad of [0, -3, 1.5, Number.NaN]) {
+        await expect(service.importOfferFromFeed(bad)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      }
+      expect(getOfferAll).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given admin already has the brand > then it returns that brand and writes nothing', async () => {
+      const getOfferAll = primeFeed([feedRow]);
+      offerModel.findOne.mockReturnValue(
+        query({
+          _id: new Types.ObjectId('64b000000000000000005120'),
+          offer_id: 5120,
+          status: 'pending_review',
+          partner_display_name: 'Makro PRO (TH)',
+        }),
+      );
+
+      const result = await service.importOfferFromFeed(5120);
+
+      expect(result).toEqual({
+        outcome: 'already_in_admin',
+        offer: {
+          _id: '64b000000000000000005120',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: 'Makro PRO (TH)',
+        },
+      });
+      const [filter] = offerModel.findOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        $or: [{ offer_id: 5120 }, { provider_offer_id: 5120 }],
+      });
+      expect(getOfferAll).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given Involve does not list the offer > then it says so and writes nothing', async () => {
+      primeFeed([{ ...feedRow, offer_id: 1 }]);
+
+      const error = await service.importOfferFromFeed(5120).catch((e) => e);
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect(String(error.message)).toContain('5120');
+      expect(String(error.message)).toMatch(/Involve/);
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given Involve cannot be reached > then it reports a retryable outage and writes nothing', async () => {
+      offerModel.updateMany = jest.fn();
+      jest
+        .spyOn(service, 'getOfferAll')
+        .mockRejectedValue(new Error('timeout of 20000ms exceeded'));
+
+      await expect(service.importOfferFromFeed(5120)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given an approved brand admin lacks > then it inserts exactly one review draft and touches no other brand', async () => {
+      primeFeed([{ ...feedRow, offer_id: 1, offer_name: 'Other' }, feedRow]);
+      offerModel.updateOne.mockResolvedValueOnce({ upsertedCount: 1 });
+      const createdId = new Types.ObjectId('64b000000000000000009999');
+      offerModel.findOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(
+        query({
+          _id: createdId,
+          offer_id: 5120,
+          status: 'pending_review',
+          partner_display_name: 'Makro PRO (TH)',
+        }),
+      );
+
+      const result = await service.importOfferFromFeed(5120);
+
+      expect(result).toEqual({
+        outcome: 'imported',
+        offer: {
+          _id: '64b000000000000000009999',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: 'Makro PRO (TH)',
+        },
+      });
+      expect(categoryIntegrity.withNormalWrite).toHaveBeenCalledTimes(1);
+      expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, options] = offerModel.updateOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        offer_id: 5120,
+      });
+      expect(options).toEqual(
+        expect.objectContaining({
+          upsert: true,
+          session: { id: 'integrity-session' },
+        }),
+      );
+      // Insert-only: every field rides in $setOnInsert, so a matched row is
+      // never changed by this path.
+      expect(Object.keys(update)).toEqual(['$setOnInsert']);
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({
+          offer_id: 5120,
+          merchant_id: 9120,
+          status: 'pending_review',
+          disabled: true,
+          partner_display_name: 'Makro PRO (TH)',
+          tracking_link: 'https://invol.co/makro',
+          source: 'involve',
+          sync_mode: 'managed',
+          commissions: [{ Commission: '3%' }],
+        }),
+      );
+      // Exactly the monthly sync's insert fields: rates come from the partner
+      // feed only, and no admin-owned name, upsize or payout field is set.
+      const syncShape = buildManagedAffiliateSyncUpdate('involve', feedRow)!;
+      expect(Object.keys(update.$setOnInsert).sort()).toEqual(
+        [
+          ...Object.keys(syncShape.$setOnInsert),
+          ...Object.keys(syncShape.$set),
+        ].sort(),
+      );
+      // #3112: born unanswered, so approve and switch-on refuse (409
+      // CASHBACK_ALLOWED_UNANSWERED) until an admin answers it.
+      expect(update.$setOnInsert).toHaveProperty('cashback_allowed', null);
+      expect(update.$setOnInsert).not.toHaveProperty('offer_name_display');
+      expect(update.$setOnInsert).not.toHaveProperty(
+        'upsize_special_commission',
+      );
+      // No catalogue-wide sweep: other brands keep their availability.
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given the brand was created between the lookup and the write > then the write matches it, changes nothing and reports it as existing', async () => {
+      primeFeed([feedRow]);
+      offerModel.findOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(
+        query({
+          _id: new Types.ObjectId('64b000000000000000005120'),
+          offer_id: 5120,
+          status: 'approved',
+          offer_name_display: 'Makro PRO',
+        }),
+      );
+      // Matched an existing row: nothing upserted, and $setOnInsert is inert.
+      offerModel.updateOne.mockResolvedValueOnce({
+        matchedCount: 1,
+        modifiedCount: 0,
+        upsertedCount: 0,
+      });
+
+      await expect(service.importOfferFromFeed(5120)).resolves.toEqual({
+        outcome: 'already_in_admin',
+        offer: {
+          _id: '64b000000000000000005120',
+          offer_id: 5120,
+          status: 'approved',
+          name: 'Makro PRO',
+        },
+      });
+      const [, update] = offerModel.updateOne.mock.calls[0];
+      expect(update).not.toHaveProperty('$set');
+    });
+
+    it('importOfferFromFeed > given a concurrent import won the insert > then it returns the existing brand instead of failing', async () => {
+      primeFeed([feedRow]);
+      offerModel.findOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(
+        query({
+          _id: new Types.ObjectId('64b000000000000000005120'),
+          offer_id: 5120,
+          status: 'pending_review',
+        }),
+      );
+      offerModel.updateOne.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(service.importOfferFromFeed(5120)).resolves.toEqual({
+        outcome: 'already_in_admin',
+        offer: {
+          _id: '64b000000000000000005120',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: null,
+        },
+      });
     });
   });
 });

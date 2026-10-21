@@ -84,6 +84,17 @@ export class CreateAffiliateIntegrationDto {
   @Min(0)
   max_cap?: number;
 
+  /**
+   * #3112: the admin's "Partner allows cashback" answer for a managed
+   * candidate. Attaching puts the candidate live, so it needs an answer, sent
+   * here or already stored. It is saved only while the candidate is
+   * unanswered; a different stored answer is changed on the brand page.
+   */
+  @ApiPropertyOptional({ type: Boolean })
+  @IsOptional()
+  @IsBoolean()
+  cashback_allowed?: boolean;
+
   /** Display-only provider label for a manual URL; never a provider identity. */
   @ApiPropertyOptional({ example: 'involve_asia' })
   @IsOptional()

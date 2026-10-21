@@ -130,6 +130,20 @@ export class ActivateManualOfferDto {
   offer_id: number;
 }
 
+/**
+ * `POST /involve/import-offer` (#2885) — bring one Involve-approved brand into
+ * admin as a review draft. The id is Involve's numeric offer id as shown in
+ * the Involve dashboard; nothing else is accepted from the client.
+ */
+export class ImportInvolveOfferDto {
+  @IsInt()
+  @IsNotEmpty()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  @ApiProperty({ description: "Involve's numeric offer id, e.g. 5116." })
+  offer_id: number;
+}
+
 export class CreateAffiliateDto {
   @IsNumber()
   @IsNotEmpty()

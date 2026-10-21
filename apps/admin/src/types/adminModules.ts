@@ -73,6 +73,21 @@ export interface TrackingLinkRow {
   updateDate: string;
 }
 
+/** Server switches admins run into, from GET /admin/feature-status (#2886). */
+export type AdminFeatureKey =
+  | "notification_campaign_sending"
+  | "quest_revisions"
+  | "brand_affiliate_linking"
+  | "missing_order_evidence";
+
+export interface AdminFeatureStatus {
+  key: AdminFeatureKey;
+  label: string;
+  enabled: boolean;
+  /** What "off" means for an admin, and who turns it on. */
+  whenOff: string;
+}
+
 export interface SubscriptionPlan {
   id: string;
   name: string;

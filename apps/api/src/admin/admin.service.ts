@@ -86,11 +86,9 @@ import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-present
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import {
@@ -153,9 +151,9 @@ import {
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
-  mongoEq,
   mongoFilter,
   mongoIn,
+  mongoNumberOrTextIn,
   mongoSetUpdate,
   normalizeSlugSegment,
   requireFiniteNumber,
@@ -186,6 +184,11 @@ import {
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
+import {
+  assertCashbackAllowedAnswered,
+  cashbackAllowedAlreadyAnsweredConflict,
+  cashbackAllowedAnswerToSave,
+} from 'src/offer/cashback-allowed';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
@@ -201,6 +204,11 @@ type AdminOfferUpdateData = {
   lookup_value?: string;
   offer_display_tags?: OfferDisplayTags;
   disabled?: boolean;
+  /**
+   * #3112: the admin's "Partner allows cashback" answer. Absent = leave it as
+   * stored; only Yes/No can be saved, never back to unanswered.
+   */
+  cashback_allowed?: boolean;
   commission_store?: number;
   competitor_rates?: CompetitorRate[];
   max_cap?: number;
@@ -418,6 +426,39 @@ function resolveAdminOfferLifecyclePatch(
     patch.description = offer.partner_description;
   }
   return patch;
+}
+
+/**
+ * #3112: refuses an editor save that puts a programme live while "Partner
+ * allows cashback" is unanswered, using the row the write path just read.
+ *
+ * Going live is switching an Off row on, or approving a row waiting for
+ * review, which this save does under the same rule as
+ * `resolveAdminOfferLifecyclePatch` (kept on, or put in Top Brands). An
+ * answer sent in the same save counts. A row that is already on and approved
+ * is never blocked, so a live programme from before the question can still be
+ * edited or switched off, and its customers see no change.
+ */
+function assertAdminSaveGoLiveAnswered(
+  offer: {
+    status?: unknown;
+    disabled?: unknown;
+    extra_store?: unknown;
+    cashback_allowed?: unknown;
+  },
+  updateData: AdminOfferUpdateData,
+): void {
+  if (typeof updateData.cashback_allowed === 'boolean') return;
+  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
+  const nextExtraStore = Boolean(updateData.extra_store ?? offer.extra_store);
+  const waitingForReview =
+    typeof offer.status === 'string' &&
+    offer.status.trim().toLowerCase() === 'pending_review';
+  const approves = waitingForReview && (!nextDisabled || nextExtraStore);
+  const switchesOn = offer.disabled === true && !nextDisabled;
+  if (approves || switchesOn) {
+    assertCashbackAllowedAnswered(offer.cashback_allowed);
+  }
 }
 
 type AdminCategoryUpdateData = {
@@ -1897,46 +1938,16 @@ export class AdminService {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                { $eq: ['$offer_name', 'reward_conversion_quest'] },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
-                        '$$payoutAfterFee',
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+        // Max cap only from the enforcement cutoff), so support reads the
+        // amount the wallet actually pays.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
         {
           $project: {
             conversion_id: 1,
@@ -1997,7 +2008,7 @@ export class AdminService {
         },
       ])
       .exec();
-    const [data, total] = await Promise.all([
+    const [data, counted] = await Promise.all([
       // this.conversionModel
       //   .find(filter)
       //   .skip(skip)
@@ -2005,8 +2016,14 @@ export class AdminService {
       //   .sort({ datetime_conversion: -1 })
       //   .exec(),
       allConversions,
-      this.conversionModel.countDocuments(filter).exec(),
+      // #3053: count with the rows' own uncast `$match`. `countDocuments`
+      // casts the filter to the schema, so a Conversion ID search counted a
+      // row the list never returned, and a non-numeric one threw a CastError.
+      this.conversionModel
+        .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+        .exec(),
     ]);
+    const total = counted[0]?.total ?? 0;
 
     const totalPages = Math.ceil(total / limit);
 
@@ -2095,6 +2112,8 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
     access: AdminGeoAccess = HQ_ACCESS,
+    /** #3112: who saves; required only when the save changes the cashback answer. */
+    actor?: AdminActor,
   ) {
     // Reject an unsafe tracking_link before any side effect (top-brand sync,
     // media upload, persistence) — admins can paste this field directly and
@@ -2113,6 +2132,22 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    // #3112: switch-on needs "Partner allows cashback" answered, and a
+    // changed answer is audited, so a save that changes it needs an actor.
+    const cashbackBefore = await this.checkCashbackAnswerForSave(
+      id,
+      updateData,
+    );
+    const cashbackChange =
+      cashbackBefore !== undefined &&
+      cashbackBefore.stored !== updateData.cashback_allowed
+        ? cashbackBefore
+        : undefined;
+    if (cashbackChange && !actor) {
+      throw new UnauthorizedException(
+        'Your admin session is missing an identity. Please sign in again.',
+      );
+    }
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2121,6 +2156,32 @@ export class AdminService {
         ),
       };
     }
+    const updated = await this.writeOfferUpdate(id, updateData);
+    if (cashbackChange && actor) {
+      // #3112: the brand page's "Partner allows cashback" answer is the
+      // #2874 guard, so every change is in the activity log. Appended after
+      // the write, as offer.approved is; a failed append is not swallowed.
+      const next = updateData.cashback_allowed === true;
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'offer.cashback_allowed.updated',
+        entity_type: 'offer',
+        entity_id: id,
+        summary: `Set "Partner allows cashback" to ${next ? 'Yes' : 'No'}`,
+        metadata: {
+          ...activityGeoMetadata(cashbackChange.markets, access),
+          cashback_allowed_before: cashbackChange.stored,
+          cashback_allowed: next,
+        },
+      });
+    }
+    return updated;
+  }
+
+  /** The write half of `updateOffer`, after its checks. */
+  private async writeOfferUpdate(id: string, updateData: AdminOfferUpdateData) {
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
@@ -2167,6 +2228,46 @@ export class AdminService {
       }
       throw new InternalServerErrorException(`Brand update failed: ${reason}`);
     }
+  }
+
+  /**
+   * #3112: what this save needs for "Partner allows cashback" before anything
+   * is written.
+   *
+   * The go-live check runs in the write paths, on the row they already read
+   * (`assertAdminSaveGoLiveAnswered`). Top Brands is synced before those
+   * writes, so a save that puts the row in Top Brands is checked here first,
+   * or a refused save would leave it in the curated list.
+   *
+   * Returns the row's stored answer (`null` when unanswered or missing) and
+   * its markets when this save sends a Yes/No, so the caller can audit a
+   * change; `undefined` when the save does not send one.
+   */
+  private async checkCashbackAnswerForSave(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<{ stored: boolean | null; markets: string[] } | undefined> {
+    const sendsAnswer = typeof updateData.cashback_allowed === 'boolean';
+    if (!sendsAnswer && updateData.extra_store !== true) return undefined;
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select(
+        'status disabled extra_store cashback_allowed countries countries_iso',
+      )
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    if (!sendsAnswer) {
+      assertAdminSaveGoLiveAnswered(offer, updateData);
+      return undefined;
+    }
+    return {
+      stored:
+        typeof offer.cashback_allowed === 'boolean'
+          ? offer.cashback_allowed
+          : null,
+      markets: tokensFromOffer(offer),
+    };
   }
 
   private resolveMerchandisingMarket(
@@ -2333,6 +2434,8 @@ export class AdminService {
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) throw new NotFoundException('Offer not found');
+    // #3112: before any media upload or write.
+    assertAdminSaveGoLiveAnswered(offer, updateData);
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -2387,6 +2490,9 @@ export class AdminService {
               ? updateData.offer_display_tags
               : offer.offer_display_tags,
           disabled: Boolean(updateData.disabled ?? offer.disabled),
+          ...(typeof updateData.cashback_allowed === 'boolean'
+            ? { cashback_allowed: updateData.cashback_allowed }
+            : {}),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
           ...(updateData.competitor_rates !== undefined
@@ -2471,6 +2577,8 @@ export class AdminService {
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
+    // #3112: before any media upload or write.
+    assertAdminSaveGoLiveAnswered(offer, updateData);
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
         updateData.policy_category_id,
@@ -2531,6 +2639,10 @@ export class AdminService {
             ? updateData.offer_display_tags
             : offer.offer_display_tags,
         disabled: Boolean(updateData.disabled ?? offer.disabled),
+        // Mirrors updateOfferLegacy (#3112).
+        ...(typeof updateData.cashback_allowed === 'boolean'
+          ? { cashback_allowed: updateData.cashback_allowed }
+          : {}),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
         ...(updateData.competitor_rates !== undefined
@@ -4340,11 +4452,18 @@ export class AdminService {
   /**
    * Approve an offer for display on the customer app. Clears any prior
    * rejection reason so an un-reject / re-approve cycle leaves a clean record.
+   *
+   * #3112: approval needs "Partner allows cashback" answered, either already
+   * on the row or sent with this approval (saved in the same write). A sent
+   * answer is saved only while the row is unanswered; a different stored
+   * Yes/No answers 409 and nothing is written, because changing it is a brand
+   * page (Super Admin) edit, not an approver's (review M1).
    */
   async approveOffer(
     offerId: string,
     adminId: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    options: { cashbackAllowed?: boolean } = {},
   ) {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
@@ -4361,27 +4480,44 @@ export class AdminService {
             existing as { partner_display_name: string }
           ).partner_display_name.trim()
         : '';
-    const updated = await this.offerModel
-      .findByIdAndUpdate(
-        offerId,
-        {
-          $set: {
-            status: 'approved',
-            reviewed_by: adminId,
-            reviewed_at: new Date(),
-            ...(existingPartnerName && !existing.offer_name
-              ? { offer_name: existingPartnerName }
-              : {}),
-            ...(existingPartnerName && !existing.offer_name_display
-              ? { offer_name_display: existingPartnerName }
-              : {}),
-          },
-          $unset: { rejection_reason: '' },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const answer = cashbackAllowedAnswerToSave(
+      existing.cashback_allowed,
+      options.cashbackAllowed,
+    );
+    assertCashbackAllowedAnswered(answer ?? existing.cashback_allowed);
+    const update = {
+      $set: {
+        status: 'approved',
+        reviewed_by: adminId,
+        reviewed_at: new Date(),
+        ...(existingPartnerName && !existing.offer_name
+          ? { offer_name: existingPartnerName }
+          : {}),
+        ...(existingPartnerName && !existing.offer_name_display
+          ? { offer_name_display: existingPartnerName }
+          : {}),
+        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+      },
+      $unset: { rejection_reason: '' },
+    };
+    // Saving the answer matches only a row that is still unanswered (`null`
+    // also matches a missing field), so an answer stored meanwhile wins.
+    const updated =
+      answer !== undefined
+        ? await this.offerModel
+            .findOneAndUpdate(
+              { _id: offerId, cashback_allowed: null },
+              update,
+              {
+                returnDocument: 'after',
+              },
+            )
+            .exec()
+        : await this.offerModel
+            .findByIdAndUpdate(offerId, update, { returnDocument: 'after' })
+            .exec();
     if (!updated) {
+      if (answer !== undefined) throw cashbackAllowedAlreadyAnsweredConflict();
       throw new HttpException('Offer not found', 404);
     }
     await this.adminActivity.append({
@@ -4392,7 +4528,10 @@ export class AdminService {
       entity_type: 'offer',
       entity_id: offerId,
       summary: 'Approved offer',
-      metadata: activityGeoMetadata(tokensFromOffer(existing), access),
+      metadata: {
+        ...activityGeoMetadata(tokensFromOffer(existing), access),
+        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+      },
     });
     return updated;
   }
@@ -4474,7 +4613,9 @@ export class AdminService {
         'search key',
       );
       if (searchKey === 'conversion_id') {
-        filter.conversion_id = mongoEq(
+        // #3053: ids are stored as numbers (legacy rows may hold text), and
+        // this filter feeds an uncast aggregation `$match`.
+        filter.conversion_id = mongoNumberOrTextIn(
           requireTrimmedString(search, 200, 'conversion id'),
         );
       } else {

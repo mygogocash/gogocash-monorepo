@@ -1389,6 +1389,42 @@ describe("QuestTable management tabs", () => {
     );
   });
 
+  it("points a frozen save to a new quest while the revision workflow is off (#2886)", async () => {
+    const user = userEvent.setup();
+    const catalog = effectiveCatalogFor(quest);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue({
+      ...catalog,
+      revision_workflow: {
+        ...catalog.revision_workflow,
+        workflow_enabled: false,
+      },
+    });
+    questQueries.saveQuestTasks.mockRejectedValueOnce({
+      response: {
+        data: {
+          code: "QUEST_TASK_CONFIG_FROZEN",
+          message: "Quest task economics are frozen.",
+        },
+      },
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const wording = await screen.findByLabelText("English title");
+    await user.clear(wording);
+    await user.type(wording, "Updated customer wording");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    expect(
+      await screen.findByText(
+        /Only customer wording and notes can be edited; create a new quest/i,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/future quest revision/i)).toBeNull();
+  });
+
   it("shows actionable copy when the API rejects a frozen task configuration", async () => {
     const user = userEvent.setup();
     questQueries.saveQuestTasks.mockRejectedValueOnce({

@@ -4,6 +4,10 @@ import {
 } from './brand-presentation';
 import type { Brand } from './schemas/brand.schema';
 import type { Offer } from '../offer/schemas/offer.schema';
+import {
+  internalMediaFieldsIn,
+  storedMediaAsset,
+} from '../test-support/stored-media-asset';
 
 describe('Brand presentation projection', () => {
   const originalPublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
@@ -108,6 +112,65 @@ describe('Brand presentation projection', () => {
     );
     expect(projected.logo_circle).toBe('');
     expect(projected.banner).toBe('');
+  });
+
+  it('given Brand media assets as stored > then only url and content_type reach the projected Brand and integration', () => {
+    delete process.env.R2_PUBLIC_BASE_URL;
+    const logo = 'https://media.gogocash.co/brands/acme.webp';
+    const circle = 'https://media.gogocash.co/brands/acme-circle.webp';
+    const cover = 'https://media.gogocash.co/brand-banners/acme.webp';
+    const brand = {
+      brand_name: 'Acme',
+      logo,
+      logo_asset: storedMediaAsset(logo),
+      logo_circle: circle,
+      logo_circle_asset: storedMediaAsset(circle, 'image/png'),
+      banner: cover,
+      banner_asset: storedMediaAsset(cover),
+    } as Brand;
+
+    const projected = projectBrandPresentation(brand);
+    const integration = projectIntegrationWithBrandPresentation(brand, {
+      _id: 'offer-1',
+      logo_asset: storedMediaAsset('https://media.gogocash.co/offers/a.webp'),
+      banner_asset: storedMediaAsset('https://media.gogocash.co/offers/b.webp'),
+    } as unknown as Offer);
+
+    expect(projected.logo_asset).toEqual({
+      url: logo,
+      content_type: 'image/webp',
+    });
+    expect(projected.logo_circle_asset).toEqual({
+      url: circle,
+      content_type: 'image/png',
+    });
+    expect(projected.banner_asset).toEqual({
+      url: cover,
+      content_type: 'image/webp',
+    });
+    expect(integration.logo_asset).toEqual({
+      url: logo,
+      content_type: 'image/webp',
+    });
+    expect(integration.banner_asset).toEqual({
+      url: cover,
+      content_type: 'image/webp',
+    });
+    expect(projected).toMatchObject({
+      logo,
+      logo_circle: circle,
+      banner: cover,
+    });
+    expect(integration).toMatchObject({
+      logo,
+      logo_desktop: logo,
+      logo_mobile: logo,
+      logo_circle: circle,
+      banner: cover,
+      banner_mobile: cover,
+    });
+    expect(internalMediaFieldsIn(projected)).toEqual([]);
+    expect(internalMediaFieldsIn(integration)).toEqual([]);
   });
 
   it('drops provider copy and raw assets while preserving canonical Brand media', () => {

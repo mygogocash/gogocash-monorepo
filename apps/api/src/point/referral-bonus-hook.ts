@@ -162,7 +162,16 @@ export type ReferralBonusHookInput = Omit<
   ReferralBonusInput,
   'sourceNetCashback'
 > & {
-  sourceMaxCap?: number | null;
+  /*
+   * The purchase's configured Max cap (see `FriendCashbackSource`), handed
+   * over UNRESOLVED and asked for only once the kill switch and the admin
+   * pause both allow a payout. Choosing a partner shop's cap needs the batch's
+   * offers read, and when that read failed the choice throws
+   * (`OfferMaxCapIndexMissingError`) to fail closed. Resolved up front, that
+   * throw fired while payouts were off too, and "not now" was recorded as a
+   * failure that spent one of the purchase's retry attempts.
+   */
+  sourceMaxCap?: () => number | null;
   sourceDatetimeConversion?: Date | string | number | null;
   /** The purchase row's `createdAt`; see FriendCashbackSource. */
   sourceFirstStoredAt?: Date | string | number | null;
@@ -195,6 +204,13 @@ export type FeeSingleton = { system?: unknown; max_cap?: unknown } | null;
 /** The things on a purchase that the formula below reads. */
 export type FriendCashbackSource = {
   sourceRawPayout: number;
+  /**
+   * The cap configured for the purchase, chosen exactly as the wallet chooses
+   * it — `conversionConfiguredMaxCap`: a manual click's snapshot, a partner
+   * shop's LIVE `offer.max_cap` (#2847). Passing only `catalog_max_cap` here
+   * left every partner purchase on the global safety limit, so the inviter was
+   * paid a share of money the friend never received.
+   */
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
   /**
@@ -238,9 +254,16 @@ async function resolveFriendNetCashback(
   feeRateModel: Pick<Model<FeeRate>, 'findOne'>,
   input: ReferralBonusHookInput,
 ): Promise<number> {
+  // First, so a cap that fails closed costs no fee read.
+  const sourceMaxCap = input.sourceMaxCap?.();
   return friendNetCashbackFrom(
     (await feeRateModel.findOne().lean()) as FeeSingleton,
-    input,
+    {
+      sourceRawPayout: input.sourceRawPayout,
+      sourceMaxCap,
+      sourceDatetimeConversion: input.sourceDatetimeConversion,
+      sourceFirstStoredAt: input.sourceFirstStoredAt,
+    },
   );
 }
 
@@ -282,10 +305,6 @@ export function buildReferralBonusHook(deps: {
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
   return async (input: ReferralBonusHookInput) => {
-    const sourceNetCashback = await resolveFriendNetCashback(
-      deps.feeRateModel,
-      input,
-    );
     // BOTH gates must allow a payout; either alone can stop one (#2598).
     // The env var stays opt-in and deploy-gated, so it remains the only
     // thing that can turn payouts ON — a database field must never be able
@@ -296,6 +315,18 @@ export function buildReferralBonusHook(deps: {
     const enabled =
       isReferralBonusEnabled() &&
       !(await deps.rewardSettings?.())?.referral_bonus_paused;
+    /*
+     * Answered before anything about the purchase is worked out — its cap in
+     * particular, which can throw to fail closed when the batch's offers read
+     * failed. 'disabled' keeps the purchase owed without spending a retry
+     * attempt; a throw here would spend one while nobody could be paid.
+     */
+    if (!enabled) return { status: 'disabled' };
+
+    const sourceNetCashback = await resolveFriendNetCashback(
+      deps.feeRateModel,
+      input,
+    );
 
     /*
      * ONE read of the friend, for two questions: who invited them, and when
@@ -306,19 +337,17 @@ export function buildReferralBonusHook(deps: {
      * members nobody invited, and this keeps the engine at exactly the one
      * lookup per purchase it has always done.
      */
-    const referee = enabled
-      ? await resolveReferee(deps.userModel, input.refereeUserId)
-      : null;
+    const referee = await resolveReferee(deps.userModel, input.refereeUserId);
 
     const result = await awardReferralBonusForConversion(
       {
         ...input,
         sourceNetCashback,
-        friendJoinedAt: input.friendJoinedAt ?? referee?.joinedAt ?? null,
+        friendJoinedAt: input.friendJoinedAt ?? referee.joinedAt ?? null,
       },
       {
         enabled,
-        referrerLookup: async () => referee?.referrerId ?? null,
+        referrerLookup: async () => referee.referrerId,
         feeRatePercentProvider: async () => {
           // A pinned rate wins over every live source: it is the rate this
           // purchase was earned at, and that is what is owed.

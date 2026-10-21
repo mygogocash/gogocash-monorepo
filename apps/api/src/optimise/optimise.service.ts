@@ -14,6 +14,10 @@ import {
   resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  isUpstreamNotFound,
+  type OfferLookupOptions,
+} from 'src/affiliate/affiliate-provider.interface';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   appendOptimiseUid,
@@ -206,6 +210,7 @@ export class OptimiseService {
   /** Live single-campaign lookup for the admin commission refresh. */
   async findOfferByOfferId(
     offerId: number,
+    options: OfferLookupOptions = {},
   ): Promise<Record<string, unknown> | null> {
     if (!Number.isFinite(offerId)) return null;
     try {
@@ -215,7 +220,12 @@ export class OptimiseService {
       );
       if (!data || typeof data !== 'object') return null;
       return mapOptimiseCampaignToOffer(data);
-    } catch {
+    } catch (error) {
+      // #2881: a caller that must tell an outage from a delisting gets the
+      // (already credential-free) request error; a 404 is an answered miss.
+      if (options.throwOnRequestError && !isUpstreamNotFound(error)) {
+        throw error;
+      }
       // Live-lookup miss is non-fatal — leave the stored offer untouched.
       return null;
     }

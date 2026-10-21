@@ -181,6 +181,41 @@ describe("Add payout method · design B", () => {
     expect(screen.queryByLabelText("Owner Thai Name")).toBeNull();
   });
 
+  // Owner, 2026-10-20 (canvas "ชื่อบัญชีรับเงิน + ชื่อจริง", B picked): a note
+  // under each account-name box, so the name matches the bank account.
+  const NAME_NOTE = "Please make sure the name matches the name on your bank account.";
+  const follows = (first: Node, second: Node) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  for (const kind of ["bank", "promptpay"] as const) {
+    it(`form > given ${kind} > shows the name note under each account name box`, () => {
+      renderGuide({ editing: true, kind });
+
+      const notes = screen.getAllByText(NAME_NOTE);
+      expect(notes).toHaveLength(2);
+      const thai = screen.getByLabelText("Account name (Thai)");
+      const english = screen.getByLabelText("Account name (English)");
+      expect(follows(thai, notes[0]) && follows(notes[0], english)).toBe(true);
+      expect(follows(english, notes[1]) && follows(notes[1], screen.getByText("Set as Default Method"))).toBe(true);
+    });
+  }
+
+  it("form > given crypto > shows no name note", () => {
+    renderGuide({ editing: true, kind: "crypto" });
+
+    expect(screen.queryByText(NAME_NOTE)).toBeNull();
+  });
+
+  it("form > given the name note > is the guide's quiet note: 12 px in Ink 2 #56605C", () => {
+    renderGuide({ editing: true, kind: "bank" });
+
+    for (const note of screen.getAllByText(NAME_NOTE)) {
+      const style = getComputedStyle(note);
+      expect(style.fontSize).toBe("12px");
+      expect(channels(style.color)).toBe(rgb("#56605C"));
+    }
+  });
+
   it("form > given only one kind in the market > opens straight on its form", () => {
     renderGuide({ kinds: ["crypto"], kind: "crypto" });
 

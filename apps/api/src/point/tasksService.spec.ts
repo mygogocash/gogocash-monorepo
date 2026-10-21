@@ -5,6 +5,14 @@ jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
 }));
 
+/**
+ * The Offer model the nightly pass reads partner shops' live Max cap from
+ * (#2847). No shop here has a cap of its own, so the global limit applies.
+ */
+const noCappedShops = () => ({
+  find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+});
+
 describe('Point TasksService legacy purchase writer', () => {
   let service: TasksService;
   let pointService: { addPointsToUser: jest.Mock };
@@ -73,6 +81,9 @@ describe('Point TasksService legacy purchase writer', () => {
       referralPayoutModel as never,
       notifications as never,
       analytics as never,
+      undefined,
+      undefined,
+      noCappedShops() as never,
     );
   });
 
@@ -291,6 +302,9 @@ describe('Point TasksService legacy purchase writer', () => {
         referralPayoutModel as never,
         notifications as never,
         { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        undefined,
+        noCappedShops() as never,
       );
       conversionModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([conversion]),
@@ -355,6 +369,9 @@ describe('Point TasksService legacy purchase writer', () => {
         referralPayoutModel as never,
         notifications as never,
         { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        undefined,
+        noCappedShops() as never,
       );
       conversionModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([conversion]),
@@ -472,6 +489,7 @@ describe('Point TasksService legacy purchase writer', () => {
         // No scheduled-flow health reporter; this pass is driven by hand.
         undefined,
         referralProgramme as never,
+        noCappedShops() as never,
       );
       return { svc, referralPayoutModel, referralProgramme };
     }
@@ -554,6 +572,381 @@ describe('Point TasksService legacy purchase writer', () => {
       expect(referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
     });
   });
+
+  /*
+   * #2847. The inviter earns 15% of what the wallet actually pays the friend.
+   * At a partner shop (Involve and the other networks) the wallet caps the
+   * friend at the shop's LIVE Max cap, but the bonus was worked out against
+   * the global safety limit, because only manual clicks carry a cap snapshot.
+   * The issue's example: 2,000 raw, 30% fee -> 1,400, shop cap 50. The friend
+   * receives 50, so the inviter is owed 7.50 — and was paid 210.
+   *
+   * Driven through the real nightly pass, writer and bonus engine: the defect
+   * was in the wiring between them, which a mocked hook cannot see.
+   */
+  describe("the inviter's share follows the partner shop's Max cap (#2847)", () => {
+    const originalEnabled = process.env.REFERRAL_BONUS_ENABLED;
+    const inviterId = '507f1f77bcf86cd7994390ff';
+    /** After the Max cap disclosure cutoff, so a cap applies. */
+    const CAPPED_ERA = new Date('2026-09-01T00:00:00.000Z');
+    /** Before it: the wallet pays fee-only, so the bonus must too. */
+    const GRANDFATHERED = new Date('2026-07-01T00:00:00.000Z');
+    const PARTNER_OFFER_ID = 9001;
+
+    afterEach(() => {
+      if (originalEnabled === undefined) {
+        delete process.env.REFERRAL_BONUS_ENABLED;
+      } else {
+        process.env.REFERRAL_BONUS_ENABLED = originalEnabled;
+      }
+    });
+
+    const purchase = (over: Record<string, unknown> = {}) => ({
+      ...conversion,
+      offer_id: PARTNER_OFFER_ID,
+      payout: 2000,
+      datetime_conversion: CAPPED_ERA,
+      ...over,
+    });
+
+    function harness(
+      offers: Record<string, unknown>[],
+      rows: { award?: unknown[]; owed?: unknown[] },
+      referralProgramme?: unknown,
+    ) {
+      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status
+                ? (rows.owed ?? [])
+                : (rows.award ?? []),
+            ),
+        }),
+      );
+      const offerModel = {
+        find: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(offers),
+        }),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+        {
+          findById: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+          }),
+        } as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({
+              referral_bonus_percent: 15,
+              system: 30,
+              max_cap: 100000,
+            }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        referralProgramme as never,
+        offerModel as never,
+      );
+      return { svc, offerModel, referralPayoutModel };
+    }
+
+    const auditRows = (referralPayoutModel: { updateOne: jest.Mock }) =>
+      referralPayoutModel.updateOne.mock.calls.map(
+        ([, update]: [unknown, { $setOnInsert: Record<string, unknown> }]) =>
+          update.$setOnInsert,
+      );
+
+    it('given a partner shop with a Max cap of 50 > then the inviter gets 15% of the 50 the friend receives', async () => {
+      const { svc, referralPayoutModel } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 50 }],
+        { award: [purchase()] },
+      );
+
+      await svc.handleCron();
+
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(50);
+      expect(audit.bonus_amount).toBe(7.5);
+    });
+
+    it('given many purchases in one pass > then the shops are read in one query, not one per purchase', async () => {
+      const { svc, offerModel } = harness(
+        [
+          { offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 50 },
+          { offer_id: 9002, source: 'involve', max_cap: 80 },
+        ],
+        {
+          award: [
+            purchase({ _id: 'a' }),
+            purchase({ _id: 'b' }),
+            purchase({ _id: 'c', offer_id: 9002 }),
+          ],
+        },
+      );
+
+      await svc.handleCron();
+
+      expect(offerModel.find).toHaveBeenCalledTimes(1);
+      expect(offerModel.find.mock.calls[0][0]).toEqual({
+        offer_id: { $in: [PARTNER_OFFER_ID, 9002] },
+      });
+    });
+
+    /*
+     * Main's Max cap rule, unchanged by #2847: a shop cap of 0 caps the
+     * friend at 0 in the wallet, so a share of it is 0 too. Whether 0 should
+     * mean "Off" is the founder's #2844 decision, not this fix.
+     */
+    it('given the shop has a Max cap of 0 > then the friend is paid 0 by the wallet and the inviter nothing', async () => {
+      const { svc, referralPayoutModel } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 0 }],
+        { award: [purchase({ _id: 'zero-cap' })] },
+      );
+
+      await svc.handleCron();
+
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      const outcome = conversionModel.updateOne.mock.calls.find(
+        ([filter, update]: [
+          { _id?: unknown },
+          { $set?: Record<string, unknown> },
+        ]) =>
+          filter?._id === 'zero-cap' &&
+          update?.$set?.referral_bonus_dispatch_outcome !== undefined,
+      );
+      expect(outcome?.[1].$set).toMatchObject({
+        referral_bonus_dispatch_status: 'settled',
+        referral_bonus_dispatch_outcome: 'zero_bonus',
+      });
+    });
+
+    it('given the shop has no Max cap of its own > then the global safety limit applies, as in the wallet', async () => {
+      const { svc, referralPayoutModel } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve' }],
+        { award: [purchase()] },
+      );
+
+      await svc.handleCron();
+
+      // 1,400 is under the 100,000 safety limit, so the friend keeps it all.
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(1400);
+      expect(audit.bonus_amount).toBe(210);
+    });
+
+    it('given a manual-link purchase > then its click-time cap snapshot still decides, unchanged', async () => {
+      const { svc, referralPayoutModel } = harness(
+        // A live offer cap that disagrees with the snapshot must not win.
+        [{ offer_id: PARTNER_OFFER_ID, source: 'manual', max_cap: 900 }],
+        {
+          award: [
+            purchase({
+              catalog_offer_source: 'manual',
+              catalog_offer_id: PARTNER_OFFER_ID,
+              catalog_max_cap: 50,
+            }),
+          ],
+        },
+      );
+
+      await svc.handleCron();
+
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(50);
+      expect(audit.bonus_amount).toBe(7.5);
+    });
+
+    it('given a partner purchase from before the Max cap cutoff > then no cap applies, exactly as the wallet pays it', async () => {
+      const { svc, referralPayoutModel } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 50 }],
+        { award: [purchase({ datetime_conversion: GRANDFATHERED })] },
+      );
+
+      await svc.handleCron();
+
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(1400);
+      expect(audit.bonus_amount).toBe(210);
+    });
+
+    it('given the nightly sweep retries a partner purchase > then it pays on the capped amount too', async () => {
+      const { svc, referralPayoutModel } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 50 }],
+        {
+          owed: [
+            purchase({
+              _id: 'owed-partner',
+              add_point: true,
+              legacy_point_reconciliation_status: 'completed',
+              referral_bonus_dispatch_status: 'pending',
+              referral_bonus_dispatch_attempts: 1,
+              referral_bonus_dispatch_percent: 15,
+            }),
+          ],
+        },
+      );
+
+      await svc.handleCron();
+
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(50);
+      expect(audit.bonus_amount).toBe(7.5);
+    });
+
+    /*
+     * Bonuses already paid stay as paid. A purchase whose bonus settled is
+     * completed (`add_point: true`), so the award scan skips it, and the sweep
+     * reads only 'pending' and 'failed' rows, so it is never priced again.
+     */
+    it('given a bonus already paid before the fix > then neither the award scan nor the sweep can select it again', async () => {
+      const { svc } = harness(
+        [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 50 }],
+        {},
+      );
+
+      await svc.handleCron();
+
+      const filters = conversionModel.find.mock.calls.map(
+        ([filter]: [Record<string, any>]) => filter,
+      );
+      const award = filters.find(
+        (filter) =>
+          filter && filter.referral_bonus_dispatch_status === undefined,
+      );
+      const sweep = filters.find(
+        (filter) =>
+          filter && filter.referral_bonus_dispatch_status !== undefined,
+      );
+      expect(award?.add_point).toEqual({ $ne: true });
+      expect(sweep?.referral_bonus_dispatch_status).toEqual({
+        $in: ['pending', 'failed'],
+      });
+    });
+
+    /*
+     * The shops read only prices a payout. When it fails, a partner bonus
+     * fails closed — but only while payouts are on. Switched off or paused,
+     * nobody is being paid, so the answer is 'disabled', which costs time and
+     * never one of the eight tries. Failing there instead would let an
+     * operator who pauses payouts during an offers outage come back to real
+     * money marked permanently unpayable.
+     */
+    describe('when the shops read fails', () => {
+      const offersReadFails = (offerModel: { find: jest.Mock }) =>
+        offerModel.find.mockReturnValue({
+          lean: jest.fn().mockRejectedValue(new Error('offers unavailable')),
+        });
+
+      const rows = () => ({
+        award: [purchase({ _id: 'fresh-partner' })],
+        owed: [
+          purchase({
+            _id: 'owed-partner',
+            add_point: true,
+            legacy_point_reconciliation_status: 'completed',
+            referral_bonus_dispatch_status: 'pending',
+            referral_bonus_dispatch_attempts: 3,
+            referral_bonus_dispatch_percent: 15,
+          }),
+        ],
+      });
+
+      /**
+       * The write that records what each bonus attempt came to — not the
+       * completion write, which only marks the purchase owed.
+       */
+      const outcomeWrites = () =>
+        conversionModel.updateOne.mock.calls
+          .filter(
+            ([, update]: [unknown, { $set?: Record<string, unknown> }]) =>
+              update?.$set?.referral_bonus_dispatch_status !== undefined &&
+              update.$set.add_point !== true,
+          )
+          .map(
+            ([filter, update]: [{ _id?: unknown }, Record<string, any>]) => ({
+              id: filter._id,
+              update,
+            }),
+          );
+
+      it.each([
+        ['switched off', { enabled: '', paused: false }],
+        ['paused by an operator', { enabled: 'true', paused: true }],
+      ])(
+        'given payouts are %s > then every partner purchase answers disabled and spends no retry attempt',
+        async (_label, gate) => {
+          const referralProgramme = gate.paused
+            ? {
+                ensureStartLine: jest.fn().mockResolvedValue(null),
+                // #2586: the referral v2 start line runs in the same pass.
+                ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+                rewardSettings: jest.fn().mockResolvedValue({
+                  ...REFERRAL_REWARD_DEFAULTS,
+                  referral_bonus_paused: true,
+                }),
+              }
+            : undefined;
+          const { svc, offerModel, referralPayoutModel } = harness(
+            [],
+            rows(),
+            referralProgramme,
+          );
+          process.env.REFERRAL_BONUS_ENABLED = gate.enabled;
+          offersReadFails(offerModel);
+
+          await svc.handleCron();
+
+          const writes = outcomeWrites();
+          expect(writes.map(({ id }) => id).sort()).toEqual([
+            'fresh-partner',
+            'owed-partner',
+          ]);
+          for (const { update } of writes) {
+            expect(update.$set.referral_bonus_dispatch_status).toBe('pending');
+            expect(update.$set.referral_bonus_dispatch_last_error).toBe(
+              undefined,
+            );
+            expect(update.$inc).toBeUndefined();
+          }
+          expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given payouts are on > then the partner bonus still fails closed: nothing paid, the attempt spent, the sweep comes back', async () => {
+        const { svc, offerModel, referralPayoutModel } = harness([], rows());
+        offersReadFails(offerModel);
+
+        await svc.handleCron();
+
+        const writes = outcomeWrites();
+        expect(writes.map(({ id }) => id).sort()).toEqual([
+          'fresh-partner',
+          'owed-partner',
+        ]);
+        for (const { update } of writes) {
+          expect(update.$set).toMatchObject({
+            referral_bonus_dispatch_status: 'failed',
+            referral_bonus_dispatch_last_error: 'OfferMaxCapIndexMissingError',
+          });
+          expect(update.$inc).toEqual({ referral_bonus_dispatch_attempts: 1 });
+        }
+        expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      });
+    });
+  });
 });
 
 /**
@@ -593,6 +986,9 @@ describe('Point TasksService purchase payout repair', () => {
       { updateOne: jest.fn() } as never,
       { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
       { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      undefined,
+      noCappedShops() as never,
     );
   });
 

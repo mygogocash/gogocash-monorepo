@@ -13,6 +13,7 @@ import { findBankBySavedName, type ThaiBank } from "./thaiBanks";
 /** A 52 box with its label; the edge turns green while focused or filled. */
 export function MethodField({
   label,
+  note,
   numeric = false,
   onChangeText,
   placeholder,
@@ -20,6 +21,8 @@ export function MethodField({
 }: {
   /** Already translated. */
   label: string;
+  /** Already translated: the guide's quiet note right under the box. */
+  note?: string;
   numeric?: boolean;
   onChangeText(value: string): void;
   /** Already translated. */
@@ -50,6 +53,11 @@ export function MethodField({
           value={value}
         />
       </View>
+      {note ? (
+        <GText color={g.ink2} size={12} style={styles.note}>
+          {note}
+        </GText>
+      ) : null}
     </View>
   );
 }
@@ -155,6 +163,10 @@ const createStyles = (g: GuidePalette) =>
       height: 32,
       justifyContent: "center",
       width: 32,
+    },
+    /** As the guide's other notes under a box (Missing orders): 6 under it. */
+    note: {
+      marginTop: -2,
     },
     picker: {
       gap: 12,

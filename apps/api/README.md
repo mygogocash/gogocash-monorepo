@@ -376,6 +376,8 @@ Important endpoints:
 - `GET /auth/check-account-telegram/:id`
 - `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`)
 - `POST /auth/reauth/phone` (#3665: a fresh code to the current phone earns a single-use, 10-minute `reauth_proof`; only its SHA-256 is stored in `reauth_proofs`)
+- `POST /auth/reauth/email` and `POST /auth/reauth/password` (#3664: a code to the current email, or a fresh sign-in with the account's password, earns a single-use `email_change` proof in the same store)
+- `POST /auth/email/change` (#3664: spends that proof with a code to the new email and swaps the verified email on the same account; a password account also sends the Firebase password login for the new address)
 - `POST /auth/log-in/ai`
 
 Core behavior:
@@ -458,7 +460,8 @@ Important endpoints:
 - `GET /offer` (public listing with filters)
 - `GET /offer/admin` (admin-optimized listing)
 - `GET /offer/extra` and `/offer/extra-point`
-- `GET /offer/get-category/list`
+- `GET /offer/get-category/list` (public: `_id`, `name`, `icon_key`, `image` only)
+- `GET /offer/admin/category/list` (admin, `viewer`: full category record for editing)
 - `POST /offer/my-offers` (auth)
 - `POST /offer/favorite/:offerId` and `GET /offer/favorite/:page/:limit`
 - Coupon endpoints: `/offer/get-coupon`, `/offer/get-coupon-id/:offerId`, `/offer/update-coupon`

@@ -51,6 +51,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import PartnerTrackingFrame from "./PartnerTrackingFrame";
+import {
+  featureReportedOff,
+  useFeatureStatus,
+} from "@/lib/api/featureStatusApi";
 import { claimStatusLabel } from "./partnerTrackingText";
 
 const PICKER_RESULTS_LIMIT = 30;
@@ -253,6 +257,7 @@ export default function MissingOrdersManagement() {
     queryFn: () => getMissingOrderDetail(claimId!),
     enabled: canFetch && Boolean(claimId),
   });
+  const featureStatus = useFeatureStatus();
 
   const assign = useMutation({
     mutationFn: (id: string) => putMissingOrderAssign(id),
@@ -374,6 +379,12 @@ export default function MissingOrdersManagement() {
                 claim={detailQ.data}
                 onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}
                 undoPending={unsubmitClaim.isPending}
+                evidenceUploadsOff={Boolean(
+                  featureReportedOff(
+                    featureStatus.data,
+                    "missing_order_evidence",
+                  ),
+                )}
               />
 
               {/* #380 — Frame 1: User info */}

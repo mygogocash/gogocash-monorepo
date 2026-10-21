@@ -118,6 +118,22 @@ describe('OptimiseAffiliateProvider', () => {
   });
 
   describe('refreshOffer', () => {
+    it('given surfaceRequestErrors > then asks the lookup to throw on a request error (#2881)', async () => {
+      const service = makeService();
+      service.findOfferByOfferId.mockRejectedValue(new Error('upstream'));
+      const provider = new OptimiseAffiliateProvider(service as never);
+
+      await expect(
+        provider.refreshOffer(
+          { offer_id: 1001 },
+          { surfaceRequestErrors: true },
+        ),
+      ).rejects.toThrow('upstream');
+      expect(service.findOfferByOfferId).toHaveBeenCalledWith(1001, {
+        throwOnRequestError: true,
+      });
+    });
+
     it('returns null when the live lookup misses', async () => {
       const service = makeService();
       service.findOfferByOfferId.mockResolvedValue(null);

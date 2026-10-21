@@ -28,6 +28,7 @@ import { TrackingLinksController } from './tracking-links/tracking-links.control
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { ShopLinksController } from './shop-links/shop-links.controller';
+import { FeatureStatusController } from './feature-status/feature-status.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -72,6 +73,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     BrandGroupingController,
     AdminMoneyOperationsController,
     ShopLinksController,
+    FeatureStatusController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -308,6 +310,18 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(methodGuards(OfferController, 'findAllAdmin')).toContain(
       AuthAdminGuard,
     );
+  });
+
+  // #2842: the full category record (revision, lifecycle, banner) moved off
+  // the public list onto this admin read.
+  it('admin category list requires an admin session at viewer rank', () => {
+    expect(methodGuards(OfferController, 'getAdminCategoryList')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(OfferController, 'getAdminCategoryList')).toEqual([
+      'viewer',
+    ]);
+    expect(methodGuards(OfferController, 'getCategoryList')).toEqual([]);
   });
 
   it('brand write routes require support+ because they control customer-visible brand records', () => {

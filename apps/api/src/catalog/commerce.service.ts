@@ -38,6 +38,7 @@ import { InventoryReservation } from './schemas/inventory-reservation.schema';
 import { PaymentAttempt } from './schemas/payment-attempt.schema';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import { validateAdminOrderStatusTransition } from './commerce-order-status';
+import { toMemberOrder, type MemberOrder } from './member-order';
 import {
   requireObjectId,
   mongoEq,
@@ -312,13 +313,18 @@ export class CommerceService {
     };
   }
 
-  listCustomerOrders(userId: string) {
-    return this.orderModel
+  /**
+   * A member's own orders. Each row goes through `toMemberOrder`, so staff
+   * data on the stored order (`admin_note`) never reaches the member.
+   */
+  async listCustomerOrders(userId: string): Promise<MemberOrder[]> {
+    const orders = await this.orderModel
       .find({ user_id: userId })
       .sort({ createdAt: -1 })
       .limit(50)
       .lean()
       .exec();
+    return (orders ?? []).map((order) => toMemberOrder(order));
   }
 
   async listAdminOrders(

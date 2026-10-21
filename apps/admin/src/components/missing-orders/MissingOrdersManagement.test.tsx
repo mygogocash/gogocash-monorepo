@@ -33,6 +33,20 @@ const permissionMocks = vi.hoisted(() => ({
 const fetchOffersListMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+const featureStatus = vi.hoisted(() => ({ evidenceEnabled: true }));
+vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/featureStatusApi")>()),
+  useFeatureStatus: () => ({
+    data: [
+      {
+        key: "missing_order_evidence",
+        label: "Customer proof on missing-order claims",
+        enabled: featureStatus.evidenceEnabled,
+        whenOff: "Customers cannot attach proof yet.",
+      },
+    ],
+  }),
+}));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: permissionMocks.countrySet,
@@ -745,6 +759,31 @@ describe("MissingOrdersManagement real API states", () => {
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
     expect(items).toEqual(["Open", "Assign me"]);
+  });
+
+  it("says customers cannot attach proof yet while evidence uploads are off (#2886)", async () => {
+    featureStatus.evidenceEnabled = false;
+    api.getMissingOrderDetail.mockResolvedValue({ ...claim, evidence: [] });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    expect(
+      await screen.findByText(/Customers can't attach proof yet/),
+    ).toBeTruthy();
+    expect(screen.queryByText("No proof attached.")).toBeNull();
+    featureStatus.evidenceEnabled = true;
+  });
+
+  it("keeps 'No proof attached' when uploads are on and the customer sent none", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({ ...claim, evidence: [] });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    expect(await screen.findByText("No proof attached.")).toBeTruthy();
   });
 
   it("renders evidence only through the authenticated Admin stream", async () => {

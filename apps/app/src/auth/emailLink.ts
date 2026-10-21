@@ -1,18 +1,39 @@
 export type EmailLinkErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
+  | "CURRENT_EMAIL_MISMATCH"
+  | "CURRENT_EMAIL_PROOF_REQUIRED"
+  | "CURRENT_PASSWORD_MISMATCH"
   | "EMAIL_ALREADY_LINKED"
   | "EMAIL_LINK_FAILED"
   | "EMAIL_OTP_COOLDOWN"
   | "EMAIL_OTP_EXPIRED"
   | "EMAIL_OTP_INVALID"
+  | "EMAIL_UNCHANGED"
   | "EMAIL_VERIFICATION_REQUIRED"
+  | "FRESH_EMAIL_CODE_REQUIRED"
+  | "FRESH_PASSWORD_SIGN_IN_REQUIRED"
+  | "NEW_EMAIL_CODE_REQUIRED"
+  | "NEW_EMAIL_PASSWORD_REQUIRED"
+  | "NO_CURRENT_EMAIL"
   | "SESSION_REAUTH_REQUIRED";
 
 const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Email verification service is unavailable.",
+  CURRENT_EMAIL_MISMATCH: "The code was not for the email on this account.",
+  CURRENT_EMAIL_PROOF_REQUIRED:
+    "Changing the email needs a fresh check that it is you first.",
+  CURRENT_PASSWORD_MISMATCH: "The password was not for this account.",
   EMAIL_ALREADY_LINKED:
     "This email is already linked to another account. Sign in with that account or use a different email.",
   EMAIL_LINK_FAILED: "The verified email could not be linked.",
+  EMAIL_UNCHANGED: "The new email is the one already on this account.",
+  FRESH_EMAIL_CODE_REQUIRED: "A fresh code to the current email is required.",
+  FRESH_PASSWORD_SIGN_IN_REQUIRED:
+    "A fresh sign-in with the password is required.",
+  NEW_EMAIL_CODE_REQUIRED: "A fresh code to the new email is required.",
+  NEW_EMAIL_PASSWORD_REQUIRED:
+    "A password login for the new email is required.",
+  NO_CURRENT_EMAIL: "This account has no verified email to change.",
   EMAIL_OTP_COOLDOWN:
     "A code was just sent. Wait a moment before asking for another one.",
   EMAIL_OTP_EXPIRED: "That code has expired. Send a new one.",
@@ -188,6 +209,235 @@ export async function linkEmailPassword(input: {
     }
     throw new EmailLinkError("EMAIL_LINK_FAILED", response.status);
   }
+  const user =
+    isRecord(payload) && isRecord(payload.user) ? payload.user : null;
+  const email = user && typeof user.email === "string" ? user.email : undefined;
+  return email ? { email } : {};
+}
+
+// ── Change email (#3664) ─────────────────────────────────────────────────────
+//
+// The owner-approved three steps (design canvas v200, look B):
+//   1. confirm it is you: proveCurrentEmail (a code to the CURRENT email, via
+//      requestEmailOtp + verifyEmailOtp) or provePasswordForEmailChange (a
+//      fresh Firebase sign-in with the account's password);
+//   2. type the new email;
+//   3. a code to the NEW email (requestEmailOtp + verifyEmailOtp), then
+//      changeEmail with the step-1 proof. A member who signs in with email and
+//      password also sends a Firebase password login for the new address
+//      (registerWithEmail(newEmail, samePassword)), so sign-in moves with it.
+//
+// The proof is single-use and lasts 10 minutes. Keep it in memory only; never
+// store or log it, and never put it in a URL. The Personal Information button
+// stays hidden (PROFILE_INFO_CHANGE_READY.email) until the screens ship.
+
+/**
+ * Screen copy for each change-email refusal, in English; screens pass it
+ * through `tc()`. Every entry has Thai and Vietnamese in the mobile overlay.
+ */
+export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
+  AUTH_SERVICE_UNAVAILABLE:
+    "We couldn't change your email right now. Please try again.",
+  CURRENT_EMAIL_MISMATCH:
+    "That code was for a different email. Use the code we sent to the email on this account.",
+  CURRENT_EMAIL_PROOF_REQUIRED:
+    "For your security, confirm it's you again with your password or a code to your current email.",
+  CURRENT_PASSWORD_MISMATCH:
+    "That password is for a different account. Enter the password you use to sign in to this one.",
+  EMAIL_ALREADY_LINKED:
+    "This email is already linked to another account. Use a different email.",
+  EMAIL_LINK_FAILED:
+    "We couldn't change your email right now. Please try again.",
+  EMAIL_OTP_COOLDOWN:
+    "A code was just sent. Wait a moment before asking for another one.",
+  EMAIL_OTP_EXPIRED: "That code has expired. Send a new one.",
+  EMAIL_OTP_INVALID: "That code is wrong. Check the digits and try again.",
+  EMAIL_UNCHANGED: "This is already your email. Enter a different one.",
+  EMAIL_VERIFICATION_REQUIRED: "That code has expired. Send a new one.",
+  FRESH_EMAIL_CODE_REQUIRED:
+    "That code has expired. Send a new code to your current email.",
+  FRESH_PASSWORD_SIGN_IN_REQUIRED:
+    "Enter your password again to confirm it's you.",
+  NEW_EMAIL_CODE_REQUIRED:
+    "The code for your new email has expired. Send a new one.",
+  NEW_EMAIL_PASSWORD_REQUIRED:
+    "Enter your password again so you can sign in with your new email.",
+  NO_CURRENT_EMAIL:
+    "This account has no verified email yet. Add an email from Profile instead.",
+  SESSION_REAUTH_REQUIRED:
+    "Your sign-in session expired. Sign in again, then change your email.",
+};
+
+const EMAIL_CHANGE_SERVER_CODES: ReadonlySet<string> =
+  new Set<EmailLinkErrorCode>([
+    "CURRENT_EMAIL_MISMATCH",
+    "CURRENT_EMAIL_PROOF_REQUIRED",
+    "CURRENT_PASSWORD_MISMATCH",
+    "EMAIL_ALREADY_LINKED",
+    "EMAIL_UNCHANGED",
+    "FRESH_EMAIL_CODE_REQUIRED",
+    "FRESH_PASSWORD_SIGN_IN_REQUIRED",
+    "NEW_EMAIL_CODE_REQUIRED",
+    "NEW_EMAIL_PASSWORD_REQUIRED",
+    "NO_CURRENT_EMAIL",
+  ]);
+
+function getResponseCode(payload: unknown): string {
+  return isRecord(payload) && typeof payload.code === "string"
+    ? payload.code
+    : "";
+}
+
+/** One refusal from the change-email routes, read by its `code`. */
+function emailChangeError(status: number, payload: unknown): EmailLinkError {
+  const code = getResponseCode(payload);
+  if (EMAIL_CHANGE_SERVER_CODES.has(code)) {
+    return new EmailLinkError(code as EmailLinkErrorCode, status);
+  }
+  if (status === 409) return new EmailLinkError("EMAIL_ALREADY_LINKED", status);
+  if (status === 401 || status === 403) {
+    return new EmailLinkError("SESSION_REAUTH_REQUIRED", status);
+  }
+  if (status === 429 || status >= 500) {
+    return new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", status);
+  }
+  return new EmailLinkError("EMAIL_LINK_FAILED", status);
+}
+
+async function postEmailChange(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  path: string;
+  body: Record<string, string>;
+  fetchImpl?: typeof fetch;
+}): Promise<unknown> {
+  const storedToken = input.backendAccessToken.trim();
+  if (!storedToken) {
+    throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  const apiUrl = input.apiUrl.trim().replace(/\/+$/, "");
+  if (!apiUrl) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  try {
+    const response = await (input.fetchImpl ?? fetch)(
+      `${apiUrl}${input.path}`,
+      {
+        body: JSON.stringify(input.body),
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${storedToken}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      },
+    );
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw emailChangeError(response.status, payload);
+    }
+    return payload;
+  } catch (error) {
+    if (error instanceof EmailLinkError) throw error;
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+}
+
+export type EmailChangeProof = { reauthProof: string; expiresAt?: string };
+
+function readProof(payload: unknown): EmailChangeProof {
+  const reauthProof =
+    isRecord(payload) && typeof payload.reauth_proof === "string"
+      ? payload.reauth_proof.trim()
+      : "";
+  if (!reauthProof) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  const expiresAt =
+    isRecord(payload) && typeof payload.expires_at === "string"
+      ? payload.expires_at
+      : undefined;
+  return expiresAt ? { expiresAt, reauthProof } : { reauthProof };
+}
+
+/** #3664 step 1 with a code to the current email: its verifyEmailOtp temp token. */
+export async function proveCurrentEmail(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  tempToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<EmailChangeProof> {
+  const tempToken = input.tempToken.trim();
+  if (!tempToken) {
+    throw new EmailLinkError("FRESH_EMAIL_CODE_REQUIRED");
+  }
+  return readProof(
+    await postEmailChange({
+      apiUrl: input.apiUrl,
+      backendAccessToken: input.backendAccessToken,
+      body: { temp_token: tempToken },
+      fetchImpl: input.fetchImpl,
+      path: "/auth/reauth/email",
+    }),
+  );
+}
+
+/**
+ * #3664 step 1 with the account's password: the ID token from a Firebase
+ * sign-in made moments ago (signInWithEmail(currentEmail, password)).
+ */
+export async function provePasswordForEmailChange(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  firebaseIdToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<EmailChangeProof> {
+  const idToken = input.firebaseIdToken.trim();
+  if (!idToken) {
+    throw new EmailLinkError("FRESH_PASSWORD_SIGN_IN_REQUIRED");
+  }
+  return readProof(
+    await postEmailChange({
+      apiUrl: input.apiUrl,
+      backendAccessToken: input.backendAccessToken,
+      body: { idToken },
+      fetchImpl: input.fetchImpl,
+      path: "/auth/reauth/password",
+    }),
+  );
+}
+
+/**
+ * #3664 step 3: spend the step-1 proof with the new email's verifyEmailOtp
+ * temp token. `firebaseIdToken` is the password login for the new address;
+ * required when the account signs in with email and password.
+ */
+export async function changeEmail(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  reauthProof: string;
+  tempToken: string;
+  firebaseIdToken?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ email?: string }> {
+  const reauthProof = input.reauthProof.trim();
+  if (!reauthProof) {
+    throw new EmailLinkError("CURRENT_EMAIL_PROOF_REQUIRED");
+  }
+  const tempToken = input.tempToken.trim();
+  if (!tempToken) {
+    throw new EmailLinkError("NEW_EMAIL_CODE_REQUIRED");
+  }
+  const idToken = input.firebaseIdToken?.trim() ?? "";
+  const payload = await postEmailChange({
+    apiUrl: input.apiUrl,
+    backendAccessToken: input.backendAccessToken,
+    body: idToken
+      ? { idToken, reauth_proof: reauthProof, temp_token: tempToken }
+      : { reauth_proof: reauthProof, temp_token: tempToken },
+    fetchImpl: input.fetchImpl,
+    path: "/auth/email/change",
+  });
   const user =
     isRecord(payload) && isRecord(payload.user) ? payload.user : null;
   const email = user && typeof user.email === "string" ? user.email : undefined;

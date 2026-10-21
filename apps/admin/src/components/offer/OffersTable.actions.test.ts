@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   fetchOffersList: vi.fn(),
   push: vi.fn(),
   updateListOffer: vi.fn(),
+  apiRole: "superadmin" as string,
 }));
 
 vi.mock("@/lib/query/offersQueries", () => ({
@@ -61,7 +62,13 @@ vi.mock("@/hooks/usePermissions", () => ({
     countrySet: "all" as const,
     canMutateGlobal: true,
     isHq: true,
+    apiRole: mocks.apiRole,
   }),
+}));
+
+vi.mock("./ImportInvolveBrandDialog", () => ({
+  default: ({ isOpen }: { isOpen: boolean }) =>
+    isOpen ? createElement("div", { role: "dialog" }, "Import dialog") : null,
 }));
 
 const testOffer: Offer = {
@@ -187,5 +194,50 @@ describe("OffersTable row actions", () => {
       }),
       undefined,
     );
+  });
+});
+
+// #2885 — launching a brand Involve approved must not need a developer or the
+// catalogue-wide sync: superadmins get a one-brand import from the toolbar.
+describe("OffersTable one-brand Involve import", () => {
+  beforeEach(() => {
+    mocks.fetchOffersList.mockReset().mockResolvedValue({
+      data: [testOffer],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    mocks.apiRole = "superadmin";
+  });
+
+  it("offers the import to a superadmin and opens the dialog", async () => {
+    const user = userEvent.setup();
+    renderTable();
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Brand actions" }),
+      "import",
+    );
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Import dialog",
+    );
+    expect(mocks.updateListOffer).not.toHaveBeenCalled();
+  });
+
+  it("does not offer the import to roles the API would refuse", async () => {
+    mocks.apiRole = "approver";
+    renderTable();
+
+    const select = screen.getByRole("combobox", { name: "Brand actions" });
+    expect(
+      within(select).queryByRole("option", {
+        name: "Import one brand from Involve",
+      }),
+    ).not.toBeInTheDocument();
   });
 });

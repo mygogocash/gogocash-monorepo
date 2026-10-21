@@ -21,6 +21,12 @@ import {
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
 import { Point } from './schemas/point.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  conversionConfiguredMaxCap,
+  tryLoadOfferMaxCapIndex,
+  type ConversionCapIdentity,
+} from 'src/withdraw/conversion-offer-identity.util';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -71,7 +77,23 @@ export class TasksService {
      */
     @Optional()
     private readonly referralProgramme?: ReferralProgrammeService,
+    /*
+     * The partner shops' live Max cap, so an inviter's share is taken from
+     * what the wallet pays the friend (#2847). @Optional() and LAST for the
+     * same reason as above; without it partner bonuses fail closed and wait
+     * for the sweep rather than paying on the global safety limit.
+     */
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
   ) {}
+
+  /** One offers read per batch — never one per purchase. */
+  private offerMaxCapsFor(rows: readonly ConversionCapIdentity[]) {
+    return tryLoadOfferMaxCapIndex(this.offerModel as never, rows, (message) =>
+      this.logger.warn(message),
+    );
+  }
   // @Cron('45 * * * * *')
   // @Cron(CronExpression.EVERY_MINUTE)
   // @Cron('0 31 0 7 * *')
@@ -266,6 +288,7 @@ export class TasksService {
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
     const notify = buildCashbackConfirmedNotifyHook(this.notifications);
+    const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
     const triedThisPass = new Set<string>();
     for (const conversion of filterApproved) {
@@ -280,6 +303,7 @@ export class TasksService {
         referralBonusPercent: liveReferralBonusPercent(
           referralRateSources as never,
         ),
+        offerMaxCaps,
         notify,
       });
     }
@@ -310,6 +334,7 @@ export class TasksService {
       })
       .lean();
     if (!owed?.length) return;
+    const offerMaxCaps = await this.offerMaxCapsFor(owed);
 
     for (const row of owed) {
       /*
@@ -325,8 +350,9 @@ export class TasksService {
         const outcome = await referralBonus({
           refereeUserId: String((row as { user_id?: unknown }).user_id ?? ''),
           sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
-          sourceMaxCap: (row as { catalog_max_cap?: number | null })
-            .catalog_max_cap,
+          // Lazy: a failed offers read must not fail a purchase while payouts
+          // are off or paused — that answers 'disabled' and spends no attempt.
+          sourceMaxCap: () => conversionConfiguredMaxCap(row, offerMaxCaps),
           sourceDatetimeConversion: (
             row as { datetime_conversion?: Date | string | null }
           ).datetime_conversion,

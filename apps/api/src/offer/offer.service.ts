@@ -14,7 +14,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, type QueryFilter, Types } from 'mongoose';
+import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -23,6 +23,8 @@ import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
+import { toPublicMediaAsset } from 'src/media/public-media-asset';
+import { type PublicCategory, toPublicCategory } from './public-category';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -134,6 +136,11 @@ import {
 } from './landing-rail.contract';
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import {
+  offerDeleteBlockedBody,
+  offerHistoryFilters,
+} from './offer-delete-guard';
 import {
   buildMissionOrderCustomerSnapshot,
   buildMissionOrderDedupeKey,
@@ -167,7 +174,10 @@ import {
 } from './mintability';
 import {
   PUBLIC_OFFER_DETAIL_FIELDS,
+  PUBLIC_OFFER_EXTRA_POINT_SELECT,
+  PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
+  pickPublicOfferListItem,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -343,10 +353,6 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
   // still strips the raw array.
   'competitor_rates',
 ] as const;
-// Exclusion projection for the public LIST endpoints (which otherwise return
-// whole docs): raw tracking-period config stays admin-only there too.
-const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates -reviewed_by -reviewed_at -partner_last_synced_at -partner_last_sync_state -partner_last_sync_error -mint_circuit_last_failure_at -provider_external_id -sync_mode -consecutive_mint_failures -mint_circuit_updated_at -ops_alerted_at -rejection_reason';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -803,6 +809,15 @@ export class OfferService implements OnApplicationBootstrap {
   private readonly adminActivity?: AdminActivityService;
 
   /**
+   * #3112 — tap history for the programme delete guard. Property-injected for
+   * the constructor-arity reason given on `affiliateProviders`. Not
+   * @Optional(): OfferModule registers the model, and a guard that silently
+   * skipped taps would let a programme with history be deleted.
+   */
+  @InjectModel(TrackingTap.name)
+  private readonly trackingTapModel!: Model<TrackingTap>;
+
+  /**
    * Live country registry for public CMS `?country=` accept. Optional so
    * positional unit construction keeps working; missing → seed fallback.
    */
@@ -1042,10 +1057,9 @@ export class OfferService implements OnApplicationBootstrap {
     }
     let listQuery = this.offerModel.find(filter);
     if (!admin) {
-      // Raw tracking-period config is admin-only (the detail route serves the
-      // derived tracking_period instead) — keep the public list surfaces
-      // consistent with that contract.
-      listQuery = listQuery.select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT);
+      // Follow-up to #2842 — named fields only (`PUBLIC_OFFER_LIST_FIELDS`),
+      // so a field added to the Offer schema later stays private by default.
+      listQuery = listQuery.select(PUBLIC_OFFER_LIST_SELECT);
     }
     if (admin) {
       listQuery = listQuery.sort({
@@ -1053,6 +1067,9 @@ export class OfferService implements OnApplicationBootstrap {
         offer_name_display: 1,
         offer_name: 1,
       });
+    } else {
+      // #2841 — unique key, so pages are stable; keeps the "All" insertion order (#437).
+      listQuery = listQuery.sort({ _id: 1 });
     }
     const data = await listQuery
       .skip((page - 1) * limit)
@@ -1068,7 +1085,9 @@ export class OfferService implements OnApplicationBootstrap {
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
       ? await this.attachMintability(presented)
-      : presented;
+      : presented.map((offer) =>
+          pickPublicOfferListItem(offer as unknown as Record<string, any>),
+        );
     const total = await this.offerModel.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
     return { page, limit, total, totalPages, data: presentedData };
@@ -1212,11 +1231,14 @@ export class OfferService implements OnApplicationBootstrap {
 
     const dataExtra = await this.offerModel
       .find(filter)
-      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+      .select(PUBLIC_OFFER_LIST_SELECT)
       .sort({ extra_store_sort: 1 })
       .lean();
 
-    return this.projectLinkedBrandPresentation(dataExtra);
+    const presented = await this.projectLinkedBrandPresentation(dataExtra);
+    return presented.map((offer) =>
+      pickPublicOfferListItem(offer as unknown as Record<string, any>),
+    );
   }
 
   async findOne(id: string) {
@@ -1308,6 +1330,13 @@ export class OfferService implements OnApplicationBootstrap {
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const offerObjectId = new Types.ObjectId(id);
+        const target = await this.offerModel.findById(id).lean();
+        if (target) {
+          await this.assertOfferMayBeDeleted(
+            offerObjectId,
+            target as unknown as Record<string, unknown>,
+          );
+        }
         const deletedOffer = await this.offerModel.findOneAndDelete({
           _id: offerObjectId,
           $nor: [
@@ -1374,8 +1403,10 @@ export class OfferService implements OnApplicationBootstrap {
           .session(session)
           .lean();
         if (!offer) return;
-        this.assertOfferMayBeHardDeleted(
+        await this.assertOfferMayBeDeleted(
+          offerObjectId,
           offer as unknown as Record<string, unknown>,
+          session,
         );
         const assets = commandOwnedOfferAssets(
           offer as unknown as Record<string, unknown>,
@@ -1479,7 +1510,20 @@ export class OfferService implements OnApplicationBootstrap {
     };
   }
 
-  private assertOfferMayBeHardDeleted(offer: Record<string, unknown>): void {
+  /**
+   * Refuses a hard delete the catalogue cannot absorb: a provider-bound manual
+   * offer, or (#3112) a programme with orders, Shop now taps or missing-order
+   * claims. Those are switched Off instead, so old orders keep their
+   * programme, claims stay fileable and a partner sync does not re-add it.
+   *
+   * Reads run one after another: MongoDB forbids parallel operations on one
+   * transaction session. Each is a `limit 1` existence read.
+   */
+  private async assertOfferMayBeDeleted(
+    offerObjectId: Types.ObjectId,
+    offer: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<void> {
     if (
       offer.source === 'manual' &&
       typeof offer.provider_offer_id === 'number' &&
@@ -1487,6 +1531,40 @@ export class OfferService implements OnApplicationBootstrap {
     ) {
       throw new ConflictException(
         'Provider-bound manual offers must be disabled, not deleted',
+      );
+    }
+    const filters = offerHistoryFilters(offerObjectId, offer);
+    const found = async (
+      query: {
+        session(value: ClientSession | null): { exec(): Promise<unknown> };
+      } | null,
+    ): Promise<boolean> =>
+      query !== null && (await query.session(session ?? null).exec()) !== null;
+    const orders = await found(
+      filters.orders &&
+        this.conversionModel.exists(filters.orders as QueryFilter<Conversion>),
+    );
+    const taps =
+      (await found(
+        filters.trackingTaps &&
+          this.trackingTapModel.exists(
+            filters.trackingTaps as QueryFilter<TrackingTap>,
+          ),
+      )) ||
+      (await found(
+        filters.savedLinks &&
+          this.deeplinkModel.exists(
+            filters.savedLinks as QueryFilter<Deeplink>,
+          ),
+      ));
+    const claims = await found(
+      this.missionOrderModel.exists(
+        filters.claims as QueryFilter<MissionOrder>,
+      ),
+    );
+    if (orders || taps || claims) {
+      throw new ConflictException(
+        offerDeleteBlockedBody({ orders, taps, claims }),
       );
     }
   }
@@ -1892,7 +1970,34 @@ export class OfferService implements OnApplicationBootstrap {
     return created;
   }
 
-  async getCategoryList(search: string) {
+  /**
+   * Public, no-login category list (#2842): the allowlisted `PublicCategory`
+   * DTO only. Admin screens read `getAdminCategoryList` instead.
+   */
+  async getCategoryList(search: string): Promise<PublicCategory[]> {
+    const categories = await this.findActiveCategories(search);
+    return categories
+      .map((category) =>
+        toPublicCategory(category as unknown as Record<string, unknown>),
+      )
+      .filter((category): category is PublicCategory => Boolean(category));
+  }
+
+  /**
+   * Admin category list: the stored record (revision, lifecycle, banner,
+   * timestamps) that the Categories and Policy screens edit against, with
+   * media assets reduced to their public fields.
+   */
+  async getAdminCategoryList(search: string) {
+    const categories = await this.findActiveCategories(search);
+    return categories.map((category) => ({
+      ...category,
+      image_asset: toPublicMediaAsset(category.image_asset),
+      banner_asset: toPublicMediaAsset(category.banner_asset),
+    }));
+  }
+
+  private async findActiveCategories(search: string) {
     const filter: Record<string, unknown> = {
       $or: [
         { lifecycle_status: 'active' },
@@ -1905,8 +2010,7 @@ export class OfferService implements OnApplicationBootstrap {
         $options: 'i',
       };
     }
-    const categoriesAll = await this.categoryModel.find(filter).lean();
-    return categoriesAll;
+    return this.categoryModel.find(filter).lean();
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {
@@ -2750,7 +2854,7 @@ export class OfferService implements OnApplicationBootstrap {
           _id: { $in: orderedOfferIds },
           ...ACTIVE_OFFER_FILTER,
         } as any)
-        .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+        .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
       const presentedOffers = await this.projectLinkedBrandPresentation(offers);
       const offerById = new Map(
@@ -2777,10 +2881,9 @@ export class OfferService implements OnApplicationBootstrap {
             typeof task.wording_th === 'string' && task.wording_th.trim()
               ? task.wording_th.trim()
               : `สั่งซื้อที่ ${brand}`;
-          const publicOffer = {
-            ...(offer as unknown as Record<string, unknown>),
-          };
-          delete publicOffer.competitor_rates;
+          const publicOffer = pickPublicOfferListItem(
+            offer as unknown as Record<string, any>,
+          );
           return {
             ...publicOffer,
             extra_point: Number(task.points ?? task.extra_point),
@@ -2799,14 +2902,18 @@ export class OfferService implements OnApplicationBootstrap {
 
     const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
-      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+      .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
     const presented = await this.projectLinkedBrandPresentation(offers);
     return presented.map((offer) => {
-      const publicOffer = { ...(offer as unknown as Record<string, unknown>) };
-      delete publicOffer.competitor_rates;
-      return publicOffer;
+      const row = offer as unknown as Record<string, any>;
+      return {
+        ...pickPublicOfferListItem(row),
+        ...(row.extra_point !== undefined
+          ? { extra_point: row.extra_point }
+          : {}),
+      };
     });
   }
 

@@ -434,10 +434,14 @@ export class Offer {
    * programme (e.g. Involve 5030 Shopee TH KOL: Social Media only). Absent or
    * `true` means allowed. `ACTIVE_OFFER_FILTER`, the customer catalogue rule
    * and the Involve mint lookups exclude `false`, independently of the Live
-   * switch. See `offer/cashback-allowed.ts`.
+   * switch. #3112 — `null` means nobody has answered "Partner allows cashback"
+   * yet: new partner-sync rows are born null (and pending_review + switched
+   * off). Serving treats `null` like absent (allowed); only the admin approve
+   * and switch-on writes refuse until it is answered Yes or No. See
+   * `offer/cashback-allowed.ts`.
    */
   @Prop({ type: Boolean, required: false })
-  cashback_allowed?: boolean;
+  cashback_allowed?: boolean | null;
 
   /**
    * #2162 — consecutive Involve mint failures for this brand. Reaches the

@@ -531,6 +531,8 @@ export function validateTaskConfig(
   options: {
     capLocked?: boolean;
     storedTasks?: readonly ReferralTermsTask[];
+    /** The server's revision workflow switch; off unless it says otherwise. */
+    revisionsEnabled?: boolean;
   } = {},
 ): string | null {
   const { audience } = buildTaskConfigPayload(draft);
@@ -552,7 +554,9 @@ export function validateTaskConfig(
       return null;
     }
     return options.capLocked
-      ? "This quest started without a referral cap, and the cap can't change after the quest starts. Remove the friend referral task, or create a future revision that sets Max referrals per user."
+      ? options.revisionsEnabled
+        ? "This quest started without a referral cap, and the cap can't change after the quest starts. Remove the friend referral task, or create a future revision that sets Max referrals per user."
+        : "This quest started without a referral cap, and the cap can't change after the quest starts. Remove the friend referral task, or create a new quest that sets Max referrals per user."
       : REFERRAL_CAP_REQUIRED_MESSAGE;
   }
   for (const [label, value] of [
@@ -570,13 +574,23 @@ export function validateTaskConfig(
 }
 
 /** Exported for QuestTable.referralCap.test.ts. */
-export function questTaskSaveErrorMessage(error: unknown): string {
+/**
+ * `revisionsEnabled` is the server's revision workflow switch. While it is off
+ * a future revision cannot be created, so the copy must not send the operator
+ * there (#2886); a new quest is the route that exists.
+ */
+export function questTaskSaveErrorMessage(
+  error: unknown,
+  revisionsEnabled = false,
+): string {
   const responseData =
     error && typeof error === "object" && "response" in error
       ? (error as { response?: { data?: { code?: unknown } } }).response?.data
       : undefined;
   if (responseData?.code === "QUEST_TASK_CONFIG_FROZEN") {
-    return "Quest economics are frozen because the campaign started or progress exists. Only customer wording and notes can be edited; create a future quest revision for economic changes.";
+    return revisionsEnabled
+      ? "Quest economics are frozen because the campaign started or progress exists. Only customer wording and notes can be edited; create a future quest revision for economic changes."
+      : "Quest economics are frozen because the campaign started or progress exists. Only customer wording and notes can be edited; create a new quest for economic changes.";
   }
   if (
     responseData?.code === "QUEST_CONFIG_REVISION_CONFLICT" ||
@@ -1323,8 +1337,11 @@ export default function QuestTable({
     !creatingNew &&
     effectiveTaskCatalog?.capabilities?.can_edit_task_economics === false;
   const hasEnabledReferralTask = enabledReferralTaskCount(ownDrafts) > 0;
+  const revisionsEnabled =
+    effectiveTaskCatalog?.revision_workflow?.workflow_enabled === true;
   const taskConfigError = validateTaskConfig(taskConfigDraft, ownDrafts, {
     capLocked: referralCapLocked,
+    revisionsEnabled,
     // What the quest has stored now: the server compares against the same.
     storedTasks: selectedQuest?.tasks ?? [],
   });
@@ -1648,7 +1665,7 @@ export default function QuestTable({
       });
     },
     onError: (error) => {
-      setSaveError(questTaskSaveErrorMessage(error));
+      setSaveError(questTaskSaveErrorMessage(error, revisionsEnabled));
     },
   });
 
@@ -3643,7 +3660,9 @@ export default function QuestTable({
                   </label>
                   <p className="text-head-sm-desc mb-1 text-gray-600 dark:text-gray-400">
                     {referralCapLocked
-                      ? "Locked: the cap can’t change after the quest starts. Create a future revision to use a different cap."
+                      ? revisionsEnabled
+                        ? "Locked: the cap can’t change after the quest starts. Create a future revision to use a different cap."
+                        : "Locked: the cap can’t change after the quest starts. Create a new quest to use a different cap."
                       : "Friends each member can score points for. Required with a friend referral task; locks when the quest starts."}
                   </p>
                   <Input

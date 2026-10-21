@@ -19,6 +19,8 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { BackupPartnerResolver } from './backup-partner';
+import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
+import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 
 /**
  * The affiliate provider seam.
@@ -71,6 +73,8 @@ import { BackupPartnerResolver } from './backup-partner';
     AffiliateProviderRegistry,
     AffiliateTrackingService,
     BackupPartnerResolver,
+    MultiLinkRateRefreshService,
+    MultiLinkRateRefreshCron,
     JwtService,
     RateLimitGuard,
   ],

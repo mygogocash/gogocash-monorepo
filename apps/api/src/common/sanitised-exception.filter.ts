@@ -15,6 +15,11 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { OFFER_DELETE_BLOCKED } from '../offer/offer-delete-guard';
+import {
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  CASHBACK_ALLOWED_UNANSWERED,
+} from '../offer/cashback-allowed';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -124,6 +129,22 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
   // `tracked_status` that alone rides with it. Nothing else passes.
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // Programme delete refused because it has orders, taps or claims (#3112):
+  // the admin offers "Switch off" on this code. Only the code passes; the
+  // message names what the programme has.
+  OFFER_DELETE_BLOCKED,
+  // Brand delete refused while the brand has links or an active grouping
+  // (#2875): the admin's Delete brand card opens its blocked step, with
+  // "Delete anyway" for a superadmin, only on this code. Only the code
+  // passes; the counts in the body stay server-side.
+  'BRAND_DELETE_BLOCKED',
+  // "Partner allows cashback" unanswered (#3112): the admin approve and
+  // switch-on writes answer 409 with this code until it is answered Yes or
+  // No. Only the code passes. Approve and managed attach answer 409
+  // CASHBACK_ALLOWED_ALREADY_ANSWERED when they send a different answer than
+  // the stored one (changing it is a brand page edit).
+  CASHBACK_ALLOWED_UNANSWERED,
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

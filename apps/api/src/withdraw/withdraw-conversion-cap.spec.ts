@@ -206,14 +206,27 @@ describe('Max cap time in aggregations (SEC-9)', () => {
   const source = (relative: string) =>
     readFileSync(resolve(__dirname, '..', relative), 'utf8');
 
-  it.each(['withdraw/withdraw.service.ts', 'involve/involve.service.ts'])(
-    '%s judges the cutoff with conversionCapTimeExpression, never an epoch fallback',
+  const epochFallback =
+    /\$ifNull:\s*\[\s*'\$datetime_conversion',\s*new Date\(0\)\s*\]/;
+
+  it('the shared payoutNew stages judge the cutoff with conversionCapTimeExpression, never an epoch fallback', () => {
+    const text = source('withdraw/conversion-payout-stages.ts');
+    expect(text).toContain('conversionCapTimeExpression()');
+    expect(text).not.toMatch(epochFallback);
+  });
+
+  // #2848: the wallet, the customer purchase list and the admin conversion
+  // list all take payoutNew from that one builder.
+  it.each([
+    'withdraw/withdraw.service.ts',
+    'involve/involve.service.ts',
+    'admin/admin.service.ts',
+  ])(
+    '%s builds payoutNew from the shared stages, never an epoch fallback',
     (file) => {
       const text = source(file);
-      expect(text).toContain('conversionCapTimeExpression()');
-      expect(text).not.toMatch(
-        /\$ifNull:\s*\[\s*'\$datetime_conversion',\s*new Date\(0\)\s*\]/,
-      );
+      expect(text).toContain('buildConversionPayoutStages(');
+      expect(text).not.toMatch(epochFallback);
     },
   );
 });

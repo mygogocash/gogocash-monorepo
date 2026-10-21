@@ -1,6 +1,14 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { model, Types } from 'mongoose';
 
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+
+import { MembershipQueryDto } from './dto/membership.dto';
 import { MembershipService } from './membership.service';
 import { MembershipSchema } from './schemas/membership.schema';
 
@@ -144,5 +152,95 @@ describe('MembershipService tier assignment boundary', () => {
     await expect(
       service.cancelMembership(userId.toHexString(), 'customer request'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('MembershipService member list filters (#2887)', () => {
+  let membershipModel: { find: jest.Mock; countDocuments: jest.Mock };
+  let service: MembershipService;
+
+  beforeEach(() => {
+    const chain = {
+      populate: jest.fn(),
+      sort: jest.fn(),
+      skip: jest.fn(),
+      limit: jest.fn(),
+      lean: jest.fn(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
+    for (const step of ['populate', 'sort', 'skip', 'limit', 'lean'] as const) {
+      chain[step].mockReturnValue(chain);
+    }
+    membershipModel = {
+      find: jest.fn().mockReturnValue(chain),
+      countDocuments: jest
+        .fn()
+        .mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
+    };
+    service = new MembershipService(
+      {} as never,
+      {} as never,
+      membershipModel as never,
+    );
+  });
+
+  it('lists every status when no status filter is sent', async () => {
+    await service.getMembers({ page: '1', limit: '10' });
+    expect(membershipModel.find.mock.calls[0][0]).not.toHaveProperty('status');
+  });
+
+  it('filters auto-renewing members on will_renew', async () => {
+    await service.getMembers({ autoRenew: 'true' });
+    expect(membershipModel.find.mock.calls[0][0]).toMatchObject({
+      will_renew: true,
+    });
+  });
+
+  it('treats a member without will_renew as not auto-renewing', async () => {
+    await service.getMembers({ autoRenew: 'false' });
+    expect(membershipModel.find.mock.calls[0][0]).toMatchObject({
+      will_renew: { $ne: true },
+    });
+  });
+
+  it('still takes a single status, and rejects a comma-separated list', async () => {
+    await service.getMembers({ status: 'cancelled' });
+    expect(membershipModel.find.mock.calls[0][0]).toMatchObject({
+      status: 'cancelled',
+    });
+
+    await expect(
+      service.getMembers({ status: 'active,paused,cancelled,expired' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('returns an empty page for an admin with no assigned countries, whatever the filters', async () => {
+    const result = await service.getMembers(
+      { autoRenew: 'true', status: 'active' },
+      { scope: { kind: 'country', countryCodes: [] }, countrySet: [] },
+    );
+
+    expect(result).toEqual({
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    });
+    expect(membershipModel.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('MembershipQueryDto under the global validation pipe (#2887)', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const metadata = { type: 'query' as const, metatype: MembershipQueryDto };
+
+  it('accepts the auto-renew filter the admin Membership page sends', async () => {
+    await expect(
+      pipe.transform({ page: '1', autoRenew: 'false' }, metadata),
+    ).resolves.toMatchObject({ autoRenew: 'false' });
+  });
+
+  it('rejects an auto-renew value that is not true or false', async () => {
+    await expect(
+      pipe.transform({ autoRenew: 'maybe' }, metadata),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

@@ -7,6 +7,8 @@ import {
 import {
   AffiliateNetworkProvider,
   NetworkSource,
+  offerLookupOptions,
+  type RefreshOfferOptions,
 } from './affiliate-provider.interface';
 import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 
@@ -87,10 +89,13 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
    */
   async refreshOffer(
     offer: Record<string, unknown>,
+    options?: RefreshOfferOptions,
   ): Promise<Record<string, unknown> | null> {
     const requestedOfferId = Number(offer.offer_id);
-    const refreshed =
-      await this.involveService.findOfferByOfferId(requestedOfferId);
+    const refreshed = await this.involveService.findOfferByOfferId(
+      requestedOfferId,
+      ...offerLookupOptions(options),
+    );
     if (!refreshed) {
       return null;
     }

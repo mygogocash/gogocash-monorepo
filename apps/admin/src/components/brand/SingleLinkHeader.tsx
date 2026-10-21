@@ -1,6 +1,7 @@
 "use client";
 
 import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
 import type { Offer } from "@/types/api";
 import type { BrandPageView } from "@/types/brandPages";
 import { pathImage } from "@/utils/helper";
@@ -42,8 +43,7 @@ export default function SingleLinkHeader({
   canEditCover?: boolean;
   onSaveMedia?: (files: BrandMediaFiles) => Promise<void>;
 }) {
-  const name =
-    offer.offer_name_display?.trim() || offer.offer_name || offer._id;
+  const name = getOfferDisplayName(offer, offer._id);
   const { codes, worldwide } = linkCountries(offer);
   const where = worldwide
     ? "Worldwide"

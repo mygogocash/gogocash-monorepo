@@ -28,6 +28,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  ChangeEmailDto,
   FirebaseIdTokenDto,
   LineAuthDto,
   LinkEmailPasswordDto,
@@ -36,6 +37,8 @@ import {
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
   MobileAuthHandoffDto,
+  ProveCurrentEmailDto,
+  ProveCurrentPasswordDto,
   ProveCurrentPhoneDto,
   RefreshTokenDto,
   RequestOtpDto,
@@ -600,6 +603,112 @@ export class AuthController {
       throw new UnauthorizedException('Missing email verification token');
     }
     return this.auth.linkEmailPassword(body.idToken, id, body.temp_token);
+  }
+
+  // ── Change email (#3664) ───────────────────────────────────────────────────
+  //
+  // Step 1 (either route) proves it is the member and returns a single-use,
+  // 10-minute `reauth_proof` (purpose `email_change`). Step 3 spends it with a
+  // code to the NEW email. Refusals are 400 with a `code`; proofs, tokens and
+  // email addresses are never logged. Rate-limited per member, with a
+  // per-client ceiling, like POST /auth/reauth/phone.
+
+  /** #3664 step 1 with a code to the CURRENT email (its OTP temp token). */
+  @Post('reauth/email')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveCurrentEmailDto })
+  @ApiOperation({
+    summary:
+      'Prove the current email with a fresh code before changing it (single-use proof)',
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async proveCurrentEmail(
+    @Req() req: Request,
+    @Body() body: ProveCurrentEmailDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.proveCurrentEmail(body.temp_token, id);
+  }
+
+  /** #3664 step 1 with the account's password (a fresh Firebase sign-in). */
+  @Post('reauth/password')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveCurrentPasswordDto })
+  @ApiOperation({
+    summary:
+      "Prove it's you with the account's password before changing the email (single-use proof)",
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async provePasswordForEmailChange(
+    @Req() req: Request,
+    @Body() body: ProveCurrentPasswordDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.provePasswordForEmailChange(body.idToken, id);
+  }
+
+  /** #3664 step 3: the new email, proven by its own code, on the same account. */
+  @Post('email/change')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ChangeEmailDto })
+  @ApiOperation({
+    summary:
+      'Replace the verified email on the current member (needs a step-1 proof)',
+  })
+  @ApiResponse({ status: 201, description: 'Email changed' })
+  async changeEmail(@Req() req: Request, @Body() body: ChangeEmailDto) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    const result = await this.auth.changeEmail({
+      userId: id,
+      tempToken: body.temp_token,
+      reauthProof: body.reauth_proof,
+      firebaseIdToken: body.idToken,
+    });
+    await this.notifyEmailChanged(id);
+    return result;
+  }
+
+  /**
+   * #3664 — tell the member their verified email changed (`alwaysSend`
+   * security event: email to the new address, and LINE when linked). Keyed per
+   * change, without the address. Never throws: the change has already landed.
+   */
+  private async notifyEmailChanged(userId: string): Promise<void> {
+    const now = new Date().toISOString();
+    try {
+      await this.notifications.dispatch({
+        userId,
+        event: 'security.email_changed',
+        occurrenceId: `email-change:${userId}:${now}`,
+        vars: { occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC` },
+      });
+    } catch {
+      // Swallowed by design: see the note above.
+    }
   }
 
   // ── Social account linking (Profile → "Link to your Social Media") ────────

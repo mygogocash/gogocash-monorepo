@@ -114,6 +114,17 @@ export type {
   CustomerInboxSendResult,
 } from "@/lib/customerInboxTypes";
 
+/** #2885 — `POST /involve/import-offer` result. Ids and names only. */
+export type InvolveOfferImportResult = {
+  outcome: "imported" | "already_in_admin";
+  offer: {
+    _id: string;
+    offer_id: number;
+    status: string | null;
+    name: string | null;
+  };
+};
+
 /** One market's recorded row, with the provenance the panel displays. */
 export type MarketAvailabilityRecord = {
   market: string;
@@ -348,6 +359,11 @@ export type AffiliateIntegrationCandidate = {
   partner_availability?: "available" | "unavailable" | "unknown";
   status: "pending_review" | "approved" | "rejected";
   disabled?: boolean;
+  /**
+   * #3112: "Partner allows cashback". `null` or missing = not answered yet;
+   * attaching needs an answer, stored or sent with the attach.
+   */
+  cashback_allowed?: boolean | null;
 };
 
 export type AffiliateIntegrationSyncResult = {
@@ -372,6 +388,11 @@ export type AttachAffiliateIntegrationInput = {
   commission_store?: number;
   max_cap?: number;
   affiliate_network_id?: string;
+  /**
+   * #3112: "Partner allows cashback" for a managed candidate that is not
+   * answered yet. The API saves it only while the candidate is unanswered.
+   */
+  cashback_allowed?: boolean;
 };
 
 type DashboardEndpoint = "stats" | "summary" | "insights";
@@ -2445,19 +2466,27 @@ class ApiClient {
    * Approve an offer awaiting review. `POST /admin/offer/:id/approve`,
    * `@Roles('approver')`. Pending offers are listed via
    * `getOffers({ status: "pending_review" })`.
+   *
+   * #3112: `cashbackAllowed` is the "Partner allows cashback" answer, saved
+   * with the approval. The API refuses (409) to approve an unanswered offer.
    */
-  async approveOffer(id: string): Promise<unknown> {
+  async approveOffer(id: string, cashbackAllowed?: boolean): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/approve`,
-      { method: "POST" },
+      {
+        method: "POST",
+        ...(typeof cashbackAllowed === "boolean"
+          ? { body: JSON.stringify({ cashback_allowed: cashbackAllowed }) }
+          : {}),
+      },
     );
   }
 
   /** Reject an offer awaiting review. `POST /admin/offer/:id/reject`. */
-  async rejectOffer(id: string, reason?: string): Promise<unknown> {
+  async rejectOffer(id: string, reason: string): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/reject`,
-      { method: "POST", body: JSON.stringify(reason ? { reason } : {}) },
+      { method: "POST", body: JSON.stringify({ reason: reason.trim() }) },
     );
   }
 
@@ -2663,6 +2692,18 @@ class ApiClient {
     return this.request<Offer[]>(`/involve`, {
       method: "GET",
       headers,
+    });
+  }
+
+  /**
+   * #2885 — bring ONE Involve-approved brand into admin as a review draft.
+   * `POST /involve/import-offer`, superadmin. Insert-only: a brand admin
+   * already has comes back as `already_in_admin`, untouched.
+   */
+  async importInvolveOffer(offerId: number): Promise<InvolveOfferImportResult> {
+    return this.request<InvolveOfferImportResult>(`/involve/import-offer`, {
+      method: "POST",
+      body: JSON.stringify({ offer_id: offerId }),
     });
   }
 

@@ -64,8 +64,9 @@ export class FirebaseLoginExchangeError extends Error {
   constructor(
     public readonly kind: FirebaseLoginExchangeErrorKind,
     public readonly status: number,
+    options?: { cause?: unknown },
   ) {
-    super(firebaseLoginExchangeMessages[kind]);
+    super(firebaseLoginExchangeMessages[kind], options);
     this.name = "FirebaseLoginExchangeError";
   }
 }
@@ -204,27 +205,43 @@ export async function exchangeFirebaseIdToken({
   const referral = intent === "register" ? referralId?.trim() : undefined;
   const registrationMarket = intent === "register" ? market?.trim() : undefined;
   const consentHeaders = await readPdpaConsentHeaders(getConsentId);
-  const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
-    body: JSON.stringify({
-      token: idToken,
-      ...(country ? { country } : {}),
-      ...(registrationMarket ? { market: registrationMarket } : {}),
-      ...(ageAttested === true ? { age_attested: true } : {}),
-      ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
-      ...(referral ? { referral_id: referral } : {}),
-    }),
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${idToken}`,
-      "Content-Type": "application/json",
-      ...consentHeaders,
-    },
-    method: "POST",
-  });
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
+      body: JSON.stringify({
+        token: idToken,
+        ...(country ? { country } : {}),
+        ...(registrationMarket ? { market: registrationMarket } : {}),
+        ...(ageAttested === true ? { age_attested: true } : {}),
+        ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
+        ...(referral ? { referral_id: referral } : {}),
+      }),
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${idToken}`,
+        "Content-Type": "application/json",
+        ...consentHeaders,
+      },
+      method: "POST",
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    // #2760 — a refused or dropped connection is the API being unavailable,
+    // not an unknown sign-in failure: answer the screen's service-unavailable
+    // copy and keep the transport error as the cause for error tracking.
+    throw new FirebaseLoginExchangeError("service-unavailable", 0, {
+      cause: error,
+    });
+  }
 
-  const payload = (await response
-    .json()
-    .catch(() => ({}))) as BackendLoginResponse & {
+  // A body of JSON `null` (or a non-object) mid-restart must not reach the
+  // mapper as-is, where reading `.token` off it would throw a TypeError.
+  const parsed: unknown = await response.json().catch(() => null);
+  const payload = (
+    parsed && typeof parsed === "object" ? parsed : {}
+  ) as BackendLoginResponse & {
     code?: string;
     message?: string;
   };

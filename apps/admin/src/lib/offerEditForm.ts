@@ -5,11 +5,13 @@ import {
   type OfferRequestForm,
 } from "@/types/api";
 import { resolveDeeplinkStoreId } from "@/data/deeplinkStores";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
 import { resolveAffiliateNetworkIdForOffer } from "@/data/affiliateNetworks";
 import {
   DEFAULT_CONFIRM_SUBTITLE,
   DEFAULT_TRACKING_SUBTITLE,
 } from "@/lib/offerTrackingPeriod";
+import { cashbackAllowedAnswer } from "@/lib/cashbackAllowed";
 
 /**
  * Resolve the Cashback Management "all products" toggle for edit seeding.
@@ -47,6 +49,7 @@ export function emptyOfferRequestForm(): OfferRequestForm {
     banner_mobile: null,
     extra_store: false,
     is_platform: false,
+    cashback_allowed: null,
     upsize_start_date: null,
     upsize_end_date: null,
     upsize_start_time: null,
@@ -80,7 +83,7 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     logo_desktop: null,
     logo_mobile: null,
     id: offer._id,
-    offer_name_display: offer.offer_name_display || offer.offer_name || "",
+    offer_name_display: getOfferDisplayName(offer, ""),
     lookup_value: offer.lookup_value ?? "",
     banner: null,
     logo_circle: null,
@@ -94,6 +97,7 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     banner_mobile: null,
     extra_store: offer.extra_store || false,
     is_platform: offer.is_platform ?? false,
+    cashback_allowed: cashbackAllowedAnswer(offer.cashback_allowed),
     upsize_start_date: offer.upsize_start_date ?? null,
     upsize_end_date: offer.upsize_end_date ?? null,
     upsize_start_time: offer.upsize_start_time ?? null,

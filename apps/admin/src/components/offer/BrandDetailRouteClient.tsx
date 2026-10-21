@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api";
 import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -111,8 +112,7 @@ export default function BrandDetailRouteClient({
     );
   }
 
-  const title =
-    offer.offer_name_display?.trim() || offer.offer_name || offer._id;
+  const title = getOfferDisplayName(offer, offer._id);
   const inBrand = Boolean(brandPage && brandPage.link_total > 1);
   const brandHref = brandPage
     ? `/brands/brand/${brandPage.brand._id}/${brandPage.view}`

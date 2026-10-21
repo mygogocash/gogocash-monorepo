@@ -26,6 +26,12 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import FormOffer from "./FormOffer";
+import ImportInvolveBrandDialog from "./ImportInvolveBrandDialog";
+import OfferDeleteBlockedDialog, {
+  OFFER_DELETE_BLOCKED,
+  type BlockedOfferDelete,
+} from "./OfferDeleteBlockedDialog";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -100,12 +106,26 @@ export default function OffersTable({
   const [offerToDelete, setOfferToDelete] = useState<{
     _id: string;
     name: string;
+    offer: Offer;
   } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  // #3112: a delete the API refused because the line has orders, taps or
+  // claims. Kept with its offer so "Open to switch off" can open the editor.
+  const [blockedDelete, setBlockedDelete] = useState<
+    (BlockedOfferDelete & { offer: Offer }) | null
+  >(null);
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", apiRole } = usePermissions();
+  // #2885 — `POST /involve/import-offer` is superadmin-only; the API enforces
+  // it, the option is hidden for roles it would refuse.
+  const canImportInvolveBrand = isSuperadminApiRole(apiRole);
+  const [importInvolveOpen, setImportInvolveOpen] = useState(false);
+  // #3112: the Live switch saves through PATCH /admin/update-offer, which the
+  // API keeps at superadmin, so only a Super Admin is offered "Open to switch
+  // off" when a delete is refused.
+  const canSwitchOff = isSuperadminApiRole(apiRole);
   const countryFilterOptions = filterCountryOptions(
     OFFERS_COUNTRY_FILTER_OPTIONS,
     countrySet,
@@ -308,6 +328,7 @@ export default function OffersTable({
     setOfferToDelete({
       _id: offer._id,
       name: offer.offer_name_display || offer.offer_name,
+      offer,
     });
     setDeleteConfirmOpen(true);
   };
@@ -321,6 +342,21 @@ export default function OffersTable({
       setOfferToDelete(null);
     } catch (err) {
       devError("Failed to delete offer:", err);
+      if ((err as { code?: unknown } | null)?.code === OFFER_DELETE_BLOCKED) {
+        // The API's reason, in a dialog that offers the way forward.
+        setDeleteConfirmOpen(false);
+        setOfferToDelete(null);
+        setBlockedDelete({
+          offer: offerToDelete.offer,
+          name: offerToDelete.name,
+          message: getApiErrorMessage(
+            err,
+            "This brand has history, so it cannot be deleted. Switch it off instead.",
+          ),
+          alreadyOff: offerToDelete.offer.disabled === true,
+        });
+        return;
+      }
       toast.error(getApiErrorMessage(err, "Could not delete offer."));
     }
   };
@@ -390,6 +426,8 @@ export default function OffersTable({
                     e.currentTarget.value = "";
                     if (v === "create") router.push("/brands/create-brand");
                     else if (v === "sync") updateListMutation.mutate();
+                    else if (v === "import" && canImportInvolveBrand)
+                      setImportInvolveOpen(true);
                   }}
                   className="bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 h-11 w-full cursor-pointer appearance-none rounded-lg px-4 pr-10 text-center text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed sm:w-auto"
                 >
@@ -408,6 +446,14 @@ export default function OffersTable({
                   >
                     Sync brand list
                   </option>
+                  {canImportInvolveBrand ? (
+                    <option
+                      value="import"
+                      className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
+                    >
+                      Import one brand from Involve
+                    </option>
+                  ) : null}
                 </select>
                 <svg
                   className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-white"
@@ -1023,6 +1069,22 @@ export default function OffersTable({
             : "Delete this offer?"
         }
         tone="danger"
+      />
+      {canImportInvolveBrand ? (
+        <ImportInvolveBrandDialog
+          isOpen={importInvolveOpen}
+          onClose={() => setImportInvolveOpen(false)}
+        />
+      ) : null}
+      <OfferDeleteBlockedDialog
+        blocked={blockedDelete}
+        canSwitchOff={canSwitchOff}
+        onClose={() => setBlockedDelete(null)}
+        onSwitchOff={() => {
+          if (!blockedDelete) return;
+          setBlockedDelete(null);
+          openEditOfferModal(blockedDelete.offer);
+        }}
       />
     </div>
   );

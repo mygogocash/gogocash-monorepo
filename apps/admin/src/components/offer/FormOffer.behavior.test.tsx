@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Offer, OfferRequestForm } from "@/types/api";
+import { offerToEditForm } from "@/lib/offerEditForm";
 import FormOffer from "./FormOffer";
 
 const mocks = vi.hoisted(() => ({
@@ -227,6 +228,61 @@ function rawCommissionInput(): HTMLInputElement {
 }
 
 describe("FormOffer behavior", () => {
+  it("lets an admin save the suggested partner name without retyping it", async () => {
+    mocks.fetcher.mockResolvedValue([]);
+    const loadedOffer = {
+      ...offer(),
+      offer_name: undefined,
+      offer_name_display: undefined,
+      partner_display_name: "Big C (TH)",
+      disabled: true,
+    } as unknown as Offer;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+    const brand = within(section("offer-section-brand"));
+    await userEvent.click(brand.getByRole("button", { name: "Edit" }));
+    await userEvent.click(brand.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    expect(mocks.patch.mock.calls[0][1].get("offer_name_display")).toBe(
+      "Big C (TH)",
+    );
+  });
+
+  it.each(["Big C (TH)", undefined])(
+    "lets an unnamed synced draft be opened, named and saved (partner name: %s)",
+    async (partnerName) => {
+      mocks.fetcher.mockResolvedValue([]);
+      const loadedOffer = {
+        ...offer(),
+        offer_name: undefined,
+        offer_name_display: undefined,
+        partner_display_name: partnerName,
+        disabled: true,
+        status: "approved",
+      } as unknown as Offer;
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+      const user = userEvent.setup();
+      const brand = section("offer-section-brand");
+      await user.click(within(brand).getByRole("button", { name: "Edit" }));
+      const name = brand.querySelector('input[name="offer_name_display"]')!;
+      expect(name).toHaveValue(partnerName ?? "");
+      fireEvent.change(name, { target: { value: "Big C" } });
+      await user.click(
+        within(brand).getByRole("button", { name: "Save changes" }),
+      );
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+      const [path, payload] = mocks.patch.mock.calls[0] as [string, FormData];
+      expect(path).toBe("/admin/update-offer/offer-1");
+      expect(payload.get("offer_name_display")).toBe("Big C");
+      expect(payload.get("disabled")).toBe("true");
+    },
+  );
+
   beforeEach(() => {
     mocks.fetcher.mockReset().mockResolvedValue({});
     mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
@@ -244,7 +300,7 @@ describe("FormOffer behavior", () => {
 
   it("derives configured terms from the raw policy-list cache shared with Policy Management", async () => {
     mocks.fetcher.mockImplementation((path: string) => {
-      if (path === "/offer/get-category/list") {
+      if (path === "/offer/admin/category/list") {
         return Promise.resolve([
           {
             _id: "shopping",
@@ -344,7 +400,7 @@ describe("FormOffer behavior", () => {
     const refreshedPolicy = deferred<unknown>();
     let policyRequest = 0;
     mocks.fetcher.mockImplementation((path: string) => {
-      if (path === "/offer/get-category/list") {
+      if (path === "/offer/admin/category/list") {
         return Promise.resolve([
           {
             _id: "shopping",
@@ -515,7 +571,7 @@ describe("FormOffer behavior", () => {
 
   it("reconciles fallback/configured fees and clears authored-raw ownership when the offer id changes", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -581,7 +637,7 @@ describe("FormOffer behavior", () => {
   // partner URL without entering Edit. Both must be surfaced in this state.
   it("read-only summary shows the raw Affiliate tracking URL alongside the GoGoCash app tracking link", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -608,7 +664,7 @@ describe("FormOffer behavior", () => {
   // brand deeplinks, and accepts a custom id (input + datalist, not a <select>).
   it("Affiliate brand name offers store ids derived from our brand deeplinks", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     // The brands endpoint that backs `brandsRes`.
     mocks.get.mockResolvedValue({
@@ -664,7 +720,7 @@ describe("FormOffer behavior", () => {
 
   it("edit mode prefills the raw tracking URL and reviewed merchant domains, and shows the app link read-only", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -695,7 +751,7 @@ describe("FormOffer behavior", () => {
 
   it("saves the raw tracking_link via update-offer without a manual deeplink mutation", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -761,7 +817,7 @@ describe("FormOffer behavior", () => {
   // save and cluttered the UI with identical links.
   it("with product types > Info from partner stays brand-level and saves tracking_link", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -826,7 +882,7 @@ describe("FormOffer behavior", () => {
 
   it("saveBrandEdit > given API 400 with message > then surfaces the real API message instead of generic fallback", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     mocks.patch.mockRejectedValueOnce({
       isAxiosError: true,
@@ -859,5 +915,97 @@ describe("FormOffer behavior", () => {
         "Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// #3112: "Partner allows cashback" has no default. Brand info shows Yes/No
+// with nothing pre-selected, and an Off programme cannot be switched on until
+// it is answered. The answer saves with Brand info.
+describe("FormOffer partner allows cashback", () => {
+  const SWITCH_REASON =
+    "Answer “Partner allows cashback” before switching this on.";
+
+  beforeEach(() => {
+    mocks.fetcher.mockReset().mockResolvedValue([]);
+    mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    mocks.patch.mockReset().mockResolvedValue({ data: {} });
+    mocks.fetchOffers.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  function renderOffer(overrides: Partial<Offer>) {
+    const loadedOffer = { ...offer(), ...overrides } as Offer;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+    return within(section("offer-section-brand"));
+  }
+
+  it("given an unanswered Off programme > then nothing is selected and switching on waits for an answer", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: true, cashback_allowed: null });
+
+    expect(brand.getByText("Not answered")).toBeInTheDocument();
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+
+    expect(brand.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+    expect(brand.getByRole("radio", { name: "No" })).not.toBeChecked();
+    expect(brand.getByRole("switch", { name: "Active offer" })).toBeDisabled();
+    expect(brand.getByText(SWITCH_REASON)).toBeInTheDocument();
+
+    await user.click(brand.getByRole("radio", { name: "Yes" }));
+    expect(brand.queryByText(SWITCH_REASON)).toBeNull();
+    const live = brand.getByRole("switch", { name: "Active offer" });
+    expect(live).toBeEnabled();
+    await user.click(live);
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("cashback_allowed")).toBe("true");
+    expect(payload.get("disabled")).toBe("false");
+  });
+
+  it("given only the answer changes > then Save is offered and sends it", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: true, cashback_allowed: null });
+
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+    await user.click(brand.getByRole("radio", { name: "No" }));
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("cashback_allowed")).toBe("false");
+    expect(payload.get("disabled")).toBe("true");
+  });
+
+  it("given a live programme from before the question > then it can still be saved or switched off, and no answer is invented", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: false });
+
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+    expect(brand.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+    const live = brand.getByRole("switch", { name: "Active offer" });
+    expect(live).toBeEnabled();
+    await user.click(live);
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("disabled")).toBe("true");
+    expect(payload.get("cashback_allowed")).toBeNull();
+  });
+
+  it("given a programme answered No > then the summary says so", () => {
+    const brand = renderOffer({ cashback_allowed: false });
+
+    expect(brand.getByText("Partner allows cashback")).toBeInTheDocument();
+    expect(brand.getByText("No")).toBeInTheDocument();
   });
 });

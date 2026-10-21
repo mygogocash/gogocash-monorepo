@@ -127,10 +127,20 @@ describe("quest task config — the referral cap is back (#2819)", () => {
     it("explains the freeze when the quest started without a cap", () => {
       const message = validateTaskConfig(configDraft(""), [referralTask()], {
         capLocked: true,
+        revisionsEnabled: true,
       });
       expect(message).toMatch(/started/i);
       expect(message).toMatch(/future revision/i);
       expect(message).toMatch(/remove/i);
+    });
+
+    it("points to a new quest, not a switched-off revision, when revisions are off (#2886)", () => {
+      const message = validateTaskConfig(configDraft(""), [referralTask()], {
+        capLocked: true,
+        revisionsEnabled: false,
+      });
+      expect(message).toMatch(/create a new quest/i);
+      expect(message).not.toMatch(/revision/i);
     });
 
     it("lets a locked quest keep saving when its stored referral task is unchanged", () => {
@@ -163,6 +173,7 @@ describe("quest task config — the referral cap is back (#2819)", () => {
           {
             capLocked: true,
             storedTasks: [],
+            revisionsEnabled: true,
           },
         ),
       ).toMatch(/future revision/i);
@@ -198,6 +209,16 @@ describe("quest task config — the referral cap is back (#2819)", () => {
   });
 
   describe("API refusals read as admin copy", () => {
+    it("sends a frozen-quest save to revisions only when revisions are on (#2886)", () => {
+      const frozen = apiError("QUEST_TASK_CONFIG_FROZEN");
+      expect(questTaskSaveErrorMessage(frozen, true)).toMatch(
+        /future quest revision/i,
+      );
+      const off = questTaskSaveErrorMessage(frozen, false);
+      expect(off).toMatch(/create a new quest/i);
+      expect(off).not.toMatch(/revision/i);
+    });
+
     it("maps QUEST_REFERRAL_CAP_REQUIRED to the field the admin must set", () => {
       const message = questTaskSaveErrorMessage(
         apiError("QUEST_REFERRAL_CAP_REQUIRED"),
