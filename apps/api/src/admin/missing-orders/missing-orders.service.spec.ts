@@ -198,10 +198,40 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         partnerSubmittedAt: null,
         partnerSubmittedByName: null,
         partnerSubmittedTo: null,
+        partnerRecord: null,
+        resolvedBy: null,
       },
     ]);
     expect(result).toMatchObject({
       meta: { limit: 20, page: 1, total: 1, totalPages: 1 },
+    });
+  });
+
+  it('#3115 > maps the partner record the sync linked, admin only', async () => {
+    const model = makeModel(
+      canonicalClaim({
+        status: 'approved',
+        resolved_by: 'partner_record',
+        partner_record_status: 'approved',
+        partner_record_conversion_ids: ['676970821'],
+        partner_record_linked_at: new Date('2026-10-21T05:20:00.000Z'),
+      }),
+    );
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    const result = await service.findAll({ page: '1', limit: '20' });
+
+    expect(result.data[0]).toMatchObject({
+      status: 'approved',
+      resolvedBy: 'partner_record',
+      partnerRecord: {
+        status: 'approved',
+        conversionIds: ['676970821'],
+        linkedAt: '2026-10-21T05:20:00.000Z',
+      },
     });
   });
 
@@ -896,34 +926,22 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
   });
 
-  it.each([
-    ['approve', 'approved'],
-    ['reject', 'rejected'],
-  ] as const)(
-    '%s changes workflow state without any money or points mutation',
-    async (method, expectedStatus) => {
-      const row = canonicalClaim({ status: expectedStatus });
-      const model = makeModel(row);
+  /*
+   * #3115 (owner decision 2 Oct 2026): admin never approves or rejects a
+   * claim. Only the partner's own record decides, through the partner-record
+   * sync, so the service has no way to set either status by hand.
+   */
+  it.each(['approve', 'reject'])(
+    '#3115 > %s > is gone: admin cannot decide a claim',
+    (method) => {
       const service = new MissingOrdersService(
-        model as never,
+        makeModel() as never,
         makeOfferModel() as never,
       );
 
-      const result = await service[method](CLAIM_ID.toHexString(), 'Reviewed');
-
-      const update = model.findByIdAndUpdate.mock.calls[0][1];
-      expect(update).toEqual({
-        $set: expect.objectContaining({
-          status: expectedStatus,
-          resolution_note: 'Reviewed',
-          ...(method === 'reject' ? { rejection_reason: 'Reviewed' } : {}),
-          resolved_at: expect.any(Date),
-        }),
-      });
-      expect(JSON.stringify(update)).not.toMatch(
-        /\$inc|wallet|cashback|point/i,
+      expect((service as unknown as Record<string, unknown>)[method]).toBe(
+        undefined,
       );
-      expect(result.status).toBe(expectedStatus);
     },
   );
 

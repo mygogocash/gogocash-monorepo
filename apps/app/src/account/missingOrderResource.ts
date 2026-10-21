@@ -124,11 +124,12 @@ const MISSING_ORDER_STATUS_LABELS: Record<
   CustomerMissingOrderClaim["status"],
   string
 > = {
-  pending: "Pending",
-  // Owner call 2026-09-26: sent to the partner, still "Pending" to the customer.
-  // "Under review" is admin wording.
-  under_review: "Pending",
-  approved: "Approved",
+  // #3115 (owner decision 2 Oct 2026): Submitted (the member filed it) →
+  // Reviewing (the team sent it to the partner) → Confirmed / Rejected, taken
+  // from the partner's own record. Admin calls the second one "Sent to partner".
+  pending: "Submitted",
+  under_review: "Reviewing",
+  approved: "Confirmed",
   rejected: "Rejected",
 };
 

@@ -127,6 +127,10 @@ export type SupportSourceStatus = { readonly label: string; readonly tone: Statu
 
 const STATUS: Readonly<Record<string, SupportSourceStatus>> = {
   pending: { label: "Pending", tone: "pending" },
+  // #3115: a missing-order claim's own words, the same as its claim list.
+  submitted: { label: "Submitted", tone: "pending" },
+  reviewing: { label: "Reviewing", tone: "pending" },
+  confirmed: { label: "Confirmed", tone: "success" },
   approved: { label: "Approved", tone: "success" },
   rejected: { label: "Rejected", tone: "danger" },
   paid: { label: "Paid", tone: "success" },
@@ -140,13 +144,13 @@ const STATUS: Readonly<Record<string, SupportSourceStatus>> = {
   returned: { label: "Returned by your bank", tone: "neutral" },
 };
 
-// Mirrors the API's status table: missing-order `under_review` reads "Pending"
-// to the customer (owner call 2026-09-26). Anything unlisted is "unavailable",
+// Mirrors the API's status table (#3115, owner decision 2 Oct 2026): Submitted
+// → Reviewing → Confirmed / Rejected. Anything unlisted is "unavailable",
 // never a guessed later step.
 const MISSING_ORDER_STATUS: Readonly<Record<string, string>> = {
-  pending: "pending",
-  under_review: "pending",
-  approved: "approved",
+  pending: "submitted",
+  under_review: "reviewing",
+  approved: "confirmed",
   rejected: "rejected",
 };
 const WITHDRAWAL_STATUS: Readonly<Record<string, string>> = {

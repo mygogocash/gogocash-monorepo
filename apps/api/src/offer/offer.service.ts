@@ -159,6 +159,7 @@ import {
   trackedOrderFilter,
   trackedOrderIdentity,
 } from './missing-order-tracked-order';
+import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './missing-order-claim-window';
 import {
   assertMissingOrderEvidenceAcceptable,
   buildMissingOrderEvidenceRejection,
@@ -197,14 +198,10 @@ const EMPTY_BRAND_PRESENTATION = {} as Brand;
 const CUSTOMER_NAME = { customerName: true } as const;
 
 /**
- * #1433 — how far back a missing-order claim may reach, in days.
- *
- * Mirrors MISSING_ORDER_CLAIM_MAX_AGE_DAYS in
- * apps/app/src/lib/missingOrdersClaimWindow.ts. Declared separately rather than
- * imported, because apps/api does not depend on apps/app; both sides are pinned
- * by tests so the picker's floor and the server's refusal cannot drift apart.
+ * #1433 — how far back a missing-order claim may reach, in days. #3115 sets
+ * it five days inside the partner's own limit; see missing-order-claim-window.
  */
-export const MISSING_ORDER_CLAIM_MAX_AGE_DAYS = 90;
+export { MISSING_ORDER_CLAIM_MAX_AGE_DAYS };
 
 /**
  * #3094 — readable 409 text for a repeat claim. Installed app builds that
@@ -3144,7 +3141,8 @@ export class OfferService implements OnApplicationBootstrap {
      * longer exists, so accepting one only promises the member an answer nobody
      * can produce. Future dates are refused for the same reason the picker will
      * not offer them — a purchase that has not happened is a typo or a probe,
-     * not a missing order.
+     * not a missing order. #3115: the window closes on day 85, five days
+     * before the partner's own 90-day limit, so the team can still send it.
      */
     const claimAgeMs = Date.now() - purchaseDate.getTime();
     if (
@@ -3402,12 +3400,9 @@ export class OfferService implements OnApplicationBootstrap {
     )
       ? (filters?.status as MissionOrderStatus)
       : undefined;
-    // Owner call 2026-09-26: a claim sent to the partner (`under_review`) still
-    // reads "Pending" to the customer, so their Pending filter covers both.
-    const statusQuery =
-      status === 'pending'
-        ? { $in: ['pending', 'under_review'] as MissionOrderStatus[] }
-        : status;
+    // #3115 (owner decision 2 Oct 2026): the member reads Submitted
+    // (`pending`, filed) and Reviewing (`under_review`, sent to the partner) as
+    // two statuses, so each filter returns only its own claims.
     // An Invalid Date in a Mongo comparison matches nothing, so a typo would silently empty
     // the member's list. Dropped instead.
     const parseDate = (value?: string) => {
@@ -3427,7 +3422,7 @@ export class OfferService implements OnApplicationBootstrap {
         { order_id: { $regex: safeSearch, $options: 'i' } },
         { orderId: { $regex: safeSearch, $options: 'i' } },
       ],
-      ...(statusQuery ? { status: statusQuery } : {}),
+      ...(status ? { status } : {}),
       ...(Object.keys(purchaseDateRange).length
         ? { purchase_date: purchaseDateRange }
         : {}),

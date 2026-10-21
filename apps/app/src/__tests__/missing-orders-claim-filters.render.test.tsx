@@ -166,14 +166,21 @@ describe("Missing Orders claim list > the filter toolbar", () => {
     });
   });
 
-  it("status > offers All statuses, Pending, Approved and Rejected only", async () => {
+  it("#3115 > status > offers All statuses, Submitted, Reviewing, Confirmed and Rejected", async () => {
     await openReviewTab();
 
     fireEvent.click(screen.getByRole("button", { name: /Status/ }));
 
-    for (const label of ["All statuses", "Pending", "Approved", "Rejected"]) {
+    for (const label of [
+      "All statuses",
+      "Submitted",
+      "Reviewing",
+      "Confirmed",
+      "Rejected",
+    ]) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
+    expect(screen.queryByRole("button", { name: "Pending" })).toBeNull();
     // "Under review" stays the section tab's name, but is no longer a status choice.
     expect(screen.queryByRole("button", { name: "Under review" })).toBeNull();
   });
@@ -186,6 +193,17 @@ describe("Missing Orders claim list > the filter toolbar", () => {
 
     await waitFor(() => {
       expect(lastListBody()).toMatchObject({ status: "rejected" });
+    });
+  });
+
+  it("#3115 > status > given Reviewing picked > then the API is asked for claims sent to the partner", async () => {
+    await openReviewTab();
+
+    fireEvent.click(screen.getByRole("button", { name: /Status/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reviewing" }));
+
+    await waitFor(() => {
+      expect(lastListBody()).toMatchObject({ status: "under_review" });
     });
   });
 

@@ -49,3 +49,15 @@ describe('MissingOrdersController partner submission', () => {
     expect(result).toEqual({ id: 'claim-1', status: 'pending' });
   });
 });
+
+describe('MissingOrdersController decisions (#3115)', () => {
+  // Owner decision 2 Oct 2026: only the partner's own record decides a
+  // claim, so there is no admin route that approves or rejects one.
+  it.each(['approve', 'reject'])('%s > has no route', (method) => {
+    expect(
+      (MissingOrdersController.prototype as unknown as Record<string, unknown>)[
+        method
+      ],
+    ).toBe(undefined);
+  });
+});

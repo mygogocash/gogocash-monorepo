@@ -34,8 +34,8 @@ import {
   postAffiliateSyncOffers,
   postStuckReservationsClear,
   postWalletAdjust,
-  putMissingOrderReject,
   putMissingOrderAssign,
+  putMissingOrderSubmit,
   getReferralClaims,
   decideReferralClaim,
 } from "./adminModulesApi";
@@ -333,12 +333,12 @@ describe("adminModulesApi", () => {
   });
 
   it("missing-order mutations send the exact DTO fields accepted by Nest", async () => {
+    mockClient.put.mockResolvedValueOnce({ data: { status: "pending" } });
     mockClient.put.mockResolvedValueOnce({ data: { status: "under_review" } });
-    mockClient.put.mockResolvedValueOnce({ data: { status: "rejected" } });
     mockClient.post.mockResolvedValueOnce({ data: { notes: [] } });
 
     await putMissingOrderAssign("claim-1");
-    await putMissingOrderReject("claim-1", "Provider did not confirm order");
+    await putMissingOrderSubmit("claim-1");
     await postMissingOrderNote("claim-1", "Requested provider confirmation");
 
     expect(mockClient.put).toHaveBeenCalledWith(
@@ -346,8 +346,12 @@ describe("adminModulesApi", () => {
       {},
     );
     expect(mockClient.put).toHaveBeenCalledWith(
-      "/admin/missing-orders/claim-1/reject",
-      { note: "Provider did not confirm order" },
+      "/admin/missing-orders/claim-1/submit",
+      {},
+    );
+    // #3115: admin never approves or rejects a claim; the partner record does.
+    expect(JSON.stringify(mockClient.put.mock.calls)).not.toMatch(
+      /\/(approve|reject)\b/,
     );
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/notes",

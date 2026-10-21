@@ -318,7 +318,7 @@ function RulesFrame({ onPress }: { onPress(): void }) {
           {tc("Before you submit")}
         </GText>
         <GText color={g.ink2} size={12}>
-          {tc("Report 3 days after purchase, within 90 days")}
+          {tc("Report 3 days after purchase, within 85 days")}
         </GText>
       </View>
       <GText bold color={g.greenText} size={14}>
@@ -449,7 +449,7 @@ function RulesSheet({ onClose }: { onClose(): void }) {
   const tc = useCopy();
   return (
     <GuideSheet centerTitle gap={8} onClose={onClose} testID="missing-guide-rules" title={tc("Before you submit")} visible>
-      <Rule icon={CalendarDays} sub={tc("Counted from the purchase date")} title={tc("Send within 90 days of purchase")} />
+      <Rule icon={CalendarDays} sub={tc("Counted from the purchase date")} title={tc("Send within 85 days of purchase")} />
       <Rule icon={Clock3} sub={tc("Reports before 3 days can't be sent yet")} title={tc("Wait 3 days after purchase to report")} />
       <Rule icon={AlertCircle} sub={tc("CPC, CPO, CPI, CPUC and CPIO")} title={tc("Some commission types aren't covered")} />
       <Rule icon={ShoppingBag} sub={tc("Reordering in the shop's own app earns no cashback")} title={tc("Start shopping from GoGoCash")} />

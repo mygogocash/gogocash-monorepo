@@ -171,11 +171,11 @@ describe("canonical missing-order resource contract", () => {
   });
 
   it.each([
-    ["pending", "Pending"],
-    // Owner call 2026-09-26: a claim sent to the partner is still "Pending" to the
-    // customer; "Under review" is admin wording.
-    ["under_review", "Pending"],
-    ["approved", "Approved"],
+    // #3115 (owner decision 2 Oct 2026): Submitted (filed) → Reviewing (the
+    // team sent it to the partner) → Confirmed / Rejected (the partner's record).
+    ["pending", "Submitted"],
+    ["under_review", "Reviewing"],
+    ["approved", "Confirmed"],
     ["rejected", "Rejected"],
   ] as const)(
     "formats %s as the customer-visible workflow status",

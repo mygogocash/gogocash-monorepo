@@ -19,9 +19,7 @@ const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
   getMissingOrderStats: vi.fn(),
   postMissingOrderNote: vi.fn(),
-  putMissingOrderApprove: vi.fn(),
   putMissingOrderAssign: vi.fn(),
-  putMissingOrderReject: vi.fn(),
   putMissingOrderSubmit: vi.fn(),
   putMissingOrderUnsubmit: vi.fn(),
 }));
@@ -194,11 +192,6 @@ describe("MissingOrdersManagement real API states", () => {
       totalPages: 1,
     });
     api.getMissingOrderDetail.mockResolvedValue(claim);
-    api.putMissingOrderReject.mockResolvedValue({
-      ...claim,
-      status: "rejected",
-      rejectionReason: "Provider did not confirm order",
-    });
     fetchOffersListMock.mockResolvedValue({ data: [shopeeOffer], total: 1 });
   });
 
@@ -379,7 +372,7 @@ describe("MissingOrdersManagement real API states", () => {
 
     expect(await screen.findByText("ORDER-10")).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
-    expect(screen.getByText("submitted")).toBeInTheDocument();
+    expect(screen.getByText("sent to partner")).toBeInTheDocument();
     const newCard = screen.getByText("New").parentElement!;
     expect(newCard).toHaveTextContent("4");
     expect(screen.queryByText("Pending review")).not.toBeInTheDocument();
@@ -441,6 +434,80 @@ describe("MissingOrdersManagement real API states", () => {
     expect(
       screen.getByRole("button", { name: "Copy all" }),
     ).toBeInTheDocument();
+    // #3115: the member tag goes to the partner with the claim, so the
+    // partner's answer links back to the claimant on its own.
+    expect(frame).toHaveTextContent("Member tag (Sub ID 1)");
+    expect(frame).toHaveTextContent("user_id:user-1");
+  });
+
+  it("#3115 detail > given a claim the partner's record confirmed > says the partner decided it, with no way to decide it here", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      status: "approved",
+      resolvedBy: "partner_record",
+      resolvedAt: "2026-10-21T05:20:00.000Z",
+      partnerTracking: tracking,
+      partnerRecord: {
+        status: "approved",
+        conversionIds: ["676970821"],
+        linkedAt: "2026-10-21T05:20:00.000Z",
+      },
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const record = await screen.findByRole("region", {
+      name: "Partner record",
+    });
+    expect(record).toHaveTextContent(
+      "The partner confirmed this order as conversion 676970821. The claim is approved; the cashback is paid on that conversion.",
+    );
+    expect(
+      screen.queryByRole("button", { name: /^(approve|reject)$/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("#3115 detail > given a partner record still waiting > says the claim follows the partner's answer", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      status: "under_review",
+      partnerTracking: tracking,
+      partnerRecord: {
+        status: "pending",
+        conversionIds: ["676970821"],
+        linkedAt: "2026-10-21T05:20:00.000Z",
+      },
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const record = await screen.findByRole("region", {
+      name: "Partner record",
+    });
+    expect(record).toHaveTextContent(
+      "The partner reported this order as conversion 676970821 and has not decided it yet. The claim follows the partner's answer.",
+    );
+  });
+
+  it("#3115 detail > given no partner record > shows no partner record frame", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+      partnerRecord: null,
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    await screen.findByRole("region", { name: "Partner tracking" });
+    expect(
+      screen.queryByRole("region", { name: "Partner record" }),
+    ).not.toBeInTheDocument();
   });
 
   it("detail > given taps on two programmes > shows only the last tap's programme, with no list to choose from", async () => {
@@ -499,7 +566,9 @@ describe("MissingOrdersManagement real API states", () => {
       "For Involve Asia · Missing Conversion Tool",
     );
     expect(frame).not.toHaveTextContent("nothing to send");
-    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Mark sent to partner" }),
+    ).toBeEnabled();
   });
 
   it("detail > given no tap and no picked programme > blocks Submit", async () => {
@@ -519,7 +588,9 @@ describe("MissingOrdersManagement real API states", () => {
     expect(frame).not.toHaveTextContent("Missing Conversion Tool");
     expect(frame).toHaveTextContent("No Shopee tracking found");
     expect(frame).not.toHaveTextContent(/tap found/i);
-    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Mark sent to partner" }),
+    ).toBeDisabled();
   });
 
   it("#3094 detail > given the order is already tracked > warns with the conversion and blocks Submit with a reason", async () => {
@@ -546,10 +617,10 @@ describe("MissingOrdersManagement real API states", () => {
     expect(warning).toHaveTextContent("676970821");
     expect(warning).toHaveTextContent("approved");
     expect(warning).toHaveTextContent("Shopee TH - CPS");
-    const submit = screen.getByRole("button", { name: "Submit" });
+    const submit = screen.getByRole("button", { name: "Mark sent to partner" });
     expect(submit).toBeDisabled();
     expect(submit).toHaveAccessibleDescription(
-      "Submit is off: the partner already reported this order, so it would reject a repeat claim.",
+      "Mark sent to partner is off: the partner already reported this order, so it would reject a repeat claim.",
     );
   });
 
@@ -580,7 +651,7 @@ describe("MissingOrdersManagement real API states", () => {
       expect(warning).toHaveTextContent(
         "Partner reported this order as conversion 765569554 (rejected).",
       );
-      expect(warning).not.toHaveTextContent(/Submit is off/);
+      expect(warning).not.toHaveTextContent(/is off/);
     },
   );
 
@@ -595,7 +666,9 @@ describe("MissingOrdersManagement real API states", () => {
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
 
-    expect(await screen.findByRole("button", { name: "Submit" })).toBeEnabled();
+    expect(
+      await screen.findByRole("button", { name: "Mark sent to partner" }),
+    ).toBeEnabled();
     expect(
       screen.queryByRole("region", { name: "Already tracked" }),
     ).not.toBeInTheDocument();
@@ -614,7 +687,9 @@ describe("MissingOrdersManagement real API states", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Submit" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark sent to partner" }),
+    );
 
     await waitFor(() => {
       expect(api.putMissingOrderSubmit).toHaveBeenCalledWith("claim-1");
@@ -631,10 +706,9 @@ describe("MissingOrdersManagement real API states", () => {
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
 
-    expect(await screen.findByRole("button", { name: "Submit" })).toHaveClass(
-      "bg-brand-500",
-      "text-white",
-    );
+    expect(
+      await screen.findByRole("button", { name: "Mark sent to partner" }),
+    ).toHaveClass("bg-brand-500", "text-white");
   });
 
   it("detail > given a submitted claim > shows who sent it, hides Submit and offers Undo", async () => {
@@ -655,10 +729,10 @@ describe("MissingOrdersManagement real API states", () => {
     const frame = await screen.findByRole("region", {
       name: "Partner tracking",
     });
-    expect(frame).toHaveTextContent("Submitted to Involve Asia");
+    expect(frame).toHaveTextContent("Sent to Involve Asia");
     expect(frame).toHaveTextContent("by Ploy");
     expect(
-      screen.queryByRole("button", { name: "Submit" }),
+      screen.queryByRole("button", { name: "Mark sent to partner" }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -740,7 +814,7 @@ describe("MissingOrdersManagement real API states", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
 
     expect(
-      await screen.findByRole("button", { name: "Submit" }),
+      await screen.findByRole("button", { name: "Mark sent to partner" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Approve" }),

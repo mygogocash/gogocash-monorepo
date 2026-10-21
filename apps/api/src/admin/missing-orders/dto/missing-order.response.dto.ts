@@ -87,5 +87,25 @@ export function toMissingOrderClaim(row: UnknownRecord): MissingOrderClaimDto {
     partnerSubmittedTo: row.partner_submitted_to
       ? String(row.partner_submitted_to)
       : null,
+    partnerRecord: partnerRecordOf(row),
+    resolvedBy: row.resolved_by ? String(row.resolved_by) : null,
+  };
+}
+
+/** #3115 — the partner record the sync linked to this claim, if any. */
+function partnerRecordOf(
+  row: UnknownRecord,
+): MissingOrderClaimDto['partnerRecord'] {
+  const status = row.partner_record_status;
+  if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+    return null;
+  }
+  const ids = Array.isArray(row.partner_record_conversion_ids)
+    ? row.partner_record_conversion_ids.map(String)
+    : [];
+  return {
+    status,
+    conversionIds: ids,
+    linkedAt: nullableIso(row.partner_record_linked_at),
   };
 }

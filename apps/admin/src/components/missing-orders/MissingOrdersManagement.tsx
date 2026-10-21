@@ -125,9 +125,9 @@ const TRACKED_REASON_ID = "missing-order-tracked-reason";
 
 /**
  * #3094 — the claimant already has this claim's order as a conversion. On a
- * New claim the partner would reject a repeat, so Submit is off while this
- * shows. On a claim already sent or answered there is no Submit to explain;
- * the frame names the conversion the partner reported instead.
+ * New claim the partner would reject a repeat, so "Mark sent to partner" is
+ * off while this shows. On a claim already sent or answered there is nothing
+ * to send; the frame names the conversion the partner reported instead.
  */
 function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
   const conversions = claim.trackedConversions ?? [];
@@ -143,8 +143,8 @@ function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
       </h3>
       {claim.status === "pending" ? (
         <p id={TRACKED_REASON_ID} className="mt-1">
-          Submit is off: the partner already reported this order, so it would
-          reject a repeat claim.
+          Mark sent to partner is off: the partner already reported this order,
+          so it would reject a repeat claim.
         </p>
       ) : (
         <p className="mt-1">
@@ -163,6 +163,44 @@ function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * #3115 — the partner's own record for this order, linked automatically
+ * because its member tag is the claimant. It alone decides the claim: admin
+ * has no approve or reject. Approved makes the claim approved (the member
+ * reads "Confirmed"), rejected makes it rejected, pending leaves it waiting.
+ */
+function PartnerRecordFrame({ claim }: { claim: MissingOrderClaim }) {
+  const record = claim.partnerRecord;
+  if (!record) return null;
+  const ids = record.conversionIds.join(", ") || "—";
+  const conversion = `conversion${record.conversionIds.length > 1 ? "s" : ""} ${ids}`;
+  const text =
+    record.status === "approved"
+      ? `The partner confirmed this order as ${conversion}. The claim is approved; the cashback is paid on that conversion.`
+      : record.status === "rejected"
+        ? `The partner rejected this order as ${conversion}. The claim is rejected.`
+        : `The partner reported this order as ${conversion} and has not decided it yet. The claim follows the partner's answer.`;
+  return (
+    <section
+      aria-labelledby="missing-order-partner-record-heading"
+      className="text-head-sm rounded-2xl border border-gray-200 bg-white p-5 text-gray-800 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+    >
+      <h3
+        id="missing-order-partner-record-heading"
+        className="font-semibold text-gray-900 dark:text-white"
+      >
+        Partner record
+      </h3>
+      <p className="mt-1">{text}</p>
+      {record.linkedAt ? (
+        <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+          Linked {formatDateTime(record.linkedAt, { seconds: false })}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -286,7 +324,7 @@ export default function MissingOrdersManagement() {
   const submitClaim = useMutation({
     mutationFn: (id: string) => putMissingOrderSubmit(id),
     onSuccess: () => {
-      toast.success("Claim submitted");
+      toast.success("Marked as sent to partner");
       void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
@@ -358,12 +396,12 @@ export default function MissingOrdersManagement() {
                 }
                 onClick={() => void submitClaim.mutateAsync(claimId!)}
               >
-                Submit
+                Mark sent to partner
               </SecondaryButton>
             ) : null}
-            {/* No Approve / Reject here: the partner decides a claim's
-                outcome, and it lands on the conversion the partner reports,
-                never on this claim. Our side ends at Submit. */}
+            {/* No Approve / Reject here (#3115): only the partner's own record
+                decides a claim, through the partner-record sync. Our side
+                ends at "Mark sent to partner". */}
           </div>
 
           {detailQ.isError ? (
@@ -374,6 +412,7 @@ export default function MissingOrdersManagement() {
             />
           ) : detailQ.data ? (
             <div className="max-w-2xl space-y-4">
+              <PartnerRecordFrame claim={detailQ.data} />
               <AlreadyTrackedFrame claim={detailQ.data} />
               <PartnerTrackingFrame
                 claim={detailQ.data}

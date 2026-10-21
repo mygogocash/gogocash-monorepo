@@ -1136,7 +1136,7 @@ describe('ops.daily.report', () => {
     const rendered = renderOpsAlertEvent('ops.daily.report', FULL);
 
     expect(rendered.closingLines).toEqual([
-      'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Submit".',
+      'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Mark sent to partner".',
       "Links that failed or were not refreshed may show an out-of-date rate. Check the rate on the partner's dashboard. If the same link fails two days in a row, send this email to a developer.",
       'Failed taps cannot be counted yet: tap recording has not started. This line fills in on its own once it has.',
     ]);
@@ -1144,6 +1144,58 @@ describe('ops.daily.report', () => {
       label: 'Open Missing Orders',
       href: 'https://admin.gogocash.co/missing-orders',
     });
+  });
+
+  /*
+   * #3115 — the daily deadline alert: claims still at New whose partner
+   * deadline (Involve: 90 days after the purchase) is 7 days away or less.
+   */
+  it('#3115 > given claims due to a partner within 7 days > then they lead the subject and say to send them first', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsDueSoon: '2',
+      claimsDueFirst: '26-10-2026',
+    });
+
+    expect(rendered.subject).toBe(
+      'Daily ops report — 2 claim(s) due to a partner within 7 days, 4 claim(s) not sent to a partner, 2 partner link(s) not refreshed',
+    );
+    expect(rendered.text).toContain(
+      'Claims due to the partner within 7 days : 2',
+    );
+    expect(rendered.text).toContain('First partner deadline : 26-10-2026');
+    expect(rendered.closingLines[0]).toBe(
+      'Claims due within 7 days: the partner refuses a claim after its deadline (Involve: 90 days after the purchase). ' +
+        'Send these first: open Missing Orders, send each to the partner\'s claim tool, then press "Mark sent to partner".',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Open Missing Orders',
+      href: 'https://admin.gogocash.co/missing-orders',
+    });
+  });
+
+  it('#3115 > given no claim near its deadline > then the deadline line is not written', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsDueSoon: '0',
+    });
+
+    expect(rendered.subject).not.toContain('due to a partner');
+    expect(rendered.closingLines.join(' ')).not.toContain('deadline');
+  });
+
+  it('#3115 > given the deadline section could not be read > then it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsDueSoon: 'Could not be read',
+    });
+
+    expect(rendered.text).toContain(
+      'Claims due to the partner within 7 days : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+    );
   });
 
   it('given no link refreshed at all > then it says the 05:00 refresh did not run', () => {

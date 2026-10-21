@@ -68,12 +68,16 @@ export type StatusAnswerSnapshot = {
 };
 
 /**
- * The status labels a member may see. Missing-order `under_review` reads
- * "Pending" to the customer (owner call 2026-09-26, same as the app); any
- * value not listed here is `unknown`, never a guess.
+ * The status labels a member may see. A missing-order claim reads Submitted,
+ * Reviewing, Confirmed or Rejected (#3115, owner decision 2 Oct 2026, same as
+ * the app); `pending` and `approved` stay for withdrawals and for answers
+ * written before that. Any value not listed here is `unknown`, never a guess.
  */
 const STATUS_KEYS = [
   'pending',
+  'submitted',
+  'reviewing',
+  'confirmed',
   'approved',
   'rejected',
   'paid',
@@ -84,9 +88,9 @@ const STATUS_KEYS = [
 type StatusKey = (typeof STATUS_KEYS)[number];
 
 const MISSING_ORDER_STATUS_KEYS: Readonly<Record<string, StatusKey>> = {
-  pending: 'pending',
-  under_review: 'pending',
-  approved: 'approved',
+  pending: 'submitted',
+  under_review: 'reviewing',
+  approved: 'confirmed',
   rejected: 'rejected',
 };
 
@@ -140,6 +144,9 @@ const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
     hours: (window) => `Support hours: ${window}.`,
     status: {
       pending: 'Pending',
+      submitted: 'Submitted',
+      reviewing: 'Reviewing',
+      confirmed: 'Confirmed',
       approved: 'Approved',
       rejected: 'Rejected',
       paid: 'Paid',
@@ -163,6 +170,9 @@ const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
     hours: (window) => `เวลาทำการ: ${window}`,
     status: {
       pending: 'รอดำเนินการ',
+      submitted: 'ส่งแล้ว',
+      reviewing: 'กำลังตรวจสอบ',
+      confirmed: 'ยืนยันแล้ว',
       approved: 'อนุมัติแล้ว',
       rejected: 'ถูกปฏิเสธ',
       paid: 'จ่ายแล้ว',

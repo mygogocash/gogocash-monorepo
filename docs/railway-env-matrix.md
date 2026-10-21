@@ -80,6 +80,11 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
 # railway variables --set 'OPS_DAILY_REPORT_ENABLED=1' --service gogocash-worker
+# #3115 missing-order claims decided by the partner's own record. Opt-in,
+# fail-closed (only the literal `1` writes; `dry-run` only logs counts); worker
+# only. Run `dry-run` for a day, read the `missing_order_partner_record_sync`
+# log, then:
+# railway variables --set 'MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED=1' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

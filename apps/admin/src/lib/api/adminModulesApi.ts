@@ -1117,34 +1117,21 @@ export async function getMissingOrderDetail(id: string) {
   return data;
 }
 
-export async function putMissingOrderApprove(id: string, note?: string) {
-  const { data } = await client.put(
-    `/admin/missing-orders/${id}/approve`,
-    note?.trim() ? { note: note.trim() } : {},
-  );
-  return data;
-}
-
-export async function putMissingOrderReject(id: string, note?: string) {
-  const { data } = await client.put(
-    `/admin/missing-orders/${id}/reject`,
-    note?.trim() ? { note: note.trim() } : {},
-  );
-  return data;
-}
+// #3115: there is no approve or reject call. Only the partner's own record
+// decides a claim (the API's partner-record sync).
 
 export async function putMissingOrderAssign(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/assign`, {});
   return data;
 }
 
-/** New → Submitted: an admin sent this claim to the partner's claim tool. */
+/** New → Sent to partner: an admin sent this claim to the partner's claim tool. */
 export async function putMissingOrderSubmit(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/submit`, {});
   return data;
 }
 
-/** Submitted → New: undo a submission recorded by mistake. */
+/** Sent to partner → New: undo a send recorded by mistake. */
 export async function putMissingOrderUnsubmit(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/unsubmit`, {});
   return data;

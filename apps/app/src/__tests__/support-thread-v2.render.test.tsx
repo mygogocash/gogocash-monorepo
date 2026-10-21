@@ -368,7 +368,7 @@ describe("/wallet/support — thread", () => {
 
     const option = await screen.findByTestId(`support-picker-option-${CLAIM}`);
     expect(within(option).getByText("Shopee")).toBeTruthy();
-    expect(within(option).getByText("Pending")).toBeTruthy();
+    expect(within(option).getByText("Reviewing")).toBeTruthy();
     fireEvent.click(option);
     await waitFor(() => expect(sends()).toHaveLength(2));
     expect(sends()[1]).toEqual({

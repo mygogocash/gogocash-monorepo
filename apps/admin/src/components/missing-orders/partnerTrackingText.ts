@@ -8,13 +8,14 @@ import { formatDate, formatDateTime } from "@/lib/dateFormat";
 
 /**
  * Admin wording for a claim's status. `pending` is a claim nobody has sent to
- * the partner yet (New); `under_review` is one an admin has submitted to the
- * partner's claim tool (Submitted). Approved / Rejected are the partner's
- * answer and keep their names.
+ * the partner yet (New); `under_review` is one an admin has sent to the
+ * partner's claim tool (Sent to partner). "Submitted" stays the member's word
+ * for their own filing (#3115). Approved / Rejected are the partner's answer,
+ * taken from the partner's own record, and keep their names.
  */
 const CLAIM_STATUS_LABELS: Record<string, string> = {
   pending: "new",
-  under_review: "submitted",
+  under_review: "sent to partner",
 };
 
 export function claimStatusLabel(status: string): string {
@@ -128,10 +129,19 @@ export function partnerOfferLabel(
 
 type SendPackClaim = Pick<
   MissingOrderClaim,
-  "orderId" | "purchaseDate" | "orderAmount"
+  "userId" | "orderId" | "purchaseDate" | "orderAmount"
 >;
 
-/** The four fields a partner's missing-conversion tool asks for. */
+/**
+ * #3115 — the member tag our tracking links carry in Sub ID 1 (`aff_sub`).
+ * Entered in the partner's tool, the partner's answer comes back tagged to
+ * the claimant, so the claim links to it on its own.
+ */
+function memberTag(userId: string): string {
+  return `user_id:${userId.trim()}`;
+}
+
+/** The fields a partner's missing-conversion tool asks for. */
 export function sendPackFields(
   claim: SendPackClaim,
   tracking: MissingOrderPartnerTracking,
@@ -153,6 +163,11 @@ export function sendPackFields(
       value: formatMoney(claim.orderAmount),
       copyValue: String(claim.orderAmount),
     },
+    {
+      label: "Member tag (Sub ID 1)",
+      value: memberTag(claim.userId),
+      copyValue: memberTag(claim.userId),
+    },
   ];
 }
 
@@ -171,14 +186,14 @@ type SubmittedClaim = Pick<
 >;
 
 /**
- * "Submitted to Involve Asia · 19/09/2026 10:20 · by Ploy". Claims moved to
- * under review before submissions were recorded have none of the three, and
- * still read "Submitted".
+ * "Sent to Involve Asia · 19/09/2026 10:20 · by Ploy". Claims moved to under
+ * review before sends were recorded have none of the three, and still read
+ * "Sent to partner".
  */
 export function submittedLine(claim: SubmittedClaim): string {
   const head = claim.partnerSubmittedTo
-    ? `Submitted to ${claim.partnerSubmittedTo}`
-    : "Submitted";
+    ? `Sent to ${claim.partnerSubmittedTo}`
+    : "Sent to partner";
   const parts = [head];
   if (claim.partnerSubmittedAt) {
     parts.push(formatDateTime(claim.partnerSubmittedAt, { seconds: false }));

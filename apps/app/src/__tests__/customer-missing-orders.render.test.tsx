@@ -457,12 +457,11 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     ]) {
       expect(await screen.findByText(orderId)).toBeTruthy();
     }
-    for (const status of ["Approved", "Rejected"]) {
+    // #3115 (owner decision 2 Oct 2026): one word per status.
+    for (const status of ["Submitted", "Reviewing", "Confirmed", "Rejected"]) {
       expect(screen.getAllByText(status).length).toBeGreaterThan(0);
     }
-    // Owner call 2026-09-26: a claim sent to the partner (under_review) reads
-    // "Pending" too, so both the pending and the submitted claim say it.
-    expect(screen.getAllByText("Pending")).toHaveLength(2);
+    expect(screen.queryByText("Pending")).toBeNull();
   });
 
   it("renders exact claim-list errors with retry and uses field validation copy unrelated to attachments", async () => {

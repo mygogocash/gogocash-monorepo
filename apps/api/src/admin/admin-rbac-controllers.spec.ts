@@ -92,12 +92,16 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(CreditScoresController, 'override')).toContain(
       'approver',
     );
-    expect(rolesOnMethod(MissingOrdersController, 'approve')).toContain(
-      'approver',
-    );
-    expect(rolesOnMethod(MissingOrdersController, 'reject')).toContain(
-      'approver',
-    );
+    // #3115: MissingOrdersController has no approve or reject any more; only
+    // the partner's own record decides a claim.
+    expect(
+      (MissingOrdersController.prototype as unknown as Record<string, unknown>)
+        .approve,
+    ).toBeUndefined();
+    expect(
+      (MissingOrdersController.prototype as unknown as Record<string, unknown>)
+        .reject,
+    ).toBeUndefined();
     /*
      * ReferralsController's `approve` and `updateConfig` are gone (#2604). Both
      * were dead: approve acted on a Point row nothing creates any more, and the
@@ -437,7 +441,7 @@ describe('Admin Phase-2 RBAC gap closures', () => {
       'brands:manage',
     ]);
     expect(permissionsOnMethod(PolicyController, 'purge')).toEqual([]);
-    expect(permissionsOnMethod(MissingOrdersController, 'approve')).toEqual([
+    expect(permissionsOnMethod(MissingOrdersController, 'submit')).toEqual([
       'brands:manage',
     ]);
     expect(permissionsOnMethod(MissingOrdersController, 'addNote')).toEqual([

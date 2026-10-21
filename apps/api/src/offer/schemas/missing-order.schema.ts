@@ -180,6 +180,27 @@ export class MissionOrder {
   @Prop({ type: String, required: false, default: null })
   partner_submitted_to?: string | null;
 
+  /**
+   * #3115 — the partner's own record for this claim's order: the claimant's
+   * own conversions whose merchant order is the claim's order. Written only
+   * by MissingOrderPartnerRecordSync, which also sets `status` to approved
+   * or rejected from the record's status. Never money: the conversion pays.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  partner_record_conversion_ids?: string[];
+
+  /** The record's status in the closed set: pending, approved or rejected. */
+  @Prop({ type: String, required: false, default: null })
+  partner_record_status?: 'pending' | 'approved' | 'rejected' | null;
+
+  /** When the sync first found the partner's record for this claim. */
+  @Prop({ type: Date, required: false, default: null })
+  partner_record_linked_at?: Date | null;
+
+  /** `partner_record` when the partner's own record decided this claim. */
+  @Prop({ type: String, required: false, default: null })
+  resolved_by?: string | null;
+
   // #3109 — the member's tap on this programme that the claim copied at
   // submit (tap-snapshot.ts), so the chain survives the tap record's expiry.
   // Absent when no tap was recorded. Ids, time, partner, flow and app build.

@@ -100,24 +100,29 @@ describe('ack auto-reply', () => {
 describe('status answer (source status only)', () => {
   const occurred = bkk('2026-09-20T15:00:00');
 
+  // #3115 (owner decision 2 Oct 2026): the member reads Submitted (filed),
+  // Reviewing (sent to the partner), then Confirmed / Rejected from the
+  // partner's own record, the same words as the app's claim list.
   it.each([
-    ['pending', 'Pending'],
-    // Owner call 2026-09-26: a claim sent to the partner still reads Pending.
-    ['under_review', 'Pending'],
-    ['approved', 'Approved'],
-    ['rejected', 'Rejected'],
-  ])('quotes a missing-order status %s as %s', (raw, label) => {
-    const draft = buildStatusAnswer('missing_order', {
-      shop_name: 'Lazada',
-      source_status: raw,
-      occurred_at: occurred,
-    });
-    expect(draft.body).toBe(`Claim for Lazada on 20 Sept 2026: ${label}.`);
-    expect(draft.system_vars).toEqual({
-      context_type: 'missing_order',
-      status_key: raw === 'under_review' ? 'pending' : raw,
-    });
-  });
+    ['pending', 'Submitted', 'submitted'],
+    ['under_review', 'Reviewing', 'reviewing'],
+    ['approved', 'Confirmed', 'confirmed'],
+    ['rejected', 'Rejected', 'rejected'],
+  ])(
+    '#3115 > quotes a missing-order status %s as %s',
+    (raw, label, statusKey) => {
+      const draft = buildStatusAnswer('missing_order', {
+        shop_name: 'Lazada',
+        source_status: raw,
+        occurred_at: occurred,
+      });
+      expect(draft.body).toBe(`Claim for Lazada on 20 Sept 2026: ${label}.`);
+      expect(draft.system_vars).toEqual({
+        context_type: 'missing_order',
+        status_key: statusKey,
+      });
+    },
+  );
 
   it.each([
     ['pending', 'Pending'],
@@ -149,7 +154,7 @@ describe('status answer (source status only)', () => {
       source_status: 'pending',
       occurred_at: occurred,
     });
-    expect(draft.body).toBe('Claim on 20 Sept 2026: Pending.');
+    expect(draft.body).toBe('Claim on 20 Sept 2026: Submitted.');
     expect(draft.body).not.toMatch(ETA_WORDS);
     expect(draft.body).not.toMatch(/will|expect|next/i);
   });
