@@ -21,6 +21,7 @@ import {
   CASHBACK_ALLOWED_UNANSWERED,
 } from '../offer/cashback-allowed';
 import { MEMBER_RATE_MISSING } from '../offer/member-rate-rule';
+import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -150,6 +151,9 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code until the programme has a member rate (Cashback). Only the code
   // passes.
   MEMBER_RATE_MISSING,
+  // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
+  // 410 with this code for every body. Only the code passes.
+  ADD_CONVERSION_FROZEN,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

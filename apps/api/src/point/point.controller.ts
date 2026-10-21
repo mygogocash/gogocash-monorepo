@@ -267,7 +267,8 @@ export class PointController {
    * Grant points to one member.
    *
    * @Roles('superadmin') matches the other value-MINTING routes
-   * (POST /withdraw/create-conversion-reward, POST /admin/add-conversion)
+   * (POST /withdraw/create-conversion-reward, and POST /admin/add-conversion
+   * before it was frozen in #3114)
    * rather than the 'approver' tier used for edits: creating balance from
    * nothing is a strictly larger authority than moving an existing row.
    *

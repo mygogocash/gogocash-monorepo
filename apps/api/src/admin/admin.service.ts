@@ -4931,6 +4931,12 @@ export class AdminService {
   /**
    * Record a manual conversion, authored by an admin.
    *
+   * FROZEN (#3114 S1, owner decision 2 Oct 2026): orders come only from
+   * partner records. POST /admin/add-conversion now answers 410
+   * ADD_CONVERSION_FROZEN without calling this, and nothing else may call it
+   * (`add-conversion-frozen.http.spec.ts` sweeps for callers). It is kept,
+   * with its tests, so unfreezing is a revert rather than a rewrite.
+   *
    * REPLACES A MOCK. The web /conversion/add posted to a Next.js route that
    * fabricated a response and told the operator "Conversion added
    * successfully." while creating nothing. This is the real write.

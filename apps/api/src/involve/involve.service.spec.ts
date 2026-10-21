@@ -3999,6 +3999,53 @@ describe('InvolveService', () => {
       expect(result.data).toBe(rows);
     });
 
+    // #3131 — this route is member-only: a rejected order carries the
+    // server's reason type and shop, never the partner's own note.
+    it('getConversationAllPage > given a rejected order > then it carries the reason type and no partner note', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      const rows = [
+        makeConversion({
+          conversion_status: 'rejected',
+          affiliate_remarks: 'Not match with advertiser report',
+          offer_name: 'Shopee TH - CPS',
+          offer_name_display: 'Shopee',
+        }),
+        makeConversion({ affiliate_remarks: 'Lipstick set 3 colours' }),
+      ];
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(rows),
+      });
+
+      const result = await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const project = conversionModel.aggregate.mock.calls[0][0].find(
+        (stage: Record<string, unknown>) => '$project' in stage,
+      ).$project;
+      expect(project.rejection_reason_type).toBe(1);
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          conversion_status: 'rejected',
+          rejection_reason_type: 'shop_cant_find',
+          rejection_brand: 'Shopee',
+        }),
+      );
+      expect(result.data[0]).not.toHaveProperty('affiliate_remarks');
+      expect(result.data[1]).toEqual(
+        expect.objectContaining({
+          affiliate_remarks: 'Lipstick set 3 colours',
+          rejection_reason_type: null,
+          rejection_brand: null,
+        }),
+      );
+    });
+
     it('getConversationAllPage > given a user > then aggregate $match uses indexed scope filter (no $regex)', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);

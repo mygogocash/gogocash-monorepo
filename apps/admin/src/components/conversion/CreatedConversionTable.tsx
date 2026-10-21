@@ -272,10 +272,7 @@ export default function CreatedConversionTable() {
               </div>
             )}
             {Number(lists?.pagination?.total) === 0 && !loading && (
-              <NoData>
-                No created conversions yet. Add one from the Add conversion
-                page.
-              </NoData>
+              <NoData>No created conversions yet.</NoData>
             )}
           </>
         )}

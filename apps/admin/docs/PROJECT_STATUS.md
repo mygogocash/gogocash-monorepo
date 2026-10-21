@@ -93,7 +93,7 @@ Notable suites: `src/lib/rbac/*.test.ts` (permission matrix, role store, **serve
 
 - **Wire a real backend:** replace `/api/mock/*` per entity; keep `src/types/*` in sync; the `requiredWritePermission` map mirrors what the real API should enforce.
 - **Persist RBAC roles** server-side (currently in-memory).
-- **Low-severity items intentionally left** (see code-review notes): `AddConversionForm` scientific-notation hardening; `get-mycashback-user/:id` positional mapping (mock-only).
+- **Low-severity items intentionally left** (see code-review notes): `get-mycashback-user/:id` positional mapping (mock-only).
 - **Stubs to finish:** `CreatePointsForm` / `CreateRewardForm` are alert-only — when wired, add amount validation via `src/lib/formValidation.ts`.
 - Consider exposing effective permissions in the JWT so the **edge proxy can enforce custom roles** too.
 

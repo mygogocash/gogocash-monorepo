@@ -159,7 +159,9 @@ describe('API route inventory', () => {
     // +1 role-gated path 2026-08-09: POST /admin/add-conversion,
     // @Roles('superadmin'). Replaces a Next.js mock that reported success and
     // created nothing; matches the authority of the other conversion-MINTING
-    // route rather than the 'approver' tier used for status edits.
+    // route rather than the 'approver' tier used for status edits. Frozen
+    // 2026-10-21 (#3114 S1): still role-gated, so no count moves, but it now
+    // answers 410 ADD_CONVERSION_FROZEN for every body and audits each attempt.
     // +1 role-gated path 2026-08-10: POST /admin/session/bff/logout. The active
     // NextAuth/BFF transport has no server refresh chain, so this viewer+
     // endpoint advances the authenticated account's session_version before the
@@ -639,6 +641,12 @@ describe('API route inventory', () => {
     //   .../{id}/reject are deleted (-2 paths, -2 total, -2 role_gated). Owner
     //   decision 2 Oct 2026: admin never decides a claim; the partner's own
     //   record does, through MissingOrderPartnerRecordSync.
+    // 2026-10-21 (#3131, ports archive ab0a800d3):
+    //   RejectionReasonsAdminController (+1 controller) with GET
+    //   /admin/rejection-reasons/unmapped (`viewer`) and POST
+    //   /admin/rejection-reasons/map (`approver` + conversion:manage) (+2
+    //   paths, +2 total, +2 role_gated), both HQ-only. The team list of
+    //   partner notes the rules could not sort into a reason type.
     // 2026-10-21 (#3132, ports archive d2bb9ff1a): UniversalSearchController
     //   (+1 controller) with GET /admin/universal-search (+1 path, +1 total,
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
@@ -685,16 +693,18 @@ describe('API route inventory', () => {
       // claim-attach preview and attach, described above.
       // -2 paths / -2 total / -2 role_gated 2026-10-21 (#3115): the missing-
       // order approve and reject routes, described above.
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-10-21
+      // (#3131): RejectionReasonsAdminController, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
       // (#3132): UniversalSearchController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-21 (#3112 S4): GET
       // /admin/offer/{id}/member-rate-check, described above.
-      total: 631,
-      controllers: 101,
-      paths: 545,
+      total: 633,
+      controllers: 102,
+      paths: 547,
       public: 100,
       authenticated: 145,
-      role_gated: 379,
+      role_gated: 381,
       partner_scoped: 1,
       internal: 6,
     });
@@ -737,6 +747,21 @@ describe('API route inventory', () => {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
         guards: admin,
+        roles: [role],
+      });
+    }
+  });
+
+  // #3131: the unsorted rejection-note list is `viewer`; saving a type for a
+  // note is `approver`.
+  it('classifies the admin rejection-reason routes', () => {
+    for (const [method, path, role] of [
+      ['GET', '/admin/rejection-reasons/unmapped', 'viewer'],
+      ['POST', '/admin/rejection-reasons/map', 'approver'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: [role],
       });
     }

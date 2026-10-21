@@ -87,6 +87,7 @@ import {
   type RecordPartnerNoticeInput,
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
+import { RejectionReasonService } from './rejection-reason.service';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -319,6 +320,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
   // record that `aff_sub3` names. No feed or replay may set it directly.
   ...TAP_SNAPSHOT_FIELDS,
+  // #3131 — the reason type is ours, set by `RejectionReasonService` from the
+  // partner's note. The note stays in `affiliate_remarks`; a feed must never
+  // choose the type itself.
+  'rejection_reason_type',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -610,6 +615,11 @@ export class ConversionIngestService {
     // Bookkeeping only, started and not awaited: see `noteInvolveNotice`.
     @Optional()
     private readonly partnerNotices?: PartnerOrderNoticeService,
+    // #3131 — types rejected orders. Optional so hand-built specs keep
+    // compiling; involve.module.spec asserts InvolveModule provides it. When
+    // missing, rows are stored untyped and the member list types them on read.
+    @Optional()
+    private readonly rejectionReasons?: RejectionReasonService,
     // #3106 — the Fee Structure singleton, read only to save a new purchase's
     // brand terms. Missing = nothing saved; the purchase keeps the live terms.
     @Optional()
@@ -1741,6 +1751,19 @@ export class ConversionIngestService {
       return null;
     }
     const priced = pricing.priced;
+    // #3131 — type a rejected order from the partner's note before it is
+    // stored, so the stored row and the member list agree. Bookkeeping only:
+    // it adds `rejection_reason_type` and never touches the status, amounts
+    // or payout (the lifecycle payload hash does not read it either). A note
+    // the rules cannot sort goes on the HQ team list.
+    if (this.rejectionReasons) {
+      await this.rejectionReasons.stampAndQueue(
+        priced as Record<string, unknown>,
+        typeof priced.source === 'string' && priced.source
+          ? priced.source
+          : 'involve',
+      );
+    }
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would
