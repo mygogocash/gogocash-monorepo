@@ -639,6 +639,11 @@ describe('API route inventory', () => {
     //   .../{id}/reject are deleted (-2 paths, -2 total, -2 role_gated). Owner
     //   decision 2 Oct 2026: admin never decides a claim; the partner's own
     //   record does, through MissingOrderPartnerRecordSync.
+    // 2026-10-21 (#3132, ports archive d2bb9ff1a): UniversalSearchController
+    //   (+1 controller) with GET /admin/universal-search (+1 path, +1 total,
+    //   +1 role_gated). `viewer` plus conversion:view, users:view,
+    //   withdraw:view and brands:view, rate limited, country-scoped and
+    //   access-logged as universal_search.viewed. Read only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -676,12 +681,14 @@ describe('API route inventory', () => {
       // claim-attach preview and attach, described above.
       // -2 paths / -2 total / -2 role_gated 2026-10-21 (#3115): the missing-
       // order approve and reject routes, described above.
-      total: 629,
-      controllers: 100,
-      paths: 543,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
+      // (#3132): UniversalSearchController, described above.
+      total: 630,
+      controllers: 101,
+      paths: 544,
       public: 100,
       authenticated: 145,
-      role_gated: 377,
+      role_gated: 378,
       partner_scoped: 1,
       internal: 6,
     });
@@ -727,6 +734,18 @@ describe('API route inventory', () => {
         roles: [role],
       });
     }
+  });
+
+  // #3132: one admin search box (member, partner record, claim, tap, payout)
+  // to a linked chain. Read only; rate limited like the member list.
+  it('classifies the admin universal-search route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/universal-search'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #2835: the Xtra import preview and apply both write-gate at `superadmin`,

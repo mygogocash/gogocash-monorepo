@@ -30,6 +30,12 @@ const permissionMocks = vi.hoisted(() => ({
 
 const fetchOffersListMock = vi.hoisted(() => vi.fn());
 
+// #3132: the linked search opens a claim with `?claim=<id>`.
+const navigation = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(navigation.search),
+}));
+
 vi.mock("@/lib/api/adminModulesApi", () => api);
 const featureStatus = vi.hoisted(() => ({ evidenceEnabled: true }));
 vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => ({
@@ -198,7 +204,27 @@ describe("MissingOrdersManagement real API states", () => {
   afterEach(() => {
     cleanup();
     permissionMocks.countrySet = "all";
+    navigation.search = "";
     vi.clearAllMocks();
+  });
+
+  it("#3132 deep link > given ?claim=<id> > opens that claim's detail", async () => {
+    navigation.search = "claim=652a3ed1d92d82000b8b5036";
+    renderManagement();
+
+    await waitFor(() =>
+      expect(api.getMissingOrderDetail).toHaveBeenCalledWith(
+        "652a3ed1d92d82000b8b5036",
+      ),
+    );
+  });
+
+  it("#3132 deep link > given a claim value that is not an id > opens nothing", async () => {
+    navigation.search = "claim=../../admin";
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+    expect(api.getMissingOrderDetail).not.toHaveBeenCalled();
   });
 
   it("renders a customer-submitted canonical claim from the API", async () => {

@@ -102,6 +102,10 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/activity")).toBe("activity:view");
   });
 
+  it("#3132 > gates the linked search results page", () => {
+    expect(permissionForRoute("/ops-search")).toBe("conversion:view");
+  });
+
   it("returns null for unmapped routes", () => {
     expect(permissionForRoute("/totally-unknown")).toBeNull();
   });
