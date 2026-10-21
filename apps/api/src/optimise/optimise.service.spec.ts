@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import axios from 'axios';
 import {
   OPTIMISE_CATALOG_MAX_PAGES,
@@ -327,6 +327,289 @@ describe('OptimiseService', () => {
     });
   });
 
+  // #3111: one failed page used to throw away the whole catalogue read as a
+  // bare 502. Now a transient failure (no response, 429, 5xx) is retried with
+  // backoff; a refusal (other 4xx, e.g. 403 ACCESS_DENIED) fails the run at
+  // once; a later page that never comes back, or a read past its time budget,
+  // ends the list as incomplete, so the #3112 S1 guard hides nothing.
+  describe('fetchCampaignFeed upstream failures (#3111)', () => {
+    /** The contract under test: tries per page, and the read's time budget. */
+    const PAGE_ATTEMPTS = 4;
+    const READ_BUDGET_MS = 30 * 60_000;
+    const GATEWAY_PACE_MS = 12_000;
+
+    const rows = (count: number, from = 1) =>
+      Array.from({ length: count }, (_, i) => ({
+        productId: from + i,
+        name: `Campaign ${from + i}`,
+        status: 'live',
+      }));
+    const page = (data: unknown[], headers: Record<string, unknown> = {}) => ({
+      data,
+      headers,
+    });
+    const upstream = (status: number, error?: string) => ({
+      config: { headers: { apikey: 'test-key' } },
+      response: { status, ...(error ? { data: { error } } : {}) },
+    });
+    const noResponse = (code: string) => ({
+      code,
+      message: `${code} on https://public.api.optimisemedia.com/v1/campaigns/`,
+      config: { headers: { apikey: 'test-key' } },
+    });
+    const offsets = () =>
+      mockedAxios.get.mock.calls.map(
+        (call) => (call[1] as { params: { offset: number } }).params.offset,
+      );
+
+    /** Runs the read through every gateway wait and backoff on fake timers. */
+    async function settle<T>(promise: Promise<T>): Promise<T> {
+      const outcome = promise.then(
+        (value) => ({ kind: 'resolved' as const, value }),
+        (error: unknown) => ({ kind: 'rejected' as const, error }),
+      );
+      await jest.runAllTimersAsync();
+      const result = await outcome;
+      if (result.kind === 'rejected') throw result.error;
+      return result.value;
+    }
+
+    let warn: jest.SpyInstance;
+    let error: jest.SpyInstance;
+    beforeEach(() => {
+      jest.useFakeTimers();
+      mockedAxios.get.mockReset();
+      jest.spyOn(Math, 'random').mockReturnValue(0.5);
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    it.each([
+      ['a timeout (no response)', noResponse('ECONNABORTED')],
+      ['a dropped connection', noResponse('ECONNRESET')],
+      ['429 from the gateway', upstream(429)],
+      ['500', upstream(500)],
+      ['502', upstream(502)],
+      ['503', upstream(503)],
+      ['504', upstream(504)],
+    ])(
+      'retries a page that failed with %s and reads on to the end',
+      async (_label, failure) => {
+        const { service } = makeService();
+        mockedAxios.get
+          .mockResolvedValueOnce(page(rows(50)))
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce(page(rows(3, 51)));
+
+        const result = await settle(service.fetchCampaignFeed());
+
+        expect(result).toEqual({
+          campaigns: [...rows(50), ...rows(3, 51)],
+          complete: true,
+        });
+        expect(offsets()).toEqual([0, 50, 50]);
+      },
+    );
+
+    it('retries the first page through repeated timeouts', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockRejectedValueOnce(noResponse('ECONNABORTED'))
+        .mockRejectedValueOnce(noResponse('ECONNABORTED'))
+        .mockResolvedValueOnce(page(rows(2)));
+
+      await expect(settle(service.fetchCampaignFeed())).resolves.toEqual({
+        campaigns: rows(2),
+        complete: true,
+      });
+      expect(offsets()).toEqual([0, 0, 0]);
+    });
+
+    it('waits longer before each retry, never faster than the gateway pace', async () => {
+      const { service } = makeService();
+      const calledAt: number[] = [];
+      mockedAxios.get.mockImplementation(() => {
+        calledAt.push(Date.now());
+        return calledAt.length < PAGE_ATTEMPTS
+          ? Promise.reject(upstream(503))
+          : Promise.resolve(page(rows(1)));
+      });
+
+      await settle(service.fetchCampaignFeed());
+
+      const gaps = calledAt.slice(1).map((at, i) => at - calledAt[i]);
+      expect(gaps).toHaveLength(PAGE_ATTEMPTS - 1);
+      for (const gap of gaps) {
+        expect(gap).toBeGreaterThanOrEqual(GATEWAY_PACE_MS);
+      }
+      expect(gaps[1]).toBeGreaterThan(gaps[0]);
+      expect(gaps[2]).toBeGreaterThan(gaps[1]);
+    });
+
+    it.each([
+      [400, undefined],
+      [401, undefined],
+      [403, 'ACCESS_DENIED'],
+      [404, undefined],
+    ])(
+      'never retries a %s refusal: the run fails at once with the upstream status',
+      async (status, code) => {
+        const { service } = makeService();
+        mockedAxios.get.mockRejectedValue(upstream(status, code));
+
+        await expect(settle(service.fetchCampaignFeed())).rejects.toMatchObject(
+          {
+            response: {
+              code: 'OPTIMISE_UPSTREAM_ERROR',
+              upstreamStatusCode: status,
+              ...(code ? { upstreamError: code } : {}),
+            },
+          },
+        );
+        expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('fails the run on a refusal after the first page too, keeping no partial list', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(page(rows(50)))
+        .mockRejectedValue(upstream(403, 'ACCESS_DENIED'));
+
+      await expect(settle(service.fetchCampaignFeed())).rejects.toMatchObject({
+        response: { upstreamStatusCode: 403, upstreamError: 'ACCESS_DENIED' },
+      });
+      expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('fails the run when the first page keeps failing (nothing was read)', async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockRejectedValue(upstream(502));
+
+      await expect(settle(service.fetchCampaignFeed())).rejects.toMatchObject({
+        response: { code: 'OPTIMISE_UPSTREAM_ERROR', upstreamStatusCode: 502 },
+      });
+      expect(mockedAxios.get).toHaveBeenCalledTimes(PAGE_ATTEMPTS);
+    });
+
+    it('ends the list as incomplete when a later page keeps failing', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(page(rows(50)))
+        .mockRejectedValue(upstream(503));
+
+      await expect(settle(service.fetchCampaignFeed())).resolves.toEqual({
+        campaigns: rows(50),
+        complete: false,
+      });
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1 + PAGE_ATTEMPTS);
+    });
+
+    it('stops at its time budget and ends the list as incomplete', async () => {
+      const { service } = makeService();
+      // Every page needs four tries, about 1.5 minutes a page: the 100-page
+      // budget alone would let this run for over two hours.
+      let call = 0;
+      mockedAxios.get.mockImplementation(() => {
+        call += 1;
+        return call % PAGE_ATTEMPTS === 0
+          ? Promise.resolve(page(rows(50, call)))
+          : Promise.reject(upstream(503));
+      });
+      const startedAt = Date.now();
+
+      const result = await settle(service.fetchCampaignFeed());
+
+      expect(result.complete).toBe(false);
+      expect(result.campaigns.length).toBeGreaterThan(0);
+      expect(result.campaigns.length).toBeLessThan(
+        50 * OPTIMISE_CATALOG_MAX_PAGES,
+      );
+      expect(Date.now() - startedAt).toBeLessThanOrEqual(
+        READ_BUDGET_MS + GATEWAY_PACE_MS,
+      );
+    });
+
+    it('stops at the end the partner reports (X-Total-Count)', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(page(rows(50), { 'x-total-count': '100' }))
+        .mockResolvedValueOnce(page(rows(50, 51), { 'x-total-count': '100' }));
+
+      await expect(settle(service.fetchCampaignFeed())).resolves.toEqual({
+        campaigns: [...rows(50), ...rows(50, 51)],
+        complete: true,
+      });
+      expect(offsets()).toEqual([0, 50]);
+    });
+
+    it('logs the page and upstream status of each failure, never the key or the URL', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(page(rows(50)))
+        .mockRejectedValueOnce(noResponse('ECONNABORTED'))
+        .mockRejectedValue(upstream(503));
+
+      await settle(service.fetchCampaignFeed()).catch(() => undefined);
+
+      const logged = [...warn.mock.calls, ...error.mock.calls].map((call) =>
+        call.map(String).join(' '),
+      );
+      expect(
+        logged.some(
+          (line) =>
+            line.includes('page 2') &&
+            line.includes('upstream no response ECONNABORTED'),
+        ),
+      ).toBe(true);
+      expect(
+        logged.some(
+          (line) =>
+            line.includes('page 2') &&
+            line.includes('upstream 503') &&
+            line.includes('incomplete'),
+        ),
+      ).toBe(true);
+      for (const line of logged) {
+        expect(line).not.toContain('test-key');
+        expect(line).not.toContain('apikey');
+        expect(line).not.toContain('optimisemedia.com');
+      }
+    });
+
+    it('a sync whose later page never comes back saves what it read and hides nothing (#3112 S1)', async () => {
+      const { service, offerModel, opsAlerts } = makeService({ baseline: 50 });
+      mockedAxios.get
+        .mockResolvedValueOnce(page(rows(50)))
+        .mockRejectedValue(noResponse('ECONNABORTED'));
+
+      await expect(settle(service.syncOffers())).resolves.toEqual({
+        upserted: 50,
+      });
+
+      expect(offerModel.updateOne).toHaveBeenCalledTimes(50);
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.affiliate.catalogue_short_list',
+          vars: expect.objectContaining({
+            partner: 'Optimise',
+            reason: 'feed_incomplete',
+            count: '50',
+          }),
+        }),
+      );
+    });
+  });
+
   describe('findOfferByOfferId', () => {
     it('maps a live campaign lookup', async () => {
       const { service } = makeService();
@@ -540,8 +823,13 @@ describe('OptimiseService', () => {
         message: 'timeout of 10000ms exceeded',
         config: { headers: { apikey: 'test-key' } },
       });
+      // #3111: a timeout is retried, so run the backoff waits on fake timers.
+      jest.useFakeTimers();
+      const read = service.fetchAllCampaigns().catch((e: unknown) => e);
+      await jest.runAllTimersAsync();
+      jest.useRealTimers();
 
-      await expect(service.fetchAllCampaigns()).rejects.toMatchObject({
+      await expect(read).resolves.toMatchObject({
         response: {
           code: 'OPTIMISE_UPSTREAM_ERROR',
           upstreamStatusCode: 0,

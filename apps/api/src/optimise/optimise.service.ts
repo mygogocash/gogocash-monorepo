@@ -54,6 +54,26 @@ const OPTIMISE_PAGE_LIMIT = 50;
 export const OPTIMISE_CATALOG_MAX_PAGES = 100;
 /** Optimise's Kong gateway hard-caps every account at 5 requests/minute. */
 const OPTIMISE_MIN_CALL_INTERVAL_MS = 12_000;
+/**
+ * #3111: tries per catalogue page. A page that gets no response, a 429 or a
+ * 5xx is tried again after a backoff; any other status (403 ACCESS_DENIED,
+ * 401, 400, 404) is a refusal and fails the run at once.
+ */
+const OPTIMISE_CATALOG_PAGE_ATTEMPTS = 4;
+/** Backoff before the first retry; it doubles per retry up to the cap. */
+const OPTIMISE_RETRY_BASE_MS = 15_000;
+const OPTIMISE_RETRY_MAX_MS = 60_000;
+/** Upstream statuses worth another try (0 means no response came back). */
+const OPTIMISE_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
+  0, 429, 500, 502, 503, 504,
+]);
+/**
+ * #3111: the whole catalogue read's time budget. 100 pages at the gateway
+ * pace take about 20 minutes; the rest is room for retries. A read that
+ * reaches it stops and the list counts as incomplete, so a flaky gateway
+ * cannot hold the worker for hours.
+ */
+const OPTIMISE_CATALOG_READ_BUDGET_MS = 30 * 60_000;
 const OPTIMISE_DEFAULT_BASE = 'https://public.api.optimisemedia.com/v1';
 /** Deeplink identity hash sentinel for a general (no-destination) mint. */
 const GENERAL_DESTINATION_SENTINEL = 'optimise-general-destination';
@@ -66,6 +86,44 @@ function upstreamErrorCode(value: unknown): string | undefined {
     ? value
     : undefined;
 }
+
+/**
+ * The upstream status and code of a failed {@link OptimiseService.httpGet}
+ * call, read from its leak-safe 502 body. Null for any other error.
+ */
+function upstreamFailure(
+  error: unknown,
+): { status: number; code?: string } | null {
+  if (!(error instanceof BadGatewayException)) return null;
+  const body = error.getResponse() as {
+    code?: unknown;
+    upstreamStatusCode?: unknown;
+    upstreamError?: unknown;
+  };
+  if (
+    body?.code !== 'OPTIMISE_UPSTREAM_ERROR' ||
+    typeof body.upstreamStatusCode !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    status: body.upstreamStatusCode,
+    code: upstreamErrorCode(body.upstreamError),
+  };
+}
+
+/** "upstream 503", "upstream 403 ACCESS_DENIED", "upstream no response ECONNABORTED". */
+function upstreamLabel(error: unknown): string {
+  const failure = upstreamFailure(error);
+  if (!failure) return 'request error';
+  const status = failure.status === 0 ? 'no response' : String(failure.status);
+  return `upstream ${status}${failure.code ? ` ${failure.code}` : ''}`;
+}
+
+/** One catalogue page, or why it was given up on (the last error kept). */
+type CampaignPageRead =
+  | { kind: 'page'; data: unknown; headers: Record<string, unknown> }
+  | { kind: 'gave_up'; error: unknown; why: string };
 
 /**
  * Optimise Media network service: HTTP (throttled, apikey-authed) + Mongo
@@ -174,24 +232,43 @@ export class OptimiseService {
   /**
    * The paged read, saying whether it reached the last page. Stops at
    * `OPTIMISE_CATALOG_MAX_PAGES` with `complete: false`.
+   *
+   * #3111: a page that fails with no response, a 429 or a 5xx is retried
+   * (see {@link readCampaignPage}). A refusal (any other status, such as
+   * 403 ACCESS_DENIED) throws at once, so the run fails with the partner's
+   * status in its log line. When the first page cannot be read the run fails
+   * the same way. When a later page cannot be read, or the read runs out of
+   * its time budget, the read stops with `complete: false`: the campaigns
+   * already read are saved and the #3112 S1 guard hides nothing.
    */
   async fetchCampaignFeed(): Promise<{
     campaigns: OptimiseCampaign[];
     complete: boolean;
   }> {
+    const params = {
+      contactId: this.contactId(),
+      agencyId: this.agencyId(),
+      limit: OPTIMISE_PAGE_LIMIT,
+    };
+    const deadline = Date.now() + OPTIMISE_CATALOG_READ_BUDGET_MS;
     const all: OptimiseCampaign[] = [];
     let offset = 0;
     for (let page = 1; ; page++) {
-      const { data, headers } = await this.httpGet<OptimiseCampaign[]>(
-        '/campaigns/',
-        {
-          contactId: this.contactId(),
-          agencyId: this.agencyId(),
-          limit: OPTIMISE_PAGE_LIMIT,
-          offset,
-        },
-      );
-      const rows = Array.isArray(data) ? data : [];
+      const read: CampaignPageRead =
+        page > 1 && Date.now() >= deadline
+          ? { kind: 'gave_up', error: null, why: 'time budget used up' }
+          : await this.readCampaignPage(page, { ...params, offset }, deadline);
+      if (read.kind === 'gave_up') {
+        if (page === 1) throw read.error;
+        this.logger.error(
+          `Optimise catalogue read stopped at page ${page} ` +
+            `(${read.why}${read.error ? `, last ${upstreamLabel(read.error)}` : ''}); ` +
+            `returning ${all.length} campaigns as an incomplete list, so nothing is hidden`,
+        );
+        return { campaigns: all, complete: false };
+      }
+      const { data, headers } = read;
+      const rows = Array.isArray(data) ? (data as OptimiseCampaign[]) : [];
       all.push(...rows);
       const total = Number(
         headers['x-total-count'] ?? headers['X-Total-Count'],
@@ -208,6 +285,55 @@ export class OptimiseService {
       }
     }
     return { campaigns: all, complete: true };
+  }
+
+  /**
+   * #3111: one catalogue page, tried up to `OPTIMISE_CATALOG_PAGE_ATTEMPTS`
+   * times while it fails with no response, a 429 or a 5xx. Each retry waits
+   * an exponential backoff with jitter, on top of the gateway pace. A refusal
+   * or any other error is thrown as is. Gives up (without throwing) when the
+   * attempts are used or the next wait would pass `deadline`.
+   */
+  private async readCampaignPage(
+    page: number,
+    params: Record<string, unknown>,
+    deadline: number,
+  ): Promise<CampaignPageRead> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const { data, headers } = await this.httpGet<unknown>(
+          '/campaigns/',
+          params,
+        );
+        return { kind: 'page', data, headers };
+      } catch (error) {
+        const failure = upstreamFailure(error);
+        if (!failure || !OPTIMISE_RETRYABLE_STATUSES.has(failure.status)) {
+          throw error;
+        }
+        if (attempt >= OPTIMISE_CATALOG_PAGE_ATTEMPTS) {
+          return { kind: 'gave_up', error, why: `${attempt} attempts` };
+        }
+        const delay = this.retryDelay(attempt);
+        if (Date.now() + delay >= deadline) {
+          return { kind: 'gave_up', error, why: 'time budget used up' };
+        }
+        this.logger.warn(
+          `Optimise catalogue page ${page} failed (${upstreamLabel(error)}), ` +
+            `attempt ${attempt} of ${OPTIMISE_CATALOG_PAGE_ATTEMPTS}; retrying in ${delay} ms`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  /** Exponential backoff with equal jitter: half the step, plus up to half again. */
+  private retryDelay(attempt: number): number {
+    const step = Math.min(
+      OPTIMISE_RETRY_MAX_MS,
+      OPTIMISE_RETRY_BASE_MS * 2 ** (attempt - 1),
+    );
+    return Math.round(step / 2 + Math.random() * (step / 2));
   }
 
   /**

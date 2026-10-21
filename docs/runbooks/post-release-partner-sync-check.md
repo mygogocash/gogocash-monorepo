@@ -99,6 +99,20 @@ on for the worker.
 - **Worker log** around that time, one line per partner from
   `syncEnabledAffiliateProviders`. On 1 Sep 2026, Optimise failed with
   `OPTIMISE_CONTACT_ID is not configured` and AccessTrade never ran.
+- **Optimise log lines (#3111)**. On 1 Oct 2026 Optimise refused the account
+  (`403 ACCESS_DENIED`). How to read the lines now:
+  - `affiliate sync: optimise failed: OPTIMISE_UPSTREAM_ERROR (upstream 403 ACCESS_DENIED)`
+    (or 401): Optimise refused the key or account. It is never retried and
+    no code change fixes it; the Optimise account or `OPTIMISE_API_KEY` must.
+  - `Optimise catalogue page N failed (upstream 503), attempt 1 of 4; retrying in ... ms`:
+    a timeout, 429 or 5xx on one page, tried again after a wait. Harmless
+    when the run still ends with `affiliate sync: optimise upserted N`.
+  - `Optimise catalogue read stopped at page N (...); returning ... as an incomplete list`:
+    a later page never came back, or the read used its 30-minute budget.
+    The brands read are saved, nothing is hidden, and the short-list guard
+    line below (`feed_incomplete`) follows. The next run reads the full list.
+  - `affiliate sync: optimise failed: OPTIMISE_UPSTREAM_ERROR (upstream 502)`
+    with no `upserted` line: the first page failed four times.
 - **Database**, step 0 section `Monthly catalogue sync`, with `--since` set to
   just before that run (for example `--since=2026-11-01T11:00:00Z`):
   - `optimise`: it had never had an offer row. After a good run expect
