@@ -42,6 +42,7 @@ const CASES: Array<{
   { balance: 1.0000009, currency: "USDC", max: 1.000001 },
   { balance: 10.555, currency: "USDC", max: 10.555 },
   { balance: 12345.000007, currency: "USDC", max: 12345.000007 },
+  { balance: 4096.19, currency: "USDC", max: 4096.19 },
 ];
 
 describe("withdrawal balance gate parity (API and app, #3106)", () => {

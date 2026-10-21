@@ -2,8 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
-import { cutMoney2, sumMoneyLines } from 'src/withdraw/cut-money';
+import { sumMoneyLines } from 'src/withdraw/cut-money';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { bankTransferPayoutAmount } from 'src/withdraw/withdraw-dual-payout';
 import { OpsAlertService } from './ops-alert.service';
 import {
   THAI_BANK_WITHDRAW_SLA_WORKING_DAYS,
@@ -26,15 +27,12 @@ function toDate(value: unknown): Date | null {
 
 /**
  * The amount operators paste into the bank app (#3106, founder approval
- * 2026-10-21): each leg cut to 2 decimals, never rounded, like the admin
- * amount cell. `mcb` is already a sum of cut companion legs. The fee is the
- * charged amount as stored.
+ * 2026-10-21): the API's one wire-amount formula, so each leg is cut to 2
+ * decimals (never rounded) and the fee keeps its 2dp arithmetic, exactly like
+ * the admin amount cell. `mcb` is already a sum of cut companion legs.
  */
 function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
-  const gross = cutMoney2(Number(ggc) || 0);
-  const companion = Number(mcb) || 0;
-  const charged = Number.isFinite(Number(fee)) ? Number(fee) : 0;
-  return Math.max(0, cutMoney2(gross + companion - charged));
+  return bankTransferPayoutAmount(ggc, mcb, fee);
 }
 
 interface PendingBankRow {

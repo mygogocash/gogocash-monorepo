@@ -4326,7 +4326,12 @@ describe('WithdrawService', () => {
           VALID_USER_ID,
           'idem-thb-rounded-up-satang',
         ),
-      ).rejects.toMatchObject({ status: 400 });
+      ).rejects.toMatchObject({
+        status: 400,
+        response: {
+          message: 'Requested amount exceeds available balance (88.38 THB)',
+        },
+      });
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 

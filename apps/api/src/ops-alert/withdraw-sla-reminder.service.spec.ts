@@ -154,4 +154,14 @@ describe('WithdrawSlaReminderService', () => {
 
     expect(dispatch.mock.calls[0][0].vars.amount).toBe('327.74');
   });
+
+  it('keeps the fee on the same 2dp arithmetic as the admin amount cell', async () => {
+    const { service, dispatch } = build([
+      row({ amount_total: 100, withdraw_fee_final: 20.004 }),
+    ]);
+
+    await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+    expect(dispatch.mock.calls[0][0].vars.amount).toBe('80.00');
+  });
 });
