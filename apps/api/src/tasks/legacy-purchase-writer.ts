@@ -337,13 +337,15 @@ export async function awardReconciledPurchaseConversion(
       /*
        * Exactly one definition of what settles, shared with the nightly sweep.
        *
-       * 'settled' is not 'paid': no inviter, a self-invite, a friend who did
-       * not qualify at sign-up ('ineligible', #3101) and a friend past their
+       * 'settled' is not 'paid': no inviter, a self-invite, a friend stamped
+       * not eligible at sign-up ('ineligible', #3101) and a friend past their
        * tenth paying purchase are all correct answers, and each has to be
        * distinguishable from a bonus that failed. And 'disabled' settles
        * NOTHING — it is the emergency hold saying "not now", so it stays owed
        * and comes back. Writing that one down as finished would mean
        * releasing the hold never pays the purchases made while it was on.
+       * 'awaiting_stamp' (a friend with no sign-up stamp yet) waits the same
+       * way, until the backfill stamps the account.
        */
       await dependencies.conversionModel.updateOne(
         { _id: conversion._id },

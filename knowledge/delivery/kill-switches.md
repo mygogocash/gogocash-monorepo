@@ -113,7 +113,7 @@ change is written to the admin activity log with who, from, to and when.
 
 | Control | What it decides | Effect on a friend who already signed up |
 | --- | --- | --- |
-| `referral_bonus_enabled` ("Referral bonus", default **off**) | Whether a friend who signs up **now** earns their inviter a bonus. Saved on each new account as `User.referral_bonus_eligible` in the write that creates it. | **None.** A friend saved as eligible keeps earning their inviter a bonus after the switch is turned off; one saved as not eligible never does, even after it is turned on. No saved value reads as not eligible. |
+| `referral_bonus_enabled` ("Referral bonus", default **off**) | Whether a friend who signs up **now** earns their inviter a bonus. Saved on each new account as `User.referral_bonus_eligible` in the write that creates it. | **None.** A friend saved as eligible keeps earning their inviter a bonus after the switch is turned off; one saved as not eligible never does, even after it is turned on. No saved value is **unknown**: those purchases wait, owed, until the account is stamped. |
 | `referral_bonus_paused` ("Payouts", emergency hold) | Holds **every** referral bonus payment, the "pay later" button. | Payments are held, never settled: each held purchase stays owed and is paid on the first nightly pass after the hold is released. Does not change who is eligible. |
 
 Only the literal `true` turns either on, so a fresh database, a missing field or
@@ -122,13 +122,19 @@ an unreadable value never starts qualifying friends and never holds payments.
 
 Friends linked to an inviter after sign-up (the nightly referral matcher, an
 inviter's claim) are judged by the value saved on their own account, never by
-the live switch. A purchase whose friend is not eligible settles with the
-outcome `ineligible` and is never reconsidered.
+the live switch. A purchase whose friend is stamped not eligible settles with
+the outcome `ineligible` and is never reconsidered.
 
-Accounts created before the stamp existed carry none and read as not eligible.
-The owner's backfill for the window the bonus was on in production (22 Sep 2026
-14:27 UTC to 2 Oct 2026 06:53 UTC) is
-`apps/api/scripts/backfill-referral-bonus-eligible.ts`, dry run by default.
+Accounts created before the stamp existed carry none. That is **unknown, not
+off**: their purchases answer `awaiting_stamp`, which waits exactly like the
+hold (owed, pending, no retry attempt spent), so deploying this code never
+writes an owed bonus off. They are decided by
+`apps/api/scripts/backfill-referral-bonus-eligible.ts` (dry run by default):
+`--apply` stamps `true` on accounts created in the window the bonus was on in
+production (22 Sep 2026 14:27 UTC to 2 Oct 2026 06:53 UTC); `--apply-off`
+stamps `false` on every other unstamped account. The first nightly pass after
+a stamp pays or settles the waiting purchases. A failed switch read at
+sign-up also saves no stamp, and is logged with the account id.
 
 Enforced in `apps/api/src/point/referral-bonus-hook.ts` and stamped in
 `apps/api/src/quest-task-engine/account-registration.service.ts`; both

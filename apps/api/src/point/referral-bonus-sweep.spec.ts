@@ -27,6 +27,40 @@ describe('planReferralBonusSweep', () => {
     );
   });
 
+  it('given the friend has no sign-up stamp yet > then it waits like a hold, without settling or spending an attempt (#3101)', () => {
+    /*
+     * An account created before the stamp existed is UNKNOWN, not "off". A
+     * deploy must never be the moment its owed bonus is written off; the
+     * backfill decides it, and the purchase is paid or settled on the next
+     * pass after that.
+     */
+    const plan = planReferralBonusSweep({
+      outcome: 'awaiting_stamp',
+      attempts: 3,
+      now: NOW,
+    });
+
+    expect(plan.$inc).toBeUndefined();
+    expect(plan.$set.referral_bonus_dispatch_status).toBe('pending');
+    expect(plan.$set).not.toHaveProperty('referral_bonus_dispatch_outcome');
+    expect(plan.$set).not.toHaveProperty('referral_bonus_dispatch_settled_at');
+    expect(plan.$set.referral_bonus_dispatch_next_attempt_at).toBeInstanceOf(
+      Date,
+    );
+  });
+
+  it('given the friend is stamped not eligible > then it settles ineligible (#3101)', () => {
+    const plan = planReferralBonusSweep({
+      outcome: 'ineligible',
+      attempts: 0,
+      now: NOW,
+    });
+
+    expect(plan.$inc).toBeUndefined();
+    expect(plan.$set.referral_bonus_dispatch_status).toBe('settled');
+    expect(plan.$set.referral_bonus_dispatch_outcome).toBe('ineligible');
+  });
+
   it('given the bonus resolved > then it settles with the reason', () => {
     const plan = planReferralBonusSweep({
       outcome: 'friend_limit_reached',

@@ -480,6 +480,149 @@ describe('Point TasksService legacy purchase writer', () => {
   });
 
   /*
+   * #3101, coordinator decision: an account with NO stamp is unknown, so a
+   * deploy can never be the moment its owed bonus is written off. Its
+   * purchases wait — exactly like held ones — until the backfill stamps the
+   * account, and the first pass after that pays them once.
+   */
+  describe('a friend with no sign-up stamp waits for the backfill', () => {
+    const inviterId = '507f1f77bcf86cd7994390ff';
+
+    const owed = {
+      ...conversion,
+      _id: 'unstamped-owed-id',
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 2,
+      referral_bonus_dispatch_percent: 15,
+      lifecycle_occurred_at: new Date('2026-09-25T00:00:00.000Z'),
+    };
+
+    function nightlyPass(friend: Record<string, unknown>) {
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status ? [owed] : [],
+            ),
+        }),
+      );
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn() } as never,
+        {
+          findById: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(friend),
+          }),
+        } as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            // A start line before the purchase's approval, as in production.
+            inviter_bonus_started_at: new Date('2026-09-22T14:27:00.000Z'),
+          }),
+        } as never,
+        noCappedShops() as never,
+      );
+      return { svc, referralPayoutModel };
+    }
+
+    const planFor = () => {
+      const call = conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { _id?: unknown })?._id === 'unstamped-owed-id',
+      );
+      return call?.[1] as
+        | { $set: Record<string, unknown>; $inc?: Record<string, number> }
+        | undefined;
+    };
+    const bonusCredits = () =>
+      conversionModel.updateOne.mock.calls.filter(
+        (args: unknown[]) =>
+          (args[0] as { referral_bonus_payout_key?: unknown })
+            ?.referral_bonus_payout_key !== undefined,
+      );
+
+    it('given the stamp is missing > the sweep keeps the purchase owed: not settled, no attempt spent, nothing paid', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        referred_by: inviterId,
+      });
+
+      await svc.handleCron();
+
+      const plan = planFor();
+      expect(plan).toBeDefined();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('pending');
+      expect(plan?.$set).not.toHaveProperty('referral_bonus_dispatch_outcome');
+      expect(plan?.$inc).toBeUndefined();
+      expect(bonusCredits()).toHaveLength(0);
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the stamp is explicitly false > the sweep settles it ineligible and pays nobody', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        referred_by: inviterId,
+        referral_bonus_eligible: false,
+      });
+
+      await svc.handleCron();
+
+      const plan = planFor();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('ineligible');
+      expect(bonusCredits()).toHaveLength(0);
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the backfill then stamps the friend true > the next pass pays the waiting purchase once', async () => {
+      const friend: Record<string, unknown> = { referred_by: inviterId };
+      const first = nightlyPass(friend);
+      await first.svc.handleCron();
+      expect(planFor()?.$set.referral_bonus_dispatch_status).toBe('pending');
+      expect(bonusCredits()).toHaveLength(0);
+
+      // The backfill stamps the account, then the next night runs.
+      friend.referral_bonus_eligible = true;
+      conversionModel.updateOne.mockClear();
+      const second = nightlyPass(friend);
+      await second.svc.handleCron();
+
+      const plan = planFor();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('paid');
+      const credits = bonusCredits();
+      expect(credits).toHaveLength(1);
+      const [, credit] = credits[0] as [
+        unknown,
+        { $setOnInsert: Record<string, unknown> },
+      ];
+      // 15% of the brand's raw 100, credited once, insert-only.
+      expect(Object.keys(credit)).toEqual(['$setOnInsert']);
+      expect(credit.$setOnInsert.payout).toBe(15);
+      expect(String(credit.$setOnInsert.user_id)).toBe(inviterId);
+      expect(second.referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /*
    * The programme's start line only reaches the sweep through the service's
    * TENTH constructor argument. Every other construction in this file stops at
    * the eighth, so `referralProgramme` is undefined, `rewardSettings` is

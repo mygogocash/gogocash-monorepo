@@ -116,32 +116,41 @@ describe('resolveReferee', () => {
       new Types.ObjectId().toHexString(),
     );
 
-    expect(result.bonusEligible).toBe(true);
+    expect(result.bonusStamp).toBe(true);
     expect(String(captured.projection)).toContain('referral_bonus_eligible');
     expect(userModel.findById).toHaveBeenCalledTimes(1);
   });
 
-  it.each([undefined, null, false, 'true', 1])(
-    'treats a stamp of %p as not eligible: no saved state means off',
-    async (stamp) => {
-      const userModel = {
-        findById: jest.fn(() => ({
-          lean: async () => ({
-            referred_by: 'x',
-            referral_bonus_eligible: stamp,
-          }),
-        })),
-      };
-      expect(
-        (
-          await resolveReferee(
-            userModel as any,
-            new Types.ObjectId().toHexString(),
-          )
-        ).bonusEligible,
-      ).toBe(false);
-    },
-  );
+  /*
+   * Only the two booleans are answers. Anything else, most of all a missing
+   * stamp on an account created before stamps existed, is UNKNOWN: the
+   * purchase waits for the backfill rather than being written off.
+   */
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, null],
+    [null, null],
+    ['true', null],
+    [1, null],
+  ])('reads a stamp of %p as %p', async (stamp, expected) => {
+    const userModel = {
+      findById: jest.fn(() => ({
+        lean: async () => ({
+          referred_by: 'x',
+          referral_bonus_eligible: stamp,
+        }),
+      })),
+    };
+    expect(
+      (
+        await resolveReferee(
+          userModel as any,
+          new Types.ObjectId().toHexString(),
+        )
+      ).bonusStamp,
+    ).toBe(expected);
+  });
 });
 
 describe('resolveReferralBonusPercent', () => {
@@ -994,15 +1003,33 @@ describe('buildReferralBonusHook > who earns is decided at sign-up (#3101)', () 
     expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
   });
 
-  it('given an account with no stamp at all > treats it as off: ineligible, nothing credited', async () => {
-    const { hook, conversionModel } = harness(
-      { referred_by: REFERRER.toHexString() },
-      true,
-    );
+  /*
+   * A missing stamp is UNKNOWN, not "off" (coordinator decision on #3101):
+   * accounts created before stamps existed must not have their owed bonus
+   * written off by a deploy. The purchase waits exactly as a held one does —
+   * no settlement, no payout, no attempt spent — until the backfill stamps
+   * the account.
+   */
+  it.each([
+    ['missing', {}],
+    ['null', { referral_bonus_eligible: null }],
+    ['not a boolean', { referral_bonus_eligible: 'true' }],
+  ])(
+    'given the stamp is %s > waits as awaiting_stamp: not settled, nothing credited, the cap never asked for',
+    async (_label, stamp) => {
+      const cap = jest.fn((): number | null => 0);
+      const { hook, conversionModel, referralPayoutModel, feeRateModel } =
+        harness({ referred_by: REFERRER.toHexString(), ...stamp }, true);
 
-    await expect(hook(purchase())).resolves.toEqual({ status: 'ineligible' });
-    expect(conversionModel.updateOne).not.toHaveBeenCalled();
-  });
+      await expect(hook(purchase(cap))).resolves.toEqual({
+        status: 'awaiting_stamp',
+      });
+      expect(cap).not.toHaveBeenCalled();
+      expect(feeRateModel.findOne).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
 
   it('given REFERRAL_BONUS_ENABLED=true and no stamp > the retired variable cannot start a payout', async () => {
     process.env.REFERRAL_BONUS_ENABLED = 'true';
@@ -1011,8 +1038,94 @@ describe('buildReferralBonusHook > who earns is decided at sign-up (#3101)', () 
       false,
     );
 
-    await expect(hook(purchase())).resolves.toEqual({ status: 'ineligible' });
+    await expect(hook(purchase())).resolves.toEqual({
+      status: 'awaiting_stamp',
+    });
     expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given the hold is on and the stamp is missing > answers disabled: the hold is checked first', async () => {
+    const { hook } = harness({ referred_by: REFERRER.toHexString() }, true);
+    const held = buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({
+          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        })),
+      } as never,
+      feeRateModel: { findOne: jest.fn() } as never,
+      referralPayoutModel: {
+        updateOne: jest.fn(),
+        countDocuments: jest.fn(),
+      } as never,
+      conversionModel: { updateOne: jest.fn() } as never,
+      rewardSettings: async () => ({
+        ...REFERRAL_REWARD_DEFAULTS,
+        referral_bonus_paused: true,
+      }),
+    });
+
+    await expect(held(purchase())).resolves.toEqual({ status: 'disabled' });
+    // And without the hold the same friend waits on the stamp.
+    await expect(hook(purchase())).resolves.toEqual({
+      status: 'awaiting_stamp',
+    });
+  });
+
+  /*
+   * The backfill path: a purchase that waited on a missing stamp is paid on
+   * the first pass after the account is stamped `true`, and a later replay of
+   * the same purchase cannot pay it again — the credit and its receipt are
+   * insert-only under the same deterministic key.
+   */
+  it('given a waiting purchase whose friend is later stamped true > pays it once, and a replay cannot pay again', async () => {
+    const friend: Record<string, unknown> = {
+      referred_by: REFERRER.toHexString(),
+    };
+    const { hook, conversionModel, referralPayoutModel } = harness(
+      friend,
+      false,
+    );
+
+    await expect(hook(purchase())).resolves.toEqual({
+      status: 'awaiting_stamp',
+    });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+
+    // The backfill runs.
+    friend.referral_bonus_eligible = true;
+    const paid = await hook(purchase());
+    expect(paid).toMatchObject({ status: 'paid', fresh: true });
+
+    // The receipt now exists, so a replay is answered by the same row.
+    referralPayoutModel.updateOne.mockResolvedValue({
+      upsertedCount: 0,
+    } as never);
+    const replay = await hook(purchase());
+    expect(replay).toMatchObject({ status: 'paid', fresh: false });
+
+    const credits = conversionModel.updateOne.mock.calls as unknown as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ][];
+    expect(credits).toHaveLength(2);
+    // Same key both times, insert-only both times: one credit at most.
+    expect(credits[0][0]).toEqual(credits[1][0]);
+    for (const [, update, options] of credits) {
+      expect(Object.keys(update)).toEqual(['$setOnInsert']);
+      expect(options).toEqual({ upsert: true });
+    }
+    const receipts = referralPayoutModel.updateOne.mock.calls as unknown as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ][];
+    expect(receipts[0][0]).toEqual(receipts[1][0]);
+    for (const [, update] of receipts) {
+      expect(Object.keys(update)).toEqual(['$setOnInsert']);
+    }
+    expect((paid as { idempotency_key: string }).idempotency_key).toBe(
+      (replay as { idempotency_key: string }).idempotency_key,
+    );
   });
 
   it('given REFERRAL_BONUS_ENABLED is unset and the friend is stamped eligible > the retired variable cannot stop a payout', async () => {
@@ -1040,8 +1153,8 @@ describe('buildReferralBonusHook > who earns is decided at sign-up (#3101)', () 
  * The purchase's cap arrives unresolved. Choosing a partner shop's cap needs
  * the batch's offers read, and without it the choice throws to fail closed
  * (#2847). That throw belongs only where a payout is possible: with payouts
- * paused the answer is 'disabled', which spends no retry, and a friend who did
- * not qualify at sign-up settles 'ineligible' before the cap is asked for.
+ * paused the answer is 'disabled', which spends no retry, and a friend stamped
+ * not eligible (or not stamped yet) is answered before the cap is asked for.
  */
 describe('buildReferralBonusHook > the cap is resolved only once a payout is possible', () => {
   const REFERRER = new Types.ObjectId();

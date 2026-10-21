@@ -183,11 +183,17 @@ export interface ReferralBonusDeps {
 export type ReferralBonusResult =
   | { status: 'disabled' }
   /**
-   * The friend signed up while the Referral bonus switch was off, or before
-   * accounts carried the stamp (#3101). Settles; their inviter never earns
+   * The friend's account is stamped `false`: they signed up while the
+   * Referral bonus switch was off (#3101). Settles; their inviter never earns
    * from this friend, even after the switch is turned on.
    */
   | { status: 'ineligible' }
+  /**
+   * The friend's account carries NO stamp yet (#3101): unknown, not "off".
+   * Like 'disabled', it settles nothing and spends no attempt; the purchase
+   * stays owed until the backfill stamps the account.
+   */
+  | { status: 'awaiting_stamp' }
   | { status: 'no_referrer' }
   | { status: 'self_referral' }
   | { status: 'zero_bonus' }

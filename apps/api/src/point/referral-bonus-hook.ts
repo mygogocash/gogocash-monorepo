@@ -33,9 +33,9 @@ import { readStoredDate } from './referral-bonus-launch';
  * Returns null when the friend arrived on their own.
  *
  * The same read carries the friend's sign-up bonus stamp (#3101), the admin
- * Referral bonus switch as it stood the day they created their account.
- * Exactly `true` is eligible; absent, false or anything else is not, because
- * no saved state means off.
+ * Referral bonus switch as it stood the day they created their account. Only
+ * the two booleans are answers; anything else, most of all a missing stamp on
+ * an account created before stamps existed, is `null`: unknown, not "off".
  */
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
@@ -43,7 +43,7 @@ export async function resolveReferee(
 ): Promise<{
   referrerId: string | null;
   joinedAt: Date | null;
-  bonusEligible: boolean;
+  bonusStamp: boolean | null;
 }> {
   const row = (await userModel
     .findById(
@@ -57,10 +57,11 @@ export async function resolveReferee(
   } | null;
   const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
+  const stamp = row?.referral_bonus_eligible;
   return {
     referrerId: trimmed ? trimmed : null,
     joinedAt: readStoredDate(row?.createdAt),
-    bonusEligible: row?.referral_bonus_eligible === true,
+    bonusStamp: typeof stamp === 'boolean' ? stamp : null,
   };
 }
 
@@ -351,14 +352,23 @@ export function buildReferralBonusHook(deps: {
      * was on keeps earning their inviter a bonus after it is turned off; one
      * who signed up while it was off never does, even after it is turned on.
      *
-     * Both answers settle. Nobody invited this friend, or they did not
-     * qualify — neither changes on a retry, and keeping them owed would have
-     * the nightly sweep re-read them forever. Answered before the purchase's
-     * cap and fee are worked out, so a cap that would fail closed cannot
-     * spend a retry attempt on a friend who could never be paid.
+     * Three answers, and only two of them settle:
+     *  - nobody invited this friend: `no_referrer`, settled;
+     *  - stamped `false`: `ineligible`, settled — a recorded decision that no
+     *    retry can change;
+     *  - NO stamp (an account created before stamps existed, or one whose
+     *    switch read failed): `awaiting_stamp`, which waits exactly as a held
+     *    purchase does — owed, no attempt spent, retried each pass. Unknown is
+     *    not "off": writing it off here would let a routine deploy destroy
+     *    bonuses owed under case 1. The backfill stamps those accounts, and
+     *    the first pass after that pays or settles the purchase.
+     * All three are answered before the purchase's cap and fee are worked
+     * out, so a cap that would fail closed cannot spend a retry attempt on a
+     * friend who cannot be paid tonight.
      */
     if (!referee.referrerId) return { status: 'no_referrer' };
-    if (!referee.bonusEligible) return { status: 'ineligible' };
+    if (referee.bonusStamp === false) return { status: 'ineligible' };
+    if (referee.bonusStamp !== true) return { status: 'awaiting_stamp' };
 
     const sourceNetCashback = await resolveFriendNetCashback(
       deps.feeRateModel,

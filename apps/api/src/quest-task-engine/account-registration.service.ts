@@ -73,8 +73,10 @@ export type ReferralWindowDaysProvider = () => Promise<number>;
  *
  * Composed at the Nest call site, like the window provider above, so this
  * service keeps no dependency on the point module. Optional: when it is absent
- * or its read fails, the account is stamped `false` — no saved state means
- * off, and a registration is never blocked on a programme lookup.
+ * or its read fails, the account gets NO stamp. An unstamped account is
+ * unknown, and its purchases wait for the backfill instead of settling, while
+ * a stamped `false` would settle them for good. A registration is never
+ * blocked on a programme lookup.
  */
 export const REFERRAL_BONUS_SWITCH_PROVIDER = Symbol(
   'REFERRAL_BONUS_SWITCH_PROVIDER',
@@ -251,27 +253,30 @@ export class AccountRegistrationService {
   private readonly logger = new Logger(AccountRegistrationService.name);
 
   /**
-   * The Referral bonus switch to save on a new account (#3101).
+   * The Referral bonus switch to save on a new account (#3101), or `null`
+   * when there is no value to save.
    *
-   * Exactly `true` from the provider is on. An absent provider, a failed read
-   * or any other answer stamps `false`: never invent eligibility, and never
-   * block a registration on a programme lookup.
+   * Only a boolean actually read from the provider is saved. An absent
+   * provider, a failed read or any other answer saves NOTHING: the account is
+   * left unknown, so its purchases wait for the backfill instead of being
+   * settled. Never invent eligibility in either direction, and never block a
+   * registration on a programme lookup.
    *
-   * A failed read is logged with the new account's id. Nothing in the app
-   * rewrites the stamp, so if the switch was on at that moment the account
-   * has to be found and repaired by hand, and this line is how.
+   * A failed read is logged with the new account's id, so the account can be
+   * found and stamped by hand.
    */
   private async referralBonusEligibleStamp(
     accountId: Types.ObjectId,
-  ): Promise<boolean> {
+  ): Promise<boolean | null> {
     try {
-      return (await this.referralBonusSwitch?.()) === true;
+      const value = await this.referralBonusSwitch?.();
+      return typeof value === 'boolean' ? value : null;
     } catch (error) {
       this.logger.warn(
         `Referral bonus switch unreadable at registration; account ${accountId.toHexString()} ` +
-          `stamped not eligible (${error instanceof Error ? error.name : 'UnknownError'}).`,
+          `saved with no bonus stamp (${error instanceof Error ? error.name : 'UnknownError'}).`,
       );
-      return false;
+      return null;
     }
   }
 
@@ -296,9 +301,9 @@ export class AccountRegistrationService {
     referrerId: Types.ObjectId | null,
     accountId: Types.ObjectId,
   ): Promise<Record<string, unknown>> {
-    const referral_bonus_eligible =
-      await this.referralBonusEligibleStamp(accountId);
-    if (!referrerId) return { referral_bonus_eligible };
+    const stamp = await this.referralBonusEligibleStamp(accountId);
+    const bonusStamp = stamp === null ? {} : { referral_bonus_eligible: stamp };
+    if (!referrerId) return bonusStamp;
     let windowDays: number | undefined;
     try {
       const days = await this.referralWindowDays?.();
@@ -310,7 +315,7 @@ export class AccountRegistrationService {
     }
     return {
       referred_by: referrerId.toHexString(),
-      referral_bonus_eligible,
+      ...bonusStamp,
       ...(windowDays === undefined ? {} : { referral_window_days: windowDays }),
     };
   }

@@ -1057,16 +1057,22 @@ describe('AccountRegistrationService', () => {
       expect(createdDoc(mocks).referred_by).toBeUndefined();
     });
 
-    it('given no switch provider is wired > stamps false: no saved state means off', async () => {
+    /*
+     * Only a switch value actually read is saved. Without one the account is
+     * left UNKNOWN — its purchases wait for the backfill rather than being
+     * written off — because a stamped `false` settles them for good.
+     */
+    it('given no switch provider is wired > saves no stamp, leaving the account unknown', async () => {
       process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
       const mocks = makeService();
 
       await mocks.service.registerVerified(input());
 
-      expect(createdDoc(mocks).referral_bonus_eligible).toBe(false);
+      expect(createdDoc(mocks)).not.toHaveProperty('referral_bonus_eligible');
+      expect(createdDoc(mocks).referred_by).toBe(referrerId.toHexString());
     });
 
-    it('given the switch cannot be read > stamps false, still creates the account, and logs the account id for repair', async () => {
+    it('given the switch cannot be read > saves no stamp, still creates the account, and logs the account id for repair', async () => {
       process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
@@ -1078,7 +1084,7 @@ describe('AccountRegistrationService', () => {
           mocks.service.registerVerified(input()),
         ).resolves.toMatchObject({ created: true });
 
-        expect(createdDoc(mocks).referral_bonus_eligible).toBe(false);
+        expect(createdDoc(mocks)).not.toHaveProperty('referral_bonus_eligible');
         expect(warn).toHaveBeenCalledWith(
           expect.stringContaining(refereeId.toHexString()),
         );
