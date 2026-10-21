@@ -43,6 +43,14 @@ cashback" with no figure, and GoGoCompare returns the offer as
 `zero_commission`, never the winner. No API label reads `commissions`, and
 the projections behind them no longer select it.
 
+The admin follows it too. Its own label (`formatOfferCashbackLabel` in
+`apps/admin/src/lib/offerDeeplink.ts`, behind the Top Brands panel and mock
+mode) goes through `memberCashbackRate` in
+`apps/admin/src/lib/memberCashbackRate.ts`, a copy of the API's rule, because
+admin code must not import the API package. `memberCashbackRate.parity.test.ts`
+in the admin checks it against the API's `resolveOfferCashbackLabel` over one
+corpus, so an admin never previews a figure members will not see.
+
 ## Related
 
 Pending amounts in the wallet are summed and shown in the user's **local

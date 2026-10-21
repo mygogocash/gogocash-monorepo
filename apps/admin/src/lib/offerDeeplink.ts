@@ -1,5 +1,5 @@
 import type { Offer } from "@/types/api";
-import { applyThirtyPercentFee } from "@/lib/commissionFee";
+import { memberCashbackRate } from "@/lib/memberCashbackRate";
 
 /**
  * Universal-link host the app claims (`associatedDomains` / `intentFilters`,
@@ -64,36 +64,22 @@ export function bestPercentFromPartnerRates(commissions: unknown[]): number {
   return max;
 }
 
-type OfferCashbackFields = Pick<Offer, "commission_store" | "commissions">;
+type OfferCashbackFields = Partial<
+  Pick<Offer, "commission_store" | "product_type">
+>;
 
-/** Customer-facing cashback label derived from offer commission fields. */
+/**
+ * Customer-facing cashback label for the admin's rail previews: the member
+ * rate only, exactly as the API's `resolveOfferCashbackLabel` sends it to the
+ * app (#3129, founder decision 2026-10-21). '' when the offer has no member
+ * rate, which members see as "Earn cashback". The partner's `commissions` are
+ * never read, so the preview is never the partner's rate or 70% of it.
+ */
 export function formatOfferCashbackLabel(
   offer: OfferCashbackFields | null | undefined,
 ): string {
   if (!offer) return "";
-
-  const store = offer.commission_store;
-  if (typeof store === "number" && Number.isFinite(store) && store > 0) {
-    return `${store}%`;
-  }
-  if (store != null && String(store).trim()) {
-    const trimmed = String(store).trim();
-    const asNum = Number(trimmed.replace(/%/g, ""));
-    if (Number.isFinite(asNum) && asNum <= 0) {
-      // Treat zero as unset — fall through to partner rates.
-    } else {
-      return trimmed.includes("%") ? trimmed : `${trimmed}%`;
-    }
-  }
-
-  const percents = collectPercentsFromPartnerRates(offer.commissions ?? []);
-  if (percents.length === 0) return "";
-
-  const max = Math.max(...percents);
-  const min = Math.min(...percents);
-  const userFacingMax = applyThirtyPercentFee(max);
-  if (min !== max) return `${userFacingMax}%`;
-  return `${userFacingMax}%`;
+  return memberCashbackRate(offer) ?? "";
 }
 
 /** Strip verbose prefixes from labels shown on compact brand cards. */

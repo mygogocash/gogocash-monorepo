@@ -4472,8 +4472,13 @@ export class AdminService {
       };
     }
 
+    // Lean rows, not documents: the Brand-presentation projection below
+    // spreads each offer, and a spread document keeps only `$__`, `$isNew` and
+    // `_doc`, which dropped `_id`, `commission_store` and `product_type`, so
+    // every label was '' and `items` was empty (#3129).
     const offers = await this.offerModel
       .find({ _id: { $in: unionIds } })
+      .lean()
       .exec();
     const brandIds = [
       ...new Set(

@@ -110,57 +110,115 @@ describe("bestPercentFromPartnerRates", () => {
   });
 });
 
+/*
+ * #3129 (founder decision, 2026-10-21, "Option A"): the admin's rail preview
+ * label is the member rate only, by the same rule as the API's
+ * `resolveOfferCashbackLabel` (apps/api/src/offer/member-cashback-rate.ts) and
+ * the app. No member rate means no figure (''), which members see as
+ * "Earn cashback"; the partner's `commissions` are never read, not even at the
+ * 70% member share. `memberCashbackRate.parity.test.ts` checks the two rules
+ * over one corpus.
+ */
 describe("formatOfferCashbackLabel", () => {
-  it("given commission_store > then formats as percent", () => {
-    expect(
-      formatOfferCashbackLabel({ commission_store: 7, commissions: [] }),
-    ).toBe("7%");
+  const PARTNER_ONLY = [{ Commission: "2.80%" }, { Commission: "6.50%" }];
+  const PERCENT_ROWS = [
+    {
+      name: "Electronics",
+      pay_in: "cashback" as const,
+      commission_info: "4.44",
+    },
+    { name: "Fashion", pay_in: "cashback" as const, commission_info: "6.66" },
+  ];
+  const FIXED_AMOUNT_ROWS = [
+    {
+      name: "1-month plan",
+      pay_in: "cash" as const,
+      commission_info: "",
+      amount: 6.37,
+      currency: "USD",
+    },
+    {
+      name: "12-month plan",
+      pay_in: "cash" as const,
+      commission_info: "",
+      amount: 17.64,
+      currency: "USD",
+    },
+  ];
+
+  it("given commission_store > then formats it as the member percent", () => {
+    const offer = { commission_store: 7, commissions: [{ Commission: "10%" }] };
+    expect(formatOfferCashbackLabel(offer)).toBe("7%");
   });
 
-  it("given Involve commissions without commission_store > then uses max percent after 30% fee", () => {
+  it("given commission_store with three decimals > then cuts it to two, never rounds (#3106)", () => {
+    expect(formatOfferCashbackLabel({ commission_store: 9.367 })).toBe("9.36%");
+  });
+
+  it("given product-type rows only > then shows the highest member row", () => {
     expect(
       formatOfferCashbackLabel({
         commission_store: null,
-        commissions: [{ Commission: "2.80%" }, { Commission: "6.50%" }],
+        product_type: PERCENT_ROWS,
       }),
-    ).toBe("4.55%");
+    ).toBe("6.66%");
   });
 
-  it("given commission_store zero > then falls back to partner rates", () => {
+  it("given commission_store zero beside product-type rows > then the rows decide", () => {
     expect(
       formatOfferCashbackLabel({
         commission_store: 0,
-        commissions: [{ Commission: "10%" }],
+        product_type: PERCENT_ROWS,
       }),
-    ).toBe("7%");
+    ).toBe("6.66%");
+  });
+
+  it("given fixed-amount rows only > then shows the highest amount", () => {
+    expect(formatOfferCashbackLabel({ product_type: FIXED_AMOUNT_ROWS })).toBe(
+      "USD 17.64",
+    );
+  });
+
+  it("given partner commissions and no member rate > then shows no figure, not partner x 70%", () => {
+    const offer = { commission_store: null, commissions: PARTNER_ONLY };
+    expect(formatOfferCashbackLabel(offer)).toBe("");
+  });
+
+  it("given commission_store zero and partner commissions only > then shows no figure", () => {
+    const offer = { commission_store: 0, commissions: [{ Commission: "10%" }] };
+    expect(formatOfferCashbackLabel(offer)).toBe("");
+  });
+
+  it("given no offer > then shows no figure", () => {
+    expect(formatOfferCashbackLabel(null)).toBe("");
+    expect(formatOfferCashbackLabel(undefined)).toBe("");
   });
 });
 
 describe("resolveTopBrandCashbackLabel", () => {
   it("given saved cashback > then prefers the saved label", () => {
     expect(
-      resolveTopBrandCashbackLabel(
-        { commission_store: 7, commissions: [] },
-        "Custom copy",
-      ),
+      resolveTopBrandCashbackLabel({ commission_store: 7 }, "Custom copy"),
     ).toBe("Custom copy");
   });
 
   it("given empty saved cashback > then falls back to offer commission", () => {
-    expect(
-      resolveTopBrandCashbackLabel(
-        { commission_store: 7, commissions: [] },
-        "",
-      ),
-    ).toBe("7%");
+    expect(resolveTopBrandCashbackLabel({ commission_store: 7 }, "")).toBe(
+      "7%",
+    );
+  });
+
+  it("given no saved cashback and no member rate > then shows no figure, not partner x 70%", () => {
+    const offer = {
+      commission_store: null,
+      commissions: [{ Commission: "13.37%" }],
+    };
+    expect(resolveTopBrandCashbackLabel(offer, "")).toBe("");
   });
 
   it("given saved Up to label > then compacts for card layout", () => {
     expect(
-      resolveTopBrandCashbackLabel(
-        { commission_store: 7, commissions: [] },
-        "Up to 2.02%",
-      ),
+      resolveTopBrandCashbackLabel({ commission_store: 7 }, "Up to 2.02%"),
     ).toBe("2.02%");
   });
 });

@@ -9,7 +9,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import {
@@ -33,7 +33,7 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -95,6 +95,20 @@ function makeQuery<T>(value: T) {
   query.lean = jest.fn().mockReturnValue(query);
   query.then = (onfulfilled, onrejected) =>
     Promise.resolve(value).then(onfulfilled, onrejected);
+  return query;
+}
+
+/**
+ * #3129: a query over real Mongoose offer documents. Without `.lean()` it
+ * resolves hydrated documents, as `find().exec()` does at runtime (their
+ * fields are prototype getters, not own properties); after `.lean()` it
+ * resolves the raw stored rows, as Mongo returns them.
+ */
+function makeOfferDocumentQuery(rows: Record<string, unknown>[]) {
+  const OfferDocumentModel = createConnection().model(Offer.name, OfferSchema);
+  const documents = rows.map((row) => OfferDocumentModel.hydrate(row));
+  const query = makeQuery(documents);
+  query.lean = jest.fn().mockReturnValue(makeQuery(rows));
   return query;
 }
 
@@ -7790,9 +7804,122 @@ describe('AdminService', () => {
       expect(result.maxRails).toBeGreaterThan(0);
       expect(result.maxBrands).toBeGreaterThan(0);
     });
+
+    it('#3129 getLandingRails > given real offer documents > then each rail shows the member-rate label', async () => {
+      const ids = [1, 2, 3].map(() => new Types.ObjectId());
+      landingRailConfigModel.find.mockReturnValue(
+        makeQuery([
+          {
+            railId: 'trending',
+            title: 'Trending Brands',
+            position: 0,
+            brandsDesktop: ids.map((id) => ({ offerId: String(id) })),
+            brandsMobile: [],
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeOfferDocumentQuery([
+          {
+            _id: ids[0],
+            offer_id: 1,
+            offer_name: 'Alpha',
+            commission_store: 7,
+          },
+          {
+            _id: ids[1],
+            offer_id: 2,
+            offer_name: 'Bravo',
+            product_type: [
+              { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+            ],
+          },
+          {
+            _id: ids[2],
+            offer_id: 3,
+            offer_name: 'Partner Only',
+            commissions: [{ Commission: '13.37%' }],
+          },
+        ]),
+      );
+
+      const result = await service.getLandingRails();
+
+      expect(result.rails[0].brandsDesktop).toEqual([
+        { offerId: String(ids[0]), cashback: '7%' },
+        { offerId: String(ids[1]), cashback: '6.66%' },
+        { offerId: String(ids[2]), cashback: '' },
+      ]);
+    });
   });
 
   describe('getTopBrands', () => {
+    // `find().exec()` yields hydrated documents, and the Brand-presentation
+    // projection spreads each one: a spread keeps only `$__`, `$isNew` and
+    // `_doc`, so `_id`, `commission_store` and `product_type` were lost and
+    // every label came back '' with no offers (#3129 follow-up).
+    it('#3129 getTopBrands > given real offer documents > then returns the member-rate label and the offers', async () => {
+      const ids = [1, 2, 3].map(() => new Types.ObjectId());
+      const entries = ids.map((id) => ({ offerId: String(id) }));
+      topBrandConfigModel.findOne.mockReturnValue(
+        makeQuery({ brandsDesktop: entries, brandsMobile: entries }),
+      );
+      offerModel.find.mockReturnValue(
+        makeOfferDocumentQuery([
+          {
+            _id: ids[0],
+            offer_id: 1,
+            offer_name: 'Adidas',
+            commission_store: 7,
+            commissions: [{ Commission: '10%' }],
+          },
+          {
+            _id: ids[1],
+            offer_id: 2,
+            offer_name: 'Lazada',
+            product_type: [
+              {
+                name: 'Electronics',
+                pay_in: 'cashback',
+                commission_info: '4.44',
+              },
+              { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+            ],
+          },
+          {
+            _id: ids[2],
+            offer_id: 3,
+            offer_name: 'Partner Only',
+            commissions: [{ Commission: '13.37%' }],
+          },
+        ]),
+      );
+
+      const result = await service.getTopBrands();
+
+      const expected = [
+        { offerId: String(ids[0]), cashback: '7%' },
+        { offerId: String(ids[1]), cashback: '6.66%' },
+        { offerId: String(ids[2]), cashback: '' },
+      ];
+      expect({
+        brandsDesktop: result.brandsDesktop,
+        brandsMobile: result.brandsMobile,
+        items: result.items.map((offer) => [
+          String(offer._id),
+          offer.offer_name,
+        ]),
+      }).toEqual({
+        brandsDesktop: expected,
+        brandsMobile: expected,
+        items: [
+          [String(ids[0]), 'Adidas'],
+          [String(ids[1]), 'Lazada'],
+          [String(ids[2]), 'Partner Only'],
+        ],
+      });
+    });
+
     it('getTopBrands > given saved config > then returns saved order, cashback, and resolved offers in config order', async () => {
       const brands = [
         { offerId: 'offer-2', cashback: '12%' },
