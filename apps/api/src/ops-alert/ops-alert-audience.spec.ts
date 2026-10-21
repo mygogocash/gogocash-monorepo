@@ -70,6 +70,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.involve_notice_silence',
       'ops.conversion.save_failed',
       'ops.conversion.overdue_confirmation',
+      // #3110: a partner's orders not coming back, for the conversion operators.
+      'ops.conversion.partner_reread_unhealthy',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

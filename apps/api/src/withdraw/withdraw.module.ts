@@ -31,6 +31,15 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
+import {
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
+import {
+  PartnerRereadHealthRecord,
+  PartnerRereadHealthSchema,
+} from './schemas/partner-reread-health.schema';
+import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -113,6 +122,13 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
+      // #3110: open missing-order claim months for the status-based re-read,
+      // and the per-partner re-read health counters.
+      { name: MissionOrder.name, schema: MissionOrderSchema },
+      {
+        name: PartnerRereadHealthRecord.name,
+        schema: PartnerRereadHealthSchema,
+      },
       { name: Quest.name, schema: QuestSchema },
       { name: Point.name, schema: PointSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
@@ -142,6 +158,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     JwtService,
     TasksService,
     JobService,
+    PartnerRereadHealthService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
   ],

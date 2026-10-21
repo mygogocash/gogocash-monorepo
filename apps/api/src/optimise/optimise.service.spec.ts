@@ -384,4 +384,50 @@ describe('OptimiseService', () => {
       expect(JSON.stringify(error)).not.toContain('test-key');
     });
   });
+
+  // #3110: the nightly re-read must not loop on a partner that keeps
+  // answering with full pages.
+  describe('getConversions page cap (#3110)', () => {
+    const fullPage = Array.from({ length: 50 }, (_, i) => ({
+      conversionId: `OPT-${i}`,
+    }));
+
+    function unthrottled() {
+      const made = makeService();
+      jest
+        .spyOn(
+          made.service as never as { throttle: () => Promise<void> },
+          'throttle',
+        )
+        .mockResolvedValue(undefined);
+      return made;
+    }
+
+    it('fails, returning nothing, when the partner has more pages than the cap', async () => {
+      const { service } = unthrottled();
+      mockedAxios.get.mockResolvedValue({ data: fullPage, headers: {} });
+
+      await expect(
+        service.getConversions('2026-07-01', '2026-07-31', { maxPages: 3 }),
+      ).rejects.toThrow('OPTIMISE_CONVERSIONS_PAGE_CAP');
+      expect(mockedAxios.get).toHaveBeenCalledTimes(3);
+    });
+
+    it('reads every page that fits under the cap', async () => {
+      const { service } = unthrottled();
+      mockedAxios.get
+        .mockResolvedValueOnce({ data: fullPage, headers: {} })
+        .mockResolvedValueOnce({
+          data: [{ conversionId: 'OPT-last' }],
+          headers: {},
+        });
+
+      const rows = await service.getConversions('2026-07-01', '2026-07-31', {
+        maxPages: 2,
+      });
+
+      expect(rows).toHaveLength(51);
+      expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    });
+  });
 });

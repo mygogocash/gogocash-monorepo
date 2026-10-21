@@ -1,11 +1,16 @@
 /**
  * Cohort selection and per-row rules for the Involve conversion re-read
- * (#2092, #3098).
+ * (#2092, #3098, #3110).
  *
  * Agreed rule (owner, 2 Oct 2026):
  * - Keep re-reading every Pending conversion until it is final, however old.
  * - Stop re-reading only Confirmed/Rejected (final) rows older than the
  *   final-status lookback (default 4 calendar months).
+ * - #3110: Confirmed keeps being re-read for 30 days after it last changed,
+ *   Rejected for 90 days, and the purchase month of an open missing-order
+ *   claim is read too, however old. The 4-month window still re-reads every
+ *   row in it; these windows only reach older months, and only when the
+ *   caller asks (`includeByStatus`).
  *
  * In practice: always pull the recent lookback window, and also pull any
  * older monthly cohort that still has at least one Pending row. Inside an
@@ -42,6 +47,26 @@ export const INVOLVE_RECONCILIATION_BOUNDS = {
   maxConsecutiveRowFailures: 20,
 } as const;
 
+/** #3110: a Confirmed row is re-read for this many days after it changed. */
+export const CONFIRMED_REREAD_DAYS = 30;
+
+/** #3110: a Rejected row is re-read for this many days after it changed. */
+export const REJECTED_REREAD_DAYS = 90;
+
+/** Stored spellings of Confirmed (legacy rows may still say `paid`). */
+export const CONFIRMED_CONVERSION_STATUSES = ['approved', 'paid'] as const;
+
+/** Stored spellings of Rejected: every final status that is not Confirmed. */
+export const REJECTED_CONVERSION_STATUSES = [
+  'rejected',
+  'reversed',
+  'cancelled',
+  'declined',
+] as const;
+
+/** Missing-order claims still waiting for the partner's answer (#3115). */
+export const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
+
 const COHORT_RE = /^(\d{4})-(\d{2})$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -51,6 +76,104 @@ export function isInvolveCohort(value: string): boolean {
   if (!match) return false;
   const month = Number(match[2]);
   return month >= 1 && month <= 12;
+}
+
+/**
+ * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
+ * the cohort re-read pulls. Re-exported by JobService for the admin "Refresh
+ * from partner" screen (#2889), so its preview names the same days, and used
+ * by the monthly archive script (#3110).
+ */
+export function involveCohortRange(cohort: string): {
+  start_date: string;
+  end_date: string;
+} {
+  if (!isInvolveCohort(cohort)) {
+    throw new Error(`INVALID_COHORT: expected YYYY-MM, got "${cohort}"`);
+  }
+  const year = Number(cohort.slice(0, 4));
+  const month = Number(cohort.slice(5, 7));
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start_date: `${cohort}-01`,
+    end_date: `${cohort}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/** The instant `days` whole days before `now` (#3110 status windows). */
+export function rereadWindowStart(now: Date, days: number): Date {
+  if (!Number.isFinite(days) || days < 0) {
+    throw new Error(
+      `INVALID_REREAD_DAYS: expected non-negative, got "${days}"`,
+    );
+  }
+  return new Date(now.getTime() - Math.floor(days) * DAY_MS);
+}
+
+function trimmedLower(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+/**
+ * #3110: whether a stored final row is still inside its re-read window at
+ * `now`: Confirmed for 30 days and Rejected for 90 days after `changedAt`
+ * (the row's last write). An open row, an unknown status, or a missing or
+ * unreadable date never opens a window; open rows follow the Pending rule.
+ */
+export function finalStatusWindowOpen(
+  status: unknown,
+  changedAt: unknown,
+  now: Date,
+): boolean {
+  const normalized = trimmedLower(status);
+  const days = (CONFIRMED_CONVERSION_STATUSES as readonly string[]).includes(
+    normalized,
+  )
+    ? CONFIRMED_REREAD_DAYS
+    : (REJECTED_CONVERSION_STATUSES as readonly string[]).includes(normalized)
+      ? REJECTED_REREAD_DAYS
+      : undefined;
+  if (days === undefined) return false;
+  const at =
+    changedAt instanceof Date
+      ? changedAt
+      : typeof changedAt === 'string' || typeof changedAt === 'number'
+        ? new Date(changedAt)
+        : undefined;
+  if (!at || Number.isNaN(at.getTime())) return false;
+  return at.getTime() >= rereadWindowStart(now, days).getTime();
+}
+
+/** The months each #3110 lookup found, before the per-run limit. */
+export type StatusBasedCohortSources = {
+  /** Months with at least one Pending row. */
+  readonly pendingCohorts: readonly string[];
+  /** Months with a Confirmed row changed inside the 30-day window. */
+  readonly confirmedRecentCohorts: readonly string[];
+  /** Months with a Rejected row changed inside the 90-day window. */
+  readonly rejectedRecentCohorts: readonly string[];
+  /** Purchase months of open missing-order claims. */
+  readonly openClaimCohorts: readonly string[];
+};
+
+/**
+ * #3110: every month the status rule asks for, once each, oldest first.
+ * Whole months only; malformed labels are dropped. The caller still applies
+ * the per-run limit ({@link pickOlderPendingCohorts}).
+ */
+export function selectStatusBasedReconciliationCohorts(
+  sources: StatusBasedCohortSources,
+): string[] {
+  return [
+    ...new Set(
+      [
+        ...sources.pendingCohorts,
+        ...sources.confirmedRecentCohorts,
+        ...sources.rejectedRecentCohorts,
+        ...sources.openClaimCohorts,
+      ].filter(isInvolveCohort),
+    ),
+  ].sort();
 }
 
 /** Last `months` calendar months ending at `now`'s UTC month, oldest first. */
@@ -161,7 +284,8 @@ export type InvolveReReadDecision =
  * @param storedStatus our row's status, or undefined when we have no row
  * @param partnerStatus the partner row's status (missing reads as pending,
  *   as the ingest normalizer does)
- * @param cohortInLookback whether the row's month is inside the lookback
+ * @param cohortInLookback whether a final row may be re-read here: its month
+ *   is inside the lookback, or (#3110) its own status window is still open
  */
 export function decideInvolveReRead(
   storedStatus: unknown,

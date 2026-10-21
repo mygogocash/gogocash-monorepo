@@ -1,5 +1,5 @@
 /**
- * Involve Asia pending conversion cohort reconciliation runner (#2092, #3098).
+ * Involve Asia pending conversion cohort reconciliation runner (#2092, #3098, #3110).
  *
  * Pulls authoritative conversion statuses from Involve Asia for historical
  * monthly cohorts that contain conversions stuck in `pending` status.
@@ -15,6 +15,8 @@
  * `ConversionIngestService.upsertFromAuthoritativePull()`:
  *   - `--from=YYYY-MM --to=YYYY-MM` -> exact inclusive month range
  *   - `--include-all-pending` -> the nightly rule (4 months + older Pending)
+ *   - `--by-status` (with `--include-all-pending`) -> also the #3110 status
+ *     months: Confirmed changed in 30 days, Rejected in 90, open claims
  *   - `--months=N` (or no flag) -> fixed recent window (legacy)
  * Months older than the 4-month window only re-read rows still Pending (or
  * never stored), within the same per-run limits as the nightly cron.
@@ -35,6 +37,9 @@
  *
  *   # Apply the nightly rule (4 months + every older Pending month):
  *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
+ *
+ *   # Same, plus the #3110 status months (what PARTNER_REREAD_BY_STATUS_ENABLED=1 runs nightly):
+ *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending --by-status
  */
 
 import 'dotenv/config';
@@ -61,12 +66,14 @@ function parseCliArgs(): {
   fromCohort: string | undefined;
   toCohort: string | undefined;
   includeAllPending: boolean;
+  byStatus: boolean;
 } {
   const args = process.argv.slice(2);
   const isApply = args.includes('--apply');
   const isConfirmed = args.includes('--confirm');
   const asJson = args.includes('--json');
   const includeAllPending = args.includes('--include-all-pending');
+  const byStatus = args.includes('--by-status');
 
   let months = 4;
   let fromCohort: string | undefined;
@@ -94,6 +101,7 @@ function parseCliArgs(): {
     fromCohort,
     toCohort,
     includeAllPending,
+    byStatus,
   };
 }
 
@@ -201,11 +209,14 @@ async function runApply(options: {
   months: number;
   range?: { from: string; to: string };
   includeAllPending: boolean;
+  byStatus: boolean;
 }): Promise<void> {
   const label = options.range
     ? `months ${options.range.from}..${options.range.to}`
     : options.includeAllPending
-      ? 'the nightly rule (4 months + older Pending months)'
+      ? options.byStatus
+        ? 'the nightly rule with the status months (4 months + older Pending, recent Confirmed/Rejected and open-claim months)'
+        : 'the nightly rule (4 months + older Pending months)'
       : `past ${options.months} months`;
   console.log(
     `[reconcile-involve-pending-cohorts] Starting APPLY reconciliation for ${label}...`,
@@ -224,7 +235,11 @@ async function runApply(options: {
         )
       : await jobService.reconcileInvolveHistoricalCohorts(
           options.includeAllPending
-            ? { monthsBack: options.months, includeAllPending: true }
+            ? {
+                monthsBack: options.months,
+                includeAllPending: true,
+                ...(options.byStatus ? { includeByStatus: true } : {}),
+              }
             : options.months,
         );
 
@@ -257,6 +272,7 @@ async function main(): Promise<void> {
     fromCohort,
     toCohort,
     includeAllPending,
+    byStatus,
   } = parseCliArgs();
   const range = assertCohortRange(fromCohort, toCohort);
 
@@ -273,7 +289,13 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
-    await runApply({ months, range, includeAllPending });
+    if (byStatus && !includeAllPending) {
+      console.error(
+        '[reconcile-involve-pending-cohorts] REFUSED: --by-status adds to --include-all-pending; pass both.',
+      );
+      process.exit(1);
+    }
+    await runApply({ months, range, includeAllPending, byStatus });
   } else {
     await runDryRun(mongoUri, asJson, range);
   }

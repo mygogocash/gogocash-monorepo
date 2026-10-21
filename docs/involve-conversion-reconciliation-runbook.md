@@ -84,6 +84,9 @@ MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts
 # Apply the nightly rule (4 months + older months that still have Pending rows):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
 
+# Same, plus the #3110 status months (what PARTNER_REREAD_BY_STATUS_ENABLED=1 runs nightly):
+MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending --by-status
+
 # Custom lookback duration (e.g. past 6 months, fixed window only, at most 24):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --months=6
 ```
@@ -99,8 +102,13 @@ In a month older than the 4-month window, apply re-reads only rows that are stil
 - **Statuses only move forward:** a partner row that would move a Confirmed or Rejected row back to Pending is not applied (`involve_reconciliation_backwards_ignored` log line).
 - **Same rule for every partner notice (#3107):** the conversion lifecycle refuses any postback, pull or replay that would move an approved, paid or rejected row back to an open status (pending, processing or a hold). Nothing on the conversion changes. Each refusal logs `status_regression_ignored` (source, provider conversion id, from, to, adapter) and is recorded once in `quest_conversion_quarantine` with `reason: status_regression_ignored` and `status: dismissed`. Admin and break-glass writes are not partner notices and are not judged by this rule.
 - **Per-run limits:** at most 6 older Pending months per run (rotating by day, so every month is reached within a few nights), at most 500 pages of 100 rows per month, and a 30-minute budget for the older months, checked before each page. Months left over are logged as `involve_reconciliation_deferred`. A failed month or row is logged and retried the next night; it never ends the run.
+- **Status rule (#3110, off until `PARTNER_REREAD_BY_STATUS_ENABLED=1` on the worker):** older months also join when they hold a Confirmed (`approved`/`paid`) row changed in the last **30 days**, a Rejected row changed in the last **90 days**, or the purchase of an open missing-order claim (`pending` / `under_review`). They share the older-month limits and rotation above. In those months a Confirmed or Rejected row is re-read while its own window is open (its last write is the clock); statuses still only move forward. The 4-month window is unchanged and still re-reads every row in it.
+- **Optimise and AccessTrade (#3110, off until `PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1`, plus each network's `ENABLE_*_CONVERSION_INGESTION=true`, on the worker):** the last 4 months, month by month, oldest first; at most 50 pages (Optimise) / 250 pages (AccessTrade) a month and a 20-minute budget per network, checked before each month. Every row goes through the same ingest path and lifecycle as a partner notice. A month that hits the page cap or fails is a failed month and writes nothing. Their Pending rows older than 4 months are not re-read yet. As with Involve, the partner's API is authoritative: a row it confirms releases a postback-trust hold (`predates_mint`) on that row, so review held Optimise / AccessTrade orders before turning this on.
+- **Failed month = failed run (#3110):** a failed month, or a failed month lookup, still does not stop the other months, but the run is reported as failed: the `purchase_pull` flow health shows the error, and the partner's health counters in `partner_reread_health` count it.
+- **Health alert (#3110):** `ops.conversion.partner_reread_unhealthy` emails super admins and admins after **2 failed runs in a row**, or after **24 hours** in which every run found 0 orders, per partner (Involve Asia, Optimise, AccessTrade), at most once a Bangkok day for each kind. The 12-hourly pull counts as an Involve run. Partner name, counts and months only.
 - **12-hourly pull:** still the rolling 30-day `syncConversion` window for recent freshness; older Pending months are the nightly job's work.
-- **Monitoring:** Heartbeat and execution duration are recorded under the `'purchase_pull'` scheduled flow health metric in MongoDB.
+- **Monitoring:** Heartbeat and execution duration are recorded under the `'purchase_pull'` scheduled flow health metric in MongoDB; partner health under `partner_reread_health`.
+- **Monthly archive (#3110):** see [partner-reread-archive-runbook.md](./partner-reread-archive-runbook.md). Dry run by default; never uploads.
 
 ---
 

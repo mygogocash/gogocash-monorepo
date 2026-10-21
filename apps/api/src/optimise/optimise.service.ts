@@ -332,12 +332,20 @@ export class OptimiseService {
   }
 
   /** Fetch conversion range from GET /conversions/ respecting 5 req/min throttle. */
+  /**
+   * `options.maxPages` (#3110, the nightly re-read) caps the pages read: when
+   * the partner still has more, this throws `OPTIMISE_CONVERSIONS_PAGE_CAP`
+   * and returns nothing, so a capped month is a failed month, never a silent
+   * partial one. Without it every page is read, as before.
+   */
   async getConversions(
     startDate?: string,
     endDate?: string,
+    options: { maxPages?: number } = {},
   ): Promise<Record<string, unknown>[]> {
     const all: Record<string, unknown>[] = [];
     let offset = 0;
+    let pagesRead = 0;
     const params: Record<string, unknown> = {
       contactId: this.contactId(),
       agencyId: this.agencyId(),
@@ -347,6 +355,10 @@ export class OptimiseService {
     if (endDate) params.endDate = endDate;
 
     for (;;) {
+      if (options.maxPages !== undefined && pagesRead >= options.maxPages) {
+        throw new Error('OPTIMISE_CONVERSIONS_PAGE_CAP');
+      }
+      pagesRead += 1;
       const { data, headers } = await this.httpGet<Record<string, unknown>[]>(
         '/conversions/',
         { ...params, offset },
