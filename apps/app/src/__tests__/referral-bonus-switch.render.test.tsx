@@ -68,6 +68,7 @@ vi.mock("@mobile/quest/questTaskResource", async (importOriginal) => ({
   }),
 }));
 
+import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerFaqsScreen } from "@mobile/screens/CustomerFaqsScreen";
 import { CustomerReferralScreen } from "@mobile/screens/CustomerReferralScreen";
@@ -345,6 +346,46 @@ describe("FAQs page", () => {
       expect(screen.getByText("Tracking Disclaimers")).toBeTruthy();
     },
   );
+});
+
+/*
+ * The sign-up form's invite-code field. The switch at the moment of sign-up
+ * decides whether the inviter earns anything from this account, so the live
+ * value is exactly the right one here.
+ */
+describe("Sign-up > Have an invite code from a friend?", () => {
+  function openField() {
+    mount(
+      createElement(InviteCodeField, {
+        apiUrl: null,
+        readPendingReferral: async () => null,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Have an invite code from a friend\?/,
+      }),
+    );
+    expect(screen.getByLabelText("Your friend's invite code")).toBeTruthy();
+  }
+
+  it("on > says whoever invited them earns a bonus", () => {
+    programme.value = STATES.on;
+    openField();
+    expect(
+      screen.getByText("Whoever invited you earns a bonus from your shopping."),
+    ).toBeTruthy();
+  });
+
+  it.each(NOT_ON)("%s > the code entry stays, the bonus line goes", (state) => {
+    programme.value = STATES[state];
+    openField();
+    expect(
+      screen.queryByText(
+        "Whoever invited you earns a bonus from your shopping.",
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("Home (design guide) > Invite friends quick card", () => {

@@ -124,6 +124,7 @@ describe("every cash-bonus surface reads the admin switch (#3101)", () => {
     "screens/guide/profile/ProfileGuide.tsx",
     "screens/CustomerShopDetailScreen.tsx",
     "referral/NameInviterCard.tsx",
+    "components/InviteCodeField.tsx",
   ])("%s", (file) => {
     expect(read(file)).toContain("referralCashBonusPercent(");
   });
