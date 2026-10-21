@@ -81,6 +81,7 @@ describe("programmeStateLabel", () => {
     ["hidden_by_partner", "Hidden by partner"],
     ["pending_review", "Waiting for review"],
     ["rejected", "Rejected"],
+    ["cashback_not_allowed", "Cashback not allowed"],
   ] as const)("given %s > then %s", (state, label) => {
     expect(programmeStateLabel(state)).toBe(label);
   });

@@ -21,6 +21,7 @@ import {
   Chip,
   saveErrorMessage,
 } from "./brandPageUi";
+import LinkSuggestionPanel from "./LinkSuggestionPanel";
 import ProgrammeStateTag from "./ProgrammeStateTag";
 
 function Fact({
@@ -52,12 +53,15 @@ function ProgrammeRow({
   programme,
   view,
   canMakeMain,
+  suggested,
   busy,
   onMakeMain,
 }: {
   programme: BrandProgramme;
   view: string;
   canMakeMain: boolean;
+  /** The suggested main link for this tab's country (#2879). */
+  suggested: boolean;
   busy: boolean;
   onMakeMain: () => void;
 }) {
@@ -95,6 +99,11 @@ function ProgrammeRow({
           ) : (
             <ProgrammeStateTag state={programme.state} />
           )}
+          {suggested ? (
+            <Badge size="sm" color="success">
+              Suggested
+            </Badge>
+          ) : null}
           {programme.is_worldwide ? (
             <Badge size="sm" color="primary">
               Worldwide
@@ -201,6 +210,12 @@ export default function ProgrammesCard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isAll = page.view === ALL_TAB;
+  const suggestions = page.link_suggestions ?? [];
+  // Rows are marked on a country tab only; the All tab lists every country.
+  const suggestedId = isAll
+    ? null
+    : (suggestions.find((s) => s.country === page.view)?.suggested_offer_id ??
+      null);
   const needsPick = isAll
     ? page.countries_without_main
     : page.countries_without_main.filter((c) => c === page.view);
@@ -257,6 +272,11 @@ export default function ProgrammesCard({
         </p>
       ) : null}
 
+      <LinkSuggestionPanel
+        suggestions={suggestions}
+        programmes={page.programmes}
+      />
+
       {needsPick.length ? (
         <p className="text-head-sm mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600">
           No main link for {needsPick.join(", ")} yet. Pick one with “Make main
@@ -277,6 +297,7 @@ export default function ProgrammesCard({
             programme={p}
             view={page.view}
             canMakeMain={p.state === "live" && !p.is_main}
+            suggested={p.offer_id === suggestedId}
             busy={busyId !== null}
             onMakeMain={() => void makeMain(p.offer_id)}
           />

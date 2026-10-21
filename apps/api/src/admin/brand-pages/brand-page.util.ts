@@ -7,6 +7,7 @@
  * main link: the one the app opens for the brand. These helpers are pure so the
  * list, the page and the writes agree on the same rules.
  */
+import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
 import {
   resolveTrackingPeriod,
   type TrackingPeriodFields,
@@ -22,7 +23,12 @@ import { toIso2Server } from 'src/utils/country';
 import { tokensFromOffer } from '../scope/admin-geo-scope';
 
 export type ProgrammeState =
-  'live' | 'inactive' | 'hidden_by_partner' | 'pending_review' | 'rejected';
+  | 'live'
+  | 'inactive'
+  | 'hidden_by_partner'
+  | 'pending_review'
+  | 'rejected'
+  | 'cashback_not_allowed';
 
 export type ProgrammeView = {
   offer_id: string;
@@ -53,6 +59,7 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   disabled?: unknown;
   status?: unknown;
   partner_availability?: unknown;
+  cashback_allowed?: unknown;
   commission_store?: unknown;
 };
 
@@ -65,14 +72,19 @@ const PARTNER_LABELS: Record<string, string> = {
 };
 
 /**
- * Same order of truth as `ACTIVE_OFFER_FILTER`: the admin switch first, then
- * the review status, then the partner's own availability. Anything else is live.
+ * The in-memory twin of `ACTIVE_OFFER_FILTER`: only a programme that passes
+ * every clause there is live. The partner's cashback terms come first (#2874,
+ * #2879), so an admin is never told to switch on a programme that could still
+ * not be used; then the admin switch, the review status, and the partner's own
+ * availability.
  */
 export function programmeState(offer: {
   disabled?: unknown;
   status?: unknown;
   partner_availability?: unknown;
+  cashback_allowed?: unknown;
 }): ProgrammeState {
+  if (!isCashbackAllowedOffer(offer)) return 'cashback_not_allowed';
   if (offer.disabled === true) return 'inactive';
   if (offer.status === 'rejected') return 'rejected';
   if (offer.status === 'pending_review') return 'pending_review';
@@ -210,6 +222,7 @@ const STATE_RANK: Record<ProgrammeState, number> = {
   hidden_by_partner: 3,
   pending_review: 3,
   rejected: 3,
+  cashback_not_allowed: 3,
 };
 
 /**
@@ -244,6 +257,7 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'disabled',
   'status',
   'partner_availability',
+  'cashback_allowed',
   'commission_store',
   'countries',
   'countries_iso',
