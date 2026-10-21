@@ -708,6 +708,6 @@ export class PointController {
     @Req() req?: Request,
   ) {
     const actor = requireAdminActor(req ?? {});
-    return this.referralProgramme.save(dto, actor.label);
+    return this.referralProgramme.save(dto, actor);
   }
 }

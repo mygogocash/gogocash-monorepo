@@ -73,9 +73,11 @@ describe("PlatformActivityTable", () => {
         "admin_user.invited",
         "admin_user.accepted_invite",
         "admin_user.password_reset",
+        "referral_programme.updated",
       ]),
     );
     expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).toContain("credit_score_config");
+    expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).toContain("referral_programme");
     expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).not.toContain("wallet");
   });
 

@@ -2,10 +2,14 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   type OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import type { ClientSession, Model } from 'mongoose';
+
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import {
@@ -97,6 +101,15 @@ export class ReferralProgrammeService implements OnModuleInit {
     private readonly feeRateModel: Model<FeeRate>,
     @InjectModel(ReferralProgramme.name)
     private readonly programmeModel: Model<ReferralProgramme>,
+    /*
+     * The admin activity log (#2598). Every operator change to the programme
+     * lands there with who, which setting, from what and to what, committed in
+     * the same transaction as the setting itself. Optional only so a caller
+     * built without it (unit tests) still saves exactly as before; PointModule
+     * always provides it.
+     */
+    @Optional()
+    private readonly adminActivity?: AdminActivityService,
   ) {}
 
   private async percent(): Promise<number> {
@@ -426,8 +439,13 @@ export class ReferralProgrammeService implements OnModuleInit {
    */
   async save(
     input: ReferralProgrammeCopy & Partial<InviterRewardSettings>,
-    updatedBy: string,
+    actorInput: string | AdminActor,
   ): Promise<ReferralProgrammeForAdmin> {
+    const actor: AdminActor =
+      typeof actorInput === 'string'
+        ? { id: actorInput, label: actorInput }
+        : actorInput;
+    const updatedBy = actor?.label;
     if (typeof updatedBy !== 'string' || !updatedBy.trim()) {
       throw new BadRequestException({
         message:
@@ -586,7 +604,108 @@ export class ReferralProgrammeService implements OnModuleInit {
       update.$unset = Object.fromEntries(unset.map((f) => [f, '']));
     }
 
-    await this.programmeModel.updateOne({}, update, { upsert: true });
+    /*
+     * THE TRAIL (#2598). Each field this save would move, from the value the
+     * engine was running on to the value it will run on. "From" is the
+     * RESOLVED value, not the stored one: before an operator first sets the
+     * ceiling nothing is stored, and the honest answer to "what was it?" is the
+     * shipped default the engine was paying on, not "nothing".
+     */
+    const resolvedBefore = resolveInviterRewardSettings({
+      ...currentReward,
+      inviter_reward_percent:
+        currentReward.inviter_reward_percent ?? (await this.percent()),
+    }) as unknown as Record<string, unknown>;
+    const changes: ReferralProgrammeChange[] = [];
+    for (const field of REFERRAL_REWARD_FIELDS) {
+      const from = resolvedBefore[field];
+      const to = mergedRewardFields[field] ?? from;
+      if (to !== from) changes.push({ field, from, to });
+    }
+    for (const field of REFERRAL_CAMPAIGN_FIELDS) {
+      const from = auditValue(currentCampaign[field]);
+      const to = auditValue(mergedCampaign[field]);
+      if (to !== from) changes.push({ field, from, to });
+    }
+    for (const field of REFERRAL_COPY_FIELDS) {
+      const from = current[field] ?? null;
+      const to = merged[field] ?? null;
+      if (to !== from) changes.push({ field, from, to });
+    }
+
+    await this.writeWithAudit(update, changes, {
+      ...actor,
+      label: updatedBy.trim(),
+    });
     return this.getForAdmin();
   }
+
+  /**
+   * The setting and its audit record, together or not at all.
+   *
+   * With the activity log wired (always, in PointModule) both writes share one
+   * transaction: an audit failure aborts the setting change and surfaces as an
+   * error, so an operator is never told a money setting saved when its record
+   * was lost. A save that changes nothing writes no record, so re-sending the
+   * same form cannot flood the trail.
+   */
+  private async writeWithAudit(
+    update: Record<string, unknown>,
+    changes: ReferralProgrammeChange[],
+    actor: AdminActor,
+  ): Promise<void> {
+    const startSession = (
+      this.programmeModel as unknown as {
+        db?: { startSession?: () => Promise<ClientSession> };
+      }
+    ).db?.startSession;
+    if (!this.adminActivity || typeof startSession !== 'function') {
+      await this.programmeModel.updateOne({}, update, { upsert: true });
+      return;
+    }
+
+    const session = await startSession.call(
+      (this.programmeModel as unknown as { db: unknown }).db,
+    );
+    try {
+      await session.withTransaction(async () => {
+        await this.programmeModel.updateOne({}, update, {
+          upsert: true,
+          session,
+        });
+        if (!changes.length) return;
+        await this.adminActivity!.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'referral_programme.updated',
+            entity_type: 'referral_programme',
+            entity_id: REFERRAL_PROGRAMME_SINGLETON_KEY,
+            summary: `Referral programme: ${changes
+              .map((c) => `${c.field} ${String(c.from)} → ${String(c.to)}`)
+              .join('; ')}`,
+            metadata: { changes },
+            occurred_at: new Date(),
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+}
+
+/** One field an operator moved, as the audit log records it. */
+export interface ReferralProgrammeChange {
+  field: string;
+  from: unknown;
+  to: unknown;
+}
+
+/** Dates as ISO strings so the log compares and reads the same everywhere. */
+function auditValue(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  return value ?? null;
 }
