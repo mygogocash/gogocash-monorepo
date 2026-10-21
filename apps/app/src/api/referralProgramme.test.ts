@@ -230,3 +230,33 @@ describe("referralCashBonusPercent (#3101)", () => {
     expect((await cashBonus())(programme({ percent }))).toBeNull();
   });
 });
+
+/**
+ * The invite-code answer, "{name} will get a bonus when you shop." (#3101).
+ *
+ * It speaks about the member's OWN purchases, which pay their inviter by the
+ * stamp saved on the member's account at sign-up, not by today's switch. When
+ * the API reports that stamp it decides; a surface with no payable share at
+ * all still promises nothing. An API older than the field reports none, and
+ * the answer keeps #3846's live-switch rule.
+ */
+describe("inviteAnswerPromisesBonus (#3101)", () => {
+  const rule = async () =>
+    (await import("@mobile/api/referralProgramme")).inviteAnswerPromisesBonus;
+
+  it("own stamp eligible > promises, even while today's switch is off", async () => {
+    expect((await rule())(true, { live: false, payable: true })).toBe(true);
+  });
+
+  it("own stamp not eligible > promises nothing, even while today's switch is on", async () => {
+    expect((await rule())(false, { live: true, payable: true })).toBe(false);
+  });
+
+  it("own stamp eligible but no payable share here > promises nothing", async () => {
+    expect((await rule())(true, { live: false, payable: false })).toBe(false);
+  });
+
+  it.each([[true], [false]])("no stamp reported (older API) > the live switch decides (%s)", async (live) => {
+    expect((await rule())(undefined, { live, payable: true })).toBe(live);
+  });
+});

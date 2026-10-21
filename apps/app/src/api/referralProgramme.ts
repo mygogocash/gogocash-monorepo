@@ -125,6 +125,46 @@ export function referralCashBonusPercent(
 }
 
 /**
+ * What one surface knows when it draws the invite-code answer (#3101).
+ */
+export interface InviteAnswerBonus {
+  /**
+   * #3846's rule, the live admin switch (`referralCashBonusPercent` is not
+   * null, plus the surface's own gates). Used only when the API did not
+   * report the member's own stamp.
+   */
+  live: boolean;
+  /**
+   * Whether the surface has a payable share to promise at all, the switch
+   * aside: a payable percentage is known, plus the surface's own gates.
+   */
+  payable: boolean;
+}
+
+/**
+ * Whether the invite-code answer may say "{name} will get a bonus when you
+ * shop." (#3101).
+ *
+ * The answer is about the member's OWN purchases, and those pay their inviter
+ * by the stamp saved on the member's account at sign-up, never by today's
+ * switch: a member who signed up while the bonus was off earns their inviter
+ * nothing after it is turned on, and one who signed up while it was on keeps
+ * earning after it is turned off. So when the API reports that stamp
+ * (`ownBonusEligible`, true only for an account stamped eligible while
+ * payouts are not on hold), it decides, as long as the surface has a payable
+ * share at all. An API older than the field reports nothing, and the answer
+ * keeps the live-switch rule.
+ */
+export function inviteAnswerPromisesBonus(
+  ownBonusEligible: boolean | undefined,
+  bonus: InviteAnswerBonus,
+): boolean {
+  return typeof ownBonusEligible === "boolean"
+    ? ownBonusEligible && bonus.payable
+    : bonus.live;
+}
+
+/**
  * React wrapper. Starts undefined so the card renders its shipped copy first,
  * then overlays whatever the operator wrote once it arrives.
  */

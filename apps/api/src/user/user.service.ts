@@ -120,6 +120,8 @@ import {
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
+import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import {
   QuestOutbox,
   QuestOutboxDocument,
@@ -423,6 +425,15 @@ export class UserService {
      */
     @Optional()
     private readonly trackingTapData?: TrackingTapMemberDataService,
+    /**
+     * The Referral programme singleton, read for its payout hold only
+     * (#3101): the invite-code answer may promise the inviter a bonus only
+     * while payouts are not on hold. Optional like the rest; without it the
+     * hold cannot be read and the answer promises nothing.
+     */
+    @Optional()
+    @InjectModel(ReferralProgramme.name)
+    private readonly referralProgrammeModel?: Model<ReferralProgramme>,
   ) {}
 
   /**
@@ -941,6 +952,53 @@ export class UserService {
     }
 
     return { named: true };
+  }
+
+  /**
+   * Whether this member's own purchases earn their inviter the cash bonus,
+   * for the invite-code answer (#3101).
+   *
+   * Who earns is decided at sign-up: the admin Referral bonus switch is
+   * copied onto each new account as `referral_bonus_eligible`, and payouts
+   * read that copy, never the live switch. A member who signed up while the
+   * bonus was off never earns their inviter anything, even after it is turned
+   * on, so an answer drawn from the live switch could promise money that will
+   * never be paid (or hide money that will be).
+   *
+   * True only for a stamp of exactly `true` while payouts are not on hold
+   * (`referral_bonus_paused`, read through the same resolver the payout engine
+   * uses). A `false` stamp, a missing stamp (unknown, never "yes"), a hold and
+   * any failed read are all false: money that may not be paid is never
+   * promised. Read from the caller's own record only, named by the bearer.
+   * Never throws, and changes nothing about any payout.
+   */
+  async ownReferralBonusEligible(userId: string): Promise<boolean> {
+    const raw = typeof userId === 'string' ? userId : '';
+    if (!Types.ObjectId.isValid(raw) || !this.referralProgrammeModel) {
+      return false;
+    }
+    try {
+      const [member, programme] = await Promise.all([
+        this.userModel
+          .findById(new Types.ObjectId(raw))
+          .select('referral_bonus_eligible')
+          .lean()
+          .exec(),
+        this.referralProgrammeModel
+          .findOne()
+          .select('referral_bonus_paused')
+          .lean()
+          .exec(),
+      ]);
+      const stamp = (member as { referral_bonus_eligible?: unknown } | null)
+        ?.referral_bonus_eligible;
+      if (stamp !== true) return false;
+      return !resolveInviterRewardSettings(
+        programme as { referral_bonus_paused?: boolean } | null,
+      ).referral_bonus_paused;
+    } catch {
+      return false;
+    }
   }
 
   /**

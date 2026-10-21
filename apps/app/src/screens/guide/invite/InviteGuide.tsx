@@ -32,8 +32,17 @@ export type InviteGuideProps = {
    * The live percent while it may be promised; null drops every bonus promise: the hero's
    * bonus words, the bonus row, the gift row, step 3 and the invite code answer's bonus line
    * (none payable, the admin bonus switch off or unknown, or the market's rewards are off).
+   * The answer's line follows the member's own sign-up stamp instead whenever the API
+   * reports it (see `sharePayable`).
    */
   percent: number | null;
+  /**
+   * Whether the page has a payable share at all, the admin switch aside (#3101): the
+   * market's rewards on and a payable percent. The invite code answer promises a bonus by
+   * the member's own sign-up stamp when the API reports it, and only with this; absent, it
+   * reads as `percent !== null`.
+   */
+  sharePayable?: boolean;
   /** The live purchase ceiling (#2598); absent keeps the shipped default. */
   friendPurchaseLimit?: number;
   /** The admin's own line under the bonus title, already in the reader's language; null keeps the drawn words. */
@@ -266,7 +275,9 @@ export function InviteGuide(props: InviteGuideProps) {
       ) : null}
       {sheet === "steps" ? <InviteStepsSheet limit={limit} onClose={close} percent={percent} /> : null}
       {sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}
-      {sheet === "code" && inviteCode ? <InviteCodeSheet bonus={percent !== null} entry={inviteCode} onClose={close} /> : null}
+      {sheet === "code" && inviteCode ? (
+        <InviteCodeSheet bonus={{ live: percent !== null, payable: props.sharePayable ?? percent !== null }} entry={inviteCode} onClose={close} />
+      ) : null}
     </View>
   );
 }

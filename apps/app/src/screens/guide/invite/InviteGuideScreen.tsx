@@ -18,7 +18,7 @@ import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
-import { FIXTURE_REFERRAL_REWARD_INPUT } from "@mobile/referral/referralRewardCards";
+import { FIXTURE_REFERRAL_REWARD_INPUT, payablePercent } from "@mobile/referral/referralRewardCards";
 import { useNameInviter } from "@mobile/referral/useNameInviter";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
@@ -73,6 +73,10 @@ export function InviteGuideScreen({
   // null drops every bonus promise on the page. Fixtures mode keeps the fixture offer.
   const bonusPercent = getMobileEnv().accountDataSource === "fixtures" ? FIXTURE_REFERRAL_REWARD_INPUT.bonusPercent : referralCashBonusPercent(programme);
   const percent = referralLive ? bonusPercent : null;
+  // The same gates without the switch: the invite code answer follows the member's own
+  // sign-up stamp when the API reports it (#3101), and still needs a payable share.
+  const sharePercent = getMobileEnv().accountDataSource === "fixtures" ? FIXTURE_REFERRAL_REWARD_INPUT.bonusPercent : payablePercent(programme?.percent);
+  const sharePayable = referralLive && sharePercent !== null;
   return (
     <AccountPageShell activeRouteId="profile" contentEdgeToEdge onRefresh={onRefresh} showTitle={false} title={tc(webReferralPage.title)}>
       <InviteGuide
@@ -90,6 +94,7 @@ export function InviteGuideScreen({
         friendsState={friendsState}
         inviteCode={inviterQuestionOpen ? invite : null}
         inviteUrl={inviteUrl}
+        sharePayable={sharePayable}
         onBack={() => goBackOr(router, "/profile")}
         onCopyCode={() => {
           void reportReferralShare({ channel: "code_copy" });

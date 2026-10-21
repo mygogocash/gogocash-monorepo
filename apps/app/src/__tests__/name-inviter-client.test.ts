@@ -128,3 +128,51 @@ describe("nameMyInviter", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * #3101 — the named answer carries `bonus_eligible`: whether THIS member's
+ * purchases pay their inviter (their own sign-up stamp, while payouts are not
+ * on hold). The invite-code answer follows it instead of the live switch. An
+ * API older than the field sends none, and then nothing is carried, so the
+ * answer keeps the live-switch rule.
+ */
+describe("nameMyInviter > the member's own bonus eligibility (#3101)", () => {
+  it.each([[true], [false]])(
+    "a named answer with bonus_eligible %s carries it",
+    async (value) => {
+      const api = client({ bonus_eligible: value, named: true, reason: null });
+      await expect(
+        nameMyInviter({ ...base, client: api, code: "K7M2QX" }),
+      ).resolves.toEqual({ bonusEligible: value, kind: "named" });
+    },
+  );
+
+  it("an API older than the field sends none > nothing is carried", async () => {
+    const api = client({ named: true, reason: null });
+    const result = await nameMyInviter({
+      ...base,
+      client: api,
+      code: "K7M2QX",
+    });
+    expect(result).toEqual({ kind: "named" });
+    expect("bonusEligible" in result).toBe(false);
+  });
+
+  it.each([
+    ['the string "true"', "true"],
+    ["1", 1],
+    ["null", null],
+  ])(
+    "a value that is not a boolean (%s) counts as not sent",
+    async (_label, value) => {
+      const api = client({ bonus_eligible: value, named: true, reason: null });
+      const result = await nameMyInviter({
+        ...base,
+        client: api,
+        code: "K7M2QX",
+      });
+      expect(result).toEqual({ kind: "named" });
+      expect("bonusEligible" in result).toBe(false);
+    },
+  );
+});

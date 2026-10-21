@@ -48,7 +48,15 @@ export type NameInviterLookup = "idle" | "checking" | "found" | "missed";
  * the code or try again.
  */
 export type NameInviterFeedback =
-  | { kind: "success"; inviterName: string | null }
+  | {
+      kind: "success";
+      inviterName: string | null;
+      /**
+       * Whether this member's purchases pay their inviter, as the API reported
+       * it with the answer (#3101). Left out by an API older than the field.
+       */
+      bonusEligible?: boolean;
+    }
   | { kind: "closed"; reason: "already_referred" | "window_closed" }
   | {
       kind: "retry";
@@ -72,7 +80,9 @@ function feedbackOf(
 ): NameInviterFeedback {
   switch (result.kind) {
     case "named":
-      return { kind: "success", inviterName };
+      return typeof result.bonusEligible === "boolean"
+        ? { bonusEligible: result.bonusEligible, inviterName, kind: "success" }
+        : { inviterName, kind: "success" };
     case "rate_limited":
       return { kind: "retry", reason: "rate_limited" };
     case "error":

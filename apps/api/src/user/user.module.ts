@@ -81,6 +81,10 @@ import {
   QuestOutbox,
   QuestOutboxSchema,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  ReferralProgramme,
+  ReferralProgrammeSchema,
+} from 'src/point/schemas/referral-programme.schema';
 
 @Module({
   imports: [
@@ -117,6 +121,11 @@ import {
         name: ReferralCodeEntry.name,
         schema: ReferralCodeEntrySchema,
       },
+      // #3101 — read for the payout hold only, so the invite-code answer can
+      // say whether the member's own purchases pay their inviter. Registered
+      // here as PointModule and QuestTaskEngineModule do, rather than
+      // importing PointModule into UserModule.
+      { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
     ]),
     MediaModule,
     EmailModule,

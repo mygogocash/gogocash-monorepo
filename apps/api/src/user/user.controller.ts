@@ -376,12 +376,26 @@ export class UserController {
   @ApiResponse({ status: 201, description: 'Whether the inviter was recorded' })
   async nameMyInviter(@Body() body: NameMyInviterDto, @Req() req: Request) {
     const user = req['user'] as { sub?: string } | undefined;
+    const userId = typeof user?.sub === 'string' ? user.sub : '';
     const result = await this.userService.nameMyInviter({
       code: body?.code,
       source: body?.source,
-      userId: typeof user?.sub === 'string' ? user.sub : '',
+      userId,
     });
-    return { named: result.named, reason: result.reason ?? null };
+    if (result.named !== true) {
+      return { named: result.named, reason: result.reason ?? null };
+    }
+    /*
+     * #3101 — the named answer tells the app whether to say "{name} will get
+     * a bonus when you shop.": the caller's OWN sign-up stamp while payouts
+     * are not on hold, never the live switch. Additive; refusals keep the
+     * reply they had, since they promise nothing.
+     */
+    return {
+      named: true,
+      reason: null,
+      bonus_eligible: await this.userService.ownReferralBonusEligible(userId),
+    };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

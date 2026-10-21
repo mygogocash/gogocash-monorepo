@@ -3,7 +3,12 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { announcePolitely } from "@mobile/a11y/announce";
-import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
+import {
+  inviteAnswerPromisesBonus,
+  referralCashBonusPercent,
+  useReferralProgramme,
+  type InviteAnswerBonus,
+} from "@mobile/api/referralProgramme";
 import { StatusChip } from "@mobile/components/v2/StatusChip";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -26,6 +31,7 @@ import {
 
 import type { NameInviterSource } from "./nameInviterClient";
 import { NAME_INVITER_COPY as COPY } from "./nameInviterCopy";
+import { payablePercent } from "./referralRewardCards";
 import {
   useNameInviter,
   type NameInviterFeedback,
@@ -35,13 +41,17 @@ import {
 /**
  * The sentence for each answer; the Invite friends design's code sheet says the same.
  *
- * `bonus` is whether the inviter's cash bonus may be promised right now (#3101). Off,
- * success confirms who was named and promises nothing.
+ * `bonus` is what the surface knows about the inviter's cash bonus (#3101). The
+ * success line promises it by the member's own sign-up stamp when the API
+ * reported one, else by the live switch (inviteAnswerPromisesBonus). Not
+ * promised, success confirms who was named and promises nothing.
  */
-export function feedbackCopy(feedback: NameInviterFeedback, bonus: boolean): string {
+export function feedbackCopy(feedback: NameInviterFeedback, bonus: InviteAnswerBonus): string {
   switch (feedback.kind) {
     case "success":
-      if (!bonus) return feedback.inviterName ? COPY.found : COPY.successNoBonus;
+      if (!inviteAnswerPromisesBonus(feedback.bonusEligible, bonus)) {
+        return feedback.inviterName ? COPY.found : COPY.successNoBonus;
+      }
       return feedback.inviterName ? COPY.successNamed : COPY.success;
     case "closed":
       return feedback.reason === "already_referred"
@@ -98,8 +108,14 @@ export function NameInviterCard({
   const success = v2StatusTone(colors, "success");
   const tc = useCopy();
   const invite = useNameInviter({ source, lookUp, submit });
-  // #3101 — the success line promises the inviter a bonus only while the admin switch is on.
-  const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
+  // #3101 — the success line promises the inviter a bonus by the member's own
+  // sign-up stamp when the API reports it, else only while the admin switch is
+  // on; either way only with a payable percentage known.
+  const programme = useReferralProgramme();
+  const bonus: InviteAnswerBonus = {
+    live: referralCashBonusPercent(programme) !== null,
+    payable: payablePercent(programme?.percent) !== null,
+  };
   const [rowOpen, setRowOpen] = useState(false);
   const isRow = source === "referral_page";
 

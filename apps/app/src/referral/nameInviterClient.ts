@@ -14,6 +14,11 @@ import { normalizeInviteCode } from "@mobile/auth/inviterLookup";
  * The server answers HTTP 201 `{ named, reason }` for every decision, refusals
  * included, and sends no wording: every sentence lives in the app, keyed by
  * the reason. A thrown request is not a refusal and is never shown as one.
+ *
+ * A named answer also carries `bonus_eligible` (#3101): whether THIS member's
+ * purchases pay their inviter, from the stamp saved on their own account at
+ * sign-up while payouts are not on hold. An API older than the field sends
+ * none, and then the result carries none either.
  */
 
 const NAME_INVITER_REFUSALS = [
@@ -32,7 +37,14 @@ export type NameInviterRefusal = (typeof NAME_INVITER_REFUSALS)[number];
 export type NameInviterSource = "post_signup" | "referral_page";
 
 export type NameInviterResult =
-  | { kind: "named" }
+  | {
+      kind: "named";
+      /**
+       * The member's own bonus eligibility as the API reported it (#3101).
+       * Left out when the API sent no boolean: an API older than the field.
+       */
+      bonusEligible?: boolean;
+    }
   /** A reason this build knows, with its own sentence. */
   | { kind: "refused"; reason: NameInviterRefusal }
   /** A refusal whose reason this build does not know yet: generic sentence. */
@@ -79,12 +91,19 @@ export async function nameMyInviter({
     // to production. The global ValidationPipe runs with
     // `forbidNonWhitelisted: true`, so today's production API answers 400 to
     // any body carrying it, and an OTA can reach members before the API does.
-    const body = await api.post<{ named?: unknown; reason?: unknown }>(
-      "/user/referral-inviter",
-      { code: normalized },
-    );
+    const body = await api.post<{
+      named?: unknown;
+      reason?: unknown;
+      bonus_eligible?: unknown;
+    }>("/user/referral-inviter", { code: normalized });
 
-    if (body?.named === true) return { kind: "named" };
+    if (body?.named === true) {
+      // Only a real boolean is an answer; anything else reads as not sent.
+      const eligible = body.bonus_eligible;
+      return typeof eligible === "boolean"
+        ? { bonusEligible: eligible, kind: "named" }
+        : { kind: "named" };
+    }
     if (body && typeof body === "object" && body.named === false) {
       return { kind: "refused", reason: refusalOf(body.reason) };
     }

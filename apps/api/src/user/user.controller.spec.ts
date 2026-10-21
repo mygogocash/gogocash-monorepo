@@ -44,6 +44,7 @@ describe('UserController', () => {
     getReferrerCard: jest.fn().mockResolvedValue(null),
     recordReferralLinkOpen: jest.fn().mockResolvedValue(undefined),
     nameMyInviter: jest.fn().mockResolvedValue({ named: true }),
+    ownReferralBonusEligible: jest.fn().mockResolvedValue(false),
   };
   const adminActivity = {
     appendRead: jest.fn().mockResolvedValue(undefined),
@@ -613,6 +614,16 @@ describe('UserController', () => {
         source: undefined,
         userId: FRIEND,
       });
+      expect(userService.ownReferralBonusEligible).not.toHaveBeenCalled();
+    });
+
+    it('given a named answer > then it carries the bearer own bonus eligibility (#3101)', async () => {
+      userService.ownReferralBonusEligible.mockResolvedValueOnce(true);
+
+      await expect(
+        controller.nameMyInviter({ code: 'ABC234' }, req),
+      ).resolves.toEqual({ bonus_eligible: true, named: true, reason: null });
+      expect(userService.ownReferralBonusEligible).toHaveBeenCalledWith(FRIEND);
     });
   });
 });

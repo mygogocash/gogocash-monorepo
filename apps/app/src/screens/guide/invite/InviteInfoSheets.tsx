@@ -5,6 +5,7 @@ import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import type { InviteAnswerBonus } from "@mobile/api/referralProgramme";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { feedbackCopy } from "@mobile/referral/NameInviterCard";
@@ -118,8 +119,11 @@ export function InviteCodeSheet({
   entry,
   onClose,
 }: {
-  /** Whether the inviter's cash bonus may be promised (#3101); off, the answer promises nothing. */
-  bonus: boolean;
+  /**
+   * What the page knows about the inviter's cash bonus (#3101). The answer follows the
+   * member's own sign-up stamp when the API reported it, else the live switch.
+   */
+  bonus: InviteAnswerBonus;
   entry: InviteCodeEntry;
   onClose(): void;
 }) {
