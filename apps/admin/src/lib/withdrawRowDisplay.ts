@@ -59,5 +59,8 @@ export function withdrawStatusTextClass(status: unknown): string {
   if (normalized === "pending") return "text-yellow-600";
   if (normalized === "awaiting_payout_details") return "text-orange-600";
   if (normalized === "rejected") return "text-red-600";
+  // #3113: the bank sent the transfer back and the money is in the member's
+  // balance again. Neither a refusal nor a payout, so its own tone.
+  if (normalized === "returned") return "text-brand-700 dark:text-brand-400";
   return "text-gray-500 dark:text-gray-400";
 }

@@ -15,6 +15,8 @@ import type { RoleDef } from "@/types/api";
 const SYSTEM_DESCRIPTIONS: Record<Role, string> = {
   super_admin: "Full access, including managing admin users and roles.",
   admin: "Full operational access; cannot manage admin users.",
+  accountant:
+    "Approves withdrawals and money grants; read-only everywhere else.",
   editor:
     "Manage content (brands, banners, coupons, quests, conversions); read the rest.",
   viewer: "Read-only access to everything.",

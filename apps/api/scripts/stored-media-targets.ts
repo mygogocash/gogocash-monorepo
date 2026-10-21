@@ -51,7 +51,8 @@ export const STORED_MEDIA_TARGET_SPECS: StoredMediaTargetSpec[] = [
   {
     collection: 'withdraws',
     folder: MEDIA_FOLDER.WITHDRAW_SLIPS,
-    fields: ['slip_file'],
+    // `return_evidence_file` (#3113) is uploaded to the same folder.
+    fields: ['slip_file', 'return_evidence_file'],
   },
   {
     collection: 'missionorders',

@@ -12,6 +12,7 @@ import {
   type AdminMyCashbackClaimChannel,
 } from "@/lib/api/adminMyCashbackClaimApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import {
   MOCK_CLAIM_OTP,
   mockMyCashbackContactForUserId,
@@ -30,7 +31,13 @@ export default function AdminMyCashbackLinkCard({
   onLinked,
   showMockOtpHint = false,
 }: Props) {
-  const { can, isHq } = usePermissions();
+  const { apiRole, can, isHq } = usePermissions();
+  // Mirrors the API: `@Roles('approver')` + `withdraw:approve`, rank first.
+  // Super Admin and Admin pass on rank (they no longer list withdraw:approve,
+  // #3113); a custom role needs the permission; the Accountant ranks as viewer.
+  const canClaim = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("withdraw:approve"),
+  );
   const mockContact = showMockOtpHint
     ? mockMyCashbackContactForUserId(userId)
     : null;
@@ -39,7 +46,7 @@ export default function AdminMyCashbackLinkCard({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"idle" | "sending" | "verifying">("idle");
 
-  if (linked || !isHq || !can("withdraw:approve") || !userId) {
+  if (linked || !isHq || !canClaim || !userId) {
     return null;
   }
 

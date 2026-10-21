@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerHomeScreen reaches expo-localization (via the desktop header ->
 // CustomerLocaleRegionControl -> i18n/LocaleProvider) and statically pulls in
@@ -21,6 +21,82 @@ vi.mock("expo-localization", () => ({
 vi.mock("@mobile/observability/client", () => ({
   resetObservabilityIdentity: vi.fn(),
 }));
+
+/*
+ * #2587 — a live (backend-mode) GUEST pasting into the Home hero GoGoLink
+ * banner. Inert while `guest` is false, which is every test outside that
+ * describe: they keep the real clipboard, fixtures-mode resolution and
+ * signed-out session. The faked resolution records whether the banner ever
+ * opened it: an opened resolution is what calls POST /golink/preview.
+ */
+const liveMember = vi.hoisted(() => ({
+  clipboardText: "https://shopee.co.th/product/123456/7890123",
+  guest: false,
+  resolutionOpened: false,
+  // The guest's session read has settled (native reads it asynchronously).
+  authReady: true,
+}));
+
+// #2587 — a guest's valid paste stopped at the sign-in gate is counted in the
+// paste funnel as `sign_in_required`.
+const { trackGoLinkPasteResolved } = vi.hoisted(() => ({
+  trackGoLinkPasteResolved: vi.fn(),
+}));
+
+vi.mock("@mobile/analytics/events", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/events")>()),
+  trackGoLinkPasteResolved,
+}));
+
+vi.mock("@mobile/lib/clipboard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/lib/clipboard")>();
+  return {
+    ...actual,
+    readClipboardResult: async () =>
+      liveMember.guest
+        ? { status: "ok" as const, text: liveMember.clipboardText }
+        : actual.readClipboardResult(),
+  };
+});
+
+vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/features/useGoLinkResolution")>();
+  return {
+    ...actual,
+    useGoLinkResolution: (open: boolean, href: string) => {
+      if (liveMember.guest) {
+        if (open && href) liveMember.resolutionOpened = true;
+        return {
+          live: true,
+          match: { offer: null, status: "loading" as const },
+          productPreview: {
+            description: null,
+            imageUrl: null,
+            price: null,
+            resolvedUrl: null,
+            title: null,
+          },
+        };
+      }
+      return actual.useGoLinkResolution(open, href);
+    },
+  };
+});
+
+vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/useAuthGuardSession")>();
+  return {
+    ...actual,
+    useAuthGuardSession: () =>
+      liveMember.guest
+        ? { isAuthed: false, ready: liveMember.authReady }
+        : actual.useAuthGuardSession(),
+  };
+});
+
+import { router } from "expo-router";
 
 import { readHomeSources } from "../test-support/homeSource";
 
@@ -111,6 +187,71 @@ describe("CustomerHomeScreen (render)", () => {
     expect(
       screen.getAllByRole("button", { name: `Remove from saved brands: ${brand}` }).length,
     ).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * gogocash-v2's "a maintenance refusal at the hero GoGoLink Shop Now (#3041)"
+ * block is left out: it covers a GoLink feature production does not have.
+ */
+
+/*
+ * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in. The
+ * Home hero banner opens its own result dialog, so it needs its own proof that
+ * a live guest's valid paste goes to sign-in (returning to GoGoLink) and never
+ * opens the resolution that calls POST /golink/preview.
+ *
+ * The desktop and the mobile/tablet hero banners share one result handler
+ * (`handleGoLinkResultHref`). This harness renders the mobile/tablet layout, so
+ * the tests open its banner (covered by default) and paste there.
+ */
+describe("CustomerHomeScreen > a guest paste on the hero GoGoLink banner asks for sign-in first (#2587)", () => {
+  let push: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    liveMember.guest = true;
+    liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
+    trackGoLinkPasteResolved.mockClear();
+    push = vi.spyOn(router, "push");
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.guest = false;
+    liveMember.authReady = true;
+    push.mockRestore();
+  });
+
+  async function pasteOnHeroBanner() {
+    setViewportWidth(390);
+    renderHome();
+    fireEvent.click(screen.getByTestId("mobile-tablet-golink-sheet-toggle"));
+    const banner = await waitFor(() => screen.getByTestId("mobile-tablet-golink-banner"));
+    fireEvent.click(within(banner).getAllByRole("button", { name: "Paste and Go" })[0]);
+  }
+
+  it("given the hero banner > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    await pasteOnHeroBanner();
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login?callbackUrl=%2Fgolink"));
+    expect(screen.getByText("Sign in to check this link for cashback.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Shop Now" })).toBeNull();
+    expect(liveMember.resolutionOpened).toBe(false);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+
+  // On native `isAuthed` is false until the async session read settles; only
+  // a settled read redirects, so a member pasting in that moment resolves.
+  it("given the session read has not settled > when a valid link is pasted on the hero banner > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    await pasteOnHeroBanner();
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText("Sign in to check this link for cashback.")).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
   });
 });
 

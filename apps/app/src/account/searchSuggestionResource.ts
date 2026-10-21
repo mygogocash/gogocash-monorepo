@@ -1,4 +1,5 @@
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
+import { isFixedAmountRate } from "@mobile/api/offerCashbackFormat";
 import {
   getTopBrandHref,
   webHomePromoSections,
@@ -132,7 +133,9 @@ export function resolveSearchSuggestionItem(
   };
 }
 
+/** A card's cashback as a percent; a fixed amount ("USD 17.64") is not one (#3129). */
 function parseCashbackRate(cashback: string): number {
+  if (isFixedAmountRate(cashback)) return 0;
   const rate = Number.parseFloat(cashback.replace(/[^\d.]/g, ""));
   return Number.isFinite(rate) ? rate : 0;
 }

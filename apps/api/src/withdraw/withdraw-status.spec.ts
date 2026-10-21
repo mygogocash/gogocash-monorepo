@@ -3,12 +3,16 @@ import {
   WITHDRAW_ADMIN_SETTABLE_STATUSES,
   WITHDRAW_KNOWN_STATUSES,
   WITHDRAW_RESERVED_STATUSES,
+  WITHDRAW_RELEASED_STATUSES,
+  WITHDRAW_RETURNED,
   WITHDRAW_SETTLED_STATUSES,
   canonicalWithdrawStatus,
+  isReleasedWithdrawStatus,
   isReservedWithdrawStatus,
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
+  settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
 
 describe('canonicalWithdrawStatus', () => {
@@ -34,7 +38,14 @@ describe('isSettledWithdrawStatus', () => {
     expect(isSettledWithdrawStatus('  Completed ')).toBe(true);
   });
 
-  it.each(['pending', 'rejected', AWAITING_PAYOUT_DETAILS, '', 'nonsense'])(
+  it.each([
+    'pending',
+    'rejected',
+    AWAITING_PAYOUT_DETAILS,
+    WITHDRAW_RETURNED,
+    '',
+    'nonsense',
+  ])(
     'isSettledWithdrawStatus > given the non-payout state %s > then false',
     (status) => {
       expect(isSettledWithdrawStatus(status)).toBe(false);
@@ -62,6 +73,48 @@ describe('isReservedWithdrawStatus', () => {
   it('isReservedWithdrawStatus > given rejected > then the amount is released', () => {
     expect(isReservedWithdrawStatus('rejected')).toBe(false);
   });
+
+  // #3113 founder decision Q2 (2026-10-03): a transfer the bank sent back is a
+  // full refund. Its amount, fee included, goes back to Available exactly like
+  // a rejection, so it must NOT be in the reserved set.
+  it.each([WITHDRAW_RETURNED, ' Returned '])(
+    'isReservedWithdrawStatus > given the returned transfer %p > then the amount is released',
+    (status) => {
+      expect(isReservedWithdrawStatus(status)).toBe(false);
+    },
+  );
+});
+
+describe('isReleasedWithdrawStatus (#3113)', () => {
+  it.each(['rejected', WITHDRAW_RETURNED, '  RETURNED  '])(
+    'isReleasedWithdrawStatus > given %p > then the reservation is released',
+    (status) => {
+      expect(isReleasedWithdrawStatus(status)).toBe(true);
+    },
+  );
+
+  it.each([
+    'pending',
+    AWAITING_PAYOUT_DETAILS,
+    'approved',
+    'paid',
+    'completed',
+    '',
+    'nonsense',
+  ])('isReleasedWithdrawStatus > given %p > then false', (status) => {
+    expect(isReleasedWithdrawStatus(status)).toBe(false);
+  });
+
+  it('WITHDRAW_RELEASED_STATUSES > given the released set > then it is disjoint from the reserved set', () => {
+    expect([...WITHDRAW_RELEASED_STATUSES].sort()).toEqual([
+      'rejected',
+      WITHDRAW_RETURNED,
+    ]);
+    for (const status of WITHDRAW_RELEASED_STATUSES) {
+      expect(reservedWithdrawStatusMongoMatch().$in).not.toContain(status);
+      expect(settledWithdrawStatusMongoMatch().$in).not.toContain(status);
+    }
+  });
 });
 
 describe('withdraw status vocabularies', () => {
@@ -73,6 +126,7 @@ describe('withdraw status vocabularies', () => {
       'paid',
       'pending',
       'rejected',
+      WITHDRAW_RETURNED,
     ]);
   });
 
@@ -85,6 +139,7 @@ describe('withdraw status vocabularies', () => {
       'paid',
       'pending',
       'rejected',
+      WITHDRAW_RETURNED,
     ]);
   });
 
@@ -99,6 +154,8 @@ describe('withdraw status vocabularies', () => {
     expect(isUnsentReservedWithdrawStatus(AWAITING_PAYOUT_DETAILS)).toBe(true);
     expect(isUnsentReservedWithdrawStatus('approved')).toBe(false);
     expect(isUnsentReservedWithdrawStatus('rejected')).toBe(false);
+    // A returned transfer is back in Available, not "pending withdrawal".
+    expect(isUnsentReservedWithdrawStatus(WITHDRAW_RETURNED)).toBe(false);
   });
 
   it('reservedWithdrawStatusMongoMatch > given a Mongo predicate > then it is exact values so the index still seeks', () => {

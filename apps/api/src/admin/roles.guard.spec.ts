@@ -4,6 +4,7 @@ import { RolesGuard } from './roles.guard';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import type { AdminRoleService } from './roles/admin-role.service';
+import { MONEY_APPROVAL_KEY, assertMoneyApprover } from './money-approval';
 
 function makeContext(user?: { role?: string; permissions?: string[] }): any {
   const req = { user };
@@ -169,5 +170,183 @@ describe('RolesGuard', () => {
         }),
       ),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #3113 slice C: `@MoneyApproval()` routes check `withdraw:approve` before rank.
+ * Route-level coverage against the real controllers lives in
+ * admin-rbac-guards.spec.ts; these pin the guard's own branches.
+ */
+describe('RolesGuard money approval', () => {
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  function moneyGuard(
+    required: string[],
+    scope: 'route' | 'handler',
+    options: { permissions?: string[]; adminRoles?: AdminRoleService } = {},
+  ): RolesGuard {
+    const reflector = {
+      getAllAndOverride: jest.fn((key: string) => {
+        if (key === ROLES_KEY) return required;
+        if (key === PERMISSIONS_KEY) return options.permissions;
+        if (key === MONEY_APPROVAL_KEY) return scope;
+        return undefined;
+      }),
+    } as unknown as Reflector;
+    return new RolesGuard(reflector, options.adminRoles);
+  }
+
+  function contextWith(user?: Record<string, unknown>) {
+    const request: Record<string, unknown> = { user };
+    return {
+      request,
+      ctx: {
+        switchToHttp: () => ({ getRequest: () => request }),
+        getHandler: () => ({}),
+        getClass: () => ({}),
+      } as any,
+    };
+  }
+
+  const rolesWith = (granted: string[]) =>
+    ({
+      permissionsForRole: jest.fn().mockResolvedValue(granted),
+    }) as unknown as AdminRoleService;
+
+  it('lets a custom role holding withdraw:approve through a superadmin grant only when the flag is on', async () => {
+    const adminRoles = rolesWith(['withdraw:view', 'withdraw:approve']);
+    const guard = moneyGuard(['superadmin'], 'route', { adminRoles });
+
+    process.env[FLAG] = '1';
+    await expect(
+      guard.canActivate(contextWith({ role: 'finance_ops' }).ctx),
+    ).resolves.toBe(true);
+
+    expect(adminRoles.permissionsForRole).toHaveBeenCalledWith('finance_ops');
+
+    // Flag off: main's rank rules, so a custom role cannot pass a superadmin
+    // floor that declares no permission.
+    delete process.env[FLAG];
+    await expect(
+      Promise.resolve().then(() =>
+        guard.canActivate(contextWith({ role: 'finance_ops' }).ctx),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  // With the switch off, every role but the Accountant takes main's path:
+  // rank first, and no database read that could fail an approval that passed
+  // on rank before.
+  it.each(['superadmin', 'super_admin', 'approver', 'admin'])(
+    'flag off: %s passes on rank without reading role permissions',
+    (role) => {
+      delete process.env[FLAG];
+      const adminRoles = rolesWith([]);
+      const guard = moneyGuard(['approver'], 'route', {
+        permissions: ['withdraw:approve'],
+        adminRoles,
+      });
+      expect(guard.canActivate(contextWith({ role }).ctx)).toBe(true);
+      expect(adminRoles.permissionsForRole).not.toHaveBeenCalled();
+    },
+  );
+
+  it('flag off: the Accountant still passes through its permission', async () => {
+    delete process.env[FLAG];
+    const adminRoles = rolesWith(['withdraw:view', 'withdraw:approve']);
+    const guard = moneyGuard(['approver'], 'route', {
+      permissions: ['withdraw:approve'],
+      adminRoles,
+    });
+    await expect(
+      guard.canActivate(contextWith({ role: 'accountant' }).ctx),
+    ).resolves.toBe(true);
+    expect(adminRoles.permissionsForRole).toHaveBeenCalledWith('accountant');
+  });
+
+  it('reads the database-authoritative role, not the rank, for superadmin', async () => {
+    const adminRoles = rolesWith(['adminUsers:manage', 'withdraw:manage']);
+    const guard = moneyGuard(['approver'], 'route', {
+      permissions: ['withdraw:approve'],
+      adminRoles,
+    });
+    process.env[FLAG] = '1';
+    await expect(
+      guard.canActivate(contextWith({ role: 'superadmin' }).ctx),
+    ).rejects.toThrow(/Accountant role/);
+  });
+
+  it('lets signed token permissions narrow, never widen, the approval', () => {
+    process.env[FLAG] = '1';
+    const guard = moneyGuard(['approver'], 'route');
+    // Catalog says Accountant holds it; a stale token without it is refused.
+    expect(() =>
+      guard.canActivate(
+        contextWith({ role: 'accountant', permissions: ['withdraw:view'] }).ctx,
+      ),
+    ).toThrow(ForbiddenException);
+    // A token claiming it cannot add it to a role whose catalog lacks it.
+    expect(() =>
+      guard.canActivate(
+        contextWith({ role: 'superadmin', permissions: ['withdraw:approve'] })
+          .ctx,
+      ),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('stamps the request so a handler-scoped route can decide after the body is parsed', () => {
+    process.env[FLAG] = '1';
+    const guard = moneyGuard(['approver'], 'handler', {
+      permissions: ['withdraw:manage'],
+    });
+
+    const owner = contextWith({ role: 'superadmin' });
+    expect(guard.canActivate(owner.ctx)).toBe(true);
+    expect(() => assertMoneyApprover(owner.request)).toThrow(
+      ForbiddenException,
+    );
+
+    const acct = contextWith({ role: 'accountant' });
+    expect(guard.canActivate(acct.ctx)).toBe(true);
+    expect(() => assertMoneyApprover(acct.request)).not.toThrow();
+  });
+
+  it('never stamps approval for a caller the guard refuses', () => {
+    process.env[FLAG] = '1';
+    const guard = moneyGuard(['approver'], 'handler', {
+      permissions: ['withdraw:manage'],
+    });
+    const viewer = contextWith({ role: 'viewer' });
+    expect(() => guard.canActivate(viewer.ctx)).toThrow(ForbiddenException);
+    expect(() => assertMoneyApprover(viewer.request)).toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('treats a missing role claim as a non-holder (fails closed)', () => {
+    process.env[FLAG] = '1';
+    const guard = moneyGuard(['approver'], 'route');
+    expect(() => guard.canActivate(contextWith(undefined).ctx)).toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('assertMoneyApprover is a no-op unless the flag is the literal 1', () => {
+    for (const value of [undefined, '', '0', 'true', ' 1', '1 ']) {
+      const env = value === undefined ? {} : { [FLAG]: value };
+      expect(() => assertMoneyApprover({}, env)).not.toThrow();
+    }
+    expect(() => assertMoneyApprover({}, { [FLAG]: '1' })).toThrow(
+      ForbiddenException,
+    );
+    expect(() => assertMoneyApprover(undefined, { [FLAG]: '1' })).toThrow(
+      ForbiddenException,
+    );
   });
 });

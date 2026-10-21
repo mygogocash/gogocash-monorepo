@@ -254,6 +254,7 @@ describe('notification copy catalog > what happened, what it means, what to do',
     'withdrawal.approved': ['1,250.75 THB', 'ref-42'],
     'withdrawal.paid': ['1,250.75 THB', 'promptpay', 'ref-42'],
     'withdrawal.rejected': ['1,250.75 THB', 'account name mismatch', 'ref-42'],
+    'withdrawal.returned': ['1,250.75 THB', 'ref-42'],
     'quest.points_earned': ['120', 'Weekly streak', 'ref-42'],
   };
 
@@ -288,6 +289,11 @@ describe('notification copy catalog > what happened, what it means, what to do',
       en: 'request the withdrawal again',
       th: 'ส่งคำขอถอนเงินอีกครั้ง',
       vi: 'gửi lại yêu cầu rút tiền',
+    },
+    'withdrawal.returned': {
+      en: 'Update your bank details in the GoGoCash app',
+      th: 'อัปเดตข้อมูลบัญชีธนาคารในแอป GoGoCash',
+      vi: 'cập nhật thông tin ngân hàng trong ứng dụng GoGoCash',
     },
     'quest.points_earned': {
       en: 'Open Quest in the GoGoCash app',
@@ -346,6 +352,28 @@ describe('notification copy catalog > what happened, what it means, what to do',
     expect(body).toContain('the store still has to confirm your order');
     expect(body).toContain('returned orders do not earn cashback');
   });
+
+  // #3113, founder decision Q2 (2026-10-03): full refund, fee included.
+  it.each([
+    ['en', 'including the withdrawal fee, is back in your GoGoCash balance'],
+    ['th', 'รวมค่าธรรมเนียมการถอน ได้คืนเข้ายอดเงิน GoGoCash ของคุณแล้ว'],
+    ['vi', 'kể cả phí rút tiền, đã được hoàn vào số dư GoGoCash của bạn'],
+  ] as const)(
+    'withdrawal.returned in %s > says the full amount, fee included, is back and never prints a reason',
+    (locale, refund) => {
+      const rendered = renderNotificationCopy(
+        'withdrawal.returned',
+        FULL_VARS,
+        locale,
+      );
+      const body = rendered.lines.join('\n');
+      expect(rendered.locale).toBe(locale);
+      expect(body).toContain(refund);
+      // The return reason is admin-only. Even if a caller passed one, the
+      // member copy has no slot for it.
+      expect(body).not.toContain('account name mismatch');
+    },
+  );
 
   it('withdrawal.rejected in en > says the balance was not reduced', () => {
     const body = renderNotificationCopy(

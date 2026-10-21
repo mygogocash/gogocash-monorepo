@@ -57,6 +57,10 @@ export default function AdminUsersTable() {
 
   const { data: rolesData } = useRolesQuery();
   const roleDefs = rolesData?.data ?? [];
+  // #3113: the API does not accept `accountant` on invites (the invite route
+  // admits the Admin tier, which must not mint an approver). A Super Admin
+  // assigns it with Change role, which is audited.
+  const inviteRoleDefs = roleDefs.filter((r) => r.id !== "accountant");
   const roleLabel = (id?: string) =>
     roleDefs.find((r) => r.id === id)?.label ?? id ?? "—";
 
@@ -451,16 +455,22 @@ export default function AdminUsersTable() {
               disabled={inviteSubmitting || roleDefs.length === 0}
               className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-white"
             >
-              {roleDefs.length === 0 ? (
+              {inviteRoleDefs.length === 0 ? (
                 <option value="">Loading roles…</option>
               ) : (
-                roleDefs.map((r) => (
+                inviteRoleDefs.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.label}
                   </option>
                 ))
               )}
             </select>
+            {roleDefs.some((r) => r.id === "accountant") ? (
+              <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                To make someone an Accountant, invite them first, then use
+                Change role.
+              </p>
+            ) : null}
           </div>
           <ScopeFields
             idPrefix="invite"

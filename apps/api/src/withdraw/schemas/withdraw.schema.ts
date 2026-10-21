@@ -368,6 +368,39 @@ export class Withdraw {
 
   @Prop({ type: String, required: false, uppercase: true, trim: true })
   coupon_code?: string;
+
+  // ── Returned bank transfer (#3113) ─────────────────────────────────────────
+  //
+  // Written only on `approved -> returned`, in the same atomic update as the
+  // status. The member-facing ask reuses `payout_correction_fields` /
+  // `payout_correction_note`.
+
+  /** When an admin recorded that the bank sent the transfer back. */
+  @Prop({ type: Date, required: false })
+  returned_at?: Date;
+
+  /** Admin user id who recorded the return. */
+  @Prop({ type: String, required: false })
+  returned_by?: string;
+
+  /**
+   * Why the bank returned it. Admin-only, like `rejection_reason`, and hidden
+   * from every default query (`select: false`) so no member-facing read can
+   * return it; admin reads opt in with `+return_reason`.
+   */
+  @Prop({ type: String, required: false, select: false })
+  return_reason?: string;
+
+  /** Stored bank evidence of the return. Admin-only, `select: false`. */
+  @Prop({ type: String, required: false, select: false })
+  return_evidence_file?: string;
+
+  /**
+   * When the member corrected the payout details this return asked for.
+   * Until then the returned account cannot receive a new bank withdrawal.
+   */
+  @Prop({ type: Date, required: false })
+  return_fixed_at?: Date;
 }
 
 export const WithdrawSchema = SchemaFactory.createForClass(Withdraw);

@@ -157,6 +157,27 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.retry_after_seconds).toBeUndefined();
   });
 
+  describe('#3113 returned bank transfer', () => {
+    it.each(['PAYOUT_ACCOUNT_RETURNED', 'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS'])(
+      'given %s > then the app receives the code and the message, nothing else',
+      (code) => {
+        const { status, body } = invoke(
+          new ConflictException({
+            code,
+            message: 'Fix the bank details first.',
+            account_number: '1234567890',
+          }),
+          '/withdraw/bank-transfer',
+        );
+
+        expect(status).toBe(409);
+        expect(body.code).toBe(code);
+        expect(body.message).toBe('Fix the bank details first.');
+        expect(body).not.toHaveProperty('account_number');
+      },
+    );
+  });
+
   describe('#3094 repeat missing-order claims', () => {
     it.each(['approved', 'pending', 'rejected'])(
       'given MISSING_ORDER_ALREADY_TRACKED with tracked_status %s > then surfaces the code and that status only',

@@ -1,9 +1,21 @@
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { AdminInviteService } from './admin-invite.service';
+import { AdminController } from './admin.controller';
+import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 
-const actor = { id: 'admin-1', label: 'owner@gogocash.co', role: 'superadmin' };
+const actor = {
+  id: 'admin-1',
+  label: 'owner@gogocash.co',
+  role: 'superadmin',
+};
+// Region and country leads are the Admin tier with a narrower geo scope.
+const regionLead = {
+  id: 'lead-1',
+  label: 'sea-lead@gogocash.co',
+  role: 'admin',
+};
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -280,7 +292,7 @@ describe('AdminInviteService', () => {
         service.invite(
           'vn-lead@gogocash.co',
           'admin',
-          actor,
+          regionLead,
           undefined,
           SEA_ACCESS,
         ),
@@ -293,7 +305,7 @@ describe('AdminInviteService', () => {
       await service.invite(
         'vn-lead@gogocash.co',
         'admin',
-        actor,
+        regionLead,
         { kind: 'country', countryCodes: ['VN'] },
         SEA_ACCESS,
       );
@@ -314,7 +326,7 @@ describe('AdminInviteService', () => {
         service.invite(
           'peer@gogocash.co',
           'editor',
-          actor,
+          regionLead,
           { kind: 'country', countryCodes: ['TH'] },
           TH_ACCESS,
         ),
@@ -461,6 +473,168 @@ describe('AdminInviteService', () => {
         append.mock.invocationCallOrder[0],
       );
     });
+  });
+
+  /**
+   * #3113 slice C. The invite route admits the Admin tier (@Roles('approver'))
+   * so region leads can mint country users, and accept-invite creates the
+   * account with whatever role the token carries. Without a ceiling an Admin
+   * could invite a new Super Admin and so bypass the Accountant-only approval
+   * rule. Drives the REAL controller into the REAL service, so the inviter's
+   * database-authoritative role (req.user.role, set by AuthAdminGuard) is what
+   * the ceiling sees.
+   */
+  describe('#3113 role ceiling on POST /admin/invite', () => {
+    function inviteAs(
+      inviterRole: string | undefined,
+      body: { email: string; role: string },
+    ) {
+      const harness = makeService({});
+      const controller = new AdminController(
+        {} as never,
+        {} as never,
+        harness.service,
+        {} as never,
+        {} as never,
+        undefined as never,
+        {} as never,
+        {} as never,
+      );
+      const request = {
+        user: {
+          sub: 'inviter-1',
+          email: 'inviter@gogocash.co',
+          ...(inviterRole ? { role: inviterRole } : {}),
+        },
+      };
+      return {
+        ...harness,
+        result: controller.invite(body as never, request as never),
+      };
+    }
+
+    function expectNothingWritten(harness: ReturnType<typeof inviteAs>) {
+      const mock = (model: unknown, method: string) =>
+        (model as Record<string, jest.Mock>)[method];
+      // Refused before the existing-admin lookup, so an unauthorised grant
+      // cannot probe which emails already hold an admin account.
+      expect(mock(harness.userAdminModel, 'findOne')).not.toHaveBeenCalled();
+      expect(
+        mock(harness.inviteStateModel, 'findOneAndUpdate'),
+      ).not.toHaveBeenCalled();
+      expect(mock(harness.tokenModel, 'create')).not.toHaveBeenCalled();
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+      expect(harness.append).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      ['admin', 'superadmin'],
+      ['admin', 'super_admin'],
+      ['approver', 'superadmin'],
+      ['approver', 'super_admin'],
+    ])(
+      'refuses an Admin-tier inviter (%s) inviting %s with 403 and writes nothing',
+      async (inviterRole, role) => {
+        const harness = inviteAs(inviterRole, {
+          email: 'new-owner@gogocash.co',
+          role,
+        });
+
+        await expect(harness.result).rejects.toMatchObject({ status: 403 });
+        expectNothingWritten(harness);
+      },
+    );
+
+    it('refuses an Admin-tier inviter giving the Accountant role, even past the DTO allowlist', async () => {
+      const harness = inviteAs('admin', {
+        email: 'new-accountant@gogocash.co',
+        role: 'accountant',
+      });
+
+      await expect(harness.result).rejects.toMatchObject({
+        status: 403,
+        message: ROLE_GRANT_FORBIDDEN_MESSAGE,
+      });
+      expectNothingWritten(harness);
+    });
+
+    it('refuses an inviter granting a role above its own rank', async () => {
+      const harness = inviteAs('editor', {
+        email: 'new-admin@gogocash.co',
+        role: 'admin',
+      });
+
+      await expect(harness.result).rejects.toMatchObject({ status: 403 });
+      expectNothingWritten(harness);
+    });
+
+    it('fails closed when the session carries no role', async () => {
+      const harness = inviteAs(undefined, {
+        email: 'new@gogocash.co',
+        role: 'editor',
+      });
+
+      await expect(harness.result).rejects.toMatchObject({ status: 403 });
+      expectNothingWritten(harness);
+    });
+
+    it.each(['superadmin', 'super_admin'])(
+      'lets a Super Admin (%s) invite another Super Admin and keeps the invite audit',
+      async (inviterRole) => {
+        const harness = inviteAs(inviterRole, {
+          email: 'second-owner@gogocash.co',
+          role: 'superadmin',
+        });
+
+        await expect(harness.result).resolves.toEqual(
+          expect.objectContaining({ deliveryStatus: 'accepted' }),
+        );
+        expect(
+          (harness.tokenModel as unknown as { create: jest.Mock }).create,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            email: 'second-owner@gogocash.co',
+            purpose: 'invite',
+            role: 'superadmin',
+          }),
+        );
+        expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+        expect(harness.append).toHaveBeenCalledTimes(1);
+        expect(harness.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actor_type: 'admin',
+            actor_id: 'inviter-1',
+            actor_label: 'inviter@gogocash.co',
+            action: 'admin_user.invited',
+            entity_id: 'second-owner@gogocash.co',
+            metadata: expect.objectContaining({
+              email: 'second-owner@gogocash.co',
+              role: 'superadmin',
+            }),
+          }),
+        );
+      },
+    );
+
+    it.each(['viewer', 'support', 'editor', 'approver', 'admin'])(
+      'still lets an Admin-tier inviter invite %s (at or below its own rank)',
+      async (role) => {
+        const harness = inviteAs('admin', {
+          email: 'country-user@gogocash.co',
+          role,
+        });
+
+        await expect(harness.result).resolves.toEqual(
+          expect.objectContaining({ deliveryStatus: 'accepted' }),
+        );
+        expect(harness.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'admin_user.invited',
+            metadata: expect.objectContaining({ role }),
+          }),
+        );
+      },
+    );
   });
 
   describe('acceptInvite', () => {

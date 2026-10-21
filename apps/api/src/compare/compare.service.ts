@@ -2,15 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   goLinkBrandTokenFromHost,
   parseGoLinkPreviewUrl,
 } from 'src/golink/golink-preview.util';
+import { findBrandTokenOffer } from 'src/golink/golink-offer-match';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
@@ -311,55 +310,15 @@ export class CompareService {
     });
   }
 
-  private async matchOffer(
+  private matchOffer(
     brandToken: string,
     country: string,
   ): Promise<OfferMatch | null> {
-    const safe = escapeRegexLiteral(brandToken);
-    const countryClause = countryEligibilityClause(country);
-    const rows = await this.offerModel
-      .find({
-        // The shared liveness rule, cashback guard (#2874) included.
-        ...ACTIVE_OFFER_FILTER,
-        // Both the eligibility clause and the brand-token match are `$or`s
-        // (#2186), so they have to live in an `$and`. Spreading the country
-        // clause beside a sibling `$or` key drops one of them outright — here
-        // that would have widened every paste to the worldwide catalogue.
-        $and: [
-          ...(countryClause ? [countryClause] : []),
-          {
-            $or: [
-              { offer_name: { $regex: safe, $options: 'i' } },
-              { offer_name_display: { $regex: safe, $options: 'i' } },
-              { lookup_value: { $regex: safe, $options: 'i' } },
-            ],
-          },
-        ],
-      })
-      .select(COMPARE_OFFER_SELECT)
-      .limit(20)
-      .lean();
-
-    const token = brandToken.toLowerCase();
-    const candidates = (rows as OfferMatch[]).filter((offer) => {
-      const haystack = [
-        offer.offer_name_display,
-        offer.offer_name,
-        offer.lookup_value,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(token);
+    return findBrandTokenOffer<OfferMatch>(this.offerModel, {
+      brandToken,
+      country,
+      select: COMPARE_OFFER_SELECT,
     });
-    if (candidates.length === 0) {
-      return null;
-    }
-    return [...candidates].sort(
-      (a, b) =>
-        (a.offer_name_display ?? a.offer_name ?? '').length -
-        (b.offer_name_display ?? b.offer_name ?? '').length,
-    )[0];
   }
 
   private async matchOfferById(shopId: string): Promise<OfferMatch | null> {

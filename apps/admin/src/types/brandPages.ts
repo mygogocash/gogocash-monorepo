@@ -5,7 +5,13 @@ import type { OfferDisplayTags } from "@gogocash/contracts";
  * `/admin/brand-pages` responses.
  */
 export type ProgrammeState =
-  "live" | "inactive" | "hidden_by_partner" | "pending_review" | "rejected";
+  | "live"
+  | "inactive"
+  | "hidden_by_partner"
+  | "pending_review"
+  | "rejected"
+  /** The partner does not allow cashback on it (#2874); never a main link. */
+  | "cashback_not_allowed";
 
 export type BrandListRow = {
   /** `programme` = a link not grouped into a brand yet; it opens its own page. */
@@ -105,6 +111,61 @@ export type BrandPageView = {
    * Absent on an older API: fall back to the permission check alone.
    */
   media_edit?: { logo: boolean; cover: boolean };
+  /**
+   * Suggested main link per country with two or more links (#2879). Read-only:
+   * nothing switches until an admin uses "Make main link". Optional so an older
+   * API without it still renders.
+   */
+  link_suggestions?: LinkSuggestion[];
+};
+
+export type LinkSuggestionReason =
+  | "highest_rate"
+  | "close_call_shorter_approval"
+  | "tie"
+  | "only_eligible_link"
+  | "no_eligible_link";
+
+export type LinkSuggestionCandidate = {
+  offer_id: string;
+  name: string;
+  partner: string;
+  source: string;
+  rate: number | null;
+  total_approval_days: number;
+  approval_is_default: boolean;
+  eligible: boolean;
+  excluded_reason:
+    | "cashback_not_allowed"
+    | "not_live"
+    | "cashback_unanswered"
+    | "no_member_rate"
+    | "taps_failing"
+    | "partner_not_listing"
+    | null;
+  warnings: Array<
+    "rate_check_failed" | "rate_never_checked" | "recent_tap_failures"
+  >;
+  last_rate_check: {
+    state: "never" | "succeeded" | "failed";
+    error: string | null;
+    /** The last successful rate check. */
+    last_success_at: string | null;
+  };
+  recent_tap_failures: number;
+  last_tap_failure_at: string | null;
+};
+
+export type LinkSuggestion = {
+  country: string;
+  suggested_offer_id: string | null;
+  current_main_offer_id: string | null;
+  matches_main: boolean;
+  reason: LinkSuggestionReason;
+  /** False when the eligible links come from different partners. */
+  rates_comparable: boolean;
+  /** Suggested first, then the other eligible links, then the left-out ones. */
+  candidates: LinkSuggestionCandidate[];
 };
 
 export type BrandPageInfoInput = {

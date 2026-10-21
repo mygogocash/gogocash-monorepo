@@ -387,8 +387,13 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "withdraw:approve",
     label: "Approve withdrawals",
     description:
-      "Approve or reject customer payouts. This moves real money — grant only to trusted finance staff.",
-    includes: ["Approve payout", "Reject payout"],
+      "Approve customer payouts and money grants. Held by the built-in Accountant role. This moves real money — grant only to trusted finance staff.",
+    includes: [
+      "Approve payout and mark it paid",
+      "Reject payout",
+      "Grant rewards, points and wallet adjustments",
+      "Approve extra-cashback requests",
+    ],
     risk: "critical",
     category: "money",
     resource: "withdraw",

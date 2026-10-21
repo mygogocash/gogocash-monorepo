@@ -400,6 +400,53 @@ describe("CustomerShopDetailScreen (render)", () => {
     ).toBeNull();
   });
 
+  // #3129 — founder decision (2026-10-03), option A: fixed-amount rows are
+  // listed as plain amounts, the headline is the highest amount when no % row
+  // exists, and there is no "Cashback starting from 0% up to 0%" line.
+  it("#3129 > lists fixed-amount rows as plain amounts with no '0%' range", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc4819",
+      offer_name: "Express VPN",
+      categories: "Software",
+      currency: "USD",
+      commission_store: 0,
+      commissions: [{ Commission: "USD 9.10" }, { Commission: "USD 25.20" }],
+      all_product_types: false,
+      product_type: [
+        {
+          name: "1-month plan",
+          pay_in: "cash",
+          amount: 6.37,
+          currency: "USD",
+        },
+        {
+          name: "6-month plan",
+          pay_in: "cash",
+          amount: 17.64,
+          currency: "USD",
+        },
+      ],
+      tracking_link: "https://tracking.example/expressvpn",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    const list = screen.getByTestId("shop-detail-product-rate-list");
+    expect(within(list).getByText("1-month plan")).toBeTruthy();
+    expect(within(list).getByText("USD 6.37")).toBeTruthy();
+    expect(within(list).getByText("6-month plan")).toBeTruthy();
+    expect(within(list).getByText("USD 17.64")).toBeTruthy();
+    // The headline outside the list is the highest amount, never "0%".
+    expect(screen.getAllByText("USD 17.64").length).toBeGreaterThan(1);
+    expect(screen.queryByText(/USD [\d.]+%/)).toBeNull();
+    expect(
+      screen.queryByText((content) =>
+        content.startsWith("Cashback starting from"),
+      ),
+    ).toBeNull();
+  });
+
   it("renders live-mapped brand name in the hero summary card", () => {
     merchantResourceState.data = {
       _id: "6a49f3e6ce2e0da81d6dc375",

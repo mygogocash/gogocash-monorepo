@@ -12,11 +12,17 @@ import {
 beforeEach(() => __resetRolesForTest());
 
 describe("roleStore seed", () => {
-  it("seeds the four built-in roles as system roles", () => {
+  it("seeds the five built-in roles as system roles", () => {
     const ids = listRoles()
       .map((r) => r.id)
       .sort();
-    expect(ids).toEqual(["admin", "editor", "super_admin", "viewer"]);
+    expect(ids).toEqual([
+      "accountant",
+      "admin",
+      "editor",
+      "super_admin",
+      "viewer",
+    ]);
     expect(listRoles().every((r) => r.system)).toBe(true);
   });
 

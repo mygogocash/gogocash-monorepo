@@ -6,6 +6,7 @@ import {
 import { Types } from 'mongoose';
 import { hashOtp } from 'src/common/otp-hash';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 
 describe('UserContactOtpService (#424)', () => {
   const userId = new Types.ObjectId().toHexString();
@@ -203,6 +204,32 @@ describe('UserContactOtpService (#424)', () => {
         otp: '123456',
       }),
     ).rejects.toThrow(/No active OTP/);
+  });
+
+  // #3113 two-person rule: clearing or replacing the email of one's own member
+  // account would switch the rule off, so an admin may not edit it here.
+  it('updateWithdrawUser > given the admin edits their own member account > then 403 and nothing is written', async () => {
+    await expect(
+      service.updateWithdrawUser({ userId, emails: [] }, undefined, {
+        id: 'admin-1',
+        label: 'Old',
+        email: 'Old@Example.com',
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE,
+    });
+    expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('updateWithdrawUser > given another admin > then the edit goes ahead', async () => {
+    await expect(
+      service.updateWithdrawUser(
+        { userId, fullName: 'Ada Lovelace' },
+        undefined,
+        { id: 'admin-2', label: 'Support', email: 'support@gogocash.co' },
+      ),
+    ).resolves.toMatchObject({ success: true });
   });
 
   it('updateWithdrawUser > given unchanged email > then updates profile without OTP proof', async () => {

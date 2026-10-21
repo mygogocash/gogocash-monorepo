@@ -34,6 +34,7 @@ import {
 } from "../icons/index";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
+import { meetsApiRoleFloor, type ApiRoleFloor } from "@/lib/rbac/roles";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
 import {
@@ -52,6 +53,11 @@ export type NavItem = {
     pro?: boolean;
     permission?: Permission;
     requireSuperadmin?: boolean;
+    /**
+     * Mirrors an API route gated `@Roles(floor)` + `@RequirePermission(...)`:
+     * built-in tiers pass on rank alone, a custom role needs `permission`.
+     */
+    apiRoleFloor?: ApiRoleFloor;
   }[];
 };
 
@@ -104,10 +110,13 @@ export const navItems: NavItem[] = [
       },
       {
         // #2889: who owns a funded MyCashBack account nobody is linked to.
+        // Approver floor: Super Admin and Admin no longer list
+        // withdraw:approve (#3113) but the API still admits them by rank.
         name: "MyCashBack Contested",
         path: "/users/mycashback/contested",
         pro: false,
         permission: "withdraw:approve",
+        apiRoleFloor: "approver",
       },
       {
         name: "Membership",
@@ -547,6 +556,12 @@ function filterNav(
         const permitted = item.subItems?.filter((si) => {
           if (si.requireSuperadmin && apiRole !== "superadmin") {
             return false;
+          }
+          if (si.apiRoleFloor) {
+            const permission = si.permission;
+            return meetsApiRoleFloor(apiRole, si.apiRoleFloor, () =>
+              permission ? check(permission) : false,
+            );
           }
           return !si.permission || check(si.permission);
         });

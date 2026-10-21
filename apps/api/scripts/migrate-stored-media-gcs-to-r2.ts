@@ -75,7 +75,8 @@ export const GCS_R2_TARGET_SPECS: StoredMediaTargetSpec[] = [
   {
     collection: 'withdraws',
     folder: 'withdraw-slips',
-    fields: ['slip_file'],
+    // `return_evidence_file` (#3113) is uploaded to the same folder.
+    fields: ['slip_file', 'return_evidence_file'],
   },
   {
     collection: 'missionorders',

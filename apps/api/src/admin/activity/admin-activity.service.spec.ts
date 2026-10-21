@@ -171,6 +171,35 @@ describe('AdminActivityService', () => {
     });
   });
 
+  it('list > redacts returned-transfer evidence like a payout slip (#3113)', async () => {
+    const leanExec = jest.fn().mockResolvedValue([
+      {
+        action: 'withdraw.status_changed',
+        summary: 'Withdraw status approved → returned',
+        metadata: {
+          from: 'approved',
+          to: 'returned',
+          return_evidence_file: 'gs://bucket/return.png',
+        },
+      },
+    ]);
+    activityModel.find.mockReturnValue({
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnValue({ exec: leanExec }),
+      exec: leanExec,
+    });
+
+    const result = await service.list({ page: 1, limit: 20 });
+
+    expect(result.data[0].metadata).toEqual({
+      from: 'approved',
+      to: 'returned',
+      return_evidence_file: '[redacted]',
+    });
+  });
+
   it('list > accepts integer query-string pagination values', async () => {
     const result = await service.list({ page: '2', limit: '10' });
 

@@ -83,6 +83,7 @@ const STATUS_KEYS = [
   'paid',
   'completed',
   'awaiting_payout_details',
+  'returned',
   'unknown',
 ] as const;
 type StatusKey = (typeof STATUS_KEYS)[number];
@@ -101,6 +102,8 @@ const WITHDRAWAL_STATUS_KEYS: Readonly<Record<string, StatusKey>> = {
   paid: 'paid',
   completed: 'completed',
   rejected: 'rejected',
+  // #3113: a confirmed bank transfer the bank sent back.
+  returned: 'returned',
 };
 
 function statusKeyFor(
@@ -152,6 +155,7 @@ const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
       paid: 'Paid',
       completed: 'Completed',
       awaiting_payout_details: 'Payout details needed',
+      returned: 'Returned by your bank',
       unknown: 'Status unavailable',
     },
     claimWithShop: (shop, date, status) =>
@@ -178,6 +182,7 @@ const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
       paid: 'จ่ายแล้ว',
       completed: 'เสร็จสิ้น',
       awaiting_payout_details: 'ต้องการข้อมูลการรับเงิน',
+      returned: 'ธนาคารตีกลับ',
       unknown: 'ไม่มีข้อมูลสถานะ',
     },
     claimWithShop: (shop, date, status) =>

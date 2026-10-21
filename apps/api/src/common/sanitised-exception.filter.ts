@@ -151,6 +151,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code until the programme has a member rate (Cashback). Only the code
   // passes.
   MEMBER_RATE_MISSING,
+  // Returned bank transfer (#3113): the app words "fix the bank details
+  // first" and the ambiguous-correction way out from these codes. Only the
+  // code passes; no account details ride with it.
+  'PAYOUT_ACCOUNT_RETURNED',
+  'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,

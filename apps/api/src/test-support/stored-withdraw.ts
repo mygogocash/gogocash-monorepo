@@ -29,6 +29,10 @@ export const STAFF_ONLY_WITHDRAW_FIELDS = [
   'chain_record_broadcast_hash',
   'mycashback_void_reason',
   'coupon_code',
+  // #3113: a returned transfer's admin-only reason, evidence and admin id.
+  'returned_by',
+  'return_reason',
+  'return_evidence_file',
 ] as const;
 
 /**
@@ -68,6 +72,10 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
     flag_reason: `${STAFF_ONLY_MARKER} amount_out_of_range`,
     admin_flag_reason: `${STAFF_ONLY_MARKER} checking with the bank first`,
     rejection_reason: `${STAFF_ONLY_MARKER} name did not match`,
+    returned_by: `admin-${STAFF_ONLY_MARKER}-returner`,
+    return_reason: `${STAFF_ONLY_MARKER} bank sent it back`,
+    return_evidence_file: `${STAFF_ONLY_MARKER}-return-evidence.png`,
+    return_fixed_at: null,
     approved_by: `admin-${STAFF_ONLY_MARKER}-approver`,
     approved_at: new Date('2026-10-04T01:00:00.000Z'),
     paid_by: `admin-${STAFF_ONLY_MARKER}-payer`,

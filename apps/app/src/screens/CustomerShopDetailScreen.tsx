@@ -82,6 +82,7 @@ import {
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
 import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
+import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { CompareShopSection } from "@mobile/screens/compare/CompareShopSection";
 import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
 import { compareCopy } from "@mobile/screens/compareCopy";
@@ -1608,6 +1609,9 @@ function ShopCashbackRail({
       ? productRates.slice(0, PRODUCT_RATE_COLLAPSED_LIMIT)
       : productRates;
   const hiddenRateCount = productRates.length - PRODUCT_RATE_COLLAPSED_LIMIT;
+  // #3129 — no % row (a rate-less or fixed-amount-only offer) maps to a
+  // "0%"–"0%" summary: draw no summary line then, as the v2 rates card does.
+  const showRateSummary = resolveListRate(shop.rateSummary.upTo) !== null;
   // #955 — labeled Max cap from live offer; fixture prose only when no structured cap.
   const maxCapRow =
     shop.maxCap != null ? (
@@ -1725,14 +1729,16 @@ function ShopCashbackRail({
           </>
         ) : (
           <>
-            <View style={styles.rateSummaryRow}>
-              <Text style={styles.rateSummaryText}>
-                {tc("Cashback starting from")} {shop.rateSummary.from}
-              </Text>
-              <Text style={styles.rateSummaryText}>
-                {tc("up to")} {shop.rateSummary.upTo}
-              </Text>
-            </View>
+            {showRateSummary ? (
+              <View style={styles.rateSummaryRow}>
+                <Text style={styles.rateSummaryText}>
+                  {tc("Cashback starting from")} {shop.rateSummary.from}
+                </Text>
+                <Text style={styles.rateSummaryText}>
+                  {tc("up to")} {shop.rateSummary.upTo}
+                </Text>
+              </View>
+            ) : null}
             {maxCapRow}
             {upsizeTag}
             {upsizeRows.length + visibleRates.length === 0 ? null : (

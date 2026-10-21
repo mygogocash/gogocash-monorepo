@@ -29,6 +29,7 @@ export const NOTIFICATION_ACTIVITY_EVENT_KEYS = [
   "withdrawal.approved",
   "withdrawal.paid",
   "withdrawal.rejected",
+  "withdrawal.returned",
   "quest.points_earned",
   "referral.friend_joined",
   "referral.bonus_credited",
@@ -100,6 +101,8 @@ const ACTIVITY_PATH_BY_EVENT: Record<
   "withdrawal.approved": "/wallet",
   "withdrawal.paid": "/wallet",
   "withdrawal.rejected": "/wallet",
+  // #3113: the wallet row is where the member fixes the payout method.
+  "withdrawal.returned": "/wallet",
   // Points land in the same balance the wallet shows.
   "quest.points_earned": "/wallet",
   // The invite list carries both the join and what it paid.

@@ -16,6 +16,8 @@ export const WITHDRAW_STATUS_FILTERS = [
   "approved",
   "paid",
   "rejected",
+  // #3113: a confirmed bank transfer the bank sent back (money back in Available).
+  "returned",
 ] as const;
 
 export type WithdrawStatusFilter = (typeof WITHDRAW_STATUS_FILTERS)[number];
@@ -26,6 +28,7 @@ const STATUS_LABEL: Record<WithdrawStatusFilter, string> = {
   approved: "Approved",
   paid: "Paid",
   rejected: "Rejected",
+  returned: "Returned",
 };
 
 /** Select options for Withdraw Management — kept in sync with the parser. */

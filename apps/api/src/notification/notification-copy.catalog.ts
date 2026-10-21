@@ -165,6 +165,17 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  // #3113. No reason slot on purpose: the return reason is admin-only.
+  'withdrawal.returned': {
+    subject: (vars) =>
+      `Your ${enMoney(vars)} withdrawal came back from your bank`,
+    lines: (vars) => [
+      `Your bank sent back the ${enMoney(vars)} we transferred to your payout account.`,
+      'The full amount, including the withdrawal fee, is back in your GoGoCash balance.',
+      'Update your bank details in the GoGoCash app, then request the withdrawal again.',
+      ...enReference(vars),
+    ],
+  },
   'quest.points_earned': {
     subject: (vars) => `You earned ${vars.points?.trim() || 'new'} points`,
     lines: (vars) => [
@@ -281,6 +292,15 @@ const th: Partial<NotificationLocaleCopy> = {
       ...thReference(vars),
     ],
   },
+  'withdrawal.returned': {
+    subject: (vars) => `ยอดถอน ${thMoney(vars)} ของคุณถูกธนาคารตีกลับ`,
+    lines: (vars) => [
+      `ธนาคารตีกลับเงิน ${thMoney(vars)} ที่เราโอนเข้าบัญชีรับเงินของคุณ`,
+      'ยอดเต็มจำนวน รวมค่าธรรมเนียมการถอน ได้คืนเข้ายอดเงิน GoGoCash ของคุณแล้ว',
+      'อัปเดตข้อมูลบัญชีธนาคารในแอป GoGoCash แล้วส่งคำขอถอนเงินอีกครั้ง',
+      ...thReference(vars),
+    ],
+  },
   'quest.points_earned': {
     subject: (vars) => `คุณได้รับ ${vars.points?.trim() || 'คะแนนใหม่'} คะแนน`,
     lines: (vars) => [
@@ -394,6 +414,15 @@ const vi: Partial<NotificationLocaleCopy> = {
       `Lý do: ${vars.reason?.trim() || 'không xác minh được khoản chi trả'}.`,
       'Số dư của bạn không bị trừ, nên số tiền này vẫn là của bạn.',
       'Hãy kiểm tra thông tin nhận tiền trong ứng dụng GoGoCash và gửi lại yêu cầu rút tiền. Nếu vẫn không thành công, hãy liên hệ bộ phận hỗ trợ và cung cấp mã tham chiếu bên dưới.',
+      ...viReference(vars),
+    ],
+  },
+  'withdrawal.returned': {
+    subject: (vars) => `Khoản rút ${viMoney(vars)} đã bị ngân hàng hoàn lại`,
+    lines: (vars) => [
+      `Ngân hàng đã hoàn lại khoản ${viMoney(vars)} mà chúng tôi chuyển vào tài khoản nhận tiền của bạn.`,
+      'Toàn bộ số tiền, kể cả phí rút tiền, đã được hoàn vào số dư GoGoCash của bạn.',
+      'Hãy cập nhật thông tin ngân hàng trong ứng dụng GoGoCash, rồi gửi lại yêu cầu rút tiền.',
       ...viReference(vars),
     ],
   },

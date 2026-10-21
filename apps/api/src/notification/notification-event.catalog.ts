@@ -43,6 +43,7 @@ export const NOTIFICATION_EVENT_KEYS = [
   'withdrawal.approved',
   'withdrawal.paid',
   'withdrawal.rejected',
+  'withdrawal.returned',
   'quest.points_earned',
   'referral.friend_joined',
   'referral.bonus_credited',
@@ -141,6 +142,15 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal rejected',
+  },
+  // #3113: the bank sent a confirmed transfer back. Full refund (founder
+  // decision 2026-10-03); the member has to fix the payout method.
+  'withdrawal.returned': {
+    key: 'withdrawal.returned',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: false,
+    label: 'Withdrawal returned by the bank',
   },
   'quest.points_earned': {
     key: 'quest.points_earned',

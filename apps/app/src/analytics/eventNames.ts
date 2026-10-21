@@ -74,6 +74,8 @@ export const ANALYTICS_EVENTS = {
   compareKitOpen: "compare_kit_open",
   compareRankView: "compare_rank_view",
   compareWinnerClick: "compare_winner_click",
+  // #2587 slice 0 — one event per settled GoGoLink paste.
+  goLinkPasteResolved: "golink_paste_resolved",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =

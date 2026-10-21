@@ -18,12 +18,14 @@ import type { Withdraw } from './schemas/withdraw.schema';
  * `payout_correction_fields` and `payout_correction_note` are written by an
  * admin, but they are written FOR the member: the correction panel shows the
  * note and the fields name what to fix. They are the only admin-authored text
- * kept here.
+ * kept here. `return_fixed_at` (#3113) tells the panel whether a returned
+ * transfer is still waiting for the member's fix.
  *
  * Everything else stays server-side: staff notes (`admin_flag_reason`,
- * `rejection_reason`, which the schema keeps admin-only until someone decides
- * to show it, and the machine-owned `flag_reason`), admin ids (`approved_by`,
- * `paid_by`, `payout_correction_requested_by`), command and signing internals
+ * `rejection_reason` and `return_reason`, which the schema keeps admin-only
+ * until someone decides to show them, the bank's `return_evidence_file`, and
+ * the machine-owned `flag_reason`), admin ids (`approved_by`, `paid_by`,
+ * `returned_by`, `payout_correction_requested_by`), command and signing internals
  * (`idempotency_key`, `idempotency_effect_hash`, every `authorization_*` and
  * `chain_record_*` field), MyCashback companion bookkeeping, fee and coupon
  * snapshots, and the previous account snapshot. Admin routes keep the full
@@ -41,6 +43,9 @@ export const MEMBER_WITHDRAW_FIELDS = [
   'account_name',
   'payout_correction_fields',
   'payout_correction_note',
+  // #3113: when the member fixed a returned transfer. Unset means the panel
+  // still asks for the fix; the return's reason and evidence stay admin-only.
+  'return_fixed_at',
   'createdAt',
   'updatedAt',
 ] as const;

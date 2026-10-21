@@ -262,19 +262,21 @@ export function planXtraImport(input: {
       skipAs('no_programme', 'The Xtra sync found no programme for this shop.');
       continue;
     }
+    // #2874: the mint treats a programme that disallows cashback as not live.
+    // Checked before the brand-page state, which reports it as
+    // `cashback_not_allowed` too (#2879), so the skip says it in words.
+    if (!isCashbackAllowedOffer(programme)) {
+      skipAs(
+        'programme_not_live',
+        'The partner does not allow cashback on this programme.',
+      );
+      continue;
+    }
     const state = programmeState(programme);
     if (state !== 'live') {
       skipAs(
         'programme_not_live',
         `The programme is ${state.replace(/_/g, ' ')}.`,
-      );
-      continue;
-    }
-    // #2874: the mint treats a programme that disallows cashback as not live.
-    if (!isCashbackAllowedOffer(programme)) {
-      skipAs(
-        'programme_not_live',
-        'The partner does not allow cashback on this programme.',
       );
       continue;
     }

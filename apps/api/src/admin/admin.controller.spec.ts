@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -16,6 +20,7 @@ import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
+import { markMoneyApprover } from './money-approval';
 
 /**
  * AdminController is a thin delegation layer over three injected services. The
@@ -485,11 +490,28 @@ describe('AdminController', () => {
         expect.arrayContaining([
           'catalog:manage',
           'payments:refund',
-          'withdraw:approve',
           'partner:credentials',
           'legal:publish',
         ]),
       );
+      // #3113 (founder decision 2026-10-03): approval moved to the Accountant.
+      expect(superAdmin?.permissions).not.toContain('withdraw:approve');
+    });
+
+    it('getRoles > lists the built-in Accountant, the only built-in holding withdraw:approve', async () => {
+      const result = await controller.getRoles();
+      const accountant = result.data.find((role) => role.id === 'accountant');
+
+      expect(accountant).toMatchObject({ label: 'Accountant', system: true });
+      expect(accountant?.permissions).toEqual(
+        expect.arrayContaining(['withdraw:approve', 'withdraw:view']),
+      );
+      expect(
+        result.data
+          .filter((role) => role.system)
+          .filter((role) => role.permissions.includes('withdraw:approve'))
+          .map((role) => role.id),
+      ).toEqual(['accountant']);
     });
 
     it('getRoles > given built-in roles > then partner and legal view are present', async () => {
@@ -1747,9 +1769,67 @@ describe('AdminController', () => {
       expect(adminService.updateRequestWithdraw).toHaveBeenCalledWith(
         dto,
         file,
-        { id: 'admin-7', label: 'Approver' },
+        // The admin's email rides along for the two-person rule (#3113).
+        { id: 'admin-7', label: 'Approver', email: 'approver@gogocash.co' },
         HQ_ACCESS,
       );
+    });
+
+    // #3113: approved -> returned gives back money that already left
+    // GoGoCash, so with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY='1' it needs the
+    // money approver (the Accountant) exactly like approved/paid.
+    describe('updateRequestWithdraw > status returned with accountant-only approval', () => {
+      const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+      const savedFlag = process.env[FLAG];
+      afterEach(() => {
+        if (savedFlag === undefined) delete process.env[FLAG];
+        else process.env[FLAG] = savedFlag;
+      });
+      const requestFor = (approver: boolean | undefined) => {
+        const req = {
+          user: { sub: 'admin-7', username: 'Approver', role: 'superadmin' },
+        } as unknown as Request;
+        if (approver !== undefined) markMoneyApprover(req, approver);
+        return req;
+      };
+
+      it.each([
+        ['a caller RolesGuard did not mark as a money approver', false],
+        ['a caller RolesGuard never vouched for', undefined],
+      ])(
+        'given the flag on and %s > then 403 and nothing is written',
+        async (_label, approver) => {
+          process.env[FLAG] = '1';
+          await expect(
+            controller.updateRequestWithdraw(
+              undefined as never,
+              { id: 'w-1', status: 'returned' } as never,
+              requestFor(approver),
+            ),
+          ).rejects.toBeInstanceOf(ForbiddenException);
+          expect(adminService.updateRequestWithdraw).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given the flag on and a money approver > then the return is forwarded', async () => {
+        process.env[FLAG] = '1';
+        await controller.updateRequestWithdraw(
+          undefined as never,
+          { id: 'w-1', status: 'returned' } as never,
+          requestFor(true),
+        );
+        expect(adminService.updateRequestWithdraw).toHaveBeenCalledTimes(1);
+      });
+
+      it('given the flag unset > then the return is forwarded as today', async () => {
+        delete process.env[FLAG];
+        await controller.updateRequestWithdraw(
+          undefined as never,
+          { id: 'w-1', status: 'returned' } as never,
+          requestFor(false),
+        );
+        expect(adminService.updateRequestWithdraw).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('updateRequestWithdraw > requires approver rank plus withdraw:manage', () => {

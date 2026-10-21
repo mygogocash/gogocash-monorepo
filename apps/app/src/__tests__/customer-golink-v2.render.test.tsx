@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -268,8 +268,22 @@ describe("CustomerGoLinkScreen v2 > the screen's own paste handler and errors", 
     expect(clipboardState.calls).toBe(1);
   });
 
-  // gogocash-v2's two `trackGoLinkPasteResolved` cases (#2587 slice 0) are left
-  // out: production's GoLink has no paste-resolved analytics event.
+  it("given a value that is not a link > when Paste and Go is tapped > then the paste is counted as invalid_url", async () => {
+    renderScreen("v2");
+    await pasteAndGo("agoda");
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "invalid_url" });
+  });
+
+  it("given an empty clipboard > when Paste and Go is tapped > then nothing is counted as a paste", async () => {
+    renderScreen("v2");
+    await pasteAndGo(null);
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.emptyError)).toBeTruthy());
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalled();
+  });
 });
 
 describe("CustomerGoLinkScreen v2 > result, guide and exit through the shared overlays", () => {
@@ -324,7 +338,83 @@ describe("CustomerGoLinkScreen v2 > result, guide and exit through the shared ov
 });
 
 /*
- * gogocash-v2's "a guest paste asks for sign-in first (#2587)" and "a maintenance
- * refusal at Shop Now (#3041)" blocks are left out: they cover GoLink features
- * production does not have, not the design mix's v2 sheet.
+ * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in. A
+ * live guest's valid paste goes to sign-in, returning to GoGoLink, and the
+ * resolution (which calls POST /golink/preview) never opens. Local checks
+ * that need no API still answer the guest in place. A member's paste still
+ * opens the result (the fixtures-mode describes above).
+ */
+describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", () => {
+  const SIGN_IN_ROUTE = "/login?callbackUrl=%2Fgolink";
+  const SIGN_IN_PROMPT = "Sign in to check this link for cashback.";
+
+  beforeEach(() => {
+    liveMember.guest = true;
+    liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.guest = false;
+    liveMember.authReady = true;
+  });
+
+  async function expectSignInInsteadOfResolution() {
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith(SIGN_IN_ROUTE));
+    expect(routerMock.push).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SIGN_IN_PROMPT)).toBeTruthy();
+    expect(screen.queryByTestId("golink-v2-result")).toBeNull();
+    expect(screen.queryAllByLabelText("GoGoLink link preview")).toHaveLength(0);
+    expect(liveMember.resolutionOpened).toBe(false);
+    // The funnel counts a valid paste stopped at the gate as its own status.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
+  }
+
+  it("given the v2 sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  it("given the legacy sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    clipboardState.text = SHOPEE_LINK;
+    renderScreen(null);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  /*
+   * On native `isAuthed` is false until the async session read settles. A
+   * member who pastes in that moment must not be sent to sign-in, so only a
+   * settled read redirects; before it, the paste resolves as it does today.
+   */
+  it("given the session read has not settled > when a valid link is pasted > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+
+  it("given a guest > when the clipboard holds a brand name > then the local error answers in place", async () => {
+    renderScreen("v2");
+    await pasteAndGo("agoda");
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(liveMember.resolutionOpened).toBe(false);
+  });
+});
+
+/*
+ * gogocash-v2's "a maintenance refusal at Shop Now (#3041)" block is left out:
+ * it covers a GoLink feature production does not have, not the v2 sheet.
  */

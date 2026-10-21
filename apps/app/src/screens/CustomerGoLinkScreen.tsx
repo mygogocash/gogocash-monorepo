@@ -39,6 +39,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
+import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { readClipboardResult } from "@mobile/lib/clipboard";
 import {
   getGoLinkSourceHost,
@@ -54,6 +55,7 @@ import {
 import {
   goLinkConsentWallBrand,
   goLinkFailureRemedy,
+  goLinkResolutionFailureCopy,
 } from "@mobile/features/goLinkFailureRemedy";
 import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
@@ -64,6 +66,10 @@ import {
 import { getMobileEnv } from "@mobile/config/env";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import {
+  GOLINK_SIGN_IN_PROMPT,
+  goLinkPasteSignInRoute,
+} from "@mobile/features/goLinkSignInGate";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
@@ -225,7 +231,7 @@ export function CustomerGoLinkScreen({
   const env = getMobileEnv();
   const { show: showToast } = useToast();
   const region = useCatalogCountry();
-  const { isAuthed } = useAuthGuardSession();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
   const formOwnerRef = useRef(snapshotIdentity);
@@ -367,11 +373,28 @@ export function CustomerGoLinkScreen({
     setGoLinkInput(nextGoLinkInput);
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
+      trackGoLinkPasteResolved({ status: "invalid_url" });
       setGoLinkError(
         looksLikeGoLinkBrandName(nextGoLinkInput)
           ? webGoLinkFeature.brandNameError
           : webGoLinkFeature.invalidUrlError,
       );
+      return;
+    }
+
+    // #2587 — founder decision 2026-10-03: resolving a link requires sign-in.
+    // A guest goes to sign-in and comes back here instead of opening a result
+    // whose preview request the API would refuse. Only a settled session read
+    // counts as a guest; the funnel records the stop as `sign_in_required`.
+    const signInRoute = goLinkPasteSignInRoute({
+      isAuthed,
+      live: liveGoLink,
+      ready: authReady,
+    });
+    if (signInRoute) {
+      trackGoLinkPasteResolved({ status: "sign_in_required" });
+      showToast(tc(GOLINK_SIGN_IN_PROMPT), { durationMs: motion.duration.toastLong });
+      router.push(signInRoute as never);
       return;
     }
 
@@ -769,6 +792,13 @@ export function GoLinkResultDialog({
   const tc = useCopy();
   const sourceHost = getGoLinkSourceHost(productPreview.resolvedUrl || href);
   const matchedOffer = live && match.status === "matched" ? match.offer : null;
+  // #1410 / #2587 slice 2 — every failed paste gets its own honest copy, and
+  // none advertises a rate. See `goLinkResolutionFailureCopy` for why each
+  // status and server reason reads the way it does.
+  const failureCopy =
+    live && match.status !== "loading" && match.status !== "matched"
+      ? goLinkResolutionFailureCopy(match.status, match.reason)
+      : null;
   const merchantLogoUri = matchedOffer
     ? resolveOfferMediaUrl(resolvePublicOfferLogo(matchedOffer), getMobileEnv().apiUrl, {
         width: BRAND_LOGO_IMAGE_WIDTH,
@@ -843,80 +873,12 @@ export function GoLinkResultDialog({
                 <Text style={styles.resultHost}>{tc("Checking store…")}</Text>
               </View>
             ) : null}
-            {live && match.status === "unmatched" ? (
+            {failureCopy ? (
               <View style={styles.resultResolvingWrap}>
-                <Text style={styles.resultTitle}>
-                  {tc("This store isn't supported by GoGoLink yet.")}
-                </Text>
-                {sourceHost ? (
-                  <Text numberOfLines={1} style={styles.resultHost}>
-                    {tc("Link from")} {sourceHost}
-                  </Text>
+                <Text style={styles.resultTitle}>{tc(failureCopy.title)}</Text>
+                {failureCopy.body ? (
+                  <Text style={styles.resultHost}>{tc(failureCopy.body)}</Text>
                 ) : null}
-              </View>
-            ) : null}
-            {/*
-              #1410 — deliberately NOT the "store isn't supported" copy above.
-              Shopee is supported and promoted elsewhere in the app, so telling
-              the member otherwise would answer a real problem with a false
-              explanation. This says what is actually true: cashback cannot be
-              tracked for THIS shop's products, and no rate is advertised.
-            */}
-            {live && match.status === "product_not_covered" ? (
-              <View style={styles.resultResolvingWrap}>
-                <Text style={styles.resultTitle}>
-                  {tc("Cashback isn't available for this shop's products yet.")}
-                </Text>
-                <Text style={styles.resultHost}>
-                  {tc(
-                    "You can still buy it — you just won't earn cashback on this link.",
-                  )}
-                </Text>
-                {sourceHost ? (
-                  <Text numberOfLines={1} style={styles.resultHost}>
-                    {tc("Link from")} {sourceHost}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-            {/*
-              #1410 — the Xtra coverage lookup FAILED, which is not the same
-              fact as "no coverage": the shop may be covered and the request
-              hit a blip. The verdict copy above is non-retryable, so showing
-              it here would refuse a covered shop with a false explanation.
-            */}
-            {live && match.status === "coverage_check_failed" ? (
-              <View style={styles.resultResolvingWrap}>
-                <Text style={styles.resultTitle}>
-                  {tc("We couldn't check cashback for this link.")}
-                </Text>
-                <Text style={styles.resultHost}>
-                  {tc("Please close this and try again in a moment.")}
-                </Text>
-                {sourceHost ? (
-                  <Text numberOfLines={1} style={styles.resultHost}>
-                    {tc("Link from")} {sourceHost}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-            {/*
-              #1410 — a redirect-only share link whose destination the preview
-              walk could not resolve. It may be a product needing Xtra coverage,
-              so no offer and no rate: advertising one for an unknown
-              destination is the mis-sell the coverage gate exists to stop, and
-              the "store isn't supported" copy would be false for a Shopee link.
-            */}
-            {live && match.status === "link_unresolved" ? (
-              <View style={styles.resultResolvingWrap}>
-                <Text style={styles.resultTitle}>
-                  {tc("We couldn't check where this link leads.")}
-                </Text>
-                <Text style={styles.resultHost}>
-                  {tc(
-                    "Copy the link again and retry. Cashback can't be tracked without the destination.",
-                  )}
-                </Text>
                 {sourceHost ? (
                   <Text numberOfLines={1} style={styles.resultHost}>
                     {tc("Link from")} {sourceHost}

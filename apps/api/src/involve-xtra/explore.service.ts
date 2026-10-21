@@ -39,6 +39,21 @@ const PUBLIC_SHOP_FIELDS =
 const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
   'bannerImageUrl categoryKey withBanner dateEnd offerId country';
+// Internal only (GoGoLink coverage, #2587 / #3130): a shop row is coverage only
+// when it has a link to open, so this read checks that `trackingLink` exists.
+// Never return a row read with this projection to a client.
+const XTRA_SHOP_COVERAGE_FIELDS =
+  'shopId shopName cashbackRate trackingLink offerId parentOfferName';
+
+/** One Xtra shop row as the GoGoLink coverage check reads it. Internal only. */
+export type XtraShopCoverageRow = {
+  shopId?: unknown;
+  shopName?: unknown;
+  cashbackRate?: unknown;
+  trackingLink?: unknown;
+  offerId?: unknown;
+  parentOfferName?: unknown;
+};
 
 export interface Envelope<T> {
   page: number;
@@ -124,6 +139,27 @@ export class ExploreService {
       query.page,
       query.limit,
     );
+  }
+
+  /**
+   * #2587 / #3130 — the GoGoLink coverage read for one exact Shopee TH shop
+   * id: the same servable-row filter as `listShops`, plus whether the row has
+   * a `trackingLink`. Internal only: the resolver checks the link's presence
+   * and never copies it into a response; `POST /involve/xtra-click` loads it
+   * and adds the member tag at click time.
+   */
+  async findShopCoverage(
+    shopId: number,
+    now: Date = new Date(),
+  ): Promise<XtraShopCoverageRow | null> {
+    const rows = (await this.shopModel
+      .find(this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now) as never)
+      .select(XTRA_SHOP_COVERAGE_FIELDS)
+      .sort({ cashbackRate: -1, _id: 1 })
+      .limit(1)
+      .lean()
+      .exec()) as unknown as XtraShopCoverageRow[];
+    return rows[0] ?? null;
   }
 
   /** The servable-shop filter shared by `listShops` and `listShopsByIds`. */

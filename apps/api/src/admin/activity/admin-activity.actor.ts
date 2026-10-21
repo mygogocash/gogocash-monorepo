@@ -5,6 +5,13 @@ export type AdminActor = Readonly<{
   id: string;
   label: string;
   role?: string;
+  /**
+   * The admin's sign-in email as AuthAdminGuard read it from the database.
+   * Set only by `requireMoneyApprovalActor`, for the two-person approval rule
+   * (#3113): an admin may not take a money decision on their own member
+   * account.
+   */
+  email?: string;
 }>;
 
 type AdminJwtClaims = {
@@ -41,4 +48,19 @@ export function requireAdminActor(request: unknown): AdminActor {
       nonEmptyClaim(claims?.username) ?? nonEmptyClaim(claims?.email) ?? id,
     ...(role ? { role } : {}),
   };
+}
+
+/**
+ * `requireAdminActor` plus the database-authoritative admin email, for the
+ * withdrawal money decisions (approve, mark paid, record returned) that must
+ * be taken by someone other than the requesting member (#3113).
+ */
+export function requireMoneyApprovalActor(request: unknown): AdminActor {
+  const actor = requireAdminActor(request);
+  const claims =
+    typeof request === 'object' && request !== null && 'user' in request
+      ? ((request as { user?: unknown }).user as AdminJwtClaims | undefined)
+      : undefined;
+  const email = nonEmptyClaim(claims?.email);
+  return email ? { ...actor, email } : actor;
 }

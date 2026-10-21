@@ -90,7 +90,16 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
-import { requireAdminActor } from './activity/admin-activity.actor';
+import { MoneyApproval, assertMoneyApprover } from './money-approval';
+import {
+  WITHDRAW_RETURNED,
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
+import {
+  requireAdminActor,
+  requireMoneyApprovalActor,
+} from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
@@ -374,7 +383,8 @@ export class AdminController {
 
   // Approvers and above may invite (geo RBAC lets region leads add staff);
   // AdminInviteService caps the invited role at the inviter's own, so no one
-  // can mint a role above theirs. RolesGuard runs after AuthAdminGuard so
+  // can mint a role above theirs, and only a Super Admin can give the Super
+  // Admin or Accountant role (#3113). RolesGuard runs after AuthAdminGuard so
   // req.user.role is populated; it normalises UI/API role vocabularies.
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
@@ -881,19 +891,33 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('approver')
   @RequirePermission('withdraw:manage')
+  // #3113: the multipart body (and so the status) is parsed after guards run,
+  // so the Accountant-only check happens below, before the service writes
+  // anything. It covers approved/paid (money leaves) and returned (money that
+  // already left goes back to the member's Available balance). Other
+  // statuses keep today's rules.
+  @MoneyApproval('handler')
   @Patch('update-request-withdraw')
   async updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
+    const status = updateAdminDto?.status;
+    if (
+      isSettledWithdrawStatus(status) ||
+      canonicalWithdrawStatus(status) === WITHDRAW_RETURNED
+    ) {
+      assertMoneyApprover(req);
+    }
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.adminService.updateRequestWithdraw(
       updateAdminDto,
       file,
-      requireAdminActor(req),
+      // Carries the admin's email for the two-person rule (#3113).
+      requireMoneyApprovalActor(req),
       access,
     );
   }

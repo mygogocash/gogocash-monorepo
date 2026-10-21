@@ -23,6 +23,7 @@ import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminActor } from './activity/admin-activity.actor';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
+import { assertCanGrantAdminRole } from './admin-role-grant';
 import {
   HQ_ACCESS,
   HQ_SCOPE,
@@ -180,6 +181,12 @@ export class AdminInviteService {
         'You cannot invite an admin with a higher role than your own.',
       );
     }
+    // #3113: only a Super Admin gives the Super Admin or Accountant role, and a
+    // blank, unranked or Accountant inviter gives none. The Accountant ranks as
+    // viewer, so the rank check above alone would let any inviter grant it.
+    // Both checks run before any lookup or write, so a refused grant cannot
+    // probe which emails already hold an admin account.
+    assertCanGrantAdminRole(actor.role, role);
 
     const existing = await this.userAdminModel
       .findOne({ email: normalizedEmail })

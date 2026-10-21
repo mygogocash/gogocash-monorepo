@@ -24,6 +24,8 @@ import {
   payoutNewOf,
 } from 'src/test-support/payout-new-evaluator';
 import { AdminService } from './admin.service';
+import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
+import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -56,6 +58,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CountriesService } from 'src/countries/countries.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -141,6 +144,7 @@ describe('AdminService', () => {
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
+  let withdrawMethodModel: any;
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -206,6 +210,16 @@ describe('AdminService', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    withdrawMethodModel = {
+      // A returned transfer flags the member's saved methods for that account
+      // (#3113); no saved method unless a test arranges one.
+      find: jest.fn().mockReturnValue(makeQuery([])),
+      updateMany: jest
+        .fn()
+        .mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }),
+        ),
+    };
     session = {
       withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
       endSession: jest.fn().mockResolvedValue(undefined),
@@ -225,6 +239,10 @@ describe('AdminService', () => {
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
+      // A returned transfer bumps the member's withdraw lock (#3113).
+      updateOne: jest
+        .fn()
+        .mockReturnValue(makeQuery({ acknowledged: true, modifiedCount: 1 })),
     };
     feeRateModel = jest.fn() as any;
     feeRateModel.find = jest.fn();
@@ -460,6 +478,10 @@ describe('AdminService', () => {
         },
         { provide: AnalyticsService, useValue: analytics },
         { provide: NotificationService, useValue: notifications },
+        {
+          provide: getModelToken(WithdrawMethod.name),
+          useValue: withdrawMethodModel,
+        },
         { provide: getConnectionToken(), useValue: connection },
       ],
     }).compile();
@@ -640,6 +662,21 @@ describe('AdminService', () => {
 
     // A status filter and a free-text search should intersect (AND), not
     // replace each other — status pins the bucket, search narrows within it.
+    // #3113: the return reason and evidence are `select: false` so no member
+    // read can return them. The admin list is where the operator reads them,
+    // so it opts in explicitly.
+    it('getWithdrawAll > given a returned transfer > then the admin list opts in to the admin-only return fields', async () => {
+      const findQuery = makeQuery([]);
+      withdrawModel.find.mockReturnValue(findQuery);
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getWithdrawAll(1, 10, undefined, 'returned');
+
+      expect(findQuery.select).toHaveBeenCalledWith(
+        '+return_reason +return_evidence_file',
+      );
+    });
+
     it('getWithdrawAll > given a status filter plus a search term > then both narrow the query', async () => {
       const findQuery = makeQuery([]);
       withdrawModel.find.mockReturnValue(findQuery);
@@ -2255,6 +2292,980 @@ describe('AdminService', () => {
         );
       });
     });
+
+    /*
+     * #3113 slice D. Founder decision Q2 (2026-10-03): when the bank sends a
+     * confirmed transfer back, the member gets a full refund and restore. The
+     * whole amount, fee included, goes back to Available (`returned` is not in
+     * the reserved set), the fee coupon or GoGoPass waiver slot is restored the
+     * same way as a reject, the payout method is flagged for the member to fix,
+     * and the balance is restored exactly once even under a double-submit.
+     */
+    describe('transfer returned (#3113)', () => {
+      const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+      const evidence = {
+        originalname: 'bank-return.png',
+      } as Express.Multer.File;
+      const uploadedEvidence =
+        'https://storage.googleapis.com/gogocash-catalog-staging/withdraw-slips/slip.png';
+      const dispatchedEvents = () =>
+        notifications.dispatch.mock.calls.map(
+          ([input]: [{ event: string }]) => input.event,
+        );
+
+      const arrangeReturnable = (input: {
+        id: string;
+        ownerId?: Types.ObjectId;
+        status?: string;
+        row?: Record<string, unknown>;
+        companions?: Array<Record<string, unknown>>;
+        companionMatched?: number;
+      }) => {
+        const ownerId = input.ownerId ?? new Types.ObjectId();
+        const row = bankWithdraw({
+          _id: new Types.ObjectId(input.id),
+          user_id: ownerId,
+          status: input.status ?? 'approved',
+          slip_file: 'stored-payout-slip',
+          account_number: '1234567890',
+          amount_total: 100,
+          amount_net: 100,
+          currency: 'THB',
+          withdraw_fee_final: 20,
+          ...input.row,
+        });
+        withdrawModel.findById.mockReturnValue(makeQuery(row));
+        withdrawModel.find.mockReturnValue(makeQuery(input.companions ?? []));
+        const matched =
+          input.companionMatched ?? (input.companions ?? []).length;
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({
+            acknowledged: true,
+            matchedCount: matched,
+            modifiedCount: matched,
+          }),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: 'returned' }),
+        );
+        // The member saved the returned account as a payout method.
+        const methodId = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: methodId,
+              account_no: (row as { account_number?: unknown }).account_number,
+            },
+          ]),
+        );
+        return { ownerId, row, methodId };
+      };
+
+      const returnTransfer = (
+        id: string,
+        extra: Record<string, unknown> = {},
+      ) =>
+        service.updateRequestWithdraw(
+          {
+            id,
+            status: 'returned',
+            return_reason: '  KBank returned it: account closed.  ',
+            ...extra,
+          } as never,
+          evidence,
+          { id: 'admin-9', label: 'Accountant' },
+        );
+
+      it('given no return reason > then it is refused before the upload or any database work', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({ id });
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'returned' } as never,
+            evidence,
+            { id: 'admin-9', label: 'Accountant' },
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'A reason is required when marking a transfer as returned.',
+        });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(connection.startSession).not.toHaveBeenCalled();
+      });
+
+      it('given no evidence file > then it is refused before any database work', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({ id });
+
+        await expect(
+          service.updateRequestWithdraw(
+            {
+              id,
+              status: 'returned',
+              return_reason: 'Account closed.',
+            } as never,
+            undefined as never,
+            { id: 'admin-9', label: 'Accountant' },
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'Attach the bank evidence that the transfer was returned.',
+        });
+
+        expect(connection.startSession).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        'pending',
+        'awaiting_payout_details',
+        'rejected',
+        'paid',
+        'completed',
+      ])(
+        'given a %s row > then returned is refused, nothing is restored, and the uploaded evidence is deleted',
+        async (status) => {
+          const id = new Types.ObjectId().toString();
+          arrangeReturnable({
+            id,
+            status,
+            row: { coupon_id: new Types.ObjectId() },
+          });
+
+          await expect(returnTransfer(id)).rejects.toMatchObject({
+            status: 409,
+          });
+          await flush();
+
+          expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(
+            withdrawFeeCouponRedemptionModel.findOneAndDelete,
+          ).not.toHaveBeenCalled();
+          expect(
+            goGoPassBenefitRedemptionModel.findOneAndDelete,
+          ).not.toHaveBeenCalled();
+          expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+          expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+            uploadedEvidence,
+          );
+        },
+      );
+
+      it('given an approved bank transfer > then a conditional update on status returns it with reason and evidence, never touching the payout slip', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { mycashback_companion_amount: 40 },
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'approved',
+              mycashback_voided_at: null,
+            },
+          ],
+        });
+
+        await returnTransfer(id, {
+          payout_correction_note: '  Please add a different account.  ',
+        });
+
+        const [filter, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        // The CAS is on the status the row was read in: a second click that
+        // read the same `approved` row matches nothing.
+        expect(String(filter._id)).toBe(id);
+        expect(filter.status).toBe('approved');
+        expect(update.$set).toMatchObject({
+          status: 'returned',
+          return_reason: 'KBank returned it: account closed.',
+          return_evidence_file: uploadedEvidence,
+          returned_by: 'admin-9',
+          returned_at: expect.any(Date),
+          payout_correction_fields: ['account_number'],
+          payout_correction_note: 'Please add a different account.',
+          payout_correction_requested_by: 'admin-9',
+          payout_correction_requested_at: expect.any(Date),
+        });
+        expect(update.$set).not.toHaveProperty('slip_file');
+        // The MyCashback leg comes back with the GoGoCash leg.
+        expect(withdrawModel.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            parent_withdraw_id: expect.any(Types.ObjectId),
+            mycashback_voided_at: null,
+            status: 'approved',
+          }),
+          { $set: expect.objectContaining({ status: 'returned' }) },
+          { session },
+        );
+        // No payout lock (nothing is being paid, so a frozen wallet does not
+        // stop it), but the member's withdraw lock is bumped so a concurrent
+        // createBankTransfer serialises behind the return and sees its block.
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(userModel.updateOne).toHaveBeenCalledWith(
+          { _id: expect.any(Types.ObjectId) },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session },
+        );
+        // Audited with the actor and the reason.
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actor_id: 'admin-9',
+            action: 'withdraw.status_changed',
+            metadata: expect.objectContaining({
+              from: 'approved',
+              to: 'returned',
+              return_reason: 'KBank returned it: account closed.',
+            }),
+          }),
+          session,
+        );
+      });
+
+      it('given admin-named fields > then the member is asked to fix exactly those', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({ id });
+
+        await returnTransfer(id, {
+          payout_correction_fields: 'account_name,bank_name',
+        });
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.payout_correction_fields).toEqual([
+          'account_name',
+          'bank_name',
+        ]);
+      });
+
+      it('given a coupon and a GoGoPass waiver > then both are restored exactly once, as a reject restores them', async () => {
+        const id = new Types.ObjectId().toString();
+        const couponId = new Types.ObjectId();
+        arrangeReturnable({ id, row: { coupon_id: couponId } });
+        withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(),
+            coupon_id: couponId,
+            withdraw_id: id,
+            code_snapshot: 'FREEWD12',
+          }),
+        );
+        goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(),
+            benefit_key: 'withdraw_fee_waiver_v1',
+            discount_amount: 20,
+            membership_id: new Types.ObjectId(),
+            period_end: new Date('2026-11-01T00:00:00.000Z'),
+            period_start: new Date('2026-10-01T00:00:00.000Z'),
+            slot: 1,
+            withdraw_id: new Types.ObjectId(id),
+          }),
+        );
+
+        await returnTransfer(id);
+
+        expect(
+          withdrawFeeCouponRedemptionModel.findOneAndDelete,
+        ).toHaveBeenCalledTimes(1);
+        expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledWith(
+          { _id: couponId, quantity_used: { $gt: 0 } },
+          { $inc: { quantity_used: -1 } },
+          { session },
+        );
+        expect(
+          goGoPassBenefitRedemptionModel.findOneAndDelete,
+        ).toHaveBeenCalledTimes(1);
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'withdraw.fee_coupon.restored',
+            summary: 'Restored fee coupon FREEWD12 after a returned transfer',
+          }),
+          session,
+        );
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'withdraw.gogopass_benefit.released',
+            summary:
+              'Released GoGoPass benefit slot 1 after a returned transfer',
+          }),
+          session,
+        );
+      });
+
+      it('given the returned account is a saved payout method > then that method is flagged for the member to fix', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId, methodId } = arrangeReturnable({ id });
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledWith(
+          { _id: { $in: [methodId] }, user_id: ownerId },
+          {
+            $set: {
+              needs_update_at: expect.any(Date),
+              needs_update_reason: 'transfer_returned',
+            },
+          },
+          { session },
+        );
+      });
+
+      // A legacy saved method can hold the number with the separators the
+      // member typed. It is the same account, so it is flagged too; another
+      // account is not.
+      it('given the saved method holds the returned number with separators > then it is flagged and an unrelated method is not', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({ id });
+        const sameAccount = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            { _id: sameAccount, account_no: '123-456 7890' },
+            { _id: new Types.ObjectId(), account_no: '9999999999' },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        const [findFilter] = withdrawMethodModel.find.mock.calls[0];
+        expect(findFilter).toEqual({ user_id: ownerId });
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [filter] = withdrawMethodModel.updateMany.mock.calls[0];
+        expect(filter).toEqual({
+          _id: { $in: [sameAccount] },
+          user_id: ownerId,
+        });
+      });
+
+      // The reverse: the withdrawal snapshot kept the separators the member
+      // typed and the saved method holds plain digits.
+      it('given the returned row holds the number with separators and the saved method plain digits > then the method is flagged', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({
+          id,
+          row: { account_number: '123-456-7890' },
+        });
+        const plainMethod = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            { _id: plainMethod, account_no: '1234567890' },
+            { _id: new Types.ObjectId(), account_no: '1234567899' },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledWith(
+          { _id: { $in: [plainMethod] }, user_id: ownerId },
+          {
+            $set: {
+              needs_update_at: expect.any(Date),
+              needs_update_reason: 'transfer_returned',
+            },
+          },
+          { session },
+        );
+      });
+
+      // PromptPay phone ids: the app saves the 9-digit code a member types
+      // ('812345678') and a withdrawal can carry the 10-digit mobile. Same
+      // phone, so the saved method is flagged. Bank accounts stay digits-only.
+      it('given a returned PromptPay phone and the method saved as the 9-digit code > then the method is flagged; another phone is not', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({
+          id,
+          row: { account_number: '0812345678', bank_name: 'PromptPay (Phone)' },
+        });
+        const promptPayMethod = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: promptPayMethod,
+              account_no: '812345678',
+              bank_name: 'PromptPay (Phone)',
+            },
+            {
+              _id: new Types.ObjectId(),
+              account_no: '0812345679',
+              bank_name: 'PromptPay (Phone)',
+            },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [filter] = withdrawMethodModel.updateMany.mock.calls[0];
+        expect(filter).toEqual({
+          _id: { $in: [promptPayMethod] },
+          user_id: ownerId,
+        });
+      });
+
+      it('given a returned bank account > then a saved bank account missing only a leading 0 is a different account', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { account_number: '0812345678', bank_name: 'KBANK' },
+        });
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: new Types.ObjectId(),
+              account_no: '812345678',
+              bank_name: 'KBANK',
+            },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      // A companion carries no correction ask and is returned only with its
+      // parent. Recording it alone would release the MyCashback half while
+      // the parent stays approved, so that money could be withdrawn twice.
+      it('given a MyCashback companion row > then returned is refused on it alone, nothing is written, and the uploaded evidence is deleted', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: {
+            parent_withdraw_id: new Types.ObjectId(),
+            coupon_id: new Types.ObjectId(),
+          },
+        });
+
+        await expect(returnTransfer(id)).rejects.toMatchObject({
+          status: 409,
+          message:
+            'Record the return on the main withdrawal; the MyCashback half comes back with it.',
+        });
+        await flush();
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+        expect(
+          withdrawFeeCouponRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+        expect(
+          goGoPassBenefitRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          uploadedEvidence,
+        );
+      });
+
+      it('given a concurrent double-submit > then only one wins: one restore, one flag, one notice, and the loser gets a 409', async () => {
+        const id = new Types.ObjectId().toString();
+        const couponId = new Types.ObjectId();
+        const { row } = arrangeReturnable({
+          id,
+          row: { coupon_id: couponId },
+        });
+        withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(),
+            coupon_id: couponId,
+            withdraw_id: id,
+            code_snapshot: 'FREEWD12',
+          }),
+        );
+        // Both requests read `approved`; the conditional update on status lets
+        // exactly one of them through.
+        withdrawModel.findOneAndUpdate
+          .mockReset()
+          .mockReturnValueOnce(makeQuery({ ...row, status: 'returned' }))
+          .mockReturnValueOnce(makeQuery(null));
+
+        const results = await Promise.allSettled([
+          returnTransfer(id),
+          returnTransfer(id),
+        ]);
+        await flush();
+
+        expect(results.map((r) => r.status).sort()).toEqual([
+          'fulfilled',
+          'rejected',
+        ]);
+        const loser = results.find(
+          (r) => r.status === 'rejected',
+        ) as PromiseRejectedResult;
+        expect(loser.reason).toMatchObject({ status: 409 });
+        expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        expect(dispatchedEvents()).toEqual(['withdrawal.returned']);
+        expect(
+          adminActivity.appendRequired.mock.calls.filter(
+            ([event]) => event.action === 'withdraw.status_changed',
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('given an already-returned replay > then it is a no-op: nothing restored, flagged or sent again', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          status: 'returned',
+          row: { coupon_id: new Types.ObjectId() },
+        });
+
+        await returnTransfer(id);
+        await flush();
+        expect(userModel.updateOne).not.toHaveBeenCalled();
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+        // Nothing references the replay's upload, so it is not left behind.
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          uploadedEvidence,
+        );
+      });
+
+      it('given the commit > then the member gets one withdrawal.returned notice for the transfer amount, without the admin reason', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({ id });
+
+        await returnTransfer(id);
+        await flush();
+
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+        expect(notifications.dispatch).toHaveBeenCalledWith({
+          userId: String(ownerId),
+          event: 'withdrawal.returned',
+          occurrenceId: id,
+          vars: {
+            amount: '80.00',
+            currency: 'THB',
+            method: 'bank_transfer',
+            reference: id,
+          },
+        });
+        expect(JSON.stringify(notifications.dispatch.mock.calls)).not.toContain(
+          'account closed',
+        );
+      });
+
+      it('given the notice dispatch rejects > then the committed return still resolves', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({ id });
+        notifications.dispatch.mockRejectedValue(new Error('mail down'));
+
+        await expect(returnTransfer(id)).resolves.toMatchObject({
+          status: 'returned',
+        });
+        await flush();
+      });
+
+      it('given a live MyCashback half that does not come back with the parent > then the whole return is refused', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { mycashback_companion_amount: 40 },
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'approved',
+              mycashback_voided_at: null,
+            },
+          ],
+          companionMatched: 0,
+        });
+
+        await expect(returnTransfer(id)).rejects.toMatchObject({
+          status: 409,
+        });
+        await flush();
+
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      // A live MyCashback half in any other status (here `paid` through its
+      // own settlement) would not match the companion update, so the parent
+      // would come back while that half stayed reserved: the member short by
+      // its amount. Refused before anything is written.
+      it('given a live MyCashback half in a different status from the parent > then the return is refused before any write', async () => {
+        const id = new Types.ObjectId().toString();
+        const couponId = new Types.ObjectId();
+        arrangeReturnable({
+          id,
+          row: { mycashback_companion_amount: 40, coupon_id: couponId },
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'paid',
+              mycashback_voided_at: null,
+            },
+          ],
+          companionMatched: 0,
+        });
+
+        await expect(returnTransfer(id)).rejects.toMatchObject({
+          status: 409,
+        });
+        await flush();
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+        expect(
+          withdrawFeeCouponRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          uploadedEvidence,
+        );
+      });
+
+      it('given a MyCashback half already released > then the return goes ahead and leaves that half alone', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'rejected',
+              mycashback_voided_at: null,
+            },
+          ],
+          companionMatched: 0,
+        });
+
+        await expect(returnTransfer(id)).resolves.toMatchObject({
+          status: 'returned',
+        });
+        await flush();
+
+        // The released half never reached the bank, so it is not part of what
+        // came back: GGC 100 - fee 20, without the rejected 40.
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+        expect(notifications.dispatch.mock.calls[0][0].vars.amount).toBe(
+          '80.00',
+        );
+      });
+
+      it('given a MyCashback half that came back with the parent > then the notice amount includes it', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { mycashback_companion_amount: 40 },
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'approved',
+              mycashback_voided_at: null,
+            },
+          ],
+        });
+
+        await returnTransfer(id);
+        await flush();
+
+        expect(notifications.dispatch.mock.calls[0][0].vars.amount).toBe(
+          '120.00',
+        );
+      });
+    });
+
+    /*
+     * #3113 slice A. A bank-transfer member whose request is rejected heard
+     * nothing: this path notified only the approval. The notice goes out after
+     * the commit, once per withdrawal (the withdraw id is the occurrence id),
+     * and never carries the admin-only rejection_reason.
+     */
+    /*
+     * #3113, owner decision 2 Oct 2026: "requested by" and "approved by" must
+     * be two different people. The admin's sign-in email is the only link to
+     * a member account, so an admin may not approve, pay or return a
+     * withdrawal whose member has the same email. Refused before any write.
+     */
+    describe('two-person approval (#3113)', () => {
+      const ownerEmail = 'Owner+payouts@GoGoCash.co';
+      const arrange = (status: string) => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        const row = bankWithdraw({
+          _id: new Types.ObjectId(id),
+          user_id: ownerId,
+          status,
+          slip_file: 'stored-payout-slip',
+          account_number: '1234567890',
+          amount_total: 100,
+          amount_net: 100,
+          currency: 'THB',
+          withdraw_fee_final: 20,
+        });
+        withdrawModel.findById.mockReturnValue(makeQuery(row));
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+        userModel.findById.mockReturnValue(
+          makeQuery({ _id: ownerId, market: 'TH', email: ownerEmail }),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: false }),
+        );
+        return { id, row };
+      };
+      const self = {
+        id: 'admin-1',
+        label: 'Owner',
+        email: 'owner@gogocash.co',
+      };
+      const colleague = {
+        id: 'admin-2',
+        label: 'Accountant',
+        email: 'accounts@gogocash.co',
+      };
+
+      it.each([
+        ['approved', 'pending', undefined],
+        ['returned', 'approved', { return_reason: 'Account closed.' }],
+      ] as const)(
+        'given the member is the approving admin > then %s is refused with 403 and nothing is written',
+        async (next, from, extra) => {
+          const { id, row } = arrange(from);
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery({ ...row, status: next }),
+          );
+
+          await expect(
+            service.updateRequestWithdraw(
+              { id, status: next, ...(extra ?? {}) } as never,
+              { originalname: 'evidence.png' } as Express.Multer.File,
+              self,
+            ),
+          ).rejects.toMatchObject({
+            status: 403,
+            message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+          });
+
+          expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+          expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+          // The upload that preceded the refusal is not left behind.
+          expect(storedMediaService.deleteStored).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('given another admin > then the approval goes ahead', async () => {
+        const { id, row } = arrange('pending');
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: 'approved' }),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            colleague,
+          ),
+        ).resolves.toMatchObject({ status: 'approved' });
+      });
+
+      it('given the member is the admin > then a rejection, which moves no money to anyone, is still allowed', async () => {
+        const { id, row } = arrange('pending');
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: 'rejected' }),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected', rejection_reason: 'Duplicate.' },
+            undefined as never,
+            self,
+          ),
+        ).resolves.toMatchObject({ status: 'rejected' });
+      });
+    });
+
+    describe('rejection notices (#3113)', () => {
+      const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+      const arrangeTransition = (input: {
+        id: string;
+        ownerId: Types.ObjectId;
+        from: string;
+        to: string;
+        row?: Record<string, unknown>;
+      }) => {
+        const row = bankWithdraw({
+          _id: new Types.ObjectId(input.id),
+          user_id: input.ownerId,
+          status: input.from,
+          slip_file: 'stored-evidence',
+          amount_total: 100,
+          amount_net: 100,
+          currency: 'THB',
+          withdraw_fee_final: 20,
+          ...input.row,
+        });
+        withdrawModel.findById.mockReturnValue(makeQuery(row));
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: input.to }),
+        );
+        return row;
+      };
+
+      it('given pending -> rejected > then sends withdrawal.rejected without the admin-only rejection reason', async () => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        arrangeTransition({ id, ownerId, from: 'pending', to: 'rejected' });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Internal: account name mismatch on KBank.',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flush();
+
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+        expect(notifications.dispatch).toHaveBeenCalledWith({
+          userId: String(ownerId),
+          event: 'withdrawal.rejected',
+          occurrenceId: id,
+          vars: {
+            amount: '80.00',
+            currency: 'THB',
+            method: 'bank_transfer',
+            reference: id,
+          },
+        });
+        expect(JSON.stringify(notifications.dispatch.mock.calls)).not.toContain(
+          'account name mismatch',
+        );
+      });
+
+      it('given awaiting_payout_details -> rejected > then the member is told the request ended', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'awaiting_payout_details',
+          to: 'rejected',
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'rejected', rejection_reason: 'Member never replied.' },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flush();
+
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+        expect(notifications.dispatch.mock.calls[0][0].event).toBe(
+          'withdrawal.rejected',
+        );
+      });
+
+      it('given pending -> awaiting_payout_details > then sends no rejected notice', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'awaiting_payout_details',
+        });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flush();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given a no-op rejected -> rejected replay > then sends nothing', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'rejected',
+          to: 'rejected',
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'rejected', rejection_reason: 'Replay.' },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flush();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given a MyCashback companion row > then the companion gets no notice of its own', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'rejected',
+          row: { parent_withdraw_id: new Types.ObjectId() },
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'rejected', rejection_reason: 'Companion leg.' },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flush();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given the transaction throws > then no notice is sent', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'rejected',
+        });
+        adminActivity.appendRequired.mockRejectedValueOnce(
+          new Error('audit write failed'),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected', rejection_reason: 'Duplicate.' },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          ),
+        ).rejects.toThrow('audit write failed');
+        await flush();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('withdraw status transaction invariants', () => {
@@ -2463,7 +3474,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: targetId, label: 'Root Admin' },
+          { id: targetId, label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2483,6 +3494,128 @@ describe('AdminService', () => {
       ).rejects.toMatchObject({ status: 409 });
 
       expect(userAdminModel.findOneAndDelete).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    // #3113 slice C, founder decision Q1 (2026-10-03): self-assigning the
+    // Accountant role is the owner's only emergency path to approve money, and
+    // it must leave an audit row naming the owner as both actor and target.
+    it('lets a superadmin self-assign the Accountant role and audits it in the same transaction', async () => {
+      const ownerId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({
+          _id: ownerId,
+          role: 'superadmin',
+          email: 'owner@gogocash.co',
+        }),
+      );
+      userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+      userAdminModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: ownerId,
+          role: 'accountant',
+          email: 'owner@gogocash.co',
+        }),
+      );
+
+      await service.update(
+        ownerId,
+        { role: 'accountant' },
+        { id: ownerId, label: 'owner@gogocash.co', role: 'superadmin' },
+      );
+
+      expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'superadmin' }),
+        { $set: { role: 'accountant' } },
+        { returnDocument: 'after', session },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: ownerId,
+          action: 'admin_role.changed',
+          entity_type: 'admin_user',
+          entity_id: ownerId,
+          metadata: expect.objectContaining({
+            email: 'owner@gogocash.co',
+            previous_role: 'superadmin',
+            role: 'accountant',
+          }),
+        }),
+        session,
+      );
+    });
+
+    // #3113 slice C. PATCH /admin/:id is @Roles('superadmin') at the guard; the
+    // service keeps the same ceiling so a dropped decorator cannot reopen it:
+    // only a Super Admin gives the Super Admin or Accountant role.
+    it.each([
+      ['admin', 'accountant'],
+      ['approver', 'accountant'],
+      ['admin', 'superadmin'],
+      ['approver', 'super_admin'],
+    ] as const)(
+      'refuses an Admin-tier actor (%s) assigning %s with 403 before any read or write',
+      async (actorRole, role) => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'viewer', email: 'x@gogocash.co' }),
+        );
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: targetId, role, email: 'x@gogocash.co' }),
+        );
+
+        await expect(
+          service.update(
+            targetId,
+            { role },
+            { id: 'admin-1', label: 'Admin', role: actorRole },
+          ),
+        ).rejects.toMatchObject({
+          status: 403,
+          message: ROLE_GRANT_FORBIDDEN_MESSAGE,
+        });
+
+        expect(connection.startSession).not.toHaveBeenCalled();
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a role change from a session with no role, and writes nothing', async () => {
+      const targetId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({ _id: targetId, role: 'viewer' }),
+      );
+
+      await expect(
+        service.update(
+          targetId,
+          { role: 'support' },
+          { id: 'root-1', label: 'Root Admin' },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+
+      expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('refuses the Accountant self-assign when it would leave no superadmin, and writes nothing', async () => {
+      const ownerId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({ _id: ownerId, role: 'super_admin' }),
+      );
+      userAdminModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      await expect(
+        service.update(
+          ownerId,
+          { role: 'accountant' },
+          { id: ownerId, label: 'Owner', role: 'super_admin' },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
@@ -2506,7 +3639,7 @@ describe('AdminService', () => {
       await service.update(
         targetId,
         { role: 'support' },
-        { id: 'root-1', label: 'Root Admin' },
+        { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -2535,7 +3668,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: 'root-1', label: 'Root Admin' },
+          { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2558,7 +3691,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: 'root-1', label: 'Root Admin' },
+          { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toThrow('audit unavailable');
 
@@ -2660,7 +3793,7 @@ describe('AdminService', () => {
       await service.update(
         targetId,
         { role: 'editor' },
-        { id: 'root-1', label: 'Root Admin' },
+        { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(

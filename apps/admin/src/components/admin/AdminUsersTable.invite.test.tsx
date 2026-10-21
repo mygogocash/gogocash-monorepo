@@ -65,6 +65,13 @@ vi.mock("@/hooks/useRoles", () => ({
           system: true,
           permissions: [],
         },
+        {
+          id: "accountant",
+          label: "Accountant",
+          description: "Approves withdrawals and money grants",
+          system: true,
+          permissions: ["withdraw:approve"],
+        },
       ],
     },
   }),
@@ -106,6 +113,24 @@ describe("AdminUsersTable invitation delivery", () => {
   });
 
   afterEach(() => cleanup());
+
+  // #3113: the API refuses `accountant` on invites (that route admits the
+  // Admin tier); a Super Admin assigns it with the audited Change role.
+  it("does not offer the Accountant role on invites and says how to assign it", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsersTable />);
+
+    await user.click(screen.getByRole("button", { name: "Send invitation" }));
+    const dialog = screen.getByRole("dialog");
+    const options = within(within(dialog).getByLabelText("Role"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+
+    expect(options).toEqual(["Editor"]);
+    expect(dialog).toHaveTextContent(
+      "To make someone an Accountant, invite them first, then use Change role.",
+    );
+  });
 
   it("shows the API delivery error inside the dialog and preserves the form for retry", async () => {
     const user = userEvent.setup();

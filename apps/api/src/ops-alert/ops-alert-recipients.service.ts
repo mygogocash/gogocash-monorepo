@@ -21,6 +21,8 @@ import type { OpsAlertEventKey } from './ops-alert-event.catalog';
 const ROLE_SPELLINGS: Record<OpsAlertAudienceRole, readonly string[]> = {
   superadmin: ['superadmin', 'super_admin'],
   approver: ['approver', 'admin'],
+  // #3113: one spelling in both vocabularies.
+  accountant: ['accountant'],
 };
 
 /** Deliberately the same shape the transport already validates against. */

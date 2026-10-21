@@ -199,6 +199,13 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
     "has_competitor_rate",
     "gogocash_net_beats_competitor",
   ],
+  golink_paste_resolved: [
+    "status",
+    "brand_token",
+    "unmatched_reason",
+    "is_xtra",
+    "was_short_link",
+  ],
   conversion_recorded: ["brand_id", "offer_id", "network", "amount_band", "commission_band", "currency", "status", "source", "has_user", "days_click_to_conversion", "ingest_mode", "occurred_at", "conversion_id_hash", "affiliate_click_id_hash"],
   conversion_status_changed: ["from_status", "to_status", "days_in_previous_status", "reason", "amount_band", "ingest_mode", "occurred_at", "conversion_id_hash"],
   conversion_rejected: ["brand_id", "network", "rejection_reason", "amount_band"],

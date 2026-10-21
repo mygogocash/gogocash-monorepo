@@ -56,6 +56,7 @@ const STATE_LABELS: Record<ProgrammeState, string> = {
   hidden_by_partner: "Hidden by partner",
   pending_review: "Waiting for review",
   rejected: "Rejected",
+  cashback_not_allowed: "Cashback not allowed",
 };
 
 export function programmeStateLabel(state: ProgrammeState): string {

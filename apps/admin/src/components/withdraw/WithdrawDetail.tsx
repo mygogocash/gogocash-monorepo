@@ -156,6 +156,14 @@ const WITHDRAW_STATUS_STYLE: Record<string, StatusCardStyle> = {
     value: "text-red-800 dark:text-red-300",
     icon: "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.28 7.22a.75.75 0 0 0-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06L10 11.06l1.72 1.72a.75.75 0 1 0 1.06-1.06L11.06 10l1.72-1.72a.75.75 0 0 0-1.06-1.06L10 8.94 8.28 7.22Z",
   },
+  // #3113: returned by the bank, money back in the member's balance. Same
+  // tone as the withdraw list badge.
+  returned: {
+    card: "border-brand-200 bg-brand-50 dark:border-brand-500/25 dark:bg-brand-500/10",
+    head: "text-brand-700 dark:text-brand-400",
+    value: "text-brand-900 dark:text-brand-300",
+    icon: "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-12a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",
+  },
 };
 const WITHDRAW_STATUS_STYLE_FALLBACK: StatusCardStyle = {
   card: "border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]",

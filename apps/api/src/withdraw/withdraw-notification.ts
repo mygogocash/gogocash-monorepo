@@ -5,7 +5,9 @@ export type WithdrawalNotificationEvent =
   | 'withdrawal.requested'
   | 'withdrawal.approved'
   | 'withdrawal.paid'
-  | 'withdrawal.rejected';
+  | 'withdrawal.rejected'
+  // #3113: a confirmed bank transfer the bank sent back (full refund).
+  | 'withdrawal.returned';
 
 /** The fields of a withdrawal document a notification needs, and no more. */
 export interface WithdrawalNotificationRecord {

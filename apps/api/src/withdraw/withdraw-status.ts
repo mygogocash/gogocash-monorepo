@@ -38,6 +38,18 @@ const PENDING = 'pending' as const;
 export const AWAITING_PAYOUT_DETAILS = 'awaiting_payout_details' as const;
 
 /**
+ * A confirmed bank transfer that the bank sent back (#3113).
+ *
+ * Founder decision Q2 (2026-10-03): full refund and restore. The whole amount,
+ * the withdrawal fee included, goes back to Available and the fee coupon or
+ * GoGoPass waiver slot is restored, the same as a rejection. It is therefore
+ * NOT in `WITHDRAW_RESERVED_STATUSES`. Only `approved -> returned` is allowed,
+ * and the member is asked to fix the payout method before withdrawing to it
+ * again.
+ */
+export const WITHDRAW_RETURNED = 'returned' as const;
+
+/**
  * Terminal states meaning the payout actually left GoGoCash.
  *
  * Two live spellings, deliberately not folded into one: `approved` is what the
@@ -60,8 +72,8 @@ export const WITHDRAW_SETTLED_STATUSES = [
  * This is the double-spend guard. A status missing here is money the ledger
  * treats as unspent even though the row says otherwise, so the customer can
  * withdraw it a second time. Settled + pending + awaiting-details is the
- * whole reserved set; `rejected` is the only status that genuinely releases
- * the reservation.
+ * whole reserved set; `rejected` and `returned` (#3113) are the statuses that
+ * genuinely release the reservation.
  */
 export const WITHDRAW_RESERVED_STATUSES = [
   PENDING,
@@ -69,10 +81,20 @@ export const WITHDRAW_RESERVED_STATUSES = [
   ...WITHDRAW_SETTLED_STATUSES,
 ] as const;
 
+/**
+ * Terminal states that release the reservation: the money is back in
+ * Available. Every balance reader treats `returned` exactly like `rejected`;
+ * neither is in the reserved set.
+ */
+export const WITHDRAW_RELEASED_STATUSES = [
+  'rejected',
+  WITHDRAW_RETURNED,
+] as const;
+
 /** Every value that may legitimately appear in a stored `withdraws.status`. */
 export const WITHDRAW_KNOWN_STATUSES = [
   ...WITHDRAW_RESERVED_STATUSES,
-  'rejected',
+  ...WITHDRAW_RELEASED_STATUSES,
 ] as const;
 
 /**
@@ -91,6 +113,7 @@ export const WITHDRAW_ADMIN_SETTABLE_STATUSES = [
   'approved',
   'paid',
   'rejected',
+  WITHDRAW_RETURNED,
 ] as const;
 
 export type WithdrawKnownStatus = (typeof WITHDRAW_KNOWN_STATUSES)[number];
@@ -122,6 +145,13 @@ export function isSettledWithdrawStatus(value: unknown): boolean {
 /** True when the amount is already spoken for and must not be re-offered. */
 export function isReservedWithdrawStatus(value: unknown): boolean {
   return (WITHDRAW_RESERVED_STATUSES as readonly string[]).includes(
+    canonicalWithdrawStatus(value),
+  );
+}
+
+/** True when the reservation was released: rejected or returned (#3113). */
+export function isReleasedWithdrawStatus(value: unknown): boolean {
+  return (WITHDRAW_RELEASED_STATUSES as readonly string[]).includes(
     canonicalWithdrawStatus(value),
   );
 }

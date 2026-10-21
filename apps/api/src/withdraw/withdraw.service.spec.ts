@@ -1,3 +1,4 @@
+import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 import {
   BadRequestException,
   ConflictException,
@@ -210,6 +211,11 @@ async function buildService(): Promise<Mocks> {
   withdrawMethodModel.find.mockReturnValue({
     sort: jest.fn().mockReturnValue({
       lean: jest.fn().mockResolvedValue([]),
+    }),
+    // correctPayoutDetails reads the member's saved methods inside its
+    // transaction (#3113): none unless a test arranges some.
+    session: jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue([]),
     }),
   });
   const userMyCashbackModel = makeModelMock();
@@ -2208,6 +2214,1544 @@ describe('WithdrawService', () => {
     );
   });
 
+  /*
+   * #3113 slice D, founder decision Q2 (2026-10-03). A returned transfer gives
+   * the money back and asks the member to fix the payout method. Until they
+   * do, the account the bank refused cannot receive a new bank withdrawal; the
+   * member's correction marks the return fixed without touching the money.
+   */
+  describe('returned bank transfer (#3113)', () => {
+    const RETURNED_METHOD_ID = new Types.ObjectId().toString();
+    const bankBody = {
+      account_name: 'Alice',
+      account_number: '0012345678',
+      amount_net: 500,
+      amount_total: 0,
+      bank_name: 'KBANK',
+      currency: 'USD',
+    };
+
+    const arrangeBankCreate = () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+        market: 'TH',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 100,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: new Types.ObjectId(), amount_net: 500, withdraw_fee_final: 1 },
+      ]);
+    };
+
+    // Reads a stored withdraw row the way Mongo would for the filters these
+    // lookups use: exact status, `parent_withdraw_id: null` (null or absent)
+    // and an exact `account_number` `$in`.
+    const mongoMatches = (
+      row: Record<string, unknown>,
+      filter: Record<string, unknown> = {},
+    ) => {
+      if (filter.status !== undefined && row.status !== filter.status) {
+        return false;
+      }
+      if (
+        filter.parent_withdraw_id === null &&
+        row.parent_withdraw_id != null
+      ) {
+        return false;
+      }
+      const accountIn = (filter.account_number as { $in?: unknown[] })?.$in;
+      if (accountIn && !accountIn.includes(row.account_number)) return false;
+      return true;
+    };
+    const storeRows = (rows: Array<Record<string, unknown>>) => {
+      mocks.withdrawModel.find.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          queryResult(rows.filter((row) => mongoMatches(row, filter))),
+      );
+    };
+    const returnedParent = (accountNumber: string) => ({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      method: 'bank_transfer',
+      status: 'returned',
+      account_number: accountNumber,
+      account_name: 'Alice',
+      bank_name: 'KBANK',
+      payout_correction_fields: ['account_number'],
+      return_fixed_at: null,
+    });
+
+    it('createBankTransfer > given an unfixed returned transfer to the same account > then it is refused before anything is reserved', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('0012345678')]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          bankBody as never,
+          VALID_USER_ID,
+          'idem-returned-1',
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'PAYOUT_ACCOUNT_RETURNED',
+        }),
+      });
+
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      const [filter] = mocks.withdrawModel.find.mock.calls.find(
+        ([candidate]: [Record<string, unknown>]) =>
+          candidate?.status === 'returned',
+      );
+      expect(filter.user_id.toString()).toBe(VALID_USER_ID);
+      expect(filter).toMatchObject({
+        method: 'bank_transfer',
+        status: 'returned',
+        return_fixed_at: null,
+        parent_withdraw_id: null,
+      });
+    });
+
+    // The snapshot keeps what the member typed, so the same account can be
+    // stored with separators and requested without them, or the reverse.
+    it.each([
+      ['stored with separators and requested without', '001-234-5678'],
+      ['stored with spaces and requested without', '001 234 5678'],
+      ['stored with dots and requested without', '001.234.5678'],
+      ['stored with en dashes and requested without', '001\u2013234\u20135678'],
+      [
+        'stored in full-width digits and requested in ASCII',
+        '\uFF10\uFF10\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17\uFF18',
+      ],
+      // Fail closed: a Thai digit is a digit, not a separator to drop.
+      ['stored with a Thai digit and requested in ASCII', '001234567\u0E58'],
+      [
+        'stored in Thai digits and requested in ASCII',
+        '\u0E50\u0E50\u0E51\u0E52\u0E53\u0E54\u0E55\u0E56\u0E57\u0E58',
+      ],
+      [
+        'stored in Arabic-Indic digits and requested in ASCII',
+        '\u0660\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668',
+      ],
+    ])(
+      'createBankTransfer > given the returned account %s > then it is still refused',
+      async (_label, storedNumber) => {
+        arrangeBankCreate();
+        storeRows([returnedParent(storedNumber)]);
+
+        await expect(
+          mocks.service.createBankTransfer(
+            bankBody as never,
+            VALID_USER_ID,
+            'idem-returned-digits',
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+          }),
+        });
+
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createBankTransfer > given the returned account stored plainly and requested with separators > then it is refused', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('0012345678')]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...bankBody, account_number: '001-234-5678' } as never,
+          VALID_USER_ID,
+          'idem-returned-typed',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given the returned account stored in ASCII and requested with a Thai digit > then it is refused', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('0012345678')]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...bankBody, account_number: '001234567\u0E58' } as never,
+          VALID_USER_ID,
+          'idem-returned-thai',
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'PAYOUT_ACCOUNT_RETURNED',
+        }),
+      });
+
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    // PromptPay phone ids: the app saves the 9-digit code a member types, so
+    // the returned snapshot and the new request can hold the same phone with
+    // and without the leading 0.
+    it.each([
+      [
+        'stored as the 9-digit code and requested as the mobile',
+        '812345678',
+        '0812345678',
+      ],
+      [
+        'stored as the mobile and requested as the 9-digit code',
+        '0812345678',
+        '812345678',
+      ],
+      [
+        'stored as the mobile and requested with +66',
+        '0812345678',
+        '+66812345678',
+      ],
+      [
+        'stored with +66 and requested as the mobile',
+        '+66 81 234 5678',
+        '0812345678',
+      ],
+      [
+        'stored as the 9-digit code and requested with +66',
+        '812345678',
+        '+66 81-234-5678',
+      ],
+    ])(
+      'createBankTransfer > given a returned PromptPay phone %s > then it is refused',
+      async (_label, stored, requested) => {
+        arrangeBankCreate();
+        storeRows([
+          { ...returnedParent(stored), bank_name: 'PromptPay (Phone)' },
+        ]);
+
+        await expect(
+          mocks.service.createBankTransfer(
+            {
+              ...bankBody,
+              account_number: requested,
+              bank_name: 'PromptPay (Phone)',
+            } as never,
+            VALID_USER_ID,
+            'idem-returned-promptpay',
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+          }),
+        });
+
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    // Fail closed (#3113): the account key drops every non-digit, so a letter
+    // that looks like a digit ('O' for 0, 'l' for 1) would key the returned
+    // account as a different one. With a return outstanding, an account
+    // number holding anything but digits and typed separators is refused.
+    it.each([
+      ['a capital O for the zero', '0012345678', 'O012345678'],
+      ['a lower-case l for the one', '1234567890', 'l234567890'],
+      ['a plus that is not a leading +66', '0012345678', '001+2345678'],
+      ['an unrelated return and a capital O', '5555555555', 'O012345678'],
+    ])(
+      'createBankTransfer > given an unfixed return and an account number with %s > then it is refused',
+      async (_label, returned, requested) => {
+        arrangeBankCreate();
+        storeRows([returnedParent(returned)]);
+
+        await expect(
+          mocks.service.createBankTransfer(
+            { ...bankBody, account_number: requested } as never,
+            VALID_USER_ID,
+            'idem-returned-lookalike',
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+          }),
+        });
+
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createBankTransfer > given an unfixed return to another account and a PromptPay phone written with +66 > then the withdrawal is created', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('5555555555')]);
+
+      await mocks.service.createBankTransfer(
+        {
+          ...bankBody,
+          account_number: '+66 81 234 5678',
+          bank_name: 'PromptPay (Phone)',
+        } as never,
+        VALID_USER_ID,
+        'idem-returned-plus66',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('createBankTransfer > given a returned bank account and a request to a PromptPay phone with the same digits but the leading 0 > then it is refused', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('812345678')]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            ...bankBody,
+            account_number: '0812345678',
+            bank_name: 'PromptPay (Phone)',
+          } as never,
+          VALID_USER_ID,
+          'idem-returned-mixed',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given a returned bank account and another bank account missing only its leading 0 > then they are different accounts and the withdrawal is created', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('812345678')]);
+
+      await mocks.service.createBankTransfer(
+        { ...bankBody, account_number: '0812345678' } as never,
+        VALID_USER_ID,
+        'idem-returned-bank-9',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    // The parent carries the member's ask; its MyCashback companion is fixed
+    // with it. A companion left unfixed must never hold the block on its own.
+    it('createBankTransfer > given the only unfixed returned row is a MyCashback companion > then the withdrawal is created', async () => {
+      arrangeBankCreate();
+      storeRows([
+        {
+          ...returnedParent('0012345678'),
+          parent_withdraw_id: new Types.ObjectId(),
+          payout_correction_fields: undefined,
+        },
+      ]);
+
+      await mocks.service.createBankTransfer(
+        bankBody as never,
+        VALID_USER_ID,
+        'idem-returned-companion',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('createBankTransfer > given an unfixed return to a different account > then the withdrawal is created as before', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('5555555555')]);
+
+      await mocks.service.createBankTransfer(
+        bankBody as never,
+        VALID_USER_ID,
+        'idem-returned-2',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    describe('correctPayoutDetails on a returned transfer', () => {
+      const RETURNED_ID = new Types.ObjectId().toString();
+      const returnedRow = {
+        _id: new Types.ObjectId(RETURNED_ID),
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        method: 'bank_transfer',
+        status: 'returned',
+        account_number: '0000000001',
+        account_name: 'Kanapuchr',
+        bank_name: 'Krungthai',
+        amount_net: 97.87,
+        amount_total: 100,
+        payout_correction_fields: ['account_number'],
+        return_fixed_at: null,
+      };
+      const correctionBody = {
+        account_number: '1234567890',
+        account_name: 'Kanapuchr',
+        bank_name: 'Krungthai',
+      };
+      const savedMethods = (methods: Array<Record<string, unknown>>) => {
+        mocks.withdrawMethodModel.find.mockReturnValue({
+          session: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue(methods),
+          }),
+        });
+      };
+      // Every conditional write succeeds and echoes the row it matched.
+      const writesSucceed = () => {
+        mocks.withdrawModel.findOneAndUpdate.mockImplementation(
+          (filter: { _id: unknown }) => ({
+            exec: jest.fn().mockResolvedValue({
+              _id: filter._id,
+              return_fixed_at: new Date(),
+            }),
+          }),
+        );
+        mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+          modifiedCount: 1,
+        });
+      };
+      const fixedIds = () =>
+        mocks.withdrawModel.findOneAndUpdate.mock.calls.map(
+          ([filter]: [{ _id: unknown }]) => String(filter._id),
+        );
+
+      it('given a returned row waiting for a fix > then it is marked fixed with no status, amount or snapshot change, and the saved method is updated and unflagged', async () => {
+        storeRows([returnedRow]);
+        writesSucceed();
+        const methodId = new Types.ObjectId();
+        savedMethods([
+          { _id: methodId, account_no: '0000000001' },
+          { _id: new Types.ObjectId(), account_no: '7777777777' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        expect(result.data).toMatchObject({
+          updated: 0,
+          returned_fixed: 1,
+          method_updated: true,
+        });
+        expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        const [filter, update] =
+          mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(filter).toMatchObject({
+          status: 'returned',
+          method: 'bank_transfer',
+          return_fixed_at: null,
+        });
+        expect(filter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(update).toEqual({ $set: { return_fixed_at: expect.any(Date) } });
+        const [methodFilter, methodUpdate] =
+          mocks.withdrawMethodModel.updateMany.mock.calls[0];
+        expect(methodFilter._id.$in).toEqual([methodId]);
+        expect(methodFilter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(methodUpdate.$set).toMatchObject({
+          account_no: '1234567890',
+          needs_update_at: null,
+          needs_update_reason: null,
+        });
+      });
+
+      it('given the same flagged account number > then it is refused and nothing is marked fixed', async () => {
+        storeRows([returnedRow]);
+
+        await expect(
+          mocks.service.correctPayoutDetails(VALID_USER_ID, {
+            ...correctionBody,
+            account_number: '0000000001',
+          } as never),
+        ).rejects.toBeInstanceOf(BadRequestException);
+
+        expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given the return was fixed concurrently > then the loser is told to refresh', async () => {
+        storeRows([returnedRow]);
+        mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(null),
+        });
+
+        await expect(
+          mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          ),
+        ).rejects.toMatchObject({ status: 409 });
+      });
+
+      // Dual payout end to end: the admin returned the parent (only the
+      // account name flagged) and its MyCashback half moved with it. The half
+      // carries no ask of its own; it must not hold the member to an account
+      // number change, and it is marked fixed with its parent.
+      it('given a dual payout returned with only the account name flagged > then a new name fixes it and the MyCashback half is marked fixed with its parent', async () => {
+        const parent = {
+          ...returnedRow,
+          payout_correction_fields: ['account_name'],
+        };
+        const companion = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: parent._id,
+          payout_correction_fields: undefined,
+          amount_net: 40,
+          amount_total: 40,
+        };
+        storeRows([parent, companion]);
+        writesSucceed();
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          account_number: '0000000001',
+          account_name: 'Kanapuchr Srisuk',
+        } as never);
+
+        expect(result.data).toMatchObject({ returned_fixed: 1 });
+        expect(fixedIds()).toEqual([RETURNED_ID]);
+        expect(mocks.withdrawModel.updateMany).toHaveBeenCalledWith(
+          {
+            user_id: expect.any(Types.ObjectId),
+            status: 'returned',
+            return_fixed_at: null,
+            parent_withdraw_id: { $in: [parent._id] },
+          },
+          { $set: { return_fixed_at: expect.any(Date) } },
+          expect.objectContaining({ session: expect.anything() }),
+        );
+      });
+
+      // M4: one correction is for one account. A return to another account
+      // keeps its own block and its saved method keeps its number.
+      it('given a hold and an unrelated returned account > then only the hold is corrected; the other return stays unfixed and its method is not rewritten', async () => {
+        const hold = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          status: 'awaiting_payout_details',
+          account_number: '0000000001',
+        };
+        const unrelated = {
+          ...returnedRow,
+          account_number: '5555555555',
+        };
+        storeRows([hold, unrelated]);
+        writesSucceed();
+        const holdMethod = new Types.ObjectId();
+        savedMethods([
+          { _id: holdMethod, account_no: '0000000001' },
+          { _id: new Types.ObjectId(), account_no: '5555555555' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        expect(result.data).toMatchObject({ updated: 1, returned_fixed: 0 });
+        expect(fixedIds()).toEqual([String(hold._id)]);
+        const [methodFilter] =
+          mocks.withdrawMethodModel.updateMany.mock.calls[0];
+        expect(methodFilter._id.$in).toEqual([holdMethod]);
+      });
+
+      // The createBankTransfer block by another door: a held withdrawal moved
+      // onto an account whose returned transfer is still unfixed would be paid
+      // to the account the bank refused.
+      it.each([
+        ['written the same way', '5555555555', '5555555555', 'Krungthai'],
+        ['written with separators', '555-555-5555', '5555555555', 'Krungthai'],
+        [
+          'a PromptPay phone returned as the 9-digit code',
+          '812345678',
+          '0812345678',
+          'PromptPay (Phone)',
+        ],
+      ])(
+        'given a hold on one account and an unfixed return to the account it is corrected to, %s > then it is refused with PAYOUT_ACCOUNT_RETURNED and nothing is written',
+        async (_label, returnedNumber, correctedNumber, bankName) => {
+          const hold = {
+            ...returnedRow,
+            _id: new Types.ObjectId(),
+            status: 'awaiting_payout_details',
+            account_number: '1111111111',
+          };
+          storeRows([
+            hold,
+            {
+              ...returnedRow,
+              account_number: returnedNumber,
+              bank_name: bankName,
+            },
+          ]);
+          writesSucceed();
+          savedMethods([
+            { _id: new Types.ObjectId(), account_no: '1111111111' },
+            {
+              _id: new Types.ObjectId(),
+              account_no: returnedNumber,
+              bank_name: bankName,
+            },
+          ]);
+
+          await expect(
+            mocks.service.correctPayoutDetails(VALID_USER_ID, {
+              account_number: correctedNumber,
+              account_name: 'Kanapuchr',
+              bank_name: bankName,
+            } as never),
+          ).rejects.toMatchObject({
+            status: 409,
+            response: expect.objectContaining({
+              code: 'PAYOUT_ACCOUNT_RETURNED',
+            }),
+          });
+
+          expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+          expect(mocks.withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+          expect(
+            mocks.withdrawMethodModel.findOneAndUpdate,
+          ).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given a named saved method and a return to another account > then only the return to that method account is fixed', async () => {
+        const methodId = new Types.ObjectId();
+        const sameAccount = {
+          ...returnedRow,
+          account_number: '000-000-0001',
+        };
+        const otherAccount = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          account_number: '5555555555',
+        };
+        storeRows([sameAccount, otherAccount]);
+        writesSucceed();
+        mocks.withdrawMethodModel.findOne.mockReturnValue(
+          queryResult({ _id: methodId, account_no: '0000000001' }),
+        );
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+          _id: methodId,
+        });
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          method_id: String(methodId),
+        } as never);
+
+        expect(result.data).toMatchObject({
+          returned_fixed: 1,
+          method_updated: true,
+        });
+        expect(fixedIds()).toEqual([RETURNED_ID]);
+        const [methodFilter] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(String(methodFilter._id)).toBe(String(methodId));
+      });
+
+      it('given returns to two different accounts and nothing naming one > then it is refused and nothing is written', async () => {
+        storeRows([
+          returnedRow,
+          {
+            ...returnedRow,
+            _id: new Types.ObjectId(),
+            account_number: '5555555555',
+          },
+        ]);
+        writesSucceed();
+
+        await expect(
+          mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+          }),
+        });
+
+        expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+        expect(mocks.withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      // The admin flagged the saved method by account digits; the
+      // correction must rewrite and unflag the same method.
+      it('given the returned number stored with separators > then the saved method for that account is rewritten and unflagged', async () => {
+        storeRows([{ ...returnedRow, account_number: '000-000-0001' }]);
+        writesSucceed();
+        const methodId = new Types.ObjectId();
+        savedMethods([{ _id: methodId, account_no: '0000000001' }]);
+
+        await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        const [methodFilter, methodUpdate] =
+          mocks.withdrawMethodModel.updateMany.mock.calls[0];
+        expect(methodFilter._id.$in).toEqual([methodId]);
+        expect(methodUpdate.$set).toMatchObject({ needs_update_at: null });
+      });
+
+      // Saved methods held the way Mongo holds them, behind the unique
+      // {user_id, account_no} index: an updateMany that would leave two
+      // methods with the same account_no throws E11000 and writes nothing.
+      const storeSavedMethods = (methods: Array<Record<string, unknown>>) => {
+        const store = methods.map((method): Record<string, unknown> => ({
+          user_id: new Types.ObjectId(VALID_USER_ID),
+          needs_update_at: new Date('2026-10-01T00:00:00Z'),
+          needs_update_reason: 'transfer_returned',
+          ...method,
+        }));
+        mocks.withdrawMethodModel.find.mockReturnValue({
+          session: jest.fn().mockReturnValue({
+            exec: jest
+              .fn()
+              .mockImplementation(async () =>
+                store.map((method) => ({ ...method })),
+              ),
+          }),
+        });
+        mocks.withdrawMethodModel.updateMany.mockImplementation(
+          async (
+            filter: { _id: { $in: unknown[] } },
+            update: { $set: Record<string, unknown> },
+          ) => {
+            const ids = new Set(filter._id.$in.map(String));
+            const next = store.map((method) =>
+              ids.has(String(method._id))
+                ? { ...method, ...update.$set }
+                : method,
+            );
+            const seen = new Set<string>();
+            for (const method of next) {
+              const accountNo = method.account_no;
+              if (typeof accountNo !== 'string' || accountNo === '') continue;
+              if (seen.has(accountNo)) {
+                throw Object.assign(new Error('E11000 duplicate key error'), {
+                  code: 11000,
+                });
+              }
+              seen.add(accountNo);
+            }
+            let modifiedCount = 0;
+            next.forEach((method, index) => {
+              if (method !== store[index]) {
+                store[index] = method;
+                modifiedCount += 1;
+              }
+            });
+            return {
+              acknowledged: true,
+              matchedCount: ids.size,
+              modifiedCount,
+            };
+          },
+        );
+        const byId = (id: Types.ObjectId) =>
+          store.find((method) => String(method._id) === String(id));
+        return { byId };
+      };
+      const writesSucceedOnRows = () => {
+        mocks.withdrawModel.findOneAndUpdate.mockImplementation(
+          (filter: { _id: unknown }) => ({
+            exec: jest.fn().mockResolvedValue({
+              _id: filter._id,
+              return_fixed_at: new Date(),
+            }),
+          }),
+        );
+      };
+
+      // #1939's digits migration skips a member who saved the same account
+      // twice (skip_collision), so '7777777777' and '777-777-7777' can both
+      // be live. Rewriting both to the new number would break the unique
+      // index and fail the member's only way to fix the return.
+      it.each([
+        [
+          'the separated copy, which equals the snapshot',
+          '777-777-7777',
+          'dashed',
+        ],
+        [
+          'the digits-only copy, which equals the snapshot',
+          '7777777777',
+          'plain',
+        ],
+        [
+          'the digits-only copy when neither equals the snapshot',
+          '777 777 7777',
+          'plain',
+        ],
+      ] as const)(
+        'given the returned account saved twice > then only %s takes the new number and the other keeps its number and flag',
+        async (_label, snapshot, rewritten) => {
+          storeRows([{ ...returnedRow, account_number: snapshot }]);
+          writesSucceedOnRows();
+          const plain = new Types.ObjectId();
+          const dashed = new Types.ObjectId();
+          const unrelated = new Types.ObjectId();
+          const { byId } = storeSavedMethods([
+            { _id: plain, account_no: '7777777777', account_name: 'Old' },
+            { _id: dashed, account_no: '777-777-7777', account_name: 'Old' },
+            { _id: unrelated, account_no: '5555555555', account_name: 'Old' },
+          ]);
+
+          const result = await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          );
+
+          expect(result.data).toMatchObject({
+            returned_fixed: 1,
+            method_updated: true,
+          });
+          const [target, duplicate] =
+            rewritten === 'plain' ? [plain, dashed] : [dashed, plain];
+          expect(byId(target)).toMatchObject({
+            account_no: '1234567890',
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            needs_update_at: null,
+            needs_update_reason: null,
+          });
+          // The copy keeps the refused number, so it is left exactly as it
+          // was: the corrected name and bank never go onto a number the
+          // correction replaced, and it stays flagged until the member fixes
+          // it.
+          expect(byId(duplicate)).toMatchObject({
+            account_no: rewritten === 'plain' ? '777-777-7777' : '7777777777',
+            account_name: 'Old',
+            needs_update_reason: 'transfer_returned',
+          });
+          expect(byId(duplicate)).not.toHaveProperty('bank_name');
+          expect(byId(duplicate)?.needs_update_at).toBeInstanceOf(Date);
+          expect(byId(unrelated)).toMatchObject({
+            account_no: '5555555555',
+            needs_update_reason: 'transfer_returned',
+          });
+        },
+      );
+
+      // A name-only fix keeps the number. The copy that already holds it is
+      // the one rewritten, or the other copy would be moved onto it.
+      it('given the account saved twice and only the name flagged > then the copy already holding the number keeps it and nothing collides', async () => {
+        storeRows([
+          {
+            ...returnedRow,
+            account_number: '777-777-7777',
+            payout_correction_fields: ['account_name'],
+          },
+        ]);
+        writesSucceedOnRows();
+        const plain = new Types.ObjectId();
+        const dashed = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: plain, account_no: '7777777777', account_name: 'Old' },
+          { _id: dashed, account_no: '777-777-7777', account_name: 'Old' },
+        ]);
+
+        await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          account_number: '777-777-7777',
+          account_name: 'Kanapuchr Srisuk',
+        } as never);
+
+        expect(byId(plain)).toMatchObject({
+          account_no: '7777777777',
+          account_name: 'Kanapuchr Srisuk',
+          needs_update_at: null,
+        });
+        // Same number, so the copy is fixed too: corrected name, no flag.
+        expect(byId(dashed)).toMatchObject({
+          account_no: '777-777-7777',
+          account_name: 'Kanapuchr Srisuk',
+          needs_update_at: null,
+        });
+      });
+
+      // The fallback to "the one account the bank refused" is for a
+      // correction with nothing else naming an account. A held row whose
+      // stored number has no digits still names the hold being corrected.
+      it('given a held row whose account number has no digits and returns to two accounts > then the hold is corrected normally and both returns stay unfixed', async () => {
+        const hold = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          status: 'awaiting_payout_details',
+          account_number: 'n/a',
+        };
+        storeRows([
+          hold,
+          returnedRow,
+          {
+            ...returnedRow,
+            _id: new Types.ObjectId(),
+            account_number: '5555555555',
+          },
+        ]);
+        writesSucceedOnRows();
+        storeSavedMethods([
+          { _id: new Types.ObjectId(), account_no: '0000000001' },
+          { _id: new Types.ObjectId(), account_no: '5555555555' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        expect(result.data).toMatchObject({ updated: 1, returned_fixed: 0 });
+        expect(fixedIds()).toEqual([String(hold._id)]);
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+        expect(mocks.withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      // PromptPay phone ids: the app saves the 9-digit code a member types,
+      // and a withdrawal can carry the 10-digit mobile. Same phone.
+      it('given a returned PromptPay phone and the named method saved as the 9-digit code > then that return is fixed', async () => {
+        const promptPayReturn = {
+          ...returnedRow,
+          account_number: '0812345678',
+          bank_name: 'PromptPay (Phone)',
+        };
+        storeRows([promptPayReturn]);
+        writesSucceed();
+        const methodId = new Types.ObjectId();
+        mocks.withdrawMethodModel.findOne.mockReturnValue(
+          queryResult({
+            _id: methodId,
+            account_no: '812345678',
+            bank_name: 'PromptPay (Phone)',
+          }),
+        );
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+          _id: methodId,
+        });
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          account_number: '0898765432',
+          account_name: 'Kanapuchr',
+          bank_name: 'PromptPay (Phone)',
+          method_id: String(methodId),
+        } as never);
+
+        expect(result.data).toMatchObject({
+          returned_fixed: 1,
+          method_updated: true,
+        });
+        expect(fixedIds()).toEqual([RETURNED_ID]);
+      });
+
+      it('given a returned PromptPay phone and its method saved as the 9-digit code > then that saved method takes the corrected phone', async () => {
+        storeRows([
+          {
+            ...returnedRow,
+            account_number: '0812345678',
+            bank_name: 'PromptPay (Phone)',
+          },
+        ]);
+        writesSucceedOnRows();
+        const promptPay = new Types.ObjectId();
+        const bankWithSameDigits = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          {
+            _id: promptPay,
+            account_no: '812345678',
+            bank_name: 'PromptPay (Phone)',
+          },
+          {
+            _id: bankWithSameDigits,
+            account_no: '0812345679',
+            bank_name: 'KBANK',
+          },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          account_number: '0898765432',
+          account_name: 'Kanapuchr',
+          bank_name: 'PromptPay (Phone)',
+        } as never);
+
+        expect(result.data).toMatchObject({
+          returned_fixed: 1,
+          method_updated: true,
+        });
+        expect(byId(promptPay)).toMatchObject({
+          account_no: '0898765432',
+          needs_update_at: null,
+        });
+        expect(byId(bankWithSameDigits)).toMatchObject({
+          account_no: '0812345679',
+          bank_name: 'KBANK',
+          needs_update_reason: 'transfer_returned',
+        });
+      });
+
+      // At most ONE saved method takes the new number in total. Two methods
+      // rewritten to the same number break the unique {user_id, account_no}
+      // index (E11000) and fail the member's only way to fix the hold.
+      it('given a held row whose account is saved twice > then one copy takes the new number; the other is left as it was and stays flagged', async () => {
+        storeRows([
+          {
+            ...returnedRow,
+            _id: new Types.ObjectId(),
+            status: 'awaiting_payout_details',
+            account_number: '7777777777',
+          },
+        ]);
+        writesSucceedOnRows();
+        const plain = new Types.ObjectId();
+        const dashed = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          {
+            _id: plain,
+            account_no: '7777777777',
+            account_name: 'Old',
+            bank_name: 'Old Bank',
+          },
+          {
+            _id: dashed,
+            account_no: '777-777-7777',
+            account_name: 'Old',
+            bank_name: 'Old Bank',
+          },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          bank_code: '006',
+        } as never);
+
+        expect(result.data).toMatchObject({ updated: 1, method_updated: true });
+        expect(byId(plain)).toMatchObject({
+          account_no: '1234567890',
+          account_name: 'Kanapuchr',
+          bank_name: 'Krungthai',
+          bank_code: '006',
+          needs_update_at: null,
+        });
+        expect(byId(dashed)).toMatchObject({
+          account_no: '777-777-7777',
+          account_name: 'Old',
+          bank_name: 'Old Bank',
+          needs_update_reason: 'transfer_returned',
+        });
+        expect(byId(dashed)).not.toHaveProperty('bank_code');
+        expect(byId(dashed)?.needs_update_at).toBeInstanceOf(Date);
+      });
+
+      it('given two held rows for different accounts > then only the first row account takes the new number and nothing collides', async () => {
+        const holdA = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          status: 'awaiting_payout_details',
+          account_number: '1111111111',
+        };
+        const holdB = {
+          ...holdA,
+          _id: new Types.ObjectId(),
+          account_number: '2222222222',
+        };
+        storeRows([holdA, holdB]);
+        writesSucceedOnRows();
+        const methodA = new Types.ObjectId();
+        const methodB = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: methodB, account_no: '2222222222', account_name: 'Old' },
+          { _id: methodA, account_no: '1111111111', account_name: 'Old' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        expect(result.data).toMatchObject({ updated: 2, method_updated: true });
+        expect(byId(methodA)).toMatchObject({
+          account_no: '1234567890',
+          account_name: 'Kanapuchr',
+          needs_update_at: null,
+        });
+        expect(byId(methodB)).toMatchObject({
+          account_no: '2222222222',
+          account_name: 'Old',
+          needs_update_reason: 'transfer_returned',
+        });
+        expect(byId(methodB)).not.toHaveProperty('bank_name');
+      });
+
+      // A held row for the new number itself: that account's copy is the
+      // one rewritten, whatever order the rows were read in.
+      it('given two held rows and the new number is one of their accounts > then that account takes the correction', async () => {
+        const holdA = {
+          ...returnedRow,
+          _id: new Types.ObjectId(),
+          status: 'awaiting_payout_details',
+          account_number: '1111111111',
+          payout_correction_fields: ['account_name'],
+        };
+        const holdB = {
+          ...holdA,
+          _id: new Types.ObjectId(),
+          account_number: '222-222-2222',
+        };
+        storeRows([holdA, holdB]);
+        writesSucceedOnRows();
+        const methodA = new Types.ObjectId();
+        const methodB = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: methodA, account_no: '1111111111', account_name: 'Old' },
+          { _id: methodB, account_no: '2222222222', account_name: 'Old' },
+        ]);
+
+        await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          account_number: '2222222222',
+          account_name: 'Kanapuchr Srisuk',
+        } as never);
+
+        expect(byId(methodB)).toMatchObject({
+          account_no: '2222222222',
+          account_name: 'Kanapuchr Srisuk',
+          needs_update_at: null,
+        });
+        expect(byId(methodA)).toMatchObject({
+          account_no: '1111111111',
+          account_name: 'Old',
+          needs_update_reason: 'transfer_returned',
+        });
+      });
+
+      // The member already saved the corrected account as another method.
+      // `{user_id, account_no}` is unique, so moving the returned copy onto
+      // it fails (WITHDRAW_METHOD_DUPLICATE) and blocks the only fix. Nothing
+      // moves: the method already holding the account takes the corrected
+      // name and bank and loses its flag.
+      it.each([
+        ['written the same way', '1234567890'],
+        ['written with dashes', '123-456-7890'],
+      ])(
+        'given the corrected number is already saved as another method, %s > then no number is rewritten; that method is fixed and the returned copy is left as it was',
+        async (_label, savedNumber) => {
+          storeRows([{ ...returnedRow, account_number: '7777777777' }]);
+          writesSucceedOnRows();
+          const returnedCopy = new Types.ObjectId();
+          const alreadySaved = new Types.ObjectId();
+          const { byId } = storeSavedMethods([
+            {
+              _id: returnedCopy,
+              account_no: '7777777777',
+              account_name: 'Old',
+              bank_name: 'Old Bank',
+            },
+            {
+              _id: alreadySaved,
+              account_no: savedNumber,
+              account_name: 'Old',
+              bank_name: 'Old Bank',
+            },
+          ]);
+
+          const result = await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            { ...correctionBody, bank_code: '006' } as never,
+          );
+
+          expect(result.data).toMatchObject({
+            returned_fixed: 1,
+            method_updated: true,
+          });
+          expect(byId(alreadySaved)).toMatchObject({
+            account_no: savedNumber,
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            bank_code: '006',
+            needs_update_at: null,
+            needs_update_reason: null,
+          });
+          expect(byId(returnedCopy)).toMatchObject({
+            account_no: '7777777777',
+            account_name: 'Old',
+            bank_name: 'Old Bank',
+            needs_update_reason: 'transfer_returned',
+          });
+          expect(byId(returnedCopy)).not.toHaveProperty('bank_code');
+          expect(byId(returnedCopy)?.needs_update_at).toBeInstanceOf(Date);
+        },
+      );
+
+      it('given the returned account saved once > then that method takes every corrected field and is unflagged, as before', async () => {
+        storeRows([{ ...returnedRow, account_number: '7777777777' }]);
+        writesSucceedOnRows();
+        const only = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: only, account_no: '7777777777', account_name: 'Old' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          bank_code: '004',
+        } as never);
+
+        expect(result.data).toMatchObject({ method_updated: true });
+        expect(mocks.withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [methodFilter, methodUpdate] =
+          mocks.withdrawMethodModel.updateMany.mock.calls[0];
+        expect(methodFilter._id.$in).toEqual([only]);
+        expect(methodFilter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(methodUpdate).toEqual({
+          $set: {
+            account_no: '1234567890',
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            bank_code: '004',
+            needs_update_at: null,
+            needs_update_reason: null,
+          },
+        });
+        expect(byId(only)).toMatchObject({ account_no: '1234567890' });
+      });
+    });
+
+    it('updateMethodData > given a corrected account number > then the returned-transfer flag is cleared', async () => {
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(RETURNED_METHOD_ID),
+      });
+
+      await mocks.service.updateMethodData(RETURNED_METHOD_ID, VALID_USER_ID, {
+        account_no: '00123456',
+      } as never);
+
+      const [, update] =
+        mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toMatchObject({
+        account_no: '00123456',
+        needs_update_at: null,
+        needs_update_reason: null,
+      });
+    });
+
+    it('updateMethodData > given only the default toggle > then the flag is left alone', async () => {
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(RETURNED_METHOD_ID),
+      });
+
+      await mocks.service.updateMethodData(RETURNED_METHOD_ID, VALID_USER_ID, {
+        is_default: true,
+      } as never);
+
+      const [, update] =
+        mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('needs_update_at');
+    });
+
+    it('findAll > given the member history counters > then a returned transfer is counted with the rejected, never as pending or approved', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      const listQuery: Record<string, jest.Mock> = {};
+      listQuery.skip = jest.fn().mockReturnValue(listQuery);
+      listQuery.limit = jest.fn().mockReturnValue(listQuery);
+      listQuery.sort = jest.fn().mockReturnValue(listQuery);
+      listQuery.lean = jest.fn().mockResolvedValue([]);
+      mocks.withdrawModel.find.mockReturnValue(listQuery);
+      mocks.withdrawModel.countDocuments.mockResolvedValue(0);
+
+      await mocks.service.findAll({} as never, VALID_USER_ID);
+
+      const counters = mocks.withdrawModel.countDocuments.mock.calls
+        .map(([filter]) => filter as { status?: unknown })
+        .filter((filter) => filter.status !== undefined);
+      const released = counters.find(
+        (filter) =>
+          JSON.stringify(filter.status).includes('rejected') &&
+          !JSON.stringify(filter.status).includes('pending'),
+      );
+      expect(released?.status).toEqual({ $in: ['rejected', 'returned'] });
+      for (const filter of counters) {
+        if (filter === released) continue;
+        expect(JSON.stringify(filter.status)).not.toContain('returned');
+      }
+    });
+
+    // The payout-method editor is the other way a member fixes the account a
+    // returned transfer flagged. It must lift the createBankTransfer block the
+    // same way the correction panel does, and only when the flagged fields
+    // really changed, or the flag and the block disagree.
+    describe('updateMethodData on a method a returned transfer flagged', () => {
+      const RETURNED_ROW_ID = new Types.ObjectId();
+      const flaggedMethod = {
+        _id: new Types.ObjectId(RETURNED_METHOD_ID),
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        account_no: '0000000001',
+        account_name: 'Kanapuchr',
+        bank_name: 'Krungthai',
+        needs_update_at: new Date('2026-10-02T03:00:00.000Z'),
+        needs_update_reason: 'transfer_returned',
+      };
+      const returnedTo = (fields: string[]) => ({
+        _id: RETURNED_ROW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        method: 'bank_transfer',
+        status: 'returned',
+        account_number: '0000000001',
+        account_name: 'Kanapuchr',
+        bank_name: 'Krungthai',
+        payout_correction_fields: fields,
+        return_fixed_at: null,
+      });
+      const arrangeRows = (rows: Array<Record<string, unknown>>) => {
+        mocks.withdrawMethodModel.findOne.mockResolvedValue(flaggedMethod);
+        storeRows(rows);
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+          ...flaggedMethod,
+        });
+        mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 1 });
+      };
+      const arrange = (fields: string[]) => arrangeRows([returnedTo(fields)]);
+
+      it('given the flagged account number is corrected > then the method is unflagged and the return is marked fixed after the method is saved', async () => {
+        arrange(['account_number']);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '1234567890' } as never,
+        );
+
+        const [findFilter] = mocks.withdrawModel.find.mock.calls[0];
+        expect(findFilter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(findFilter).toMatchObject({
+          method: 'bank_transfer',
+          status: 'returned',
+          return_fixed_at: null,
+          parent_withdraw_id: null,
+        });
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({
+          account_no: '1234567890',
+          needs_update_at: null,
+          needs_update_reason: null,
+        });
+        expect(mocks.withdrawModel.updateMany).toHaveBeenCalledTimes(1);
+        const [fixFilter, fixUpdate] =
+          mocks.withdrawModel.updateMany.mock.calls[0];
+        expect(fixFilter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(fixFilter).toMatchObject({
+          status: 'returned',
+          return_fixed_at: null,
+        });
+        // The fixed return and its MyCashback half, in one write.
+        expect(fixFilter.$or).toEqual([
+          { _id: { $in: [RETURNED_ROW_ID] } },
+          { parent_withdraw_id: { $in: [RETURNED_ROW_ID] } },
+        ]);
+        expect(fixUpdate).toEqual({
+          $set: { return_fixed_at: expect.any(Date) },
+        });
+        // Fail closed: the block lifts only after the method write succeeded.
+        expect(
+          mocks.withdrawMethodModel.findOneAndUpdate.mock
+            .invocationCallOrder[0],
+        ).toBeLessThan(
+          mocks.withdrawModel.updateMany.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('given only an unflagged field changed > then the flag stays and the return stays unfixed', async () => {
+        arrange(['account_name']);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { bank_name: 'KBank' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({ bank_name: 'KBank' });
+        expect(methodUpdate.$set).not.toHaveProperty('needs_update_at');
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('given the same number typed with separators > then it is not a fix', async () => {
+        arrange(['account_number']);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '000-000-0001' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).not.toHaveProperty('needs_update_at');
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('given the method save fails > then no return is marked fixed', async () => {
+        arrange(['account_number']);
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
+
+        await expect(
+          mocks.service.updateMethodData(RETURNED_METHOD_ID, VALID_USER_ID, {
+            account_no: '1234567890',
+          } as never),
+        ).rejects.toBeInstanceOf(NotFoundException);
+
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      // The admin flagged this method by account digits; the returned
+      // snapshot kept the separators the member typed. Same account.
+      it('given the returned row stored the number with separators > then correcting the method fixes it', async () => {
+        arrangeRows([
+          { ...returnedTo(['account_number']), account_number: '000-000-0001' },
+        ]);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '1234567890' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({ needs_update_at: null });
+        expect(mocks.withdrawModel.updateMany).toHaveBeenCalledTimes(1);
+        const [fixFilter] = mocks.withdrawModel.updateMany.mock.calls[0];
+        expect(fixFilter.$or[0]._id.$in).toEqual([RETURNED_ROW_ID]);
+      });
+
+      // PromptPay phone ids: the method was saved as the 9-digit code and the
+      // returned withdrawal carried the 10-digit mobile. Same phone.
+      it('given a PromptPay method saved as the 9-digit code and the return to the 10-digit mobile > then correcting the method fixes it', async () => {
+        mocks.withdrawMethodModel.findOne.mockResolvedValue({
+          ...flaggedMethod,
+          account_no: '812345678',
+          bank_name: 'PromptPay (Phone)',
+        });
+        storeRows([
+          {
+            ...returnedTo(['account_number']),
+            account_number: '0812345678',
+            bank_name: 'PromptPay (Phone)',
+          },
+        ]);
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+          ...flaggedMethod,
+        });
+        mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 1 });
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '0898765432' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({ needs_update_at: null });
+        expect(mocks.withdrawModel.updateMany).toHaveBeenCalledTimes(1);
+        const [fixFilter] = mocks.withdrawModel.updateMany.mock.calls[0];
+        expect(fixFilter.$or[0]._id.$in).toEqual([RETURNED_ROW_ID]);
+      });
+
+      it('given a return to another account > then that return is neither read as fixed nor keeps this flag', async () => {
+        arrangeRows([
+          returnedTo(['account_number']),
+          {
+            ...returnedTo(['account_number']),
+            _id: new Types.ObjectId(),
+            account_number: '5555555555',
+          },
+        ]);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '1234567890' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({ needs_update_at: null });
+        const [fixFilter] = mocks.withdrawModel.updateMany.mock.calls[0];
+        expect(fixFilter.$or[0]._id.$in).toEqual([RETURNED_ROW_ID]);
+      });
+
+      // Dual payout: the MyCashback half carries no ask of its own. Fixing
+      // the parent's flagged field clears the flag and fixes both rows.
+      it('given a dual payout returned with only the account name flagged > then a new name clears the flag and fixes the parent with its MyCashback half', async () => {
+        arrangeRows([
+          returnedTo(['account_name']),
+          {
+            ...returnedTo([]),
+            _id: new Types.ObjectId(),
+            parent_withdraw_id: RETURNED_ROW_ID,
+            payout_correction_fields: undefined,
+          },
+        ]);
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_name: 'Kanapuchr Srisuk' } as never,
+        );
+
+        const [, methodUpdate] =
+          mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0];
+        expect(methodUpdate.$set).toMatchObject({
+          account_name: 'Kanapuchr Srisuk',
+          needs_update_at: null,
+          needs_update_reason: null,
+        });
+        const [fixFilter] = mocks.withdrawModel.updateMany.mock.calls[0];
+        expect(fixFilter.$or).toEqual([
+          { _id: { $in: [RETURNED_ROW_ID] } },
+          { parent_withdraw_id: { $in: [RETURNED_ROW_ID] } },
+        ]);
+      });
+
+      it('given a method that was never flagged > then no withdrawal is read or written', async () => {
+        mocks.withdrawMethodModel.findOne.mockResolvedValue({
+          ...flaggedMethod,
+          needs_update_at: null,
+          needs_update_reason: null,
+        });
+        mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+          ...flaggedMethod,
+        });
+
+        await mocks.service.updateMethodData(
+          RETURNED_METHOD_ID,
+          VALID_USER_ID,
+          { account_no: '1234567890' } as never,
+        );
+
+        expect(mocks.withdrawModel.find).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch
   // market onto the row it writes. A lane that forgets does not fail loudly: it
   // writes an unmarked row that the admin market filter then buckets as TH, so
@@ -3109,7 +4653,9 @@ describe('WithdrawService', () => {
         expect.objectContaining({
           idempotency_effect_hash: existing.idempotency_effect_hash,
           idempotency_key: /^legacy:/,
-          status: { $ne: 'rejected' },
+          // #3113: a returned transfer released its money like a rejection,
+          // so it is not a command a fresh request can be reconciled to.
+          status: { $nin: ['rejected', 'returned'] },
         }),
       );
     });
@@ -4371,6 +5917,92 @@ describe('WithdrawService', () => {
   // ---------------------------------------------------------------------------
   // markWithdrawPaid — admin settlement, idempotency, terminal-state guards.
   // ---------------------------------------------------------------------------
+  /*
+   * #3113, owner decision 2 Oct 2026: "requested by" and "approved by" must be
+   * two different people. An admin whose sign-in email is the member's email
+   * may not approve or mark paid that member's withdrawal.
+   */
+  describe('two-person approval (#3113)', () => {
+    const member = { market: 'TH', email: 'Owner@GoGoCash.co' };
+    const self = {
+      id: 'admin-1',
+      label: 'Owner',
+      email: 'owner@gogocash.co',
+    };
+    const requesterLookup = () =>
+      mocks.userModel.findById.mockImplementation(
+        (_id: unknown, projection?: unknown) =>
+          projection &&
+          typeof projection === 'object' &&
+          ('email' in (projection as Record<string, unknown>) ||
+            'market' in (projection as Record<string, unknown>))
+            ? queryResult(member)
+            : undefined,
+      );
+
+    it('approveWithdrawRequest > given the requesting member is the approving admin > then 403 before any evidence check or write', async () => {
+      requesterLookup();
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        status: 'pending',
+        method: 'on_chain',
+        withdraw_mode: 'auto',
+        tx_hash: VALID_TX_HASH,
+      });
+
+      await expect(
+        mocks.service.approveWithdrawRequest(VALID_WITHDRAW_ID, self),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given the requesting member is the paying admin > then 403 before any write', async () => {
+      requesterLookup();
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        status: 'pending',
+        withdraw_mode: 'manual',
+        chain: 'CELO',
+        currency: 'USDT',
+        address: VALID_ADDRESS,
+        amount_net: 50,
+      });
+
+      await expect(
+        mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          manualPaidDto(),
+          self,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: SELF_APPROVAL_FORBIDDEN_MESSAGE,
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given another admin > then the two-person rule does not refuse', async () => {
+      requesterLookup();
+      const existing = { _id: VALID_WITHDRAW_ID, status: 'approved' };
+      mocks.withdrawModel.findById.mockResolvedValue(existing);
+
+      await expect(
+        mocks.service.approveWithdrawRequest(VALID_WITHDRAW_ID, {
+          id: 'admin-2',
+          label: 'Accountant',
+          email: 'accounts@gogocash.co',
+        }),
+      ).resolves.toEqual({ success: true, data: existing });
+    });
+  });
+
   describe('markWithdrawPaid', () => {
     const paidDto = manualPaidDto();
 
@@ -6465,6 +8097,59 @@ describe('WithdrawService', () => {
         user_id: userId,
       });
       expect(sort).toHaveBeenCalledWith({ is_default: -1, createdAt: -1 });
+    });
+  });
+
+  // #3113: a returned transfer is back in Available. The wallet's "Already
+  // withdrawn" and "pending withdrawal" tiles must treat it like a rejection:
+  // in neither total.
+  describe('listCheckWithdrawNew returned transfers (#3113)', () => {
+    it('listCheckWithdrawNew > given a returned THB transfer > then it is in neither the withdrawn nor the pending total', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      const row = (status: string, amount: number) => ({
+        _id: new Types.ObjectId(),
+        status,
+        currency: 'THB',
+        amount_net: amount,
+        amount_total: amount,
+        method: 'bank_transfer',
+      });
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              row('approved', 100),
+              row('pending', 50),
+              row('returned', 80),
+              row('rejected', 30),
+            ]),
+        }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      expect(result.withdrawSumThbApproved).toEqual({
+        netAmount: 100,
+        count: 1,
+      });
+      expect(result.withdrawSumThbPending).toEqual({
+        netAmount: 50,
+        count: 1,
+      });
     });
   });
 

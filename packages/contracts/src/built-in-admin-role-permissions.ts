@@ -10,12 +10,15 @@
  * Changing a list here is a deliberate RBAC change: update both live catalogs
  * and their lock tests in the same change. 2026-09-27: `notification:approve`
  * (second-admin approval of promotional or claim-making campaigns) added to
- * `super_admin` and `admin` only.
+ * `super_admin` and `admin` only. 2026-10-03 (#3113, founder decision Q1):
+ * `withdraw:approve` moved off `super_admin` and `admin` onto the new
+ * `accountant` tier, which is otherwise read-only.
  */
 
 export const BUILT_IN_ADMIN_ROLE_IDS = [
   "super_admin",
   "admin",
+  "accountant",
   "editor",
   "viewer",
 ] as const;
@@ -69,7 +72,6 @@ export const BUILT_IN_ADMIN_ROLE_PERMISSIONS: Record<
     "sponsor:view",
     "users:manage",
     "users:view",
-    "withdraw:approve",
     "withdraw:manage",
     "withdraw:view",
   ],
@@ -113,6 +115,27 @@ export const BUILT_IN_ADMIN_ROLE_PERMISSIONS: Record<
     "sponsor:manage",
     "sponsor:view",
     "users:manage",
+    "users:view",
+    "withdraw:manage",
+    "withdraw:view",
+  ],
+  accountant: [
+    "activity:view",
+    "adminUsers:view",
+    "banner:view",
+    "brands:view",
+    "catalog:view",
+    "conversion:view",
+    "coupon:view",
+    "dashboard:view",
+    "fee:view",
+    "inbox:view",
+    "inventory:view",
+    "notification:view",
+    "orders:view",
+    "partner:view",
+    "payments:view",
+    "quest:view",
     "users:view",
     "withdraw:approve",
     "withdraw:manage",

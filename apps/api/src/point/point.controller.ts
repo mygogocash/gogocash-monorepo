@@ -44,6 +44,7 @@ import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { MoneyApproval } from 'src/admin/money-approval';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestRevisionService } from './quest-revision.service';
@@ -283,6 +284,9 @@ export class PointController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('superadmin')
+  // #3113: a point grant is a money grant — Accountant-only once
+  // WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1.
+  @MoneyApproval()
   @Post('admin-create-point')
   @ApiBody({ type: AdminCreatePointDto })
   async adminCreatePoint(

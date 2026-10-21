@@ -109,6 +109,21 @@ describe("brand category tiles", () => {
     expect(electronics.logos.filter(Boolean)).toHaveLength(0);
   });
 
+  // #3129 — a fixed-amount headline ("USD 17.64") is not a percent, so it must
+  // never surface as "17.64%" or outrank a real percent.
+  it("resolveBrandCategoryTiles > given a fixed-amount brand card > never reads its amount as a percent", () => {
+    const tiles = resolveBrandCategoryTiles([
+      card("Express VPN", "Electronics", "USD 17.64"),
+      card("Xiaomi", "Electronics", "1.96%"),
+      card("Hotel Pass", "Travel", "THB 1,500"),
+    ]);
+
+    const electronics = tiles.find((tile) => tile.id === "electronics")!;
+    const travel = tiles.find((tile) => tile.id === "travel")!;
+    expect(electronics.topCashback).toBe("1.96%");
+    expect(travel.topCashback).toBe("");
+  });
+
   // Distinct from the above: no catalogue at all means still loading or a failed
   // fetch, so the section stays hidden instead of flashing four cards.
   it("resolveBrandCategoryTiles > given an empty catalogue > renders nothing", () => {

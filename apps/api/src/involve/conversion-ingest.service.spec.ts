@@ -768,6 +768,21 @@ describe('ConversionIngestService', () => {
       });
 
       it('saves and answers exactly the same when the notice log fails', async () => {
+        // A postback with no conversion time is stamped with "now", so the two
+        // runs below must share one clock or they differ by a millisecond under
+        // load. Only Date is faked; setImmediate stays real for the settle wait.
+        jest.useFakeTimers({
+          now: new Date('2026-10-21T00:00:00.000Z'),
+          doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+        });
+        try {
+          await expectSameAnswerWhenNoticeLogFails();
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      async function expectSameAnswerWhenNoticeLogFails(): Promise<void> {
         const baseline = buildService(true, undefined, {
           conversion_status: 'pending',
         });
@@ -789,7 +804,7 @@ describe('ConversionIngestService', () => {
         await new Promise((resolve) => setImmediate(resolve));
 
         expect(failing.captured).toEqual(baseline.captured);
-      });
+      }
 
       it('answers without waiting for a notice log that never finishes', async () => {
         const { service } = buildService(true, undefined, {

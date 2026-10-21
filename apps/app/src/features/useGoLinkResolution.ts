@@ -4,6 +4,7 @@ import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
   trackCashbackActivationStarted,
+  trackGoLinkPasteResolved,
   type CashbackActivationDetailArgs,
 } from "@mobile/analytics/events";
 // #1464 — the one navigation primitive on the click-out money path. On web it
@@ -20,7 +21,9 @@ import {
 } from "@mobile/api/affiliateDeeplink";
 import {
   fetchGoLinkPreview,
+  fetchGoLinkServerResolution,
   type GoLinkProductPreview,
+  type GoLinkServerDecision,
   type GoLinkServerDecisionReason,
 } from "@mobile/api/golinkPreview";
 import { safeHttpUrl } from "../api/safeHttpUrl";
@@ -29,7 +32,10 @@ import {
   resolveGoLinkMintTarget,
 } from "@mobile/features/goLinkMintTarget";
 import { getMobileEnv } from "@mobile/config/env";
-import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
+import {
+  isGoLinkServerResolverEnabled,
+  isInvolveXtraShopsEnabled,
+} from "@mobile/config/featureFlags";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import {
   buildGoLinkCatalogQuery,
@@ -99,12 +105,76 @@ export type GoLinkResolutionState = {
     | "coverage_check_failed"
     | "link_unresolved";
   /**
-   * gogocash-v2 #2587 slice 2: the server resolver's `decision.reason`. The
-   * design mix's GoLink sheet reads it; production has no server resolver, so
-   * its client path never sets it and the sheet shows today's copy.
+   * #2587 slice 2 — the server's `decision.reason`, set only when the server
+   * resolver decided this paste. The client path never sets it, so its copy is
+   * unchanged. `goLinkResolutionFailureCopy` reads it to name the true reason.
    */
   reason?: GoLinkServerDecisionReason;
 };
+
+type GoLinkSettledStatus = Exclude<GoLinkResolutionState["status"], "loading">;
+
+/**
+ * #2587 slice 1 — map the server's decision onto the states this hook already
+ * renders, plus the `golink_paste_resolved` properties the client path would
+ * have reported for the same outcome.
+ *
+ * Two client-only facts still apply on top of the server's answer:
+ * - The Involve Xtra rollout flag is a client build flag. With it off, the
+ *   client path never looks up Xtra, so a Shopee TH product settles as
+ *   `product_not_covered`; an Xtra match or a failed Xtra lookup from the
+ *   server is downgraded to that same verdict.
+ * - `invalid_url` is not a state this hook renders: the paste validator
+ *   rejects those before resolution, and a URL that slips through (an IP host)
+ *   settled as `unmatched` / `no_brand_token` on the client path. The
+ *   analytics stay the same, but `reason` keeps `invalid_url` so the copy can
+ *   say what is actually wrong (#2587 slice 2).
+ *
+ * `reason` is null when a client rule overrode the server, because the
+ * server's reason then no longer describes the status shown.
+ */
+export function settleGoLinkServerDecision(
+  decision: GoLinkServerDecision,
+  { xtraShopsEnabled }: { xtraShopsEnabled: boolean },
+): {
+  status: GoLinkSettledStatus;
+  offer: GoLinkOfferLike | null;
+  reason: GoLinkServerDecisionReason | null;
+  analytics: {
+    unmatchedReason?: "no_brand_token" | "no_catalog_match";
+    isXtra?: boolean;
+  };
+} {
+  if (
+    !xtraShopsEnabled &&
+    ((decision.status === "matched" && decision.offer?.isXtra === true) ||
+      decision.status === "coverage_check_failed")
+  ) {
+    return { status: "product_not_covered", offer: null, reason: null, analytics: {} };
+  }
+  switch (decision.status) {
+    case "matched":
+      return {
+        status: "matched",
+        offer: decision.offer,
+        reason: decision.reason,
+        analytics: { isXtra: decision.offer?.isXtra === true },
+      };
+    case "unmatched":
+    case "invalid_url":
+      return {
+        status: "unmatched",
+        offer: null,
+        reason: decision.status === "invalid_url" ? "invalid_url" : decision.reason,
+        analytics: {
+          unmatchedReason:
+            decision.reason === "no_catalog_match" ? "no_catalog_match" : "no_brand_token",
+        },
+      };
+    default:
+      return { status: decision.status, offer: null, reason: decision.reason, analytics: {} };
+  }
+}
 
 const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
   title: null,
@@ -156,6 +226,25 @@ export function useGoLinkResolution(
     let active = true;
     setMatch({ offer: null, status: "loading" });
     setProductPreview(EMPTY_PRODUCT_PREVIEW);
+    // #2587 slice 0 — measured once per settled paste, never per render. Only
+    // the live run reports: a run superseded by a newer href stays silent.
+    let brandToken: string | null = null;
+    let wasShortLink = false;
+    const reportSettled = (
+      status: Exclude<GoLinkResolutionState["status"], "loading">,
+      extra: {
+        unmatchedReason?: "no_brand_token" | "no_catalog_match" | "resolution_error";
+        isXtra?: boolean;
+      } = {},
+    ) => {
+      if (!active) return;
+      try {
+        trackGoLinkPasteResolved({ status, brandToken, wasShortLink, ...extra });
+      } catch {
+        // Best-effort: a telemetry failure must never reach the resolver's
+        // catch and turn an earning paste into "not supported".
+      }
+    };
     (async () => {
       try {
         // #1410 — the paste validator accepts scheme-less values, but every
@@ -163,17 +252,54 @@ export function useGoLinkResolution(
         // server walk) requires an explicit scheme. Normalize once here so a
         // scheme-less short link cannot walk past the gates.
         const targetHref = normalizeGoLinkUrl(href) ?? href;
+
+        // #2587 slice 1 — the server decides (behind a default-off flag). Any
+        // failure resolves to null and falls through to the client resolver
+        // below, which stays the flag-off path and the fallback.
+        if (isGoLinkServerResolverEnabled()) {
+          const server = await fetchGoLinkServerResolution({
+            apiUrl: env.apiUrl,
+            country: catalogCountry,
+            url: targetHref,
+          });
+          if (!active) {
+            return;
+          }
+          if (server) {
+            const settled = settleGoLinkServerDecision(server.decision, {
+              xtraShopsEnabled: isInvolveXtraShopsEnabled(),
+            });
+            brandToken = server.decision.brandToken;
+            wasShortLink = server.decision.wasShortLink;
+            setMatch(
+              settled.reason
+                ? { offer: settled.offer, status: settled.status, reason: settled.reason }
+                : { offer: settled.offer, status: settled.status },
+            );
+            // Same preview rules as the client path: a matched offer shows the
+            // product card, and a short link keeps the walk it paid for so the
+            // footer and the click target name the real destination (GGC-331).
+            if (settled.status === "matched" || server.decision.wasShortLink) {
+              setProductPreview(server.preview);
+            }
+            reportSettled(settled.status, settled.analytics);
+            return;
+          }
+        }
+
         // Brand token first — without one there is nothing to match, and we
         // must not scrape an unscoped page-1 catalog (Shopee TH is on page 2).
-        const brandToken = goLinkBrandTokenFromUrl(targetHref);
+        brandToken = goLinkBrandTokenFromUrl(targetHref);
         if (!brandToken) {
           if (active) {
             setMatch({ offer: null, status: "unmatched" });
           }
+          reportSettled("unmatched", { unmatchedReason: "no_brand_token" });
           return;
         }
 
         const catalogParams = buildGoLinkCatalogQuery({ brandToken, region: catalogCountry });
+        const token = brandToken;
         const catalogPromise = fetch(
           `${env.apiUrl}/offer?${catalogParams.toString()}`,
           { headers: { Accept: "application/json" } },
@@ -201,6 +327,7 @@ export function useGoLinkResolution(
         let preResolvedPreview: GoLinkProductPreview | null = null;
         let matchUrl = targetHref;
         if (goLinkTargetRequiresResolution(targetHref)) {
+          wasShortLink = true;
           preResolvedPreview = await fetchGoLinkPreview({
             apiUrl: env.apiUrl,
             url: targetHref,
@@ -219,6 +346,7 @@ export function useGoLinkResolution(
               // still the short host.
               setProductPreview(preResolvedPreview);
             }
+            reportSettled("link_unresolved");
             // The catalog fetch raced ahead of this walk and nothing below
             // will await it now — detach it so its rejection (offline, API
             // outage) is consumed instead of surfacing as unhandled.
@@ -239,7 +367,7 @@ export function useGoLinkResolution(
         const shopId = parseShopeeShopIdFromUrl(matchUrl);
         if (
           shopId &&
-          shouldLookupGoLinkXtraShop({ brandToken, region: catalogCountry }) &&
+          shouldLookupGoLinkXtraShop({ brandToken: token, region: catalogCountry }) &&
           isInvolveXtraShopsEnabled()
         ) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
@@ -284,7 +412,7 @@ export function useGoLinkResolution(
          * Xtra rows are empty. That exception is explicit and shop-scoped.
          */
         const requiresCoverage = goLinkProductRequiresXtraCoverage({
-          brandToken,
+          brandToken: token,
           // The expanded destination, never the pasted short form — judging
           // the pasted form is how the reported short link bypassed the gate.
           url: matchUrl,
@@ -304,17 +432,23 @@ export function useGoLinkResolution(
           xtraOffer ??
           (requiresCoverage && !allowParentProductMint ? null : parentOffer);
 
+        const status = offer
+          ? "matched"
+          : requiresCoverage
+            ? xtraLookup.failed
+              ? "coverage_check_failed"
+              : "product_not_covered"
+            : "unmatched";
+        reportSettled(
+          status,
+          status === "matched"
+            ? { isXtra: offer?.isXtra === true }
+            : status === "unmatched"
+              ? { unmatchedReason: "no_catalog_match" }
+              : {},
+        );
         if (active) {
-          setMatch({
-            offer,
-            status: offer
-              ? "matched"
-              : requiresCoverage
-                ? xtraLookup.failed
-                  ? "coverage_check_failed"
-                  : "product_not_covered"
-                : "unmatched",
-          });
+          setMatch({ offer, status });
           // GGC-331 — a fail-closed coverage verdict used to drop the walk, so
           // the modal footer cited the pasted short host after a successful
           // expand and read as a host-mismatch bug. Keep the destination that
@@ -339,6 +473,7 @@ export function useGoLinkResolution(
           setMatch({ offer: null, status: "unmatched" });
           setProductPreview(EMPTY_PRODUCT_PREVIEW);
         }
+        reportSettled("unmatched", { unmatchedReason: "resolution_error" });
       }
     })();
     return () => {

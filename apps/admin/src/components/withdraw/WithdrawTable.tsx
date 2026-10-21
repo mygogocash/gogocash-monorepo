@@ -335,6 +335,9 @@ export default function WithdrawTable() {
       return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200";
     if (s === "rejected")
       return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
+    // #3113: transfer returned by the bank; money back in Available.
+    if (s === "returned")
+      return "bg-brand-50 text-brand-900 dark:bg-brand-900/40 dark:text-brand-300";
     // Genuinely unrecognised values keep the neutral badge: an unknown status
     // must never borrow the colour of a settled payout.
     return "bg-gray-100 text-gray-800 dark:bg-white/[0.02] dark:text-gray-200";

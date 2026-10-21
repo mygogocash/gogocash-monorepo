@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fromApiRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
+import { DEFAULT_ROLE, fromApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 /**
  * The NestJS API and this admin UI use different role vocabularies:
@@ -33,5 +33,48 @@ describe("fromApiRole", () => {
     // A future API-issued custom role id should reach the dynamic role store
     // rather than being dropped here.
     expect(fromApiRole("ops_lead")).toBe("ops_lead");
+  });
+});
+
+// Controls whose API route has an explicit `@Roles(floor)` gate on this, so an
+// admin never sees a button whose save the API refuses (#2890 role check).
+describe("meetsApiRoleFloor", () => {
+  it("given a built-in role in either vocabulary > then it compares by rank", () => {
+    expect(meetsApiRoleFloor("superadmin", "superadmin")).toBe(true);
+    expect(meetsApiRoleFloor("super_admin", "superadmin")).toBe(true);
+    expect(meetsApiRoleFloor("approver", "approver")).toBe(true);
+    expect(meetsApiRoleFloor("admin", "approver")).toBe(true);
+    expect(meetsApiRoleFloor("approver", "superadmin")).toBe(false);
+    expect(meetsApiRoleFloor("admin", "superadmin")).toBe(false);
+    expect(meetsApiRoleFloor("support", "approver")).toBe(false);
+    expect(meetsApiRoleFloor("editor", "approver")).toBe(false);
+    expect(meetsApiRoleFloor("editor", "support")).toBe(true);
+    expect(meetsApiRoleFloor("viewer", "support")).toBe(false);
+    expect(meetsApiRoleFloor("viewer", "viewer")).toBe(true);
+  });
+
+  it("given a missing role > then it fails closed as viewer", () => {
+    for (const role of [undefined, null, "", 42]) {
+      expect(meetsApiRoleFloor(role, "support")).toBe(false);
+      expect(meetsApiRoleFloor(role, "viewer")).toBe(true);
+    }
+  });
+
+  it("given a built-in role > then the permission callback is never consulted", () => {
+    expect(meetsApiRoleFloor("viewer", "approver", () => true)).toBe(false);
+  });
+
+  // #3113: the Accountant ranks as viewer on every API floor; its approvals go
+  // through the API's money-approval routes, not rank.
+  it("given the Accountant > then it ranks as viewer and never consults the permission", () => {
+    expect(meetsApiRoleFloor("accountant", "viewer")).toBe(true);
+    expect(meetsApiRoleFloor("accountant", "support")).toBe(false);
+    expect(meetsApiRoleFloor("accountant", "approver", () => true)).toBe(false);
+  });
+
+  it("given a custom role > then it passes only on the route's declared permissions", () => {
+    expect(meetsApiRoleFloor("ops_lead", "approver")).toBe(false);
+    expect(meetsApiRoleFloor("ops_lead", "approver", () => false)).toBe(false);
+    expect(meetsApiRoleFloor("ops_lead", "approver", () => true)).toBe(true);
   });
 });

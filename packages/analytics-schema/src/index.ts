@@ -581,6 +581,43 @@ export interface CompareWinnerClickProps {
   gogocash_net_beats_competitor?: boolean;
 }
 
+/**
+ * #2587 slice 0 — how a GoGoLink paste resolved. One event per settled paste,
+ * so the share of pastes that can earn is measurable. Mirrors the app's
+ * `GoLinkResolutionState.status`, plus `invalid_url` for a paste rejected
+ * before resolution and `sign_in_required` for a guest's valid paste stopped
+ * at the sign-in gate (founder decision 2026-10-03). Never carries the pasted
+ * or resolved URL.
+ */
+export const GOLINK_PASTE_STATUSES = [
+  "matched",
+  "unmatched",
+  "product_not_covered",
+  "coverage_check_failed",
+  "link_unresolved",
+  "invalid_url",
+  "sign_in_required",
+] as const;
+export type GoLinkPasteStatus = (typeof GOLINK_PASTE_STATUSES)[number];
+
+/** Why an `unmatched` paste found no offer — each points at a different fix. */
+export const GOLINK_UNMATCHED_REASONS = [
+  "no_brand_token",
+  "no_catalog_match",
+  "resolution_error",
+] as const;
+export type GoLinkUnmatchedReason = (typeof GOLINK_UNMATCHED_REASONS)[number];
+
+export interface GoLinkPasteResolvedProps {
+  status: GoLinkPasteStatus;
+  /** Host-derived brand token (e.g. `shopee`); absent when none was derived. */
+  brand_token?: string;
+  unmatched_reason?: GoLinkUnmatchedReason;
+  is_xtra?: boolean;
+  /** The paste was a redirect-only share link that needed a server walk. */
+  was_short_link?: boolean;
+}
+
 // Attribution & Earning
 export interface ConversionRecordedProps {
   brand_id?: string;
@@ -1476,6 +1513,7 @@ export interface EventPayloadMap {
   compare_kit_open: CompareKitOpenProps;
   compare_rank_view: CompareRankViewProps;
   compare_winner_click: CompareWinnerClickProps;
+  golink_paste_resolved: GoLinkPasteResolvedProps;
 
   // Attribution & Earning
   conversion_recorded: ConversionRecordedProps;
@@ -1676,6 +1714,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   compare_kit_open: ["PH"],
   compare_rank_view: ["PH"],
   compare_winner_click: ["PH"],
+  golink_paste_resolved: ["PH"],
 
   conversion_recorded: ["PH", "GA", "Ads"],
   conversion_status_changed: ["PH"],

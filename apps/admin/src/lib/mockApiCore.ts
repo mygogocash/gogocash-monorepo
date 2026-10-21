@@ -6257,9 +6257,14 @@ function requiredWritePermission(
   // management. Without this the fail-closed `admin` rule below demands
   // "adminUsers:manage", so an operator who may settle withdrawals but not
   // manage admins would be refused here and nowhere else.
+  //
+  // #3113: `withdraw:manage`, not `withdraw:approve`. The API admits Super
+  // Admin and Admin to these by rank, and they no longer list
+  // `withdraw:approve`; the Accountant-only flag is an API concern the mock
+  // does not model.
   if (p0 === "admin" && p1 === "update-request-withdraw")
-    return "withdraw:approve";
-  if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:approve";
+    return "withdraw:manage";
+  if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
   if (p0 === "withdraw") return "withdraw:manage";
 

@@ -287,6 +287,14 @@ describe('planXtraImport (#2835)', () => {
     },
   );
 
+  it('given a programme the partner does not allow cashback on (#2879) > the skip says so in words', () => {
+    const result = plan([xtra({ offerId: SHOPEE_TH_NO_CASHBACK })]);
+
+    expect(result.skip[0].detail).toBe(
+      'The partner does not allow cashback on this programme.',
+    );
+  });
+
   it('drops a logo that is not an https link rather than skipping the shop', () => {
     const result = plan([xtra({ shopImage: 'http://cf.shopee.co.th/file/x' })]);
 

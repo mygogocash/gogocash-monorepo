@@ -67,12 +67,16 @@ export const ALL_PERMISSIONS: Permission[] = [
   "notification:approve",
 ];
 
+/**
+ * `withdraw:approve` is the Accountant's alone (#3113, founder decision Q1,
+ * 2026-10-03). Super Admin and Admin keep approving by API rank until the API
+ * runs with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1; then only holders can.
+ */
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   super_admin: [
     ...allView,
     ...allManage,
     "sponsor:view",
-    "withdraw:approve",
     "payments:refund",
     "partner:credentials",
     "legal:view",
@@ -84,12 +88,13 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     ...allView,
     ...allManage.filter((p) => p !== "adminUsers:manage"),
     "sponsor:view",
-    "withdraw:approve",
     "payments:refund",
     "partner:credentials",
     "legal:view",
     "notification:approve",
   ],
+  // Approves withdrawals and money grants; read-only everywhere else.
+  accountant: [...allView, "withdraw:manage", "withdraw:approve"],
   // Content operations only; read everything else.
   editor: [
     ...allView,

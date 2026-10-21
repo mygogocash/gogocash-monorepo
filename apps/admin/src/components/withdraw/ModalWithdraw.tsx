@@ -11,6 +11,7 @@ import { DataWithdrawsList } from "@/types/api";
 import { useDataSession } from "@/hooks/useDataSession";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { ManualWithdrawMarkPaid } from "./ManualWithdrawMarkPaid";
+import { TransferReturnedAction } from "./TransferReturnedAction";
 import type { WithdrawList } from "@/types/withdraw";
 import { useState } from "react";
 import client from "@/lib/axios/client";
@@ -161,6 +162,9 @@ const ModalWithdraw = ({
     recordStatus !== "pending" &&
     recordStatus !== "awaiting_payout_details";
   const isRejectedRecord = recordStatus === "rejected";
+  // #3113: the bank sent a confirmed transfer back. A record like a rejection,
+  // with the admin-only reason and the bank's evidence.
+  const isReturnedRecord = recordStatus === "returned";
   const recordedRejectionReason = String(
     (openModal as DataWithdrawsList & { rejection_reason?: string })
       ?.rejection_reason ?? "",
@@ -168,6 +172,19 @@ const ModalWithdraw = ({
   const storedSlipFile = String(
     (openModal as DataWithdrawsList)?.slip_file ?? "",
   ).trim();
+  const recordedReturnReason = String(
+    (openModal as DataWithdrawsList)?.return_reason ?? "",
+  ).trim();
+  const storedReturnEvidence = String(
+    (openModal as DataWithdrawsList)?.return_evidence_file ?? "",
+  ).trim();
+  const returnFixedAt = (openModal as DataWithdrawsList)?.return_fixed_at;
+  // Only a confirmed bank transfer can come back (the API refuses the rest).
+  // A MyCashback half is returned with its main withdrawal, never alone.
+  const canRecordReturn =
+    recordStatus === "approved" &&
+    (openModal as DataWithdrawsList)?.method === "bank_transfer" &&
+    !(openModal as DataWithdrawsList)?.parent_withdraw_id;
 
   const withdrawRow =
     typeof openModal === "object" && openModal
@@ -423,7 +440,63 @@ const ModalWithdraw = ({
                 Approved/Paid are proven by a payment slip; a rejection by its
                 reason. Each shows only the evidence its own outcome produced,
                 so an empty slot never implies missing proof. */}
-              {isRejectedRecord ? (
+              {isReturnedRecord ? (
+                <>
+                  <div>
+                    <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                      Status
+                    </p>
+                    <p className="text-head-md-desc text-gray-800 dark:text-white/90">
+                      Returned by the bank. The full amount, fee included, is
+                      back in the member&apos;s balance.
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                      Reason for the return{" "}
+                      <span className="font-normal text-gray-600 dark:text-gray-400">
+                        (admin only)
+                      </span>
+                    </p>
+                    <p className="text-head-md-desc rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 break-words whitespace-pre-wrap text-gray-800 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
+                      {/* The reason is admin-only and loaded by the Withdraw
+                          Management list. Other screens do not carry it. */}
+                      {recordedReturnReason ||
+                        "Open this withdrawal from Withdraw Management to see the reason."}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                      Return evidence
+                    </p>
+                    {storedReturnEvidence ? (
+                      <RemoteOrBlobImage
+                        src={pathImage(storedReturnEvidence)}
+                        alt="Bank evidence of the return"
+                        width={800}
+                        height={512}
+                        className="h-auto max-h-64 max-w-full rounded-lg border border-gray-200 dark:border-gray-600"
+                        style={{ width: "auto", height: "auto" }}
+                      />
+                    ) : (
+                      <p className="text-head-md-desc rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-gray-600 dark:border-gray-600 dark:text-gray-400">
+                        Open this withdrawal from Withdraw Management to see the
+                        evidence.
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                      Member bank details
+                    </p>
+                    <p className="text-head-md-desc text-gray-800 dark:text-white/90">
+                      {returnFixedAt
+                        ? "The member has updated their bank details."
+                        : "Waiting for the member to update their bank details."}
+                    </p>
+                  </div>
+                </>
+              ) : isRejectedRecord ? (
                 <>
                   <div>
                     <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -474,6 +547,15 @@ const ModalWithdraw = ({
                       {recordStatus}
                     </p>
                   </div>
+                  {canRecordReturn && withdrawRow ? (
+                    <TransferReturnedAction
+                      withdrawId={String(withdrawRow._id)}
+                      onDone={() => {
+                        setOpenModal(false);
+                        fetchData();
+                      }}
+                    />
+                  ) : null}
                 </>
               )}
             </>
