@@ -2056,5 +2056,16 @@
   "homeWidgetUpdatedAt": "Cập nhật {time}",
   "homeWidgetLatestMerchant": "Mới nhất · {merchant}",
   "homeWidgetSignInPrompt": "Đăng nhập để xem hoàn tiền của bạn",
-  "homeWidgetAmountHidden": "Đã ẩn số tiền"
+  "homeWidgetAmountHidden": "Đã ẩn số tiền",
+  "homeWidgetCustomizeTitle": "Tiện ích màn hình chính",
+  "homeWidgetCustomizePreview": "Xem trước tiện ích",
+  "homeWidgetCustomizeStyle": "Kiểu",
+  "homeWidgetCustomizeGreen": "Xanh lá",
+  "homeWidgetCustomizeAuto": "Theo điện thoại",
+  "homeWidgetCustomizeHideAmounts": "Ẩn số tiền",
+  "homeWidgetCustomizeHideAmountsSub": "Hiển thị ฿•••• thay cho số dư của bạn",
+  "homeWidgetCustomizeHowToAdd": "Cách thêm tiện ích",
+  "homeWidgetCustomizeHowToAddAndroid": "Chạm và giữ vào chỗ trống trên màn hình chính, chạm Tiện ích, rồi tìm GoGoCash và kéo GoGoCash Wallet lên màn hình.",
+  "homeWidgetCustomizeHowToAddIos": "Chạm và giữ vào chỗ trống trên màn hình chính, chạm Sửa, rồi Thêm tiện ích. Tìm GoGoCash và thêm GoGoCash Wallet.",
+  "homeWidgetCustomizeFooter": "Cài đặt áp dụng cho mọi tiện ích GoGoCash trên điện thoại này"
 }

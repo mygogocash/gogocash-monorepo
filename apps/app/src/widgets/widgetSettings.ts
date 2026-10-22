@@ -18,8 +18,9 @@ import type { WidgetSettings, WidgetStyle } from "./walletWidgetTypes";
  * Same safe-storage shape as `navigation/homeServicePreference.ts`: an
  * injectable store (the suite runs on node), every access wrapped in
  * try/catch, and an in-memory value that wins for the rest of the session when
- * the store cannot be written. There is no Customize screen yet; the writer
- * reads these through `useWidgetSettings`.
+ * the store cannot be written. The Customize screen (`/widget`,
+ * `WidgetCustomizeScreen`) changes them; the writer reads them through
+ * `useWidgetSettings`.
  */
 const STORAGE_KEY = "gogocash.homeWidget.settings.v1";
 

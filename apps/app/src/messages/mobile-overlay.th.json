@@ -2130,5 +2130,16 @@
   "homeWidgetUpdatedAt": "อัปเดต {time}",
   "homeWidgetLatestMerchant": "ล่าสุด · {merchant}",
   "homeWidgetSignInPrompt": "เข้าสู่ระบบเพื่อดูเงินคืนของคุณ",
-  "homeWidgetAmountHidden": "ซ่อนยอดเงินแล้ว"
+  "homeWidgetAmountHidden": "ซ่อนยอดเงินแล้ว",
+  "homeWidgetCustomizeTitle": "วิดเจ็ตหน้าจอหลัก",
+  "homeWidgetCustomizePreview": "ตัวอย่างวิดเจ็ต",
+  "homeWidgetCustomizeStyle": "สไตล์",
+  "homeWidgetCustomizeGreen": "เขียว",
+  "homeWidgetCustomizeAuto": "ตามโทรศัพท์",
+  "homeWidgetCustomizeHideAmounts": "ซ่อนยอดเงิน",
+  "homeWidgetCustomizeHideAmountsSub": "แสดง ฿•••• แทนยอดเงินของคุณ",
+  "homeWidgetCustomizeHowToAdd": "วิธีเพิ่มวิดเจ็ต",
+  "homeWidgetCustomizeHowToAddAndroid": "แตะค้างที่พื้นที่ว่างบนหน้าจอหลัก แตะ วิดเจ็ต แล้วหา GoGoCash และลาก GoGoCash Wallet ไปวางบนหน้าจอ",
+  "homeWidgetCustomizeHowToAddIos": "แตะค้างที่พื้นที่ว่างบนหน้าจอหลัก แตะ แก้ไข แล้วแตะ เพิ่มวิดเจ็ต ค้นหา GoGoCash แล้วเพิ่ม GoGoCash Wallet",
+  "homeWidgetCustomizeFooter": "การตั้งค่านี้ใช้กับวิดเจ็ต GoGoCash ทุกตัวในโทรศัพท์เครื่องนี้"
 }

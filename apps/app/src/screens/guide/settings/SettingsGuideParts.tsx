@@ -14,7 +14,7 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 
 /** The section in the bar, the page's own name beneath (as My Rating Score look B). */
-export function SettingsHeader({ onBack, title }: { onBack: () => void; title: string }) {
+export function SettingsHeader({ onBack, section, title }: { onBack: () => void; section?: string; title: string }) {
   const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   // The page draws edge to edge, so the bar clears the status bar itself.
@@ -24,7 +24,7 @@ export function SettingsHeader({ onBack, title }: { onBack: () => void; title: s
       <View style={styles.bar}>
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
-          {tc(COPY.section)}
+          {section ?? tc(COPY.section)}
         </GText>
         <View style={styles.side} />
       </View>

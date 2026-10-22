@@ -2130,5 +2130,16 @@
   "homeWidgetUpdatedAt": "Updated {time}",
   "homeWidgetLatestMerchant": "Latest · {merchant}",
   "homeWidgetSignInPrompt": "Sign in to see your cashback",
-  "homeWidgetAmountHidden": "Amount hidden"
+  "homeWidgetAmountHidden": "Amount hidden",
+  "homeWidgetCustomizeTitle": "Home screen widget",
+  "homeWidgetCustomizePreview": "Widget preview",
+  "homeWidgetCustomizeStyle": "Style",
+  "homeWidgetCustomizeGreen": "Green",
+  "homeWidgetCustomizeAuto": "Match phone",
+  "homeWidgetCustomizeHideAmounts": "Hide amounts",
+  "homeWidgetCustomizeHideAmountsSub": "Shows ฿•••• instead of your balance",
+  "homeWidgetCustomizeHowToAdd": "How to add it",
+  "homeWidgetCustomizeHowToAddAndroid": "Touch and hold an empty spot on your home screen, tap Widgets, then find GoGoCash and drag GoGoCash Wallet onto the screen.",
+  "homeWidgetCustomizeHowToAddIos": "Touch and hold an empty spot on your home screen, tap Edit, then Add Widget. Search for GoGoCash and add GoGoCash Wallet.",
+  "homeWidgetCustomizeFooter": "Settings apply to every GoGoCash widget on this phone"
 }

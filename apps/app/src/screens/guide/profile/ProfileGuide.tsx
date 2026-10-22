@@ -24,6 +24,7 @@ import {
   ChatCircleDots,
   ChevronRight,
   Copy,
+  DeviceMobile,
   ExternalLink,
   FileText,
   Gear,
@@ -61,6 +62,7 @@ const ICON_BY_LABEL: Record<string, IconComponent> = {
   "GoGoCash Terms and Conditions": FileText,
   "GoGoCash updates": Megaphone,
   "GoGoQuest History": Trophy,
+  "Home screen widget": DeviceMobile,
   "Missing Orders": FileText,
   "My Rating Score": Star,
   "My Wallet": Wallet,
@@ -71,7 +73,7 @@ const ICON_BY_LABEL: Record<string, IconComponent> = {
 /** Which group each row sits in (drawing "Profile"); the four shortcuts and the invite card take the rest. */
 const GROUPS: ReadonlyArray<{ title: string; labels: readonly string[] }> = [
   { labels: ["My Wallet", "GoGoQuest History"], title: "Cashback and rewards" },
-  { labels: ["Personal Information", "My Rating Score", "Withdraw Methods", "Account Setting", "Age Verification"], title: "Account" },
+  { labels: ["Personal Information", "My Rating Score", "Withdraw Methods", "Account Setting", "Home screen widget", "Age Verification"], title: "Account" },
   { labels: ["Missing Orders", "GoGoSpend", "GoGoPass"], title: "Shopping help" },
 ];
 const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set(["Profile", "Invite your Friends", "Activity", "GoGoTrack", "Favorite Brands", "Help Center"]);

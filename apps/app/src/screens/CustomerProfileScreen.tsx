@@ -39,9 +39,11 @@ import { readMembershipTier } from "@mobile/lib/membershipTier";
 import {
   filterHiddenProfileMenuItems,
   isChatHubEnabled,
+  isHomeWidgetsEnabled,
   isSupportChatEnabled,
 } from "@mobile/config/featureFlags";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import { WIDGET_CUSTOMIZE_COPY, WIDGET_CUSTOMIZE_HREF } from "@mobile/widgets/widgetCustomizeCopy";
 import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
@@ -143,6 +145,8 @@ export function CustomerProfileScreen() {
     }));
     if (isDesignMixOn("supportChat") && isSupportChatEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/support", label: "Chat with us" });
     if (isDesignMixOn("updatesHub") && isChatHubEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/updates", label: UPDATES_ROW_LABEL });
+    // Owner, 2026-10-23: the widget's Customize page, phone-only and only where the widget exists.
+    if (isHomeWidgetsEnabled()) guideItems.push({ beta: false, external: false, href: WIDGET_CUSTOMIZE_HREF, label: WIDGET_CUSTOMIZE_COPY.title });
     return (
       <AccountPageShell
         activeRouteId="profile"
@@ -267,6 +271,15 @@ export function CustomerProfileScreen() {
                 icon={getProfileMenuIcon("Updates")}
                 label={UPDATES_ROW_LABEL}
                 showBeta
+              />
+            ) : null}
+            {/* Phone-only: the widget's Customize page, where the widget exists (never web or a release lane). */}
+            {isHomeWidgetsEnabled() ? (
+              <ProfileNavRow
+                external={false}
+                href={WIDGET_CUSTOMIZE_HREF}
+                icon={getProfileMenuIcon(WIDGET_CUSTOMIZE_COPY.title)}
+                label={WIDGET_CUSTOMIZE_COPY.title}
               />
             ) : null}
             <MotionPressable

@@ -15,6 +15,7 @@ import {
   Star as GoGoPassIcon,
   Trophy as QuestIcon,
   UserPlus as InviteIcon,
+  Smartphone as SmartphoneIcon,
   UserRound as ProfileIcon,
   WalletCards as WalletIcon,
 } from "@mobile/theme/icons";
@@ -27,6 +28,8 @@ export type ProfileMenuIcon = ComponentType<{ color?: string; size?: number; str
 // canonical English label from profileHubMenuItems.
 const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   Activity: ActivityIcon,
+  // Phone-only row (CustomerProfileScreen), shown where the home-screen widget exists.
+  "Home screen widget": SmartphoneIcon,
   "Age Verification": BadgeCheckIcon,
   "Connect with GoGoCash": GlobeIcon,
   // Founder call 2026-08-14: sliders, not a shield. It shared the shield with Privacy
