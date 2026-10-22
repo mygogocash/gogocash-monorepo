@@ -44,7 +44,7 @@ describe("EAS Android perf contract (#1131)", () => {
     "production",
     "production-closed",
   ] as const;
-  const largeProfiles = ["beta", "production"] as const;
+  const largeProfiles = ["beta"] as const;
 
   it("every profile enables EAS ccache + Gradle remote cache", () => {
     for (const name of profiles) {
@@ -75,12 +75,19 @@ describe("EAS Android perf contract (#1131)", () => {
     ).toBeUndefined();
   });
 
-  it("beta/production use EAS large resource class", () => {
+  it("beta uses EAS large resource class", () => {
     for (const name of largeProfiles) {
       expect(resolveProfile(name).resourceClass).toBe("large");
     }
     expect(eas.build.development?.resourceClass).toBeUndefined();
     expect(eas.build.preview?.resourceClass).toBeUndefined();
+  });
+
+  it("production uses medium so store builds run on Expo Free (large needs a paid plan)", () => {
+    expect(eas.build.production?.resourceClass).toBe("medium");
+    for (const name of ["production-gogopass", "production-gototrack"]) {
+      expect(resolveProfile(name).resourceClass, name).toBe("medium");
+    }
   });
 
   it("production-push-internal overrides large → medium so dogfood builds without a paid large-worker plan (#2254)", () => {

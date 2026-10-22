@@ -189,7 +189,7 @@
     "production": {
       "autoIncrement": true,
       "channel": "production",
-      "resourceClass": "large",
+      "resourceClass": "medium",
       "environment": "production",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",

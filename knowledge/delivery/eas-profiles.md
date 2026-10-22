@@ -19,7 +19,7 @@ Android compute on Depot uses `eas build --local` — see
 | `preview`           | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs)                   |
 | `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
-| `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
+| `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: medium`. Was `large` until 2026-10-22; Expo Free rejects `large` ("Large resource classes are only available for subscribers"), and the account has no paid plan. Go back to `large` only with a Starter-or-higher plan |
 | `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`. Overrides `resourceClass: medium` — Expo Free rejects `large` (Closed Alpha 1.0.8/108, 2026-09-10). |
 | `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
 | `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
