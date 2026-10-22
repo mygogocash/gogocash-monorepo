@@ -2632,7 +2632,11 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
 
     const retry = await screen.findByRole("button", { name: "Try again" });
-    expect(moment.mock.calls.filter(([kind]) => kind === "failure")).toHaveLength(1);
+    // The haptic fires from a passive effect after the wall paints, so under
+    // load it can land a tick after the button appears (CI flake, 2026-10-22).
+    await waitFor(() => {
+      expect(moment.mock.calls.filter(([kind]) => kind === "failure")).toHaveLength(1);
+    });
 
     fireEvent.click(retry);
     await waitFor(() => {
