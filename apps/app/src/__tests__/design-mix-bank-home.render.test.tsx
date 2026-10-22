@@ -152,7 +152,7 @@ describe("legacy Home in the local design mix: bank-style night drawing (owner, 
     const header = screen.getByTestId("home-bank-header-top");
     // Owner, 2026-10-07: the greeting keeps its size (22); only the line under it follows the bank.
     expect(size(leaf(header, "Hi!"))).toBe("22px");
-    expect(size(leaf(header, "Earn cashback with GoGoLink"))).toBe("12px");
+    expect(size(leaf(header, "Earn cashback with GoGoCash"))).toBe("12px");
     expect(size(leaf(screen.getByTestId("customer-service-launcher"), "Shop"))).toBe("12px");
     expect(size(leaf(screen.getByTestId("home-favorite-shops"), "No favorite brands yet"))).toBe("14px");
   });

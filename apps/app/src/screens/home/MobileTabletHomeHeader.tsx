@@ -102,7 +102,7 @@ export function MobileTabletHomeHeader({
                 ? tc("Hi {name}!").replaceAll("{name}", greetingName)
                 : tc("Hi!")}
             </Text>
-            <Text style={styles.mobileTabletHeaderSubcopy}>{tc("Earn cashback with GoGoLink")}</Text>
+            <Text style={styles.mobileTabletHeaderSubcopy}>{tc("Earn cashback with GoGoCash")}</Text>
           </View>
           <View style={styles.mobileTabletHeaderActions}>
             <MotionPressable

@@ -80,7 +80,7 @@ describe("legacy Home in the local design mix: iPhone text weights (owner, 2026-
     renderLegacyHome();
     const header = screen.getByTestId("home-bank-header-top");
     expect(weight(leaf(header, "Hi!"))).toBe("700");
-    expect(weight(leaf(header, "Earn cashback with GoGoLink"))).toBe("400");
+    expect(weight(leaf(header, "Earn cashback with GoGoCash"))).toBe("400");
   });
 
   it("sheet > given iPhone weights are mixed in > then menu words are Medium, section titles Bold, card titles SemiBold", async () => {
