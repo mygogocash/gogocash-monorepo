@@ -23,7 +23,6 @@ import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -40,6 +39,7 @@ import { GoGoTrackBackgroundPromptBridge } from "@mobile/gototrack/GoGoTrackBack
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
+import { useAccountTreeKeyForSession } from "@mobile/providers/accountTreeKey";
 import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
 import { ClickoutLiveActivityLifecycle } from "@mobile/liveactivity/ClickoutLiveActivityLifecycle";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
@@ -89,11 +89,10 @@ export function AppProviders({ children }: PropsWithChildren) {
       warn: console.warn,
     });
   }, []);
-  const { isAuthed, ready: sessionReady } = useAuthGuardSession();
+  const { ready: sessionReady } = useAuthGuardSession();
   const sessionHydrated = useMobileSessionHydrated();
   const session = useMobileSessionSnapshot();
-  const sessionScope = resolveMobileSessionAccountScope(session);
-  const accountTreeKey = sessionScope ?? (isAuthed ? "auth-pending" : "guest");
+  const accountTreeKey = useAccountTreeKeyForSession(session);
   const { consent } = useConsentStore();
   const queryClient = useMemo(
     () =>

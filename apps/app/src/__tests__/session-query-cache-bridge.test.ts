@@ -141,6 +141,39 @@ describe("createSessionQueryCacheBridge", () => {
     expect(queryClient.getQueryCache().findAll({ queryKey: ["support-chat"] })).toHaveLength(0);
   });
 
+  it("given a same-account session update > then that account's cached data stays on screen and is marked stale", () => {
+    // Right after a first sign-in the profile sync writes wallet/avatar into
+    // the session. Dropping every account query at that point sent each screen
+    // back to loading and refetched what had just arrived. A phone or email
+    // link is the same kind of write and still needs a fresh profile, so the
+    // data is kept but refetched.
+    const queryClient = new QueryClient();
+    seedAccountQuery(queryClient);
+    let listener: ((change?: { sameAccount: boolean }) => void) | undefined;
+    createSessionQueryCacheBridge({
+      queryClient,
+      subscribe: (fn) => {
+        listener = fn;
+        return () => {};
+      },
+    });
+
+    listener?.({ sameAccount: true });
+    const kept = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["customer-account-resource"] });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.state.data).toEqual({ name: "cached-user" });
+    expect(kept[0]?.state.isInvalidated).toBe(true);
+
+    listener?.({ sameAccount: false });
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["customer-account-resource"] }).length,
+    ).toBe(0);
+  });
+
   it("given the bridge is torn down > then the session subscription is released", () => {
     const queryClient = new QueryClient();
     const unsubscribe = vi.fn();

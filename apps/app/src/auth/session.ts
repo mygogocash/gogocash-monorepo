@@ -247,7 +247,16 @@ export function summarizeTeardownCauses(
   return causes.length > 0 ? causes : undefined;
 }
 
-type MobileSessionChangeListener = () => void;
+/**
+ * What a session write changed, when the writer knows. Absent means unknown:
+ * treat it as a possible change of account.
+ */
+export type MobileSessionChange = {
+  /** The write kept the same account (a field merge or a token rotation). */
+  sameAccount: boolean;
+};
+
+type MobileSessionChangeListener = (change?: MobileSessionChange) => void;
 const mobileSessionChangeListeners = new Set<MobileSessionChangeListener>();
 let sessionStoreMutationTail: Promise<void> = Promise.resolve();
 let mobileAuthTransitionTail: Promise<void> = Promise.resolve();
@@ -326,10 +335,21 @@ function parseMobileSession(storedValue: string | null): MobileSession | null {
 }
 
 /** Announce a session write/clear so reactive consumers (e.g. the header) re-read. */
-export function notifyMobileSessionChange(): void {
+export function notifyMobileSessionChange(change?: MobileSessionChange): void {
   for (const listener of [...mobileSessionChangeListeners]) {
-    listener();
+    listener(change);
   }
+}
+
+function describeSessionMerge(
+  current: MobileSession | null,
+  merged: MobileSession,
+): MobileSessionChange {
+  const before = resolveMobileSessionAccountScope(current);
+  return {
+    sameAccount:
+      before !== null && before === resolveMobileSessionAccountScope(merged),
+  };
 }
 
 /**
@@ -444,11 +464,12 @@ export function createSecureSessionStore(
         if (current?.access_token !== expectedAccessToken) {
           return false;
         }
+        const merged: MobileSession = { ...current, ...updates };
         await secureStore.setItemAsync(
           mobileSessionStorageKey,
-          JSON.stringify({ ...current, ...updates }),
+          JSON.stringify(merged),
         );
-        notifyMobileSessionChange();
+        notifyMobileSessionChange(describeSessionMerge(current, merged));
         return true;
       });
     },
@@ -593,11 +614,9 @@ export function createWebSessionStore(
         if (current?.access_token !== expectedAccessToken) {
           return false;
         }
-        storage.setItem?.(
-          mobileSessionStorageKey,
-          JSON.stringify({ ...current, ...updates }),
-        );
-        notifyMobileSessionChange();
+        const merged: MobileSession = { ...current, ...updates };
+        storage.setItem?.(mobileSessionStorageKey, JSON.stringify(merged));
+        notifyMobileSessionChange(describeSessionMerge(current, merged));
         return true;
       });
     },
