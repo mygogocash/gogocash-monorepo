@@ -31,6 +31,7 @@ import {
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { NavigationBarSection } from "@mobile/components/NavigationBarSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
+import { HapticsSection } from "@mobile/components/HapticsSection";
 import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
@@ -167,6 +168,8 @@ export function CustomerAccountSettingsScreen() {
       <LanguageRegionSection />
       <AppearanceSection />
       <NavigationBarSection />
+      {/* Owner, 2026-10-22: how this phone feels, beside how it looks. Absent on web. */}
+      <HapticsSection />
       <ChangePasswordSection />
       <ResetPasswordViaEmailSection />
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
