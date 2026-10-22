@@ -1431,8 +1431,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         if (decision.error === WITHDRAW_METHOD_REQUIRED_MESSAGE) {
           setWithdrawMethodValidationAttempted(true);
         }
-        // Error buzz on a rejected attempt (invalid amount / insufficient / no method).
-        haptics.error();
+        // No haptic: evaluateWithdraw decides this on the device before any
+        // request (invalid amount / insufficient / no method), and the message
+        // below says what to fix. Only a refusal from the server buzzes.
         withdrawFormAttemptRef.current += 1;
         const telemetry = mapWithdrawFormError(decision.error);
         if (telemetry) {

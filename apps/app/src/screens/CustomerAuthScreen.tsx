@@ -1159,8 +1159,8 @@ export function CustomerAuthScreen({
     const hasVerifiedProgress =
       verifiedIdTokenRef.current !== null || pendingSessionRef.current !== null;
     if (!hasVerifiedProgress && code.length !== 6) {
+      // Refused on the device before Firebase is asked: the inline error, no haptic.
       setOtpFailure("code");
-      haptics.error();
       return;
     }
     const attempt = activePhoneOtpAttemptRef.current;

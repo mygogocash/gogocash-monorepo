@@ -97,10 +97,11 @@ describe("CustomerDiscoveryScreen — Wave B (B4) foundations adopted (source si
     expect(discoverySource).toContain("onRefresh=");
   });
 
-  it("fires haptics.impact() on category selection", () => {
-    // Wired onto the EXISTING onSelectCategory handlers (selection cue), not a new path.
-    expect(discoverySource).toContain('from "@mobile/lib/haptics"');
-    expect(discoverySource).toContain("haptics.impact(");
+  it("fires the valueChanged tick when the category changes (haptic language, 2026-10-22)", () => {
+    // Wired onto the EXISTING onSelectCategory handlers, and only for a new category.
+    expect(discoverySource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(discoverySource).toContain('if (value !== selectedCategory) playHaptic("segmentChange")');
+    expect(discoverySource).not.toContain("haptics.impact(");
   });
 
   it("caps the sort labels with numberOfLines so they don't overflow in Thai", () => {

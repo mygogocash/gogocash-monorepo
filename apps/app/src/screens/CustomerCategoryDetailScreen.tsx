@@ -30,7 +30,7 @@ import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottom
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { resolveCategoryChips } from "@mobile/catalog/categoryChips";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -236,8 +236,8 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
             activeSort={sortBy}
             onSearchChange={setSearchQuery}
             onSelectSort={(value) => {
-              // Medium-impact haptic on selection (fire-and-forget; web no-op).
-              void haptics.impact();
+              // A new sort is a value changed (fire-and-forget; web no-op).
+              if (value !== sortBy) playHaptic("segmentChange");
               setSortBy(value as WebCategoryExploreSort);
             }}
             resultsLabel={tc(getVisibleStoreCountLabel(stores.length))}

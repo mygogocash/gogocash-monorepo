@@ -21,9 +21,10 @@ vi.hoisted(() => {
 const motionState = vi.hoisted(() => ({ reduced: false }));
 vi.mock("@mobile/hooks/useReducedMotion", () => ({ useReducedMotion: () => motionState.reduced }));
 
-const haptic = vi.hoisted(() => ({ selection: vi.fn(async () => {}) }));
+// playHaptic drives the wrapper's `moment(kind)`; the kind is what the member feels.
+const haptic = vi.hoisted(() => ({ moment: vi.fn(async (_kind: string) => {}) }));
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { error: vi.fn(async () => {}), impact: vi.fn(async () => {}), selection: haptic.selection, success: vi.fn(async () => {}) },
+  haptics: { moment: haptic.moment },
 }));
 
 vi.mock("expo-localization", () => ({
@@ -63,7 +64,7 @@ function renderQuest() {
 
 beforeEach(() => {
   motionState.reduced = false;
-  haptic.selection.mockClear();
+  haptic.moment.mockClear();
 });
 
 describe("guide tabs: the pill", () => {
@@ -95,13 +96,13 @@ describe("guide tabs: the touch", () => {
     const onChange = renderTabs();
     fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
     expect(onChange).toHaveBeenCalledWith("tasks");
-    expect(haptic.selection).toHaveBeenCalledTimes(1);
+    expect(haptic.moment.mock.calls).toEqual([["valueChanged"]]);
   });
 
   it("haptic > given the tab already picked > then no tick: nothing changed", () => {
     renderTabs();
     fireEvent.click(screen.getByRole("tab", { name: "Leaderboard" }));
-    expect(haptic.selection).not.toHaveBeenCalled();
+    expect(haptic.moment).not.toHaveBeenCalled();
   });
 
   it("words > given every tab > then each label is read once and stays one line", () => {

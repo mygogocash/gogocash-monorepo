@@ -2038,6 +2038,8 @@
   "guideSettingsLineLink": "Liên kết tài khoản LINE trong Hồ sơ để bật mục này",
   "guideSettingsPromos": "Khuyến mãi và tin tức",
   "guideSettingsPromosSub": "Ưu đãi và tin tức từ GoGoCash. Thông báo tài khoản vẫn luôn được gửi.",
+  "guideSettingsHaptics": "Phản hồi rung",
+  "guideSettingsHapticsSub": "Rung khi chạm và khi có kết quả",
   "notificationLineConfirmationOn": "Đã bật thông báo qua LINE.",
   "notificationLineConfirmationOff": "Đã tắt thông báo qua LINE.",
   "notificationPromosConfirmationOn": "Đã bật nhận khuyến mãi.",

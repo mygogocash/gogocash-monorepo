@@ -98,16 +98,16 @@ describe("motion 120Hz compositor contract", () => {
     expect(home).not.toContain("LayoutAnimation.configureNext(");
   });
 
-  it("bottom nav > given a tab press on native > then a selection haptic fires (checklist.design tab bar)", () => {
+  it("bottom nav > given a tab press on native > then no haptic fires (navigation is silent)", () => {
     const source = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
 
-    // checklist.design's mobile tab-bar list calls for haptic feedback on tab
-    // switch. expo-haptics ships in the app already; selectionAsync is the
-    // subtle tick appropriate for navigation (not impact). Web is excluded —
-    // the module is native-only, and the promise is fire-and-forget so a
-    // haptics failure can never delay navigation.
-    expect(source).toContain("Haptics.selectionAsync()");
-    expect(source).toMatch(/Platform\.OS !== "web"[\s\S]{0,120}selectionAsync/);
+    // The haptic language (owner, 2026-10-22) supersedes checklist.design's
+    // tab-bar tick: navigation gets no haptic, as `motion.haptic.navigate`
+    // already said. The press path is pinned in
+    // bottom-nav-selection.render.test.tsx; this keeps both routes out of
+    // the source, the raw expo-haptics call and the wrapper.
+    expect(source).not.toContain("expo-haptics");
+    expect(source).not.toMatch(/\bhaptics\.\w+\(|\bHaptics\.\w+\(|playHaptic\(/);
   });
 
   it("auth web polish > given OTP and consent cells > then CSS transitions avoid paint-heavy properties", () => {

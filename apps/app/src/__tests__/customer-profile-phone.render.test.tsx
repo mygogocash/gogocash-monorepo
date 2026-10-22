@@ -609,10 +609,13 @@ describe("CustomerProfilePhoneScreen — Wave B foundations adopted (source sign
     expect(phoneSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a complete submit + error on an invalid number/code", () => {
+  it("imports haptics and fires success on a sent/confirmed code + error on a failed one; an invalid number/code is silent", () => {
     expect(phoneSource).toContain('from "@mobile/lib/haptics"');
     expect(phoneSource).toContain("haptics.success(");
     expect(phoneSource).toContain("haptics.error(");
+    // Checked on the device before any request (haptic language, 2026-10-22).
+    expect(phoneSource).not.toMatch(/if \(!isValid\) void haptics\./);
+    expect(phoneSource).not.toMatch(/if \(!canSubmit\) void haptics\./);
   });
 
   it("gives the small icon/text-only buttons a hitSlop so the tap target reaches ~44px", () => {

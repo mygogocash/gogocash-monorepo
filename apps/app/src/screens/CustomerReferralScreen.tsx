@@ -39,7 +39,7 @@ import { canStillNameInviter } from "@mobile/referral/nameInviterEligibility";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -267,7 +267,7 @@ function useCopyWithToast(): (text: string) => Promise<boolean> {
         return false;
       }
       toast.show(tc("Copied to clipboard"));
-      void haptics.success();
+      playHaptic("valueCopied");
       return true;
     });
 }

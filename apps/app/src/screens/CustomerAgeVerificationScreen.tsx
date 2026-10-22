@@ -223,17 +223,17 @@ export function CustomerAgeVerificationScreen() {
       birthDate,
     });
 
+    // Both refusals are decided on the device before anything is sent: the
+    // message says why, and the haptic language keeps them silent.
     if (plan.kind === "incomplete") {
       setStatus("error");
       setMessage(pdpaAgeVerifyIncompleteCode);
-      void haptics.error();
       return;
     }
 
     if (plan.kind === "under-age") {
       setStatus("error");
       setMessage(pdpaAgeVerifyUnder20);
-      void haptics.error();
       return;
     }
 

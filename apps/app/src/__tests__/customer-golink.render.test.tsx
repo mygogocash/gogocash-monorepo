@@ -65,6 +65,12 @@ describe("CustomerGoLinkScreen — Wave B foundations adopted (source signals)",
     expect(golinkSource).toContain("haptics.impact(");
   });
 
+  it("plays the result haptic from the resolution the result shows (success matched, failure not; useGoLinkResultHaptic)", () => {
+    expect(golinkSource).toMatch(
+      /useGoLinkResultHaptic\(\s*goLinkResultOpen && Boolean\(goLinkResultHref\),\s*liveGoLink,\s*goLinkMatch\.status,\s*\)/,
+    );
+  });
+
   it("gives the icon-only close/dismiss buttons a hitSlop so sub-44px taps stay reachable", () => {
     expect(golinkSource).toContain("hitSlop");
   });

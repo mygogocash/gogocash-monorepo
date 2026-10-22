@@ -26,6 +26,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -159,6 +160,8 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     event.stopPropagation?.();
     event.preventDefault?.();
     if (wantsFavoriteHeart) {
+      // A heart flipped is a value changed (the heart updates at once).
+      playHaptic("toggle");
       toggleFavorite(favoriteOfferId, { sourceSection: props.sourceSection });
     }
   };

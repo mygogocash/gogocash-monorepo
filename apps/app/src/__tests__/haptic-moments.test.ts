@@ -5,72 +5,92 @@ import { motion } from "@mobile/theme/motion";
 
 /*
  * `motion-haptic-policy.test.ts` pins the TABLE — that segmentChange reads
- * "selection", that scroll reads "none". It can only compare strings, because
- * until now nothing read the table. This pins the READING of it: a call site
- * names the moment, and the policy alone decides whether anything fires.
+ * "valueChanged", that scroll reads "none". It can only compare strings. This
+ * pins the READING of it: a call site names the moment, and the policy alone
+ * decides whether anything fires, and which kind.
  *
  * That is what makes "none" a real answer rather than a comment. A call site
  * that reached for `haptics.selection()` directly could not express silence.
  */
 function fakeEngine() {
   return {
-    error: vi.fn(async () => {}),
-    impact: vi.fn(async () => {}),
-    selection: vi.fn(async () => {}),
-    success: vi.fn(async () => {}),
+    moment: vi.fn(async (_kind: string) => {}),
   } satisfies HapticEngine;
-}
-
-function calls(engine: ReturnType<typeof fakeEngine>) {
-  return Object.entries(engine)
-    .filter(([, fn]) => fn.mock.calls.length > 0)
-    .map(([verb]) => verb);
 }
 
 describe("playHaptic", () => {
   it.each([
-    ["segmentChange", "selection"],
-    ["sheetOpen", "impact"],
-    ["primaryPress", "impact"],
+    ["segmentChange", "valueChanged"],
+    ["primaryPress", "press"],
     ["saveLanded", "success"],
-    ["saveFailed", "error"],
-  ] as const)("fires %s as %s, and nothing else", (moment, verb) => {
+    ["saveFailed", "failure"],
+    ["valueCopied", "valueChanged"],
+    ["toggle", "valueChanged"],
+    ["rewardLanded", "success"],
+    ["dragLift", "press"],
+    ["dragStep", "valueChanged"],
+  ] as const)("fires %s as %s, once", (moment, kind) => {
     const engine = fakeEngine();
 
     playHaptic(moment, engine);
 
-    expect(calls(engine)).toEqual([verb]);
-    expect(engine[verb]).toHaveBeenCalledTimes(1);
+    expect(engine.moment.mock.calls).toEqual([[kind]]);
   });
 
-  it.each(["scroll", "navigate", "listPage"] as const)(
+  it.each(["scroll", "navigate", "listPage", "sheetOpen"] as const)(
     "stays silent on %s",
     (moment) => {
       const engine = fakeEngine();
 
       playHaptic(moment, engine);
 
-      expect(calls(engine)).toEqual([]);
+      expect(engine.moment).not.toHaveBeenCalled();
     },
   );
 
   it("covers every moment the policy names", () => {
-    // A moment added to the table with no verb the engine has would throw here
-    // rather than at a member's thumb.
+    // A moment added to the table must be pinned above, so its kind is a
+    // decision rather than an accident; and it must never throw at a thumb.
+    const pinned = new Set([
+      "segmentChange",
+      "primaryPress",
+      "saveLanded",
+      "saveFailed",
+      "valueCopied",
+      "toggle",
+      "rewardLanded",
+      "dragLift",
+      "dragStep",
+      "scroll",
+      "navigate",
+      "listPage",
+      "sheetOpen",
+    ]);
     const engine = fakeEngine();
     for (const moment of Object.keys(motion.haptic) as Array<
       keyof typeof motion.haptic
     >) {
+      expect(pinned.has(moment), moment).toBe(true);
       expect(() => playHaptic(moment, engine)).not.toThrow();
     }
   });
 
   it("swallows a failing engine — feedback never breaks the press", async () => {
     const engine = fakeEngine();
-    engine.success.mockRejectedValueOnce(new Error("no native module"));
+    engine.moment.mockRejectedValueOnce(new Error("no native module"));
 
     expect(() => playHaptic("saveLanded", engine)).not.toThrow();
     // An unhandled rejection here would fail the run, which is the point.
     await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("swallows an engine that throws before returning a promise", () => {
+    const engine = {
+      moment: vi.fn(() => {
+        throw new Error("engine missing");
+      }),
+    } as unknown as HapticEngine;
+
+    expect(() => playHaptic("primaryPress", engine)).not.toThrow();
   });
 });

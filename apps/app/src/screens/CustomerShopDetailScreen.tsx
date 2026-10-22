@@ -153,6 +153,8 @@ import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceReche
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   getDesktopShellOffset,
@@ -249,6 +251,12 @@ export function CustomerShopDetailScreen({
   // `redirectFailed` because the wall is shown for every failure, but only a
   // transient one may advertise recovery.
   const [failureKind, setFailureKind] = useState<MintFailureKind | null>(null);
+  // Shop Now could not open the shop: one failure haptic each time the
+  // fail-closed wall appears (mint refused, open refused, or the account
+  // changed mid-redirect). Try again clears it, so a second failure buzzes again.
+  useEffect(() => {
+    if (redirectFailed) void haptics.moment("failure");
+  }, [redirectFailed]);
   // The exact click-out to re-run on "Try again". Each begin* path stores its
   // own re-invocation here so a retry reproduces that path (shop mint / coupon
   // / manual / Xtra) rather than collapsing them into one generic remint.
@@ -1477,6 +1485,8 @@ function ShopHeroSummaryCard({
     if (!showFavorite) {
       return;
     }
+    // A heart flipped is a value changed (the heart updates at once).
+    playHaptic("toggle");
     toggleFavorite(shop.id, { sourceSection: "shop_detail" });
   };
   // #427 — banner already represents the brand on this page; do not show the

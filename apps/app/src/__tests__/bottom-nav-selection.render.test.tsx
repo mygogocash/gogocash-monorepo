@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pathnameState = vi.hoisted(() => ({
@@ -9,7 +10,8 @@ const pathnameState = vi.hoisted(() => ({
 const routerPush = vi.hoisted(() => vi.fn());
 const routerNavigate = vi.hoisted(() => vi.fn());
 const routerReplace = vi.hoisted(() => vi.fn());
-const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
+/** Every haptic the nav asks for, through the wrapper or straight to expo-haptics. */
+const hapticCalls = vi.hoisted(() => [] as string[]);
 const authGuardState = vi.hoisted(() => ({
   isAuthed: true,
   ready: true,
@@ -28,18 +30,55 @@ vi.mock("expo-router", () => ({
   }),
 }));
 
-vi.mock("@mobile/lib/haptics", () => ({
-  haptics: {
-    impact: vi.fn(async () => {}),
-    selection: hapticsSelection,
-  },
-}));
+// Navigation is silent in the haptic language (owner, 2026-10-22). Every
+// wrapper method records, and so does every expo-haptics export: the tab bar
+// used to call `Haptics.selectionAsync()` directly, beside the wrapper.
+vi.mock("@mobile/lib/haptics", () => {
+  const record = (name: string) =>
+    vi.fn(async (...args: unknown[]) => {
+      hapticCalls.push(`haptics.${name}(${args.filter((arg) => typeof arg === "string").join(",")})`);
+    });
+  return {
+    haptics: Object.fromEntries(
+      ["attention", "error", "impact", "moment", "press", "selection", "success"].map((name) => [name, record(name)]),
+    ),
+  };
+});
+
+vi.mock("expo-haptics", () => {
+  const record = (name: string) =>
+    vi.fn(async () => {
+      hapticCalls.push(`expo-haptics.${name}`);
+    });
+  return {
+    impactAsync: record("impactAsync"),
+    notificationAsync: record("notificationAsync"),
+    performAndroidHapticsAsync: record("performAndroidHapticsAsync"),
+    selectionAsync: record("selectionAsync"),
+  };
+});
 
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => authGuardState,
 }));
 
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+
+/**
+ * Tap a tab as a phone would. The render harness is react-native-web, where
+ * `Platform.OS` is "web" and a native-only raw haptic call would be skipped;
+ * the press runs as iOS so such a call cannot hide from this suite.
+ */
+function tapOnPhone(tab: HTMLElement) {
+  const platform = Platform as { OS: string };
+  const web = platform.OS;
+  platform.OS = "ios";
+  try {
+    fireEvent.click(tab);
+  } finally {
+    platform.OS = web;
+  }
+}
 
 function findTab(label: string): HTMLElement {
   // The selected-state treatment crossfades two visual label layers. Both are
@@ -59,7 +98,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     routerPush.mockClear();
     routerNavigate.mockClear();
     routerReplace.mockClear();
-    hapticsSelection.mockClear();
+    hapticCalls.length = 0;
     authGuardState.isAuthed = true;
     authGuardState.ready = true;
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
@@ -143,13 +182,21 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     expect(findTab("Home").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("feedback > given a different enabled destination > registers one selection cue and navigates", () => {
+  it("feedback > given a different enabled destination > navigates with no haptic of any kind", () => {
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    fireEvent.click(findTab("Quest"));
+    tapOnPhone(findTab("Quest"));
 
-    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticCalls).toEqual([]);
     expect(routerNavigate).toHaveBeenCalledWith("/quest");
+  });
+
+  it("feedback > given Wallet tapped from another tab > reveals with no haptic of any kind", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    tapOnPhone(findTab("Wallet"));
+
+    expect(hapticCalls).toEqual([]);
   });
 
   it("feedback > given the current destination is reselected > does not emit a false state-change cue", () => {
@@ -161,9 +208,9 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
       }),
     );
 
-    fireEvent.click(findTab("Home"));
+    tapOnPhone(findTab("Home"));
 
-    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticCalls).toEqual([]);
     expect(onActiveTabPress).toHaveBeenCalledTimes(1);
     expect(onActiveTabPress).toHaveBeenCalledWith("home");
     expect(routerPush).not.toHaveBeenCalled();
@@ -181,12 +228,12 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
       }),
     );
 
-    fireEvent.click(findTab("Wallet"));
+    tapOnPhone(findTab("Wallet"));
 
     expect(onActiveTabPress).toHaveBeenCalledWith("wallet");
     expect(routerPush).not.toHaveBeenCalled();
     expect(routerNavigate).not.toHaveBeenCalled();
-    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticCalls).toEqual([]);
   });
 
   it("reselect > given a Quest subpage is open > navigates to the Quest root instead of refreshing the subpage", () => {
@@ -200,11 +247,11 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
       }),
     );
 
-    fireEvent.click(findTab("Quest"));
+    tapOnPhone(findTab("Quest"));
 
     expect(onActiveTabPress).not.toHaveBeenCalled();
     expect(routerNavigate).toHaveBeenCalledWith("/quest");
-    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticCalls).toEqual([]);
   });
 
   /*
@@ -266,12 +313,12 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     expect(routerReplace).not.toHaveBeenCalled();
   });
 
-  it("feedback > given an authenticated Profile destination > emits one selection cue and navigates", () => {
+  it("feedback > given an authenticated Profile destination > navigates with no haptic of any kind", () => {
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    fireEvent.click(findTab("Profile"));
+    tapOnPhone(findTab("Profile"));
 
-    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticCalls).toEqual([]);
     expect(routerNavigate).toHaveBeenCalledWith("/profile");
   });
 
@@ -280,9 +327,9 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    fireEvent.click(findTab("Profile"));
+    tapOnPhone(findTab("Profile"));
 
-    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticCalls).toEqual([]);
     expect(routerPush).toHaveBeenCalledWith("/login?callbackUrl=%2Fprofile");
   });
 
@@ -292,9 +339,9 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    fireEvent.click(findTab("Profile"));
+    tapOnPhone(findTab("Profile"));
 
-    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticCalls).toEqual([]);
     expect(routerNavigate).toHaveBeenCalledWith("/profile");
   });
 });

@@ -20,7 +20,7 @@ import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { getMobileEnv } from "@mobile/config/env";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { ArrowRight as ArrowRightIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -298,7 +298,7 @@ function ShopCouponCard({
     void copyToClipboard(coupon.code).then((copied) => {
       if (!copied) return;
       toast.show(tc("Copied to clipboard"));
-      void haptics.success();
+      playHaptic("valueCopied");
       void recordCouponEngagement({
         apiUrl,
         couponId: coupon.id,

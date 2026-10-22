@@ -103,7 +103,7 @@ import {
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
 import {
@@ -447,7 +447,7 @@ function WalletTxIdentifierSlots({
               void copyToClipboard(slot.value).then((copied) => {
                 if (!copied) return;
                 toast.show(tc("Copied to clipboard"));
-                void haptics.success();
+                playHaptic("valueCopied");
               });
             }}
             pressScale={0.96}

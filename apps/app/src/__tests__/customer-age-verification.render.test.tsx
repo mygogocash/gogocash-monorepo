@@ -62,9 +62,11 @@ describe("CustomerAgeVerificationScreen (render)", () => {
 
 // Wave B (B1) per-screen UX adoption: the birth-date form is wrapped in the
 // KeyboardAwareScreen primitive so the soft keyboard never covers the focused
-// input, and the verify outcome fires a haptic cue (success on pass, error on
-// reject/incomplete). These assert the applied affordances without disturbing the
-// validation/copy behavior the suite above already pins.
+// input, and a verified birth date fires the success haptic. An under-20 or empty
+// date is checked on the device before anything is sent, so it is silent (haptic
+// language, 2026-10-22); the message already says what is wrong. These assert the
+// applied affordances without disturbing the validation/copy behavior the suite
+// above already pins.
 describe("CustomerAgeVerificationScreen (Wave B UX adoption)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -89,27 +91,31 @@ describe("CustomerAgeVerificationScreen (Wave B UX adoption)", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it("fires an error haptic when an under-20 birth date is rejected", () => {
+  it("an under-20 birth date is refused on the device, silently", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     render(createElement(CustomerAgeVerificationScreen));
 
     const input = screen.getByLabelText("Birth date");
     fireEvent.change(input, { target: { value: "2015-01-01" } });
     fireEvent.click(screen.getByText("Verify"));
 
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(momentSpy).not.toHaveBeenCalled();
     expect(successSpy).not.toHaveBeenCalled();
   });
 
-  it("fires an error haptic when Verify is pressed with no birth date", () => {
+  it("Verify with no birth date is refused on the device, silently", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     render(createElement(CustomerAgeVerificationScreen));
 
     fireEvent.click(screen.getByText("Verify"));
 
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(momentSpy).not.toHaveBeenCalled();
     expect(successSpy).not.toHaveBeenCalled();
   });
 });

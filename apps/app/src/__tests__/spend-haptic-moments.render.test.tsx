@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * The first test in this app that asserts a MOMENT fires a VERB.
+ * The first test in this app that asserts a MOMENT fires a KIND of haptic
+ * (the haptic language, owner approved 2026-10-22: valueChanged, press,
+ * success, failure, attention).
  *
  * `motion-haptic-policy.test.ts` could only ever compare strings, because
  * nothing read the table. `haptic-moments.test.ts` proves the reader. This
@@ -18,10 +20,7 @@ vi.mock("expo-localization", () => ({
 }));
 
 const haptics = vi.hoisted(() => ({
-  error: vi.fn(async () => {}),
-  impact: vi.fn(async () => {}),
-  selection: vi.fn(async () => {}),
-  success: vi.fn(async () => {}),
+  moment: vi.fn(async (_kind: string) => {}),
 }));
 vi.mock("@mobile/lib/haptics", () => ({ haptics }));
 
@@ -77,12 +76,14 @@ import { spendMonthLabel } from "@mobile/spend/spendFrontPage";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
-/** Which motors ran, in no particular order — the assertion every test makes. */
+/** Which kinds ran, in no particular order — the assertion every test makes. */
 function fired() {
-  return Object.entries(haptics)
-    .filter(([, fn]) => fn.mock.calls.length > 0)
-    .map(([verb]) => verb)
-    .sort();
+  return [...new Set(haptics.moment.mock.calls.map(([kind]) => kind))].sort();
+}
+
+/** How many times one kind ran. */
+function times(kind: string) {
+  return haptics.moment.mock.calls.filter(([fired]) => fired === kind).length;
 }
 
 function renderOverview() {
@@ -119,7 +120,7 @@ beforeEach(() => {
 });
 
 describe("GoGoSpend overview > moments that fire", () => {
-  it("given the direction filter changes > then it fires selection, once", async () => {
+  it("given the direction filter changes > then it fires valueChanged, once", async () => {
     renderOverview();
 
     /*
@@ -132,76 +133,76 @@ describe("GoGoSpend overview > moments that fire", () => {
      */
     fireEvent.click(await screen.findByRole("button", { name: "Income" }));
 
-    expect(fired()).toEqual(["selection"]);
-    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(fired()).toEqual(["valueChanged"]);
+    expect(times("valueChanged")).toBe(1);
   });
 
-  it("given the add button is pressed > then the sheet rises on an impact", async () => {
+  it("given the add button is pressed > then the sheet rises in silence (sheets get no haptic)", async () => {
     renderOverview();
 
     fireEvent.click(await screen.findByLabelText("Add a transaction"));
 
-    expect(fired()).toEqual(["impact"]);
+    expect(fired()).toEqual([]);
   });
 
-  it("given the sheet's Expense/Income switch > then it fires selection", async () => {
+  it("given the sheet's Expense/Income switch > then it fires valueChanged", async () => {
     renderOverview();
     fireEvent.click(await screen.findByLabelText("Add a transaction"));
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
 
     // The panel's own switch, inside the sheet — the same words as the filter
     // above, so scope the query to the sheet's copy by picking the second one.
     const switches = await screen.findAllByText("Income");
     fireEvent.click(switches[switches.length - 1]);
 
-    expect(fired()).toEqual(["selection"]);
+    expect(fired()).toEqual(["valueChanged"]);
   });
 
-  it("given a category chip is picked > then it fires selection", async () => {
+  it("given a category chip is picked > then it fires valueChanged", async () => {
     renderOverview();
     fireEvent.click(await screen.findByLabelText("Add a transaction"));
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
 
     fireEvent.click(await screen.findByText("Travel"));
 
-    expect(fired()).toEqual(["selection"]);
+    expect(fired()).toEqual(["valueChanged"]);
   });
 
-  it("given a save lands > then it fires success and never error", async () => {
+  it("given a save lands > then it fires success and never failure", async () => {
     renderOverview();
     fireEvent.click(await screen.findByLabelText("Add a transaction"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "240.50" } });
     // #2219: a just-enabled Pressable drops a click sent in the same tick.
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
     fireEvent.click(await screen.findByText("Save"));
 
     await waitFor(() => {
-      expect(haptics.success).toHaveBeenCalledTimes(1);
+      expect(times("success")).toBe(1);
     });
-    expect(haptics.error).not.toHaveBeenCalled();
+    expect(times("failure")).toBe(0);
   });
 
-  it("given the save fails > then it fires error and never success", async () => {
+  it("given the save fails > then it fires failure and never success", async () => {
     renderOverview();
     spendApi.addSpendTx.mockRejectedValue(new Error("428"));
     fireEvent.click(await screen.findByLabelText("Add a transaction"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "10" } });
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
     fireEvent.click(await screen.findByText("Save"));
 
     await waitFor(() => {
-      expect(haptics.error).toHaveBeenCalledTimes(1);
+      expect(times("failure")).toBe(1);
     });
-    expect(haptics.success).not.toHaveBeenCalled();
+    expect(times("success")).toBe(0);
   });
 
-  it("given a month is picked > then it fires selection", async () => {
+  it("given a month is picked > then it fires valueChanged", async () => {
     const currentMonth = new Date(Date.now() + 7 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 7);
@@ -218,10 +219,10 @@ describe("GoGoSpend overview > moments that fire", () => {
     // the click above (opening the dropdown) — a just-enabled Pressable
     // drops a click sent in the same tick.
     await act(async () => {});
-    haptics.selection.mockClear();
+    haptics.moment.mockClear();
     fireEvent.click(await screen.findByText(spendMonthLabel("2026-08", "en")));
 
-    expect(fired()).toEqual(["selection"]);
+    expect(fired()).toEqual(["valueChanged"]);
   });
 });
 
@@ -271,12 +272,12 @@ function renderRecords() {
 }
 
 describe("GoGoSpend records > moments that fire", () => {
-  it("given the add panel is opened > then it rises on an impact", async () => {
+  it("given the add panel is opened > then it rises in silence (sheets get no haptic)", async () => {
     renderRecords();
 
     fireEvent.click(await screen.findByText("＋ Add expense"));
 
-    expect(fired()).toEqual(["impact"]);
+    expect(fired()).toEqual([]);
   });
 
   it("given the add panel is cancelled > then nothing fires", async () => {
@@ -287,14 +288,14 @@ describe("GoGoSpend records > moments that fire", () => {
     renderRecords();
     fireEvent.click(await screen.findByText("＋ Add expense"));
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
 
     fireEvent.click(await screen.findByText("Cancel"));
 
     expect(fired()).toEqual([]);
   });
 
-  it("given the direction filter changes > then it fires selection", async () => {
+  it("given the direction filter changes > then it fires valueChanged", async () => {
     renderRecords();
 
     /*
@@ -306,49 +307,49 @@ describe("GoGoSpend records > moments that fire", () => {
      */
     fireEvent.click(await screen.findByRole("button", { name: "Expense" }));
 
-    expect(fired()).toEqual(["selection"]);
+    expect(fired()).toEqual(["valueChanged"]);
   });
 
-  it("given a category chip is picked > then it fires selection", async () => {
+  it("given a category chip is picked > then it fires valueChanged", async () => {
     renderRecords();
     fireEvent.click(await screen.findByText("＋ Add expense"));
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
 
     fireEvent.click(await screen.findByText("Travel"));
 
-    expect(fired()).toEqual(["selection"]);
+    expect(fired()).toEqual(["valueChanged"]);
   });
 
-  it("given a save lands > then it fires success, and a failure fires error", async () => {
+  it("given a save lands > then it fires success and never failure", async () => {
     renderRecords();
     fireEvent.click(await screen.findByText("＋ Add expense"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "240.50" } });
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
     fireEvent.click(await screen.findByText("Save"));
 
     await waitFor(() => {
-      expect(haptics.success).toHaveBeenCalledTimes(1);
+      expect(times("success")).toBe(1);
     });
-    expect(haptics.error).not.toHaveBeenCalled();
+    expect(times("failure")).toBe(0);
   });
 
-  it("given a rejected save > then it fires error only", async () => {
+  it("given a rejected save > then it fires failure only", async () => {
     renderRecords();
     spendApi.addSpendTx.mockRejectedValue(new Error("428"));
     fireEvent.click(await screen.findByText("＋ Add expense"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "10" } });
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
     fireEvent.click(await screen.findByText("Save"));
 
     await waitFor(() => {
-      expect(haptics.error).toHaveBeenCalledTimes(1);
+      expect(times("failure")).toBe(1);
     });
-    expect(haptics.success).not.toHaveBeenCalled();
+    expect(times("success")).toBe(0);
   });
 
   it("given an amount that is not a number > then nothing fires before the write", async () => {
@@ -359,7 +360,7 @@ describe("GoGoSpend records > moments that fire", () => {
     renderRecords();
     fireEvent.click(await screen.findByText("＋ Add expense"));
     await act(async () => {});
-    haptics.impact.mockClear();
+    haptics.moment.mockClear();
 
     fireEvent.click(await screen.findByText("Save"));
 

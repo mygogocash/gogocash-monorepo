@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createElement, type ReactElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,8 +89,9 @@ describe("isValidBirthdate", () => {
 // Wave B (B2) — per-screen UX adoption for the profile-EDIT form. These cover the
 // native-mobile affordances added on top of the existing validators (no new visible
 // copy): the form is wrapped in KeyboardAwareScreen so the keyboard never covers the
-// focused field, and a save fires a haptic on the same branch the validators already
-// gate — haptics.success on a clean save, haptics.error on a validation rejection.
+// focused field, and a clean save fires the success haptic. A validation rejection is
+// silent (haptic language, 2026-10-22): nothing was sent, and the form already says what
+// to fix.
 describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -186,9 +191,10 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it("fires haptics.error on a validation rejection (cleared username, all else valid)", () => {
+  it("a validation rejection is silent (cleared username, all else valid)", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     renderInfoScreen(
       createElement(CustomerProfileDetailScreen, { mode: "info" }),
     );
@@ -201,7 +207,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
     fireEvent.click(screen.getByText("Save"));
 
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText((content) => content.includes("at least 3 characters"))).toBeTruthy();
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(momentSpy).not.toHaveBeenCalled();
     expect(successSpy).not.toHaveBeenCalled();
   });
 
@@ -236,7 +244,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     ).toBeTruthy();
   });
 
-  it("#958 > dirty invalid zip blocks save with zip error only", () => {
+  it("#958 > dirty invalid zip blocks save with zip error only, silently", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     renderInfoScreen(
@@ -252,7 +260,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
     fireEvent.click(screen.getByText("Save"));
 
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(successSpy).not.toHaveBeenCalled();
     // Banner prefixes each line with "- " (see ProfileInfoPanel error list).
     expect(
@@ -270,5 +278,21 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
         content.includes("Birthdate must be in DD-MM-YYYY format."),
       ),
     ).toBeNull();
+  });
+});
+
+// The design-guide Personal Information page saves through useProfileInfoSave,
+// which shares one toast helper between the on-device checks and a failed save.
+describe("Personal Information look A save (useProfileInfoSave) — haptics", () => {
+  it("a validation rejection toasts without a haptic; a failed save still buzzes", () => {
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../screens/guide/profileInfo/useProfileInfoSave.ts"),
+      "utf8",
+    );
+    expect(source).toContain("if (errors.length > 0) return refuse(errors[0]);");
+    const refuse = source.match(/const refuse = \(message: string\) => \{[\s\S]*?\n  \};/)?.[0];
+    expect(refuse).toBeTruthy();
+    expect(refuse).not.toContain("haptics.");
+    expect(source).toMatch(/const fail = \(message: string\) => \{\s*refuse\(message\);\s*void haptics\.error\(\);/);
   });
 });

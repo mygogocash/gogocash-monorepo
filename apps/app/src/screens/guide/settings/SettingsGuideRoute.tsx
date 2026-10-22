@@ -31,6 +31,7 @@ import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 import { haptics } from "@mobile/lib/haptics";
+import { setHapticsEnabled, useHapticsEnabled } from "@mobile/lib/hapticsPreference";
 
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
@@ -84,6 +85,7 @@ export function SettingsGuideRoute() {
   const session = useMobileSessionSnapshot();
   const membershipMarket = sessionMembershipMarket(session);
   const { preference, setPreference } = useTheme();
+  const hapticsOn = useHapticsEnabled();
   const notifications = useNotificationSettings();
   const channelPending = notifications.pendingChannel !== null;
   const lineRow = lineRowState(notifications.preferences.line, notifications.loaded, channelPending);
@@ -164,6 +166,7 @@ export function SettingsGuideRoute() {
         ...emailRowState(notifications.preferences.email, notifications.loaded, channelPending),
         onToggle: (next) => void notifications.submitEmailToggle(next),
       }}
+      hapticFeedback={Platform.OS === "web" ? null : { on: hapticsOn, onToggle: (next) => void setHapticsEnabled(next) }}
       language={{
         onPick: (code) => {
           if (isSupportedLocale(code)) setLocale(code);

@@ -2112,6 +2112,8 @@
   "guideSettingsLineLink": "Link your LINE account in Profile to turn this on",
   "guideSettingsPromos": "Promotions and news",
   "guideSettingsPromosSub": "Deals and news from GoGoCash. Account updates always come.",
+  "guideSettingsHaptics": "Haptics",
+  "guideSettingsHapticsSub": "Vibrate on taps and results",
   "notificationLineConfirmationOn": "LINE notifications are on.",
   "notificationLineConfirmationOff": "LINE notifications are off.",
   "notificationPromosConfirmationOn": "Promotions are on.",

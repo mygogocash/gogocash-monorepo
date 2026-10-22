@@ -230,6 +230,7 @@ import {
   setPendingShopNowIntent,
 } from "@mobile/auth/shopNowIntent";
 import { getMobileEnv } from "@mobile/config/env";
+import { haptics } from "@mobile/lib/haptics";
 import {
   writeGranularConsent,
   _resetConsentCacheForTesting,
@@ -2007,9 +2008,14 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     expect(shopShareSource).toContain('tc("Copied to clipboard")');
   });
 
-  it("imports haptics and fires success feedback on the share action", () => {
-    expect(shopShareSource).toContain('from "@mobile/lib/haptics"');
-    expect(shopShareSource).toContain("haptics.success(");
+  it("ticks valueChanged when the summary card's heart flips (haptic language, 2026-10-22)", () => {
+    expect(shopSource).toMatch(/playHaptic\("toggle"\);\s*toggleFavorite\(shop\.id, \{ sourceSection: "shop_detail" \}\)/);
+  });
+
+  it("fires the valueChanged tick when the share link is copied, not a success (haptic language, 2026-10-22)", () => {
+    expect(shopShareSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(shopShareSource).toContain('playHaptic("valueCopied")');
+    expect(shopShareSource).not.toContain("haptics.success(");
   });
 
   it("adds pull-to-refresh (RefreshControl) wired to the merchant resource refetch", () => {
@@ -2591,6 +2597,49 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
     });
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+  });
+
+  // Haptic language (owner, 2026-10-22): the fail-closed wall is a failure the
+  // member feels once; a retry that opens the shop adds nothing.
+  it("Shop Now > the shop could not be opened > one failure haptic, and the retry that opens it adds none", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    couponRedirectMocks.mintUserTrackingLink
+      .mockImplementationOnce(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (reason: string, detail?: unknown) => void;
+        }) => {
+          onFallback?.("timeout");
+          return null;
+        },
+      )
+      .mockImplementationOnce(async () => "https://track.example/cached-mint");
+    merchantResourceState.data = {
+      _id: "merchant-haptic-failure",
+      merchant_id: 7339,
+      offer_name: "Haptic Failure Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openURL = webNavigationSpy();
+
+    renderScreen();
+    expect(moment).not.toHaveBeenCalledWith("failure");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Haptic Failure Merchant" }),
+    );
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(moment.mock.calls.filter(([kind]) => kind === "failure")).toHaveLength(1);
+
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
+    });
+    expect(moment.mock.calls.filter(([kind]) => kind === "failure")).toHaveLength(1);
+    moment.mockRestore();
   });
 
   // The retry is offered only where retrying can actually help. A deterministic

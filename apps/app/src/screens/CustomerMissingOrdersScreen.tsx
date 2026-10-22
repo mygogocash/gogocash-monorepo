@@ -667,9 +667,11 @@ function MissingOrdersFormPanel({
      * lock.
      */
     if (submitting) return;
+    // The field and attachment checks below run before any request: the
+    // message says what is missing, and they make no haptic. Only the server's
+    // refusal (the catch further down) is a failure.
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
-      haptics.error();
       return;
     }
 
@@ -687,7 +689,6 @@ function MissingOrdersFormPanel({
       ) {
         setSubmitError(MISSING_ORDER_REQUIRED_FIELDS_MESSAGE);
         setSubmitRetryAvailable(false);
-        haptics.error();
         return;
       }
 
@@ -823,15 +824,14 @@ function MissingOrdersFormPanel({
       !amount.trim() ||
       !purchaseDate.trim() ||
       (env.accountDataSource === "backend" && !selectedOfferId);
+    // Checked on the device, nothing sent: no haptic.
     if (missingField) {
       setSubmitError(MISSING_GUIDE_REQUIRED_MESSAGE);
       setSubmitRetryAvailable(false);
-      haptics.error();
       return false;
     }
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
-      haptics.error();
       return false;
     }
     setSubmitError(null);

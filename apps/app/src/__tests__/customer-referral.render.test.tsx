@@ -136,9 +136,11 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     expect(referralSource).toContain('tc("Copied to clipboard")');
   });
 
-  it("imports haptics and fires success feedback on copy", () => {
-    expect(referralSource).toContain('from "@mobile/lib/haptics"');
-    expect(referralSource).toContain("haptics.success(");
+  it("fires the valueChanged tick on copy, not a success (haptic language, 2026-10-22)", () => {
+    // A copy changes the clipboard; nothing was confirmed by a server.
+    expect(referralSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(referralSource).toContain('playHaptic("valueCopied")');
+    expect(referralSource).not.toContain("haptics.success(");
   });
 
   it("gives the icon-only copy/share buttons a hitSlop so the tap target reaches 44px", () => {

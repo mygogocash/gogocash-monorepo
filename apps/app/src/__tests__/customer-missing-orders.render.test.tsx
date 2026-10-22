@@ -544,10 +544,15 @@ describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source sig
     expect(missingOrdersSource).not.toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a submitted claim + error on a failed validation", () => {
+  it("imports haptics and fires success on a submitted claim + error on a failed submit; validation is silent", () => {
     expect(missingOrdersSource).toContain('from "@mobile/lib/haptics"');
     expect(missingOrdersSource).toContain("haptics.success(");
-    expect(missingOrdersSource).toContain("haptics.error(");
+    // The server's refusal still buzzes (the submit catch)...
+    expect(missingOrdersSource).toMatch(/setSubmitRetryAvailable\([\s\S]{0,200}\);\s*haptics\.error\(\);/);
+    // ...but the on-device field and attachment checks do not (haptic language, 2026-10-22).
+    expect(missingOrdersSource).not.toMatch(/setSubmitError\(attachmentRequiredMessage\);\s*haptics\.error\(/);
+    expect(missingOrdersSource).not.toMatch(/setSubmitError\(MISSING_ORDER_REQUIRED_FIELDS_MESSAGE\);[\s\S]{0,80}haptics\.error\(/);
+    expect(missingOrdersSource).not.toMatch(/setSubmitError\(MISSING_GUIDE_REQUIRED_MESSAGE\);[\s\S]{0,80}haptics\.error\(/);
   });
 
   it("surfaces the exact canonical API failure instead of replacing it with attachment copy", () => {

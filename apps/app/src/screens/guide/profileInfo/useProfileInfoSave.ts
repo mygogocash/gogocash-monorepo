@@ -48,8 +48,13 @@ export function useProfileInfoSave(session: MobileSession, profileResource: Prof
     gender: normalizeGender(owned ? (owned.profile as unknown as Record<string, unknown>).gender : ""),
   };
 
-  const fail = (message: string) => {
+  // On-device validation, nothing sent: the toast says what to fix, no haptic.
+  const refuse = (message: string) => {
     toast.show(tc(message));
+    return false;
+  };
+  const fail = (message: string) => {
+    refuse(message);
     void haptics.error();
     return false;
   };
@@ -58,7 +63,7 @@ export function useProfileInfoSave(session: MobileSession, profileResource: Prof
     const identity = resolveMobileSessionIdentity(sessionRef.current);
     if (!identity) return fail("Please sign in again before editing your information.");
     const errors = collectProfileSaveErrors(next, values);
-    if (errors.length > 0) return fail(errors[0]);
+    if (errors.length > 0) return refuse(errors[0]);
     const payload = buildProfileUpdatePayload(next, values);
     if (next.gender !== values.gender) payload.gender = next.gender;
     if (Object.keys(payload).length === 0) return true;

@@ -6,6 +6,14 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+/** Every haptic moment the page names, in order with the switch callbacks. */
+const events = vi.hoisted(() => [] as string[]);
+vi.mock("@mobile/lib/hapticMoment", () => ({
+  playHaptic: (moment: string) => {
+    events.push(`haptic:${moment}`);
+  },
+}));
+
 import { SettingsGuide, type SettingsGuideProps } from "@mobile/screens/guide/settings/SettingsGuide";
 import { communityItems, promosRowState, pushRowState } from "@mobile/screens/guide/settings/settingsGuideModel";
 
@@ -25,6 +33,7 @@ function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps 
     country: { flag: "🇹🇭", locked: false, onPick: vi.fn(), options: [{ flag: "🇹🇭", label: "Thailand", value: "TH" }, { flag: "🇻🇳", label: "Vietnam", value: "VN" }], picked: "TH", value: "Thailand" },
     deletion: { checking: false, onDelete: vi.fn() },
     email: { disabled: false, on: true, onToggle: vi.fn(), sub: null },
+    hapticFeedback: null,
     language: { onPick: vi.fn(), picked: "en", value: "English" },
     line: null,
     look: { onPick: vi.fn(), value: "light" },
@@ -247,6 +256,59 @@ describe("Account Settings look A · page", () => {
     expect(screen.getByText("Deals and news from GoGoCash. Account updates always come.")).toBeTruthy();
     fireEvent.click(row);
     expect(promos.onToggle).toHaveBeenCalledWith(true);
+  });
+
+  it("haptics > given the switch on a phone > it sits last in General, under Navigation bar, and says what it does", () => {
+    render(createElement(SettingsGuide, props({ hapticFeedback: { on: true, onToggle: vi.fn() } })));
+    const row = screen.getByRole("switch", { name: "Haptics" });
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    expect(row.textContent).toContain("Vibrate on taps and results");
+    const general = screen.getByRole("button", { name: "Navigation bar" }).parentElement;
+    expect(general?.contains(row)).toBe(true);
+    const order = Array.from(general?.children ?? []);
+    expect(order.indexOf(row)).toBe(order.length - 1);
+  });
+
+  it("haptics > given the switch off > turning it on switches first, then ticks once", () => {
+    events.length = 0;
+    const onToggle = vi.fn((next: boolean) => events.push(`toggle:${next}`));
+    render(createElement(SettingsGuide, props({ hapticFeedback: { on: false, onToggle } })));
+    fireEvent.click(screen.getByRole("switch", { name: "Haptics" }));
+    expect(events).toEqual(["toggle:true", "haptic:toggle"]);
+  });
+
+  it("haptics > given the switch on > turning it off is silent", () => {
+    events.length = 0;
+    const onToggle = vi.fn((next: boolean) => events.push(`toggle:${next}`));
+    render(createElement(SettingsGuide, props({ hapticFeedback: { on: true, onToggle } })));
+    fireEvent.click(screen.getByRole("switch", { name: "Haptics" }));
+    expect(events).toEqual(["toggle:false"]);
+  });
+
+  it("haptics > given no switch offered (the web) > there is no row", () => {
+    render(createElement(SettingsGuide, props()));
+    expect(screen.queryByRole("switch", { name: "Haptics" })).toBeNull();
+  });
+
+  it("notifications > flipping a switch ticks valueChanged; a disabled row, opening the push primer and opening settings do not", () => {
+    events.length = 0;
+    const email = { disabled: false, on: true, onToggle: vi.fn(), sub: null };
+    const line = { disabled: true, on: false, onToggle: vi.fn(), sub: "Link your LINE account in Profile to turn this on" };
+    const promos = { ...promosRowState({ available: true, comingSoon: false, enabled: false }, true, false), onToggle: vi.fn() };
+    const { unmount } = render(createElement(SettingsGuide, props({ email, line, promos })));
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications via Email" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Promotions and news" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications via LINE" }));
+    expect(events).toEqual(["haptic:toggle", "haptic:toggle"]);
+    // Push on: opens the permission primer, not a flip. Push off: a flip.
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications on your phone" }));
+    expect(events).toHaveLength(2);
+    unmount();
+    const push = { ...pushRowState("enabled", false), onPress: vi.fn() };
+    render(createElement(SettingsGuide, props({ push })));
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications on your phone" }));
+    expect(push.onPress).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(["haptic:toggle", "haptic:toggle", "haptic:toggle"]);
   });
 
   it("security > given Sign out everywhere > a sheet asks first and Yes runs it", () => {

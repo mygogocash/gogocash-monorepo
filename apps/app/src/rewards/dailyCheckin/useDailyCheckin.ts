@@ -377,6 +377,9 @@ export function useDailyCheckin(input: {
         // not a failure. Re-read, as after a replay.
         void queryClient.invalidateQueries({ queryKey: statusKey });
       } else {
+        // The claim failed, as the toast says: one failure haptic. Offline is not
+        // one (the claim may have landed), nor the Terms wall or a superseded day.
+        playHaptic("saveFailed");
         toast?.show(tc(DAILY_REWARDS_COPY.claimError), { variant: "error" });
       }
     } finally {

@@ -300,9 +300,9 @@ export function ProfileInfoPanel({
     const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
     if (nextErrors.length > 0) {
+      // On-device validation, nothing sent: the error list says what to fix, so
+      // no haptic (the haptic language keeps failure for a refused request).
       setErrors(nextErrors);
-      // Error haptic on the validation-rejection branch (cosmetic, never throws).
-      void haptics.error();
       return;
     }
     setErrors([]);

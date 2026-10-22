@@ -122,6 +122,7 @@ const routerPush = vi.hoisted(() => vi.fn());
 const routerNavigate = vi.hoisted(() => vi.fn());
 const hapticsImpact = vi.hoisted(() => vi.fn(async () => {}));
 const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
+const hapticsMoment = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
@@ -135,7 +136,7 @@ vi.mock("expo-router", () => ({
 }));
 
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { impact: hapticsImpact, selection: hapticsSelection },
+  haptics: { impact: hapticsImpact, moment: hapticsMoment, selection: hapticsSelection },
 }));
 
 // Controls what the Wallet branch's auth guard sees. Defaults to the "happy
@@ -525,6 +526,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     routerNavigate.mockClear();
     hapticsImpact.mockClear();
     hapticsSelection.mockClear();
+    hapticsMoment.mockClear();
     authGuardState.isAuthed = true;
     authGuardState.ready = true;
   });
@@ -534,7 +536,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     vi.restoreAllMocks();
   });
 
-  it("given authed and ready, reduced motion > then tapping Wallet fires haptics, navigates to /wallet, and the overlay never renders", () => {
+  it("given authed and ready, reduced motion > then tapping Wallet navigates to /wallet with no haptic, and the overlay never renders", () => {
     reducedMotion.value = true;
     authGuardState.isAuthed = true;
     authGuardState.ready = true;
@@ -544,8 +546,10 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     pressAndFlushWallet(getByLabelText);
 
-    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    // Navigation is silent in the haptic language (owner, 2026-10-22).
+    expect(hapticsSelection).not.toHaveBeenCalled();
     expect(hapticsImpact).not.toHaveBeenCalled();
+    expect(hapticsMoment).not.toHaveBeenCalled();
     expect(routerNavigate).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
@@ -588,7 +592,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     pressAndFlushWallet(getByLabelText);
 
-    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticsSelection).not.toHaveBeenCalled();
     expect(hapticsImpact).not.toHaveBeenCalled();
 
     const circle = getByTestId("wallet-reveal-circle");
@@ -622,6 +626,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     expect(routerPush).not.toHaveBeenCalledWith("/wallet");
     expect(hapticsImpact).not.toHaveBeenCalled();
     expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticsMoment).not.toHaveBeenCalled();
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
@@ -743,7 +748,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     expect(routerPush).not.toHaveBeenCalledWith("/wallet");
   });
 
-  it("given a tap on a non-Wallet tab (Quest) > then it navigates with selection feedback and no reveal", () => {
+  it("given a tap on a non-Wallet tab (Quest) > then it navigates with no haptic and no reveal", () => {
     reducedMotion.value = true;
     const { getByLabelText, queryByTestId } = render(
       <CustomerMobileBottomNav bottomInset={0} />,
@@ -758,7 +763,8 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     expect(routerNavigate).toHaveBeenCalledWith("/quest");
     expect(hapticsImpact).not.toHaveBeenCalled();
-    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticsMoment).not.toHaveBeenCalled();
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 });

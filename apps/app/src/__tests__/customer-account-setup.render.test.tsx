@@ -51,9 +51,11 @@ describe("CustomerAccountSetupScreen — Wave B foundations adopted (source sign
     expect(setupSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a saved method + error on a validation failure", () => {
+  it("imports haptics and fires success on a saved method; validation failures are silent", () => {
+    // Every check on this funnel runs on the device before anything is sent, so
+    // none of them buzzes (haptic language, 2026-10-22); the inline error says it.
     expect(setupSource).toContain('from "@mobile/lib/haptics"');
     expect(setupSource).toContain("haptics.success(");
-    expect(setupSource).toContain("haptics.error(");
+    expect(setupSource).not.toContain("haptics.error(");
   });
 });

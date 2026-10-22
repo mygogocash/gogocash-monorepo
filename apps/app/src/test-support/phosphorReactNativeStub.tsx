@@ -165,4 +165,5 @@ export {
   StubIcon as DiscordLogo,
   StubIcon as GithubLogo,
   StubIcon as HandPeace,
+  StubIcon as Vibrate,
 };

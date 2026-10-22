@@ -108,17 +108,17 @@ describe("CustomerCategoryDetailScreen — Wave B foundations adopted (source si
     expect(categorySource).toMatch(/numberOfLines=\{\d+\}[\s\S]{0,80}styles\.subtitle/);
   });
 
-  it("fires haptics.impact() on sort-pill selection (in-screen item selection)", () => {
-    // The sort pills are the screen's selectable items; selecting one should give a
-    // medium-impact haptic (web no-op via the shared lib's Platform guard). The lib is
-    // imported from @mobile/lib/haptics and called inside the pill's onPress.
-    expect(categorySource).toContain("@mobile/lib/haptics");
-    expect(categorySource).toContain("haptics.impact()");
+  it("fires the valueChanged tick when a new sort pill is picked (in-screen item selection)", () => {
+    // The sort pills are the screen's selectable items; picking a new one is a value
+    // changed in the haptic language (2026-10-22; web no-op inside the wrapper). The
+    // moment is named through @mobile/lib/hapticMoment inside the pill's handler.
+    expect(categorySource).toContain("@mobile/lib/hapticMoment");
+    expect(categorySource).not.toContain("haptics.impact()");
     // Wired into the sort selection handler that also sets sortBy. The pills now live
     // in the shared DirectorySearchPanel, so the handler is its onSelectSort prop
     // rather than an inline onPress.
     expect(categorySource).toMatch(
-      /onSelectSort=\{\([\s\S]*?\)\s*=>\s*\{[\s\S]*haptics\.impact\(\)[\s\S]*setSortBy\(/,
+      /onSelectSort=\{\([\s\S]*?\)\s*=>\s*\{[\s\S]*if \(value !== sortBy\) playHaptic\("segmentChange"\)[\s\S]*setSortBy\(/,
     );
   });
 

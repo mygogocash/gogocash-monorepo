@@ -16,7 +16,7 @@ import { webReferralPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { FIXTURE_REFERRAL_REWARD_INPUT, payablePercent } from "@mobile/referral/referralRewardCards";
 import { useNameInviter } from "@mobile/referral/useNameInviter";
@@ -37,7 +37,7 @@ const SHARE_SOURCE = "referral";
 
 async function copyWithHaptic(text: string): Promise<boolean> {
   const copied = await copyToClipboard(text);
-  if (copied) void haptics.success();
+  if (copied) playHaptic("valueCopied");
   return copied;
 }
 

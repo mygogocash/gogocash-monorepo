@@ -2112,6 +2112,8 @@
   "guideSettingsLineLink": "เชื่อมบัญชี LINE ในโปรไฟล์ก่อนจึงจะเปิดได้",
   "guideSettingsPromos": "โปรโมชันและข่าวสาร",
   "guideSettingsPromosSub": "ดีลและข่าวสารจาก GoGoCash ส่วนแจ้งเตือนเรื่องบัญชีจะส่งถึงคุณเสมอ",
+  "guideSettingsHaptics": "การสั่นตอบสนอง",
+  "guideSettingsHapticsSub": "สั่นเมื่อแตะและเมื่อมีผลลัพธ์",
   "notificationLineConfirmationOn": "เปิดแจ้งเตือนผ่าน LINE แล้ว",
   "notificationLineConfirmationOff": "ปิดแจ้งเตือนผ่าน LINE แล้ว",
   "notificationPromosConfirmationOn": "เปิดรับโปรโมชันแล้ว",

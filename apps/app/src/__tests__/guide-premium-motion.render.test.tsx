@@ -16,9 +16,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const motionState = vi.hoisted(() => ({ reduced: false }));
 vi.mock("@mobile/hooks/useReducedMotion", () => ({ useReducedMotion: () => motionState.reduced }));
 
-const haptic = vi.hoisted(() => ({ selection: vi.fn(async () => {}) }));
+// playHaptic drives the wrapper's `moment(kind)`; the kind is what the member feels.
+const haptic = vi.hoisted(() => ({ moment: vi.fn(async (_kind: string) => {}) }));
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { error: vi.fn(async () => {}), impact: vi.fn(async () => {}), selection: haptic.selection, success: vi.fn(async () => {}) },
+  haptics: { moment: haptic.moment },
 }));
 
 const saved = vi.hoisted(() => ({ initial: new Set<string>() }));
@@ -57,7 +58,7 @@ const ITEMS = [
 
 beforeEach(() => {
   motionState.reduced = false;
-  haptic.selection.mockClear();
+  haptic.moment.mockClear();
   saved.initial = new Set();
 });
 
@@ -107,7 +108,7 @@ describe("heart", () => {
     render(createElement(GuideSavedHeart, { kind: "shop", refId: "s1" }));
     expect(screen.queryByTestId("guide-heart-fill")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add to favorites" }));
-    expect(haptic.selection).toHaveBeenCalledTimes(1);
+    expect(haptic.moment.mock.calls).toEqual([["valueChanged"]]);
     const pop = screen.getByTestId("guide-heart-pop");
     expect(within(pop).getByTestId("guide-heart-fill")).toBeTruthy();
     expect(getComputedStyle(pop).transform).toMatch(/scale\(0\.\d+\)/);
@@ -124,7 +125,7 @@ describe("heart", () => {
     saved.initial = new Set(["s1"]);
     render(createElement(GuideSavedHeart, { kind: "shop", refId: "s1" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove from favorites" }));
-    expect(haptic.selection).toHaveBeenCalledTimes(1);
+    expect(haptic.moment.mock.calls).toEqual([["valueChanged"]]);
     expect(screen.queryByTestId("guide-heart-fill")).toBeNull();
   });
 });
@@ -136,7 +137,7 @@ describe("copy pill", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy WD-1234" }));
     });
     expect(await screen.findByText("Copied")).toBeTruthy();
-    expect(haptic.selection).toHaveBeenCalledTimes(1);
+    expect(haptic.moment.mock.calls).toEqual([["valueChanged"]]);
     expect(getComputedStyle(screen.getByTestId("guide-copy-icon")).transform).toMatch(/scale\(0\.\d+\)/);
   });
 });

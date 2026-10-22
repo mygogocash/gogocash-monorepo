@@ -427,19 +427,18 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     expect(questSource.match(/<QuestCoinIcon /g)).toHaveLength(3);
   });
 
-  it("imports haptics and fires impact() on the quest CTAs", () => {
-    // Wired onto the EXISTING tab-select + View Points handlers (selection/confirm cue),
-    // not a new path.
-    expect(questSource).toContain('from "@mobile/lib/haptics"');
-    expect(questSource).toContain("haptics.impact(");
+  it("names its haptic moments through the policy, not the verbs", () => {
+    expect(questSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(questSource).not.toContain("haptics.impact(");
   });
 
-  it("fires the impact() haptic from the tab-strip selection handler", () => {
+  it("fires the valueChanged tick from the tab-strip selection handler, only for a new tab", () => {
     // The tab MotionPressable onPress must both switch the tab and fire the haptic.
     // (2026-08-12: the restored inline segmented strip presses with tab.id.)
+    // Haptic language (2026-10-22): a tab is a value changed, so reselecting is silent.
     expect(questSource).toMatch(/setActiveTab\(tab\.id\)/);
     expect(questSource).toMatch(
-      /onPress=\{\(\) => \{\s*haptics\.impact\(\);\s*setActiveTab\(tab\.id\);\s*\}\}/,
+      /onPress=\{\(\) => \{\s*if \(tab\.id !== activeTab\) playHaptic\("segmentChange"\);\s*setActiveTab\(tab\.id\);\s*\}\}/,
     );
   });
 

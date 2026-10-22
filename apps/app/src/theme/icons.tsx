@@ -169,6 +169,7 @@ import { LinkedinLogo as PhLinkedinLogo } from "phosphor-react-native/src/icons/
 import { DiscordLogo as PhDiscordLogo } from "phosphor-react-native/src/icons/DiscordLogo";
 import { GithubLogo as PhGithubLogo } from "phosphor-react-native/src/icons/GithubLogo";
 import { HandPeace as PhHandPeace } from "phosphor-react-native/src/icons/HandPeace";
+import { Vibrate as PhVibrate } from "phosphor-react-native/src/icons/Vibrate";
 
 export type IconProps = Omit<PhosphorIconProps, "weight" | "size"> & {
   // Screens pass numeric sizes; keep this `number` so the adapter stays
@@ -371,3 +372,4 @@ export const LinkedinLogo: IconComponent = adapt(PhLinkedinLogo, "LinkedinLogo")
 export const DiscordLogo: IconComponent = adapt(PhDiscordLogo, "DiscordLogo");
 export const GithubLogo: IconComponent = adapt(PhGithubLogo, "GithubLogo");
 export const HandPeace: IconComponent = adapt(PhHandPeace, "HandPeace");
+export const Vibrate: IconComponent = adapt(PhVibrate, "Vibrate");

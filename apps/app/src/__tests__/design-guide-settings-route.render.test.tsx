@@ -116,6 +116,12 @@ describe("Account Settings look A · on the real page", () => {
     expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
   });
 
+  it("haptics > given the web > offers no Haptics switch, since the web has no haptics", async () => {
+    await renderSettings();
+    expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Haptics" })).toBeNull();
+  });
+
   it("page > given the mix off > keeps today's page", async () => {
     delete process.env.EXPO_PUBLIC_DESIGN_MIX;
     await renderSettings();

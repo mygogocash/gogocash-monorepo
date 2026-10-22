@@ -143,8 +143,9 @@ function PhoneNumberScreen() {
       return;
     }
 
+    // An invalid number is checked here, before any request: the helper text
+    // already says so, and the haptic language keeps on-device validation silent.
     if (!isValid || isSubmitting || !formReady) {
-      if (!isValid) void haptics.error();
       return;
     }
 
@@ -317,8 +318,8 @@ function PhoneOtpScreen() {
   };
 
   const handleConfirmCode = async () => {
+    // A code that is not 6 digits never leaves the device; no haptic for it.
     if (!ownedAttempt || !canSubmit) {
-      if (!canSubmit) void haptics.error();
       return;
     }
 

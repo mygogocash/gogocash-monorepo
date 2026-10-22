@@ -53,6 +53,7 @@ import {
   useGoLinkResolution,
   type GoLinkResolutionState,
 } from "@mobile/features/useGoLinkResolution";
+import { useGoLinkResultHaptic } from "@mobile/features/useGoLinkResultHaptic";
 import {
   goLinkConsentWallBrand,
   goLinkFailureRemedy,
@@ -244,6 +245,13 @@ export function CustomerGoLinkScreen({
     match: goLinkMatch,
     productPreview: goLinkProductPreview,
   } = useGoLinkResolution(goLinkResultOpen, goLinkResultHref);
+  // Success when the paste matched a shop, failure when it did not, once the
+  // resolution settles. The paste check above the result stays silent.
+  useGoLinkResultHaptic(
+    goLinkResultOpen && Boolean(goLinkResultHref),
+    liveGoLink,
+    goLinkMatch.status,
+  );
 
   const openGoLinkTrackedUrl = async (
     offer: GoLinkOfferLike,

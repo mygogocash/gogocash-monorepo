@@ -447,12 +447,16 @@ describe("CustomerMoneyActionScreen — Wave B foundations adopted (source signa
     expect(moneyActionSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a confirmed withdrawal + error on an invalid attempt", () => {
-    // Wired onto the EXISTING evaluateWithdraw decision (ok:true -> success, error branch -> error),
-    // not a duplicated validation path.
+  it("imports haptics and fires success on a confirmed withdrawal + error on a refused one; an invalid attempt is silent", () => {
+    // evaluateWithdraw runs on the device before any request, so its rejection
+    // (invalid amount / insufficient / no method) is silent (haptic language,
+    // 2026-10-22). The submit's catch, after the server answered, still buzzes.
     expect(moneyActionSource).toContain('from "@mobile/lib/haptics"');
     expect(moneyActionSource).toContain("haptics.success(");
     expect(moneyActionSource).toContain("haptics.error(");
+    const rejectedAttempt = moneyActionSource.match(/if \(!decision\.ok\) \{[\s\S]*?withdrawFormAttemptRef\.current \+= 1;/);
+    expect(rejectedAttempt?.[0]).toBeTruthy();
+    expect(rejectedAttempt?.[0]).not.toContain("haptics.");
   });
 
   it("formats the available balance with thousands separators (web parity: 3,180.24 not 3180.24)", () => {

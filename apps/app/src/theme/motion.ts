@@ -158,32 +158,34 @@ export const motion = {
     sheet: { damping: 36, stiffness: 300, mass: 1 },
   },
   /*
-   * WHICH verb a moment gets. `lib/haptics` has had the four verbs since the
-   * bottom nav shipped; what it never had was a policy, and a policy is the
-   * difference between tactile and irritating.
+   * WHICH kind of haptic a moment gets, in the haptic language (owner
+   * approved 2026-10-22; the kinds and how each feels on iOS and Android are
+   * in `lib/haptics`): valueChanged, press, success, failure, attention.
    *
    * `"none"` is a real answer and the most important one here. Silence by
    * default, feedback only where something COMMITTED — a phone that buzzes on
-   * every touch feels cheap, not expensive.
+   * every touch feels cheap, not expensive. Navigation, scrolling, sheets
+   * opening or closing and toasts are all silent.
    */
   haptic: {
-    segmentChange: "selection",
-    sheetOpen: "impact",
-    primaryPress: "impact",
+    segmentChange: "valueChanged",
+    sheetOpen: "none",
+    primaryPress: "press",
+    /** A write the server confirmed. */
     saveLanded: "success",
-    saveFailed: "error",
+    saveFailed: "failure",
     scroll: "none",
     navigate: "none",
     listPage: "none",
     /** Design mix (v2 kit): a code copied, a heart or switch flipped. */
-    valueCopied: "selection",
-    toggle: "selection",
+    valueCopied: "valueChanged",
+    toggle: "valueChanged",
     /** Design mix (v2 kit): real money or a reward the server confirmed — never on tap. */
     rewardLanded: "success",
     /** Design mix (All services edit): a held row lifts to be dragged. */
-    dragLift: "impact",
+    dragLift: "press",
     /** Design mix (All services edit): the dragged row takes a new slot. */
-    dragStep: "selection",
+    dragStep: "valueChanged",
   },
   scale: {
     hover: 1.01,
