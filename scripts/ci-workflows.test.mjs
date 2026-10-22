@@ -155,6 +155,7 @@ const PROMOTE = '.depot/workflows/promote.yml';
 const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
 const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
 const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
+const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -181,6 +182,7 @@ const ACTIVE_DEPOT = [
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
   BRANCH_SCAN,
+  E2E_PREVIEW,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -923,6 +925,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     PROMOTE,
     PRODUCTION_SMOKE,
     STAGING_SMOKE,
+    E2E_PREVIEW,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -1317,6 +1320,178 @@ test('staging smoke is scheduled twice daily and guards against production API h
     'admin hosts are Access-enforced; staging smoke needs the service-token secret',
   );
   assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
+});
+
+// Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
+// SHARED preview deployment as an advisory lane. It can do harm three ways —
+// run PR/fork code next to its optional test-account secret, point a browser
+// at production, or run a spec that writes (withdraw, checkout, outbound
+// affiliate links) against shared data — and it must never become a gate.
+const PREVIEW_SAFE_SPECS = [
+  'e2e/public-routes.spec.ts',
+  'e2e/auth-routes.spec.ts',
+  'e2e/nonfunctional.spec.ts',
+];
+
+test('E2E preview targets only the preview app and never runs PR code or production', () => {
+  const raw = read(E2E_PREVIEW);
+  const w = stripComments(raw);
+
+  const on = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
+  assert.match(on, /push:\s*\n\s*branches:\s*\[preview\]/, 'must run after a push to the preview lane');
+  assert.match(on, /schedule:\s*\n\s*-\s*cron:/, 'must keep a daily schedule');
+  assert.match(on, /workflow_dispatch:/, 'must allow a manual run');
+  assert.doesNotMatch(on, /pull_request/, 'must never run PR or fork code');
+  assert.doesNotMatch(on, /production|\bmain\b/, 'the push trigger is the preview lane only');
+  assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
+
+  assert.match(w, /^\s+APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co\s*$/m, 'target is the preview app');
+  assert.match(w, /^\s+EXPECTED_API_URL:\s*https:\/\/api-preview\.gogocash\.co\s*$/m);
+  assert.match(w, /^\s+EXPECTED_APP_ENV:\s*staging\s*$/m);
+  for (const host of ['api.gogocash.co', 'app.gogocash.co', 'admin.gogocash.co', 'www.gogocash.co']) {
+    assert.doesNotMatch(
+      raw,
+      new RegExp(`(?<![\\w-])${escapeRegExp(host)}`),
+      `must never name the production host ${host}`,
+    );
+  }
+  assert.doesNotMatch(raw, /\/\/gogocash\.co\b/, 'must never name the production apex');
+
+  // Trusted lane code only: a dispatch from a feature branch must not reach the
+  // job that loads the test-account secret.
+  for (const job of ['wait', 'e2e']) {
+    assert.match(
+      jobBlock(w, job),
+      /^\s{4}if:.*github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'/m,
+      `${job} must run only from the preview or main ref`,
+    );
+  }
+
+  // Refuse to start unless the SERVED build says it is the preview build.
+  const wait = jobBlock(w, 'wait');
+  assert.match(wait, /env-manifest\.json/, 'identity comes from the deployed env manifest (#646)');
+  assert.match(wait, /gogocash\.env-manifest\/1/, 'the manifest schema must be checked');
+  for (const field of ['apiUrl', 'frontendUrl', 'appEnv']) {
+    assert.match(wait, new RegExp(`\\.${field}\\b`), `the manifest ${field} must be compared exactly`);
+  }
+
+  const e2e = jobBlock(w, 'e2e');
+  assert.match(e2e, /MOBILE_PLAYWRIGHT_NO_SERVER:\s*"1"/, 'must not start a local Expo server');
+  assert.match(
+    e2e,
+    /MOBILE_PLAYWRIGHT_BASE_URL:\s*\$\{\{\s*env\.APP_WEB_URL\s*\}\}/,
+    'the browser must target the pinned preview URL',
+  );
+
+  const secrets = [...new Set([...w.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(
+    secrets,
+    ['E2E_PREVIEW_CUSTOMER_TOKEN', 'E2E_PREVIEW_CUSTOMER_USER_ID'],
+    'the only secrets are the optional preview test-account pair',
+  );
+  // Traces record request headers. A real preview session token must never
+  // reach an uploaded artifact.
+  assert.match(e2e, /if \[ "\$AUTHENTICATED" = "true" \]; then trace=off; fi/, 'tracing must be off when the test account is used');
+  assert.match(e2e, /umask 077/, 'the staged session file must be private');
+});
+
+test('E2E preview runs only the reviewed preview-safe specs', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  const listed = /^\s+PREVIEW_SAFE_SPECS:\s*(.+)$/m.exec(w)?.[1].trim().split(/\s+/);
+  // Deny by default: a new spec reaches the shared preview only by being added
+  // here, in review. The hermetic specs (wallet layout/pagination, shortcut
+  // rail, WebKit checkout) mock the API with fake sessions and refuse
+  // non-loopback origins; design-parity is quarantined.
+  assert.deepEqual(listed, PREVIEW_SAFE_SPECS, 'the preview spec allowlist changed — review it for writes first');
+  const e2e = jobBlock(w, 'e2e');
+  assert.match(e2e, /\$PREVIEW_SAFE_SPECS/, 'the run must be scoped to the allowlist');
+  assert.match(
+    e2e,
+    /--project=backend-desktop --project=backend-mobile/,
+    'only the backend projects run; design-parity and WebKit checkout stay local',
+  );
+
+  // Tripwire, not proof: an allowlisted spec that starts writing must fail here.
+  for (const spec of PREVIEW_SAFE_SPECS) {
+    const rel = `apps/app/${spec}`;
+    assert.ok(exists(rel), `${rel} must exist`);
+    const body = read(rel);
+    for (const [pattern, why] of [
+      [/Shop Now|Paste and Go|Activate cashback/i, 'opens a tracked affiliate link'],
+      [/name:\s*["'](Withdraw|Confirm|Submit)["']/, 'clicks a money or submit action'],
+      [/method:\s*["'](POST|PUT|PATCH|DELETE)["']|request\.(post|put|patch|delete)\(/, 'sends a write request'],
+      [/signIn\.click\(\)/, 'submits the sign-in form (sends an OTP)'],
+    ]) {
+      assert.doesNotMatch(body, pattern, `${rel} ${why} — it cannot run against shared preview`);
+    }
+  }
+});
+
+test('E2E preview is advisory and can never gate a release', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  assert.match(
+    w,
+    /- name: Playwright against preview \(advisory\)\n\s+id: playwright\n\s+continue-on-error: true\n/,
+    'the Playwright step must be continue-on-error',
+  );
+  assert.equal([...w.matchAll(/continue-on-error:\s*true/g)].length, 1, 'only the Playwright step is advisory');
+  assert.match(w, /GITHUB_STEP_SUMMARY/, 'must report a summary');
+  assert.match(w, /::warning::/, 'a failure must surface as a warning');
+  assert.match(
+    w,
+    /if: \$\{\{ always\(\) && steps\.playwright\.outcome == 'failure' \}\}\n\s+uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/,
+    'the report and traces must upload on failure',
+  );
+  assert.match(w, /apps\/app\/playwright-report\//);
+  assert.match(w, /apps\/app\/test-results\//);
+
+  // Release gates select checks by name. Keep this lane's names clear of them,
+  // and keep the gates from ever naming this lane.
+  const checkNames = [
+    /^name:\s*(.+)$/m.exec(w)[1],
+    ...[...w.matchAll(/^ {4}name:\s*(.+)$/gm)].map((m) => m[1]),
+  ];
+  for (const name of checkNames) {
+    for (const gate of ['CI gate', 'Release readiness', 'Pre-deploy verify', 'Images']) {
+      assert.ok(!name.includes(gate), `check name "${name}" collides with release gate "${gate}"`);
+    }
+  }
+  for (const consumer of ['scripts/release-readiness.mjs', 'scripts/promote-status.mjs', PROMOTE, AUTOMERGE]) {
+    assert.doesNotMatch(read(consumer), /E2E preview|e2e-preview/, `${consumer} must not gate on the advisory E2E lane`);
+  }
+});
+
+test('E2E preview waits on the release marker exactly when Images rebuilds the preview app', () => {
+  // The preview app is image-pinned: a push reaches it only after Images
+  // publishes and repin-preview redeploys. Any path that triggers Images moves
+  // the marker; any other push redeploys nothing, so waiting would only time out.
+  const images = stripComments(read(IMAGES));
+  const pathsBlock = images.slice(images.indexOf('\n    paths:'), images.indexOf('\n  workflow_dispatch:'));
+  const imagePaths = [...pathsBlock.matchAll(/^\s+-\s+"([^"]+)"\s*$/gm)].map((m) => m[1]).sort();
+  assert.ok(imagePaths.length > 0, 'images.yml push paths must be readable');
+
+  const w = stripComments(read(E2E_PREVIEW));
+  const wait = jobBlock(w, 'wait');
+  const filterLines = wait.slice(wait.indexOf('app_image:')).split('\n').slice(1);
+  const filterPaths = [];
+  for (const line of filterLines) {
+    const match = /^\s+-\s+'([^']+)'\s*$/.exec(line);
+    if (!match) break;
+    filterPaths.push(match[1]);
+  }
+  assert.deepEqual(filterPaths.sort(), imagePaths, 'the app_image filter must mirror images.yml on.push.paths');
+  assert.match(wait, /fetch-depth:\s*0/, 'Depot has no origin remote; the pre-push commit must be in the clone');
+  assert.match(wait, /token:\s*""/, 'paths-filter must diff git, not the REST files route');
+  assert.match(wait, /base:\s*\$\{\{\s*github\.ref\s*\}\}/, 'compare the lane to its own pre-push commit');
+
+  // Same release-marker contract as pre-deploy-verify, not a new one.
+  assert.match(wait, /\$\{EXPECTED_SHA:0:12\}/, 'the marker is the 12-hex SHA prefix');
+  assert.match(wait, /\.commit\b/, 'the marker is env-manifest.json .commit');
+
+  // Hidden code (#2785) before anything executes repository code.
+  assert.match(wait, /node scripts\/check-hidden-code\.mjs/, 'the wait job must scan for hidden code');
+  assert.doesNotMatch(wait, /npm (ci|run|exec)|setup-node-monorepo/, 'the scan job must stay install-free');
+  assert.match(jobBlock(w, 'e2e'), /^\s{4}needs:\s*wait\s*$/m, 'nothing installs before the scan passes');
 });
 
 test('restore drill is scheduled and accepts an exact manual archive key', () => {

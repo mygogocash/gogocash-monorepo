@@ -3,7 +3,7 @@ type: Runbook
 title: CI workflows
 description: Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes.
 tags: [audience:internal, delivery, testing]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-10-22T00:00:00Z
 ---
 
 # CI workflows
@@ -33,6 +33,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `native-ios.yml` | manual | **Fallback only.** EAS **cloud** iOS build on `depot-ubuntu-24.04-4` — submits to Expo's fleet rather than compiling locally. Kept as the escape hatch when the macOS lane is broken, but it spends Expo cloud quota (15 builds/month, 45-min timeout on Free). A run here means the primary lane needs fixing. |
 | `production-smoke.yml` | twice daily + push → `production` + manual | Live prod uptime + cross-env API-host guard via `scripts/railway-acceptance.sh`. Replaces the retired Actions cron on Depot runners. |
 | `staging-smoke.yml` | twice daily + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback (`INVOLVE_POSTBACK_TEST_TOKEN`). |
+| `e2e-preview.yml` | push → `preview` + daily + manual | **Advisory, never a gate** (approved 2026-10-22). Customer-app Playwright against `https://preview.gogocash.co`: waits for the `env-manifest.json` release marker when the push rebuilds the app image, refuses a build whose manifest is not the preview build, and runs only the reviewed preview-safe specs. Customer JWT specs skip unless `E2E_PREVIEW_CUSTOMER_USER_ID` + `E2E_PREVIEW_CUSTOMER_TOKEN` are set. See [testing](../testing/index.md). |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain

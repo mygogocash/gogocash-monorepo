@@ -1,0 +1,322 @@
+name: E2E preview (advisory)
+
+# Customer-app Playwright suite (apps/app/e2e) against the shared preview
+# deployment. Owner-approved 2026-10-22 as an ADVISORY lane: it reports, it
+# never gates. Release gates select checks by name (CI gate, Release readiness
+# · DevSecOps, Pre-deploy verify — scripts/release-readiness.mjs,
+# scripts/promote-status.mjs, promote.yml) and none of them names this lane;
+# its runs attach to preview-lane SHAs, never to a PR head; and the Playwright
+# step is continue-on-error, so a red test reads as a warning plus a report.
+#
+# Target: https://preview.gogocash.co, the gogocash-app-preview service that
+# pre-deploy-verify proves (knowledge/delivery/environments.md). The *-staging
+# hosts are aliases onto the same services. The URL is pinned below, and the run
+# refuses to start unless the SERVED env-manifest.json names the preview API,
+# frontend and APP_ENV exactly (#646).
+#
+# Timing: the preview app is image-pinned. A push reaches it only after the
+# Images workflow publishes and its repin-preview job redeploys. The wait job
+# reuses pre-deploy-verify's release-marker contract (env-manifest.json
+# `.commit` equals the SHA's 12-hex prefix) and waits only when the push touched
+# a path Images rebuilds. Any other push redeploys nothing, so the run tests the
+# bundle already being served and names that commit in the summary.
+#
+# Scope: deny by default. PREVIEW_SAFE_SPECS lists the specs reviewed as safe
+# against shared data: page loads and logged-out form state only. No checkout,
+# no withdraw submit, no outbound affiliate link, no OTP send. The hermetic
+# specs (wallet layout and pagination, shortcut rail, WebKit checkout) mock the
+# API with fake sessions or refuse non-loopback origins, and design-parity is
+# quarantined; they stay on the local harness (scripts/e2e-run-tests.sh).
+#
+# Secrets (optional; KEY NAMES ONLY): E2E_PREVIEW_CUSTOMER_USER_ID and
+# E2E_PREVIEW_CUSTOMER_TOKEN, a dedicated preview test account's user id and
+# backend access JWT. Without both, the customer JWT specs in
+# auth-routes.spec.ts skip. A customer access JWT expires after one day
+# (apps/api/src/auth/auth.service.ts), so a stored token goes stale; see
+# knowledge/testing/index.md before setting them.
+
+on:
+  push:
+    branches: [preview]
+  schedule:
+    - cron: "30 3 * * *" # daily 03:30 UTC, clear of the 02:00/14:00 smokes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-preview
+  # A newer preview push supersedes an older run. Images cancels its own
+  # superseded run too, so the older SHA would never be served anyway.
+  cancel-in-progress: true
+
+env:
+  APP_WEB_URL: https://preview.gogocash.co
+  EXPECTED_API_URL: https://api-preview.gogocash.co
+  EXPECTED_APP_ENV: staging
+  PREVIEW_SAFE_SPECS: e2e/public-routes.spec.ts e2e/auth-routes.spec.ts e2e/nonfunctional.spec.ts
+
+jobs:
+  wait:
+    name: Wait for the preview app release
+    # Trusted lane code only. There is no PR trigger at all; this also keeps a
+    # dispatch from a feature branch away from the secret-bearing job below.
+    if: github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      ready: ${{ steps.served.outputs.ready }}
+      served_commit: ${{ steps.served.outputs.served_commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, for the same reason as pre-deploy-verify: Depot has no
+          # origin remote, so paths-filter can only diff against a pre-push
+          # commit that is already in the clone.
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      # Hidden code FIRST (#2785). The e2e job runs npm ci and loads
+      # playwright.config.ts, and it needs this job, so a hit stops the run
+      # before anything executes repository code.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Detect whether this push rebuilds the preview app
+        id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        with:
+          # Empty token = git diff, not the GitHub files REST API (see ci.yml).
+          token: ""
+          # Compare the lane to its own pre-push commit (see pre-deploy-verify).
+          base: ${{ github.ref }}
+          # Mirror of images.yml on.push.paths, pinned by
+          # scripts/ci-workflows.test.mjs. Any match means Images rebuilds
+          # app-web and repin-preview moves the preview app to this SHA.
+          filters: |
+            app_image:
+              - 'apps/api/**'
+              - 'apps/admin/**'
+              - 'apps/app/**'
+              - 'packages/**'
+              - 'scripts/backup/**'
+              - 'scripts/setup-git-hooks.mjs'
+              - 'scripts/deployment/common.mjs'
+              - 'scripts/deployment/public-build-config.mjs'
+              - 'scripts/deployment/release-envelope.mjs'
+              - 'docker-bake.hcl'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+              - '.trivyignore.yaml'
+              - '.depot/workflows/images.yml'
+              - 'scripts/ci-workflows.test.mjs'
+              - 'scripts/image-asset-magic-bytes.test.mjs'
+
+      - name: Resolve the served preview build
+        id: served
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+          APP_IMAGE_CHANGED: ${{ steps.filter.outputs.app_image }}
+        run: |
+          set -euo pipefail
+          manifest_url="${APP_WEB_URL}/env-manifest.json"
+          expected="${EXPECTED_SHA:0:12}"
+          fetch_manifest() {
+            curl -fsS --max-time 15 "$manifest_url" 2>/dev/null || true
+          }
+          field() {
+            printf '%s' "$1" | jq -r "$2 // empty" 2>/dev/null || true
+          }
+
+          ready=true
+          if [ "$EVENT_NAME" = "push" ] && [ "$APP_IMAGE_CHANGED" = "true" ]; then
+            expectation="release ${expected}"
+            # Images publishes (60-minute cap), then repin-preview redeploys
+            # (20-minute cap). Same marker as pre-deploy-verify.
+            deadline=$(( $(date +%s) + 80 * 60 ))
+            attempt=0
+            while :; do
+              attempt=$((attempt + 1))
+              live="$(field "$(fetch_manifest)" '.commit')"
+              if [ "$live" = "$expected" ]; then
+                echo "Preview app serves release ${expected} (try ${attempt})."
+                break
+              fi
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::warning::The preview app never served release ${expected} within 80 minutes (serving ${live:-nothing}), so E2E was skipped. Check the Images run and its repin-preview job for this SHA."
+                ready=false
+                break
+              fi
+              echo "try ${attempt}: preview serves ${live:-nothing}; waiting for ${expected}"
+              sleep 30
+            done
+          else
+            expectation="the bundle already served (this run redeploys nothing)"
+          fi
+
+          # Refuse anything that is not the preview build. The manifest states
+          # the build's own inputs, so these comparisons are exact.
+          body=""
+          for try in 1 2 3 4 5 6; do
+            body="$(fetch_manifest)"
+            if [ -n "$body" ]; then break; fi
+            echo "try ${try}/6: ${manifest_url} unreachable"
+            sleep 10
+          done
+          schema="$(field "$body" '.schema')"
+          api_url="$(field "$body" '.apiUrl')"
+          frontend_url="$(field "$body" '.frontendUrl')"
+          app_env="$(field "$body" '.appEnv')"
+          served_commit="$(field "$body" '.commit')"
+          problems=""
+          [ "$schema" = "gogocash.env-manifest/1" ] || problems="${problems} schema=${schema:-none}"
+          [ "$api_url" = "$EXPECTED_API_URL" ] || problems="${problems} apiUrl=${api_url:-none}"
+          [ "$frontend_url" = "$APP_WEB_URL" ] || problems="${problems} frontendUrl=${frontend_url:-none}"
+          [ "$app_env" = "$EXPECTED_APP_ENV" ] || problems="${problems} appEnv=${app_env:-none}"
+          if [ -n "$problems" ]; then
+            echo "::error::${APP_WEB_URL} is not serving the preview build (served${problems}; expected apiUrl=${EXPECTED_API_URL} frontendUrl=${APP_WEB_URL} appEnv=${EXPECTED_APP_ENV}). Refusing to run E2E against it."
+            exit 1
+          fi
+
+          {
+            echo "ready=${ready}"
+            echo "served_commit=${served_commit:-unknown}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## E2E preview target"
+            echo
+            echo "- App: ${APP_WEB_URL} (API ${api_url}, APP_ENV ${app_env})"
+            echo "- Serving commit: \`${served_commit:-unknown}\`"
+            echo "- Expected: ${expectation}"
+            if [ "$ready" = "true" ]; then echo "- E2E: runs"; else echo "- E2E: skipped"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: Playwright · preview app
+    needs: wait
+    if: needs.wait.outputs.ready == 'true' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/main')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+
+      # The browser build is pinned by @playwright/test in package-lock.json.
+      - name: Restore Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # backend-desktop is Desktop Chrome; backend-mobile is the iPhone 12
+      # descriptor, which Playwright runs on WebKit. --with-deps installs the
+      # system libraries even when the browsers came from the cache.
+      - name: Install Playwright browsers (Chromium + WebKit)
+        run: npm exec -w @gogocash/mobile -- playwright install --with-deps chromium webkit
+
+      # Optional dedicated preview test account. Without both secrets the
+      # customer JWT specs skip: loadCustomerSeed() in apps/app/e2e/helpers.ts
+      # returns null when E2E_SEED_OUT names a file that does not exist.
+      - name: Stage the optional preview test-account session
+        id: seed
+        env:
+          SEED_PATH: ${{ runner.temp }}/e2e-preview-seed.json
+          E2E_PREVIEW_CUSTOMER_USER_ID: ${{ secrets.E2E_PREVIEW_CUSTOMER_USER_ID }}
+          E2E_PREVIEW_CUSTOMER_TOKEN: ${{ secrets.E2E_PREVIEW_CUSTOMER_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -f "$SEED_PATH"
+          echo "path=${SEED_PATH}" >> "$GITHUB_OUTPUT"
+          if [ -z "${E2E_PREVIEW_CUSTOMER_USER_ID:-}" ] || [ -z "${E2E_PREVIEW_CUSTOMER_TOKEN:-}" ]; then
+            echo "Preview test-account secrets are not set; the customer JWT specs will skip."
+            echo "authenticated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Values travel env -> node -> a private file: never argv, never the log.
+          umask 077
+          node -e 'process.stdout.write(JSON.stringify({ userId: process.env.E2E_PREVIEW_CUSTOMER_USER_ID, customerToken: process.env.E2E_PREVIEW_CUSTOMER_TOKEN }))' > "$SEED_PATH"
+          echo "authenticated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Playwright against preview (advisory)
+        id: playwright
+        continue-on-error: true
+        env:
+          CI: "true"
+          MOBILE_PLAYWRIGHT_NO_SERVER: "1"
+          MOBILE_PLAYWRIGHT_BASE_URL: ${{ env.APP_WEB_URL }}
+          E2E_SEED_OUT: ${{ steps.seed.outputs.path }}
+          AUTHENTICATED: ${{ steps.seed.outputs.authenticated }}
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-results.json
+        run: |
+          set -euo pipefail
+          # Traces record request headers, so a real session token would land
+          # in the uploaded report. Trace only the logged-out run.
+          trace=on-first-retry
+          if [ "$AUTHENTICATED" = "true" ]; then trace=off; fi
+          # PREVIEW_SAFE_SPECS is a word list, so it stays unquoted.
+          # --max-failures bounds a preview outage to a few minutes of retries.
+          npm run test:e2e -w @gogocash/mobile -- \
+            --project=backend-desktop --project=backend-mobile \
+            --reporter=github,html,json --trace="$trace" --max-failures=10 \
+            $PREVIEW_SAFE_SPECS
+
+      - name: Summarize the advisory result
+        if: ${{ always() }}
+        env:
+          RESULTS: ${{ runner.temp }}/playwright-results.json
+          OUTCOME: ${{ steps.playwright.outcome }}
+          SERVED_COMMIT: ${{ needs.wait.outputs.served_commit }}
+          AUTHENTICATED: ${{ steps.seed.outputs.authenticated }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## E2E preview (advisory)"
+            echo
+            echo "Target ${APP_WEB_URL} serving \`${SERVED_COMMIT}\`. Specs: ${PREVIEW_SAFE_SPECS}."
+            if [ "$AUTHENTICATED" = "true" ]; then
+              echo "Customer JWT specs ran with the preview test account (tracing off)."
+            else
+              echo "Customer JWT specs skipped: E2E_PREVIEW_CUSTOMER_USER_ID / E2E_PREVIEW_CUSTOMER_TOKEN are not set."
+            fi
+            echo
+            if [ -f "$RESULTS" ]; then
+              jq -r '.stats | "| Passed | Failed | Flaky | Skipped |\n| --- | --- | --- | --- |\n| \(.expected) | \(.unexpected) | \(.flaky) | \(.skipped) |"' "$RESULTS"
+              failed="$(jq -r '[.suites[]? | recurse(.suites[]?) | .specs[]? | select(.ok == false) | "- `\(.file)` · \(.title)"] | unique | .[]' "$RESULTS")"
+              if [ -n "$failed" ]; then
+                echo
+                echo "Failed:"
+                echo "$failed"
+              fi
+            else
+              echo "Playwright wrote no results; see the step log."
+            fi
+            echo
+            echo "Advisory only: no release gate reads this check."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "::warning::E2E preview did not pass against ${APP_WEB_URL} (advisory, not a release gate). The e2e-preview-report artifact holds the HTML report and traces."
+          fi
+
+      - name: Upload the HTML report and traces
+        if: ${{ always() && steps.playwright.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-preview-report-${{ github.sha }}
+          path: |
+            apps/app/playwright-report/
+            apps/app/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Remove the staged session
+        if: ${{ always() }}
+        env:
+          SEED_PATH: ${{ steps.seed.outputs.path }}
+        run: |
+          if [ -n "${SEED_PATH:-}" ]; then rm -f "$SEED_PATH"; fi

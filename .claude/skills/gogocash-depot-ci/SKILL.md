@@ -58,6 +58,7 @@ TIMED_OUT, STARTUP_FAILURE, STALE are not.
 | `pre-deploy-verify.yml` | push `preview`/`production` | Railway identity + acceptance smoke. |
 | `promote.yml` | `main` push / dispatch | Auto preview; human production. |
 | `posthog-control-plane.yml` | manual | Plan/apply analytics. Personal keys never go to Railway. |
+| `e2e-preview.yml` | push `preview` / daily / manual | **Advisory** Playwright against `preview.gogocash.co`. A red or warning run never blocks merge or promotion. |
 
 PR `ci.yml` does **not** run `next build`, `expo export`, Mongo e2e, or EAS.
 

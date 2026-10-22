@@ -50,3 +50,8 @@ when `apps/app/` changes.
 `npm run test:e2e -w @gogocash/mobile` is Playwright against a running stack.
 Repo-level `npm run e2e` brings up docker-compose Mongo + API + web. Do not
 treat a green Vitest run as E2E proof. See `knowledge/testing/`.
+
+Depot also runs the preview-safe specs against `https://preview.gogocash.co`
+(`.depot/workflows/e2e-preview.yml`, advisory). A new spec reaches that shared
+environment only via `PREVIEW_SAFE_SPECS`, and only if it performs no checkout,
+withdraw submit, affiliate-link open or OTP send.
