@@ -114,16 +114,16 @@ function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; en
   );
 }
 
-/** How tab, the band half: "ช้อป 1 บาท = 1 คะแนน" and the round line with today's dot. */
+/** How tab, the band half: "1 บาท = 1 คะแนน" (owner, 2026-10-22) and the round line with today's dot. */
 export function QuestHowBand({ daysLeft, endLabel, progress, startLabel }: { daysLeft: number; endLabel: string; progress: number; startLabel: string }) {
   const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", gap: 16, paddingVertical: 8 }}>
       <GText bold color={g.white} numberOfLines={1} size={28} style={{ textAlign: "center" }}>
-        {tc("Shop 1 baht")}{" "}
+        {tc("1 Baht")}{" "}
         <GText bold color={g.goldLight} size={28}>
-          {tc("= 1 point")}
+          {tc("= 1 Point")}
         </GText>
       </GText>
       <View style={{ alignSelf: "stretch", gap: 8 }}>

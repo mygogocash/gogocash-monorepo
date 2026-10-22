@@ -60,11 +60,14 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Leaderboard", "Tasks", "How to earn points"]);
   });
 
-  it("ranking > given the board > then the leader leads with points and prize, and my rank shows the gap to 1st", async () => {
+  it("ranking > given the board > then the leader leads with points and reward, and my rank shows the gap to 1st", async () => {
     renderQuest();
     await openTab("Leaderboard");
     expect(await screen.findByText("Sta...ter")).toBeTruthy();
-    expect(screen.getByText("2,100 points · prize 1,500 baht")).toBeTruthy();
+    // Owner, 2026-10-22: "reward", not "prize", here and in "Rewards by rank".
+    expect(screen.getByText("2,100 points · reward 1,500 baht")).toBeTruthy();
+    expect(screen.getByText("Rewards by rank")).toBeTruthy();
+    expect(screen.queryByText("Prizes by rank")).toBeNull();
     expect(screen.getByText("My rank 12")).toBeTruthy();
     expect(screen.getByText("850 points behind 1st · shopping 950 + tasks 300")).toBeTruthy();
   });
@@ -86,10 +89,13 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByTestId("guide-quest-task-sample:Lazada").textContent).toContain("Go shop");
   });
 
-  it("how to earn > given the tab > then '1 baht = 1 point' heads the page and the four ways are listed", async () => {
+  it("how to earn > given the tab > then '1 Baht = 1 Point' heads the page and the four ways are listed", async () => {
     renderQuest();
     await openTab("How to earn points");
-    expect(await screen.findByText("Shop 1 baht")).toBeTruthy();
+    // Owner, 2026-10-22: the rate on its own, "1 Baht = 1 Point" (was "Shop 1 baht = 1 point").
+    expect(await screen.findByText("1 Baht")).toBeTruthy();
+    expect(screen.getByText("= 1 Point")).toBeTruthy();
+    expect(screen.queryByText("Shop 1 baht")).toBeNull();
     for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Watch ads", "Finish in the top 10 to win cash"]) {
       expect(screen.getByText(way)).toBeTruthy();
     }

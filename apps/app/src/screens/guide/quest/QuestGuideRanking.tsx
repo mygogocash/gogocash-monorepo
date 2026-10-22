@@ -62,7 +62,7 @@ function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
         {row.name}
       </GText>
       <GText color={g.white} size={14}>
-        {tc("{points} points · prize {prize} baht", { points: row.points, prize: groupNumber(prize ?? 0) })}
+        {tc("{points} points · reward {prize} baht", { points: row.points, prize: groupNumber(prize ?? 0) })}
       </GText>
     </View>
   );
@@ -145,7 +145,7 @@ export function QuestRankingSheet() {
   const shops = useGuideTopBrands(10);
   return (
     <>
-      <GuideSection title={tc("Prizes by rank")}>
+      <GuideSection title={tc("Rewards by rank")}>
         {/*
          * Swipe for the rest (owner ask, 2026-10-18: the row was clipped at Rank 6–10).
          * Runs edge to edge under the sheet's 16 gutter and settles on a medal or the end.
