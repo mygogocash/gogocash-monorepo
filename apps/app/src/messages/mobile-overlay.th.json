@@ -2118,5 +2118,11 @@
   "guideBrandRatesTerms": "อัตราเงินคืนและเงื่อนไข",
   "guideBrandBarStarts": "เริ่มนับเมื่อช้อปผ่านหน้านี้",
   "guideBrandBarNoRate": "รับเงินคืนเมื่อช้อปร้านนี้",
-  "shopDetailUnnamedShop": "ร้านค้าที่ไม่มีชื่อ"
+  "shopDetailUnnamedShop": "ร้านค้าที่ไม่มีชื่อ",
+  "homeWidgetCashbackReady": "เงินคืนพร้อมถอน",
+  "homeWidgetPendingAmount": "รอดำเนินการ {amount}",
+  "homeWidgetUpdatedAt": "อัปเดต {time}",
+  "homeWidgetLatestMerchant": "ล่าสุด · {merchant}",
+  "homeWidgetSignInPrompt": "เข้าสู่ระบบเพื่อดูเงินคืนของคุณ",
+  "homeWidgetAmountHidden": "ซ่อนยอดเงินแล้ว"
 }

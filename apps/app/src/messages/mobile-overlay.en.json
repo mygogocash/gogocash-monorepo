@@ -2118,5 +2118,11 @@
   "guideBrandRatesTerms": "Rates and terms",
   "guideBrandBarStarts": "Starts when you shop from here",
   "guideBrandBarNoRate": "Earn cashback on this shop",
-  "shopDetailUnnamedShop": "Unnamed shop"
+  "shopDetailUnnamedShop": "Unnamed shop",
+  "homeWidgetCashbackReady": "Cashback ready",
+  "homeWidgetPendingAmount": "Pending {amount}",
+  "homeWidgetUpdatedAt": "Updated {time}",
+  "homeWidgetLatestMerchant": "Latest · {merchant}",
+  "homeWidgetSignInPrompt": "Sign in to see your cashback",
+  "homeWidgetAmountHidden": "Amount hidden"
 }

@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import mobileExpoConfig from "../../app.config";
+
 /**
  * Source-scan contract for the Live Activity widget.
  *
@@ -124,12 +126,33 @@ describe("widget contract > name agreement with the native target", () => {
     expect(match![1]).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
   });
 
-  it("given app.config.js > then expo-widgets is configured for a Live-Activity-only target", () => {
-    // `widgets: []` is deliberate: the generated WidgetBundle always ends with
-    // WidgetLiveActivity(), so no home-screen widget entry is needed. An entry
-    // WITHOUT supportedFamilies would generate an invalid target.
+  it("given app.config.js > then the Live Activity has no widgets entry and every home-screen widget declares its families", () => {
+    // The generated WidgetBundle always ends with WidgetLiveActivity(), so the
+    // Live Activity needs no `widgets` entry (one for it would be a second,
+    // broken widget kind). Home-screen widgets (GoGoCashWallet, 2026-10-22)
+    // are listed, and an entry WITHOUT ios.supportedFamilies would generate an
+    // invalid target that fails to build.
     expect(appConfigSource).toContain('"expo-widgets"');
-    expect(appConfigSource).toMatch(/widgets:\s*\[\s*\]/);
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
+    const entry = (config.plugins ?? []).find(
+      (plugin: unknown): plugin is [string, { widgets?: unknown }] =>
+        Array.isArray(plugin) && plugin[0] === "expo-widgets",
+    );
+    expect(entry).toBeDefined();
+    const widgets = (entry![1].widgets ?? []) as Array<{
+      name: string;
+      ios?: { supportedFamilies?: string[] } | null;
+    }>;
+    expect(widgets.map((widget) => widget.name)).not.toContain(
+      "ClickoutLiveActivity",
+    );
+    for (const widget of widgets) {
+      expect(widget.name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+      if (widget.ios === null) continue;
+      expect(widget.ios?.supportedFamilies?.length, widget.name).toBeGreaterThan(0);
+    }
   });
 
   it("given app.config.js > then push notifications stay off, preserving the local-only guarantee", () => {

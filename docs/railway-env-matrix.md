@@ -424,6 +424,10 @@ railway variables --set 'NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-a
 # Customer app My Rating Score (loyalty). #959 Phase 4 launched — fail-open
 # (unset/enabled). Hide again with literal "0". Web: rebuild after var change.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-app
+# Customer app home-screen widgets (wallet widget writer). Native-only and
+# fail-closed: only the literal "1" enables it, and web ignores it entirely. The
+# web Dockerfiles pin ARG EXPO_PUBLIC_ENABLE_HOME_WIDGETS=0 for parity; there is
+# nothing to set on Railway. EAS profiles pin it per lane in apps/app/eas.json.
 railway variables --set 'NEXT_PUBLIC_ENABLE_GOGOPASS=0' --service gogocash-admin
 # Quest editor layout kill switch — three-step editor (General → Rewards → Tasks).
 # Default ON. NOTE the contract differs from the two flags above: it is disabled by

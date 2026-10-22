@@ -2044,5 +2044,11 @@
   "guideBrandRatesTerms": "Tỷ lệ và điều khoản",
   "guideBrandBarStarts": "Bắt đầu khi bạn mua sắm từ đây",
   "guideBrandBarNoRate": "Nhận hoàn tiền khi mua ở cửa hàng này",
-  "shopDetailUnnamedShop": "Cửa hàng chưa có tên"
+  "shopDetailUnnamedShop": "Cửa hàng chưa có tên",
+  "homeWidgetCashbackReady": "Hoàn tiền sẵn sàng rút",
+  "homeWidgetPendingAmount": "Đang chờ xử lý {amount}",
+  "homeWidgetUpdatedAt": "Cập nhật {time}",
+  "homeWidgetLatestMerchant": "Mới nhất · {merchant}",
+  "homeWidgetSignInPrompt": "Đăng nhập để xem hoàn tiền của bạn",
+  "homeWidgetAmountHidden": "Đã ẩn số tiền"
 }

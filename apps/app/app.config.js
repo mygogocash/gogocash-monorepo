@@ -164,6 +164,11 @@ const facebookClientToken =
 const facebookNativeConfigured = Boolean(
   nativeOAuthProviders.has("facebook") && facebookAppId && facebookClientToken,
 );
+// Home-screen widgets (GoGoCash Wallet). Fail-closed and read when the config
+// is evaluated: only the literal "1" puts the widget kinds into the native
+// build. The same variable gates the JS writer (src/config/featureFlags.ts).
+const isHomeWidgetsBuildEnabled = () =>
+  process.env.EXPO_PUBLIC_ENABLE_HOME_WIDGETS === "1";
 const lineChannelId = process.env.EXPO_PUBLIC_LINE_CHANNEL_ID?.trim() ?? "";
 const lineNativeConfigured = Boolean(
   nativeOAuthProviders.has("line") && lineChannelId,
@@ -560,15 +565,36 @@ const mobileExpoConfig = ({ config }) => ({
     // into the IPA. Background silent pushes stay off (default).
     "expo-notifications",
     "expo-router",
-    // iOS Live Activity (click-out session card). Generates the
-    // ExpoWidgetsTarget app-extension at prebuild; a Live Activity's UI cannot
-    // live in an Expo local module, which autolinks as a pod inside the APP
-    // target.
+    // iOS Live Activity (click-out session card) and the GoGoCash Wallet
+    // home-screen widget. Generates the ExpoWidgetsTarget app-extension at
+    // prebuild; a Live Activity's UI cannot live in an Expo local module, which
+    // autolinks as a pod inside the APP target.
     //
-    // `widgets: []` is deliberate, not an oversight: the generated WidgetBundle
-    // always terminates with `WidgetLiveActivity()`, so a Live-Activity-only
-    // target needs no home-screen widget entry. Adding one without
-    // `supportedFamilies` generates an invalid target that fails to build.
+    // The Live Activity needs no `widgets` entry: the generated WidgetBundle
+    // always terminates with `WidgetLiveActivity()`, after any home-screen
+    // widgets, so adding GoGoCashWallet below keeps the click-out card as it
+    // was. Every `widgets` entry needs `ios.supportedFamilies`; one without it
+    // generates an invalid target that fails to build. The extension keeps its
+    // `co.gogocash.app.LiveActivity` identifier even though it now hosts a
+    // home-screen widget too: renaming it would need a new App ID and profile.
+    //
+    // GoGoCashWallet (designs A1/A2 on iOS, N1 on Android; owner approval
+    // 2026-10-22). Layouts: src/widgets/walletWidget.{ios,android}.tsx; the app
+    // writes its props through src/widgets/widgetWriter.ts. `name` must match
+    // the `createWidget` call. `initialLayout` lets the widget render the
+    // signed-out card before the app has been opened; expo-widgets builds that
+    // registry at native build time with a Metro config that resolves relative
+    // imports only, which is why walletWidgetInitialProps.ts imports nothing.
+    // `enableAndroid` is what adds the Android widget at all (expo-widgets
+    // 58.0.15 defaults it to false); Android widgets are pushed by the app
+    // (updatePeriodMillis 0) and, in 58.0.15, cannot open the app on tap.
+    //
+    // This is native configuration: it needs a native rebuild (prebuild plus a
+    // new binary) on both platforms and cannot reach devices over the air.
+    // runtimeVersion follows appVersion. The JavaScript side is safe to run on
+    // a binary without the widget (the writer's pushes are then no-ops), so the
+    // widget alone does not force a new runtime, but `version` must still move
+    // with the release that ships it, as for every native change above.
     //
     // `enablePushNotifications` stays OFF. Updates are local-only (the app
     // process starts/updates/ends the activity); turning it on would add an
@@ -583,7 +609,37 @@ const mobileExpoConfig = ({ config }) => ({
       {
         bundleIdentifier: "co.gogocash.app.LiveActivity",
         groupIdentifier: "group.co.gogocash.app",
-        widgets: [],
+        // Native widget kinds only on lanes that turn the flag on (eas.json
+        // pins "1" for the development client only), so release binaries
+        // build exactly as before: no GoGoCash widget in the gallery and no
+        // Android widget receiver, until a lane is switched on.
+        ...(isHomeWidgetsBuildEnabled() ? { enableAndroid: true } : {}),
+        widgets: isHomeWidgetsBuildEnabled()
+          ? [
+              {
+                name: "GoGoCashWallet",
+                displayName: "GoGoCash Wallet",
+                description:
+                  "Your cashback ready to withdraw and what is still pending, at a glance.",
+                ios: {
+                  supportedFamilies: ["systemSmall", "systemMedium"],
+                  initialLayout: "src/widgets/walletWidget.ios.tsx",
+                },
+                android: {
+                  // 2×2 cells on Android 12+. The dp floor is for Android 11 and
+                  // lower, kept under Android's 2-cell estimate (130dp wide in
+                  // portrait, 117dp tall in landscape) so it still fits two cells.
+                  minWidth: 110,
+                  minHeight: 110,
+                  targetCellWidth: 2,
+                  targetCellHeight: 2,
+                  // N1 is drawn for 2×2 only; a resized card would stretch it.
+                  resizeMode: "none",
+                  initialLayout: "src/widgets/walletWidget.android.tsx",
+                },
+              },
+            ]
+          : [],
       },
     ],
     "@sentry/react-native",

@@ -25,6 +25,7 @@
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "1",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "1",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
@@ -57,6 +58,7 @@
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
@@ -88,6 +90,7 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -134,6 +137,7 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -178,6 +182,7 @@
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
@@ -209,6 +214,7 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -248,7 +254,8 @@
       },
       "env": {
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "production-gototrack": {
@@ -257,7 +264,8 @@
       "channel": "production-gototrack",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "production-gogopass": {
@@ -266,7 +274,8 @@
       "environment": "production",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "staging-gogopass": {
@@ -275,7 +284,8 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     }
   },

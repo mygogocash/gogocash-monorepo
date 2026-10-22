@@ -30,6 +30,7 @@ import { AppProviders } from "@mobile/providers/AppProviders";
 import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 import { WebMcpRoot } from "@mobile/webmcp/WebMcpRoot";
+import { HomeWidgetBridge } from "@mobile/widgets/HomeWidgetBridge";
 
 // Alias hosts share this service but not provider registration/localStorage
 // with the app host. Canonicalize before auth UI or SDK initialization.
@@ -195,6 +196,7 @@ function RootLayout() {
       <CanonicalWebHostRedirect />
       <ThemedStatusBar />
       <WebMcpRoot />
+      <HomeWidgetBridge />
       <CustomerDesktopRouteChrome>
         <RootStack />
       </CustomerDesktopRouteChrome>
