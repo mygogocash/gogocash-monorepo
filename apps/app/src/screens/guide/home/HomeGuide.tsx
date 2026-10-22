@@ -35,7 +35,7 @@ import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
 import { HOME_GUIDE_COUPON_TINTS, HOME_GUIDE_COUPON_TINTS_DARK, homeGuideSampleCoupons, homeGuideTopRates } from "./homeGuideModel";
 
-/** "Popular shops" shows brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
+/** "Popular brands" lists brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
 const BRAND_PAGE_HREF = "/brand";
 /** Preview build only: the drawing's four favourites, taken from the real top shops. */
 const SAMPLE_FAVORITES = ["Shopee", "Lotus's", "Klook Travel", "Trip.com"] as const;
@@ -199,7 +199,11 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   );
 }
 
-/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold. */
+/**
+ * "แบรนด์ยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold.
+ * Every brand on the admin-curated Top Brands list shows (at most 30, `MAX_TOP_BRANDS` in the API), not only
+ * the first four (owner, 2026-10-22).
+ */
 const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function TopShops({ brands }, ref) {
   const g = useGuide();
   const tc = useCopy();
@@ -209,8 +213,8 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
   if (brands.length === 0) return null;
   return (
     <View collapsable={false} ref={ref}>
-      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular shops")}>
-        <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }}>
+      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular brands")}>
+        <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }} testID="guide-home-popular-brands">
           {brands.map((brand) => (
             <Pressable accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>
               <View>
@@ -258,7 +262,7 @@ export const HomeGuideSheet = forwardRef<View, { brandCatalogData: unknown }>(fu
       <GuideFlashSaleBar />
       <FavoriteShops topBrands={topBrands} />
       <Deals topBrands={topBrands} />
-      <TopShops brands={topBrands.slice(0, 4)} ref={topShopsRef} />
+      <TopShops brands={topBrands} ref={topShopsRef} />
       {checkInBuilt ? (
         <GuideSheet onClose={() => setCheckInOpen(false)} title={tc("Check in today")} visible={checkInOpen}>
           <HomeV2DailyRewardsCard embedded />
