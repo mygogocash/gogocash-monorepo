@@ -18,6 +18,11 @@ vi.mock("expo-router", async (importOriginal) => ({
   useRouter: () => ({ back: vi.fn(), canGoBack: () => false, navigate: vi.fn(), push, replace: vi.fn() }),
 }));
 
+const haptics = vi.hoisted(() => ({
+  moment: vi.fn(async (_kind: string) => {}),
+}));
+vi.mock("@mobile/lib/haptics", () => ({ haptics }));
+
 // The icon stub drops colour; this one writes it onto the element.
 vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
@@ -89,6 +94,22 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
     fireEvent.click(screen.getByText("OK"));
     expect(await screen.findByText("No transactions this month")).toBeTruthy();
     expect(screen.getByText("Try another month")).toBeTruthy();
+  });
+
+  it("month sheet > given a chip that changes the choice > then it ticks valueChanged, and a chip already on is silent", async () => {
+    // Haptic language (owner, 2026-10-22): a value the member changed ticks; nothing changed, nothing felt.
+    renderWallet();
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
+    haptics.moment.mockClear();
+    fireEvent.click(await screen.findByLabelText("All time, every month"));
+    expect(haptics.moment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Sep 2026"));
+    expect(haptics.moment.mock.calls).toEqual([["valueChanged"]]);
+    fireEvent.click(screen.getByLabelText("Sep 2026"));
+    fireEvent.click(screen.getByText("2026"));
+    expect(haptics.moment).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText("All time, every month"));
+    expect(haptics.moment.mock.calls).toEqual([["valueChanged"], ["valueChanged"]]);
   });
 
   it("month sheet > given a future month > then it cannot be picked", async () => {

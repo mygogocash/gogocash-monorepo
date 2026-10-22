@@ -39,6 +39,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import {
   ArrowRight,
@@ -201,7 +202,8 @@ export function WalletGuideControls({
 /**
  * "All time" + the year chips + 4×3 month boxes; future months cannot be
  * picked; OK applies. All time (owner, 2026-10-22) clears the month; picking a
- * year or a month leaves it.
+ * year or a month leaves it. A chip that changes the choice ticks (haptic
+ * language, owner 2026-10-22); one already on stays silent.
  */
 function WalletMonthSheet({
   onClose,
@@ -239,7 +241,10 @@ function WalletMonthSheet({
           accessibilityRole="button"
           accessibilityState={{ selected: allTime }}
           hitSlop={{ bottom: 4, top: 4 }}
-          onPress={() => setAllTime(true)}
+          onPress={() => {
+            if (!allTime) playHaptic("segmentChange");
+            setAllTime(true);
+          }}
           style={chipStyle(allTime)}
         >
           <GText bold color={allTime ? g.white : g.ink} size={14}>
@@ -255,6 +260,7 @@ function WalletMonthSheet({
               hitSlop={{ bottom: 4, top: 4 }}
               key={y}
               onPress={() => {
+                if (!on) playHaptic("segmentChange");
                 setAllTime(false);
                 setYear(y);
                 if (isFutureMonth(y, month, now)) setMonth(now.getMonth());
@@ -280,6 +286,7 @@ function WalletMonthSheet({
               disabled={future}
               key={m}
               onPress={() => {
+                if (!on) playHaptic("segmentChange");
                 setAllTime(false);
                 setMonth(m);
               }}
