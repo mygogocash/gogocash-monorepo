@@ -45,14 +45,15 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
   });
   afterAll(() => vi.useRealTimers());
 
-  it("page > given the fixture build > then the title is 22, the pill says this month and 5 of 8 rows show with View more", async () => {
+  it("page > given the fixture build > then the title is 22, the pill says All time and 5 of all 10 rows show with View more", async () => {
+    // Owner, 2026-10-22: open on every transaction, not this month alone.
     renderWallet();
     const title = await screen.findByTestId("guide-wallet-title");
     expect(title.textContent).toBe("Wallet");
     expect(getComputedStyle(title).fontSize).toBe("22px");
-    expect(screen.getByText("October 2026")).toBeTruthy();
+    expect(screen.getByText("All time")).toBeTruthy();
     expect(screen.getAllByTestId("guide-wallet-row")).toHaveLength(5);
-    expect(screen.getByText("(8 items)")).toBeTruthy();
+    expect(screen.getByText("(10 items)")).toBeTruthy();
   });
 
   it("coupon row > given its ticket marker > then the icon is ink like its words (owner: icon and label one colour, 2026-10-15)", async () => {
@@ -73,7 +74,7 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
 
   it("month pill > given September is picked and OK pressed > then the pill reads September 2026 and its 2 rows show without View more", async () => {
     renderWallet();
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     fireEvent.click(await screen.findByLabelText("Sep 2026"));
     fireEvent.click(screen.getByText("OK"));
     expect(await screen.findByText("September 2026")).toBeTruthy();
@@ -83,7 +84,7 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
 
   it("month pill > given a month with nothing > then the empty state asks to try another month", async () => {
     renderWallet();
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     fireEvent.click(await screen.findByLabelText("Jul 2026"));
     fireEvent.click(screen.getByText("OK"));
     expect(await screen.findByText("No transactions this month")).toBeTruthy();
@@ -92,13 +93,22 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
 
   it("month sheet > given a future month > then it cannot be picked", async () => {
     renderWallet();
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     const november = await screen.findByLabelText("Nov 2026");
     expect(november.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("View more > given 8 rows this month > then it opens the full list with the same month", async () => {
+  it("View more > given All time > then it opens the full list on All time (no month in the link)", async () => {
     renderWallet();
+    fireEvent.click(await screen.findByText("(10 items)"));
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/wallet/transactions", params: { q: "", tab: "all" } }));
+  });
+
+  it("View more > given October picked with its 8 rows > then it opens the full list with the same month", async () => {
+    renderWallet();
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
+    fireEvent.click(await screen.findByLabelText("Oct 2026"));
+    fireEvent.click(screen.getByText("OK"));
     fireEvent.click(await screen.findByText("(8 items)"));
     expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/wallet/transactions", params: expect.objectContaining({ month: "9", year: "2026" }) }));
   });

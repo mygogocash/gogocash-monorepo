@@ -234,7 +234,7 @@ export function GuideSearch({ onChange, placeholder, value }: { onChange: (value
 }
 
 /** Month pill (guide 4): 36, Line edge, 16 icon + 14 Bold words + 16 arrow. */
-export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+export function GuidePill({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress: () => void; testID?: string }) {
   const g = useGuide();
   return (
     <View style={{ flexDirection: "row" }}>
@@ -242,6 +242,7 @@ export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent;
         accessibilityRole="button"
         hitSlop={{ bottom: 4, top: 4 }}
         onPress={onPress}
+        testID={testID}
         style={({ pressed }) => ({
           alignItems: "center",
           backgroundColor: pressed ? g.surface : "transparent",

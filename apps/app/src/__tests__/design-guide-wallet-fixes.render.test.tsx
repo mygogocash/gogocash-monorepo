@@ -127,32 +127,45 @@ describe("Wallet design guide fixes (preview bug pass, 2026-10-09)", () => {
     expect(screen.queryByText("No transactions this month")).toBeNull();
   });
 
-  it("All transactions > given the member really has no transactions > then the drawn empty state shows", async () => {
+  it("All transactions > given the member really has no transactions > then the all-time empty state shows", async () => {
     seams.source = "backend";
     seams.session = { _id: "member-1", access_token: "token-1" };
     const none = () => Promise.resolve([]);
     seams.getSharedMobileApiClient.mockResolvedValue({ get: none, post: none });
     renderAllTransactions();
-    expect(await screen.findByText("No transactions this month")).toBeTruthy();
-    expect(screen.getByText("Try another month")).toBeTruthy();
+    expect(await screen.findByText("No transactions yet")).toBeTruthy();
+    expect(screen.getByText("Your cashback and withdrawals will show here")).toBeTruthy();
+    expect(screen.queryByText("No transactions this month")).toBeNull();
   });
 
-  it("month sheet > given a month is tapped and the sheet closed with X > then reopening and OK keep the month on the pill", async () => {
+  it("month sheet > given a month is tapped and the sheet closed with X > then reopening and OK keep All time on the pill", async () => {
     renderWalletPage();
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     fireEvent.click(await screen.findByText("2025"));
     fireEvent.click(await screen.findByLabelText("Mar 2025"));
     fireEvent.click(screen.getByLabelText("Close"));
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     fireEvent.click(await screen.findByText("OK"));
-    expect(await screen.findByText("October 2026")).toBeTruthy();
+    expect((await screen.findByTestId("guide-wallet-month-pill")).textContent).toContain("All time");
     expect(screen.queryByText("March 2025")).toBeNull();
+  });
+
+  it("month sheet > given a month was picked > then All time in the sheet brings every transaction back", async () => {
+    renderWalletPage();
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
+    fireEvent.click(await screen.findByLabelText("Oct 2026"));
+    fireEvent.click(await screen.findByText("OK"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
+    fireEvent.click(await screen.findByLabelText("All time, every month"));
+    fireEvent.click(await screen.findByText("OK"));
+    expect((await screen.findByTestId("guide-wallet-month-pill")).textContent).toContain("All time");
+    expect(screen.queryByText("October 2026")).toBeNull();
   });
 
   it("month sheet > given the app is in Thai > then screen readers hear Thai month names", async () => {
     deviceLocale.current = { languageCode: "th", languageTag: "th-TH" };
     renderWalletPage();
-    fireEvent.click(await screen.findByText("ตุลาคม 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     expect(await screen.findByLabelText("ต.ค. 2026")).toBeTruthy();
     expect(screen.queryByLabelText("Oct 2026")).toBeNull();
   });
@@ -171,7 +184,7 @@ describe("Wallet design guide fixes (preview bug pass, 2026-10-09)", () => {
 
   it("month sheet > given the drawn 36-high year chips > then each still answers a 44 touch, without reaching sideways", async () => {
     renderWalletPage();
-    fireEvent.click(await screen.findByText("October 2026"));
+    fireEvent.click(await screen.findByTestId("guide-wallet-month-pill"));
     for (const year of ["2026", "2025", "2024"]) {
       const chip = (await screen.findByText(year)).closest<HTMLElement>('[role="button"]');
       if (!chip) throw new Error(`no ${year} chip`);

@@ -3,11 +3,14 @@ import { GUIDE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 
 /**
  * Wallet page from the design guide (owner, Wallet "flow 1", 2026-10-08):
- * one month pill (this month first), tabs All / Cashback / Withdraw, search,
- * five rows then "View more", a detail sheet per row. Months are 0-based.
+ * one month pill, tabs All / Cashback / Withdraw, search, five rows then
+ * "View more", a detail sheet per row. Months are 0-based.
+ *
+ * The pill opens on "All time" (owner, 2026-10-22): `month` and `year` are
+ * both null until the member picks a month, so every transaction shows.
  */
 export type WalletGuideTab = "all" | "earn" | "withdraw";
-export type WalletGuideFilter = { month: number; query: string; tab: WalletGuideTab; year: number };
+export type WalletGuideFilter = { month: number | null; query: string; tab: WalletGuideTab; year: number | null };
 export type WalletRowKind = "shop" | "referral" | "quest" | "withdraw";
 export type WalletGuideLocale = "th" | "en" | "vi";
 
@@ -18,12 +21,19 @@ export function filterWalletRows(rows: readonly WalletTxRow[], filter: WalletGui
   const query = filter.query.trim().toLowerCase();
   return rows.filter((row) => {
     const date = new Date(row.ts);
-    if (date.getFullYear() !== filter.year || date.getMonth() !== filter.month) return false;
+    if (isWalletMonthPicked(filter) && (date.getFullYear() !== filter.year || date.getMonth() !== filter.month)) return false;
     if (filter.tab !== "all" && row.kind !== filter.tab) return false;
     if (!query) return true;
     const haystack = [row.brand, row.info, ...row.identifiers.map((slot) => slot.value)].join(" ").toLowerCase();
     return haystack.includes(query);
   });
+}
+
+/** True once the member has picked a month; false means All time. */
+export function isWalletMonthPicked(
+  filter: Pick<WalletGuideFilter, "month" | "year">,
+): filter is { month: number; year: number } {
+  return filter.month !== null && filter.year !== null;
 }
 
 export function isFutureMonth(year: number, month: number, now: Date): boolean {

@@ -39,6 +39,12 @@ describe("wallet guide model (owner, Wallet flow 1, 2026-10-08)", () => {
     expect(filterWalletRows(rows, { month: 8, query: "", tab: "all", year: 2026 })).toHaveLength(2);
   });
 
+  it("filter > given All time (no month, the default since 2026-10-22) > then every row shows, across months", () => {
+    const rows = guideWalletSampleRows(NOW);
+    expect(filterWalletRows(rows, { month: null, query: "", tab: "all", year: null })).toHaveLength(10);
+    expect(filterWalletRows(rows, { month: null, query: "", tab: "withdraw", year: null }).every((r) => r.kind === "withdraw")).toBe(true);
+  });
+
   it("filter > given the Cashback tab > then withdrawals drop out; the Withdraw tab keeps only them", () => {
     const rows = [row({ kind: "earn" }), row({ amount: "-500.00", kind: "withdraw" })];
     expect(filterWalletRows(rows, { month: 9, query: "", tab: "earn", year: 2026 })).toHaveLength(1);

@@ -63,6 +63,7 @@ import {
   filterWalletRows,
   guideWalletSampleRows,
   isFutureMonth,
+  isWalletMonthPicked,
   walletAmountTone,
   walletStatusColor,
   walletLocale,
@@ -114,15 +115,33 @@ function useWalletLocale() {
   return walletLocale(useIntl().locale);
 }
 
+/** Opens on All time (owner, 2026-10-22) unless a month AND its year are passed in. */
 export function useWalletGuideFilter(initial?: Partial<WalletGuideFilter>) {
-  const now = new Date();
+  const picked = initial?.month != null && initial?.year != null;
   const [filter, setFilter] = useState<WalletGuideFilter>({
-    month: initial?.month ?? now.getMonth(),
+    month: picked ? (initial?.month ?? null) : null,
     query: initial?.query ?? "",
     tab: initial?.tab ?? "all",
-    year: initial?.year ?? now.getFullYear(),
+    year: picked ? (initial?.year ?? null) : null,
   });
   return { filter, setFilter };
+}
+
+/** The pill's words: the picked month, or "All time". */
+function useWalletPeriodLabel(filter: WalletGuideFilter): string {
+  const tc = useCopy();
+  const locale = useWalletLocale();
+  return isWalletMonthPicked(filter) ? walletMonthLabel(filter.year, filter.month, locale) : tc("All time");
+}
+
+/** Nothing to list: per month, "try another month"; over All time, the member has none yet. */
+function WalletGuideEmpty({ filter }: { filter: WalletGuideFilter }) {
+  const tc = useCopy();
+  return isWalletMonthPicked(filter) ? (
+    <GuideEmptyState icon={CalendarDays} line={tc("Try another month")} title={tc("No transactions this month")} />
+  ) : (
+    <GuideEmptyState icon={CalendarDays} line={tc("Your cashback and withdrawals will show here")} title={tc("No transactions yet")} />
+  );
 }
 
 /** Tabs, search and the one month pill (flow 1), with the month sheet behind the pill. */
@@ -134,7 +153,7 @@ export function WalletGuideControls({
   setFilter: (next: WalletGuideFilter) => void;
 }) {
   const tc = useCopy();
-  const locale = useWalletLocale();
+  const periodLabel = useWalletPeriodLabel(filter);
   const [picking, setPicking] = useState(false);
   // Each open starts a fresh sheet from the pill's month, so a cancelled pick never comes back.
   const [opens, setOpens] = useState(0);
@@ -157,7 +176,8 @@ export function WalletGuideControls({
         />
         <GuidePill
           icon={CalendarDays}
-          label={walletMonthLabel(filter.year, filter.month, locale)}
+          label={periodLabel}
+          testID="guide-wallet-month-pill"
           onPress={() => {
             setOpens((count) => count + 1);
             setPicking(true);
@@ -167,8 +187,8 @@ export function WalletGuideControls({
       <WalletMonthSheet
         key={opens}
         onClose={() => setPicking(false)}
-        onPick={(year, month) => {
-          setFilter({ ...filter, month, year });
+        onPick={(picked) => {
+          setFilter({ ...filter, month: picked?.month ?? null, year: picked?.year ?? null });
           setPicking(false);
         }}
         start={{ month: filter.month, year: filter.year }}
@@ -178,7 +198,11 @@ export function WalletGuideControls({
   );
 }
 
-/** The year chips + 4×3 month boxes sheet; future months cannot be picked; OK applies. */
+/**
+ * "All time" + the year chips + 4×3 month boxes; future months cannot be
+ * picked; OK applies. All time (owner, 2026-10-22) clears the month; picking a
+ * year or a month leaves it.
+ */
 function WalletMonthSheet({
   onClose,
   onPick,
@@ -186,21 +210,44 @@ function WalletMonthSheet({
   visible,
 }: {
   onClose: () => void;
-  onPick: (year: number, month: number) => void;
-  start: { month: number; year: number };
+  onPick: (picked: { month: number; year: number } | null) => void;
+  start: { month: number | null; year: number | null };
   visible: boolean;
 }) {
   const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
   const now = new Date();
-  const [year, setYear] = useState(start.year);
-  const [month, setMonth] = useState(start.month);
+  const [allTime, setAllTime] = useState(!isWalletMonthPicked(start));
+  const [year, setYear] = useState(start.year ?? now.getFullYear());
+  const [month, setMonth] = useState(start.month ?? now.getMonth());
+  const chipStyle = (on: boolean) => ({
+    alignItems: "center" as const,
+    backgroundColor: on ? g.solid : "transparent",
+    borderColor: g.line,
+    borderRadius: GUIDE_ROUND,
+    borderWidth: on ? 0 : 1,
+    height: 36,
+    justifyContent: "center" as const,
+    paddingHorizontal: 16,
+  });
   return (
     <GuideSheet onClose={onClose} title={tc("Choose month")} visible={visible}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Pressable
+          accessibilityLabel={tc("All time, every month")}
+          accessibilityRole="button"
+          accessibilityState={{ selected: allTime }}
+          hitSlop={{ bottom: 4, top: 4 }}
+          onPress={() => setAllTime(true)}
+          style={chipStyle(allTime)}
+        >
+          <GText bold color={allTime ? g.white : g.ink} size={14}>
+            {tc("All time")}
+          </GText>
+        </Pressable>
         {walletPickerYears(now).map((y) => {
-          const on = y === year;
+          const on = !allTime && y === year;
           return (
             <Pressable
               accessibilityRole="button"
@@ -208,19 +255,11 @@ function WalletMonthSheet({
               hitSlop={{ bottom: 4, top: 4 }}
               key={y}
               onPress={() => {
+                setAllTime(false);
                 setYear(y);
                 if (isFutureMonth(y, month, now)) setMonth(now.getMonth());
               }}
-              style={{
-                alignItems: "center",
-                backgroundColor: on ? g.solid : "transparent",
-                borderColor: g.line,
-                borderRadius: GUIDE_ROUND,
-                borderWidth: on ? 0 : 1,
-                height: 36,
-                justifyContent: "center",
-                paddingHorizontal: 16,
-              }}
+              style={chipStyle(on)}
             >
               <GText bold color={on ? g.white : g.ink} size={14}>
                 {String(y)}
@@ -232,7 +271,7 @@ function WalletMonthSheet({
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {Array.from({ length: 12 }, (_, m) => {
           const future = isFutureMonth(year, m, now);
-          const on = m === month && !future;
+          const on = !allTime && m === month && !future;
           return (
             <Pressable
               accessibilityLabel={`${walletMonthShort(m, locale)} ${year}`}
@@ -240,7 +279,10 @@ function WalletMonthSheet({
               accessibilityState={{ disabled: future, selected: on }}
               disabled={future}
               key={m}
-              onPress={() => setMonth(m)}
+              onPress={() => {
+                setAllTime(false);
+                setMonth(m);
+              }}
               style={{
                 alignItems: "center",
                 backgroundColor: on ? g.button : g.surface,
@@ -264,7 +306,7 @@ function WalletMonthSheet({
           );
         })}
       </View>
-      <GuideButton label={tc("OK")} onPress={() => onPick(year, month)} />
+      <GuideButton label={tc("OK")} onPress={() => onPick(allTime ? null : { month, year })} />
     </GuideSheet>
   );
 }
@@ -645,11 +687,7 @@ export function WalletGuidePage({
         <GuideSection title={tc("Transactions")}>
           <WalletGuideControls filter={filter} setFilter={setFilter} />
           {shown.length === 0 ? (
-            <GuideEmptyState
-              icon={CalendarDays}
-              line={tc("Try another month")}
-              title={tc("No transactions this month")}
-            />
+            <WalletGuideEmpty filter={filter} />
           ) : (
             <View>
               <WalletGuideRowList
@@ -662,12 +700,10 @@ export function WalletGuidePage({
                   label={tc("View more")}
                   onPress={() =>
                     router.push({
-                      params: {
-                        month: String(filter.month),
-                        q: filter.query,
-                        tab: filter.tab,
-                        year: String(filter.year),
-                      },
+                      // No month in the link means All time on the full list too.
+                      params: isWalletMonthPicked(filter)
+                        ? { month: String(filter.month), q: filter.query, tab: filter.tab, year: String(filter.year) }
+                        : { q: filter.query, tab: filter.tab },
                       pathname: "/wallet/transactions",
                     })
                   }
@@ -719,9 +755,9 @@ export function WalletGuideAllTransactions({
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
-  const locale = useWalletLocale();
   const { resource, rows } = useWalletGuideRows();
   const { filter, setFilter } = useWalletGuideFilter(initial);
+  const periodLabel = useWalletPeriodLabel(filter);
   const shown = filterWalletRows(rows, filter);
   // The page draws edge to edge, so the back row clears the status bar itself.
   const insets = useSafeAreaInsets();
@@ -765,11 +801,7 @@ export function WalletGuideAllTransactions({
             resourceLabel="wallet transactions"
           />
         ) : shown.length === 0 ? (
-          <GuideEmptyState
-            icon={CalendarDays}
-            line={tc("Try another month")}
-            title={tc("No transactions this month")}
-          />
+          <WalletGuideEmpty filter={filter} />
         ) : (
           <View>
             <View
@@ -780,7 +812,7 @@ export function WalletGuideAllTransactions({
               }}
             >
               <GText bold color={g.ink3} size={12}>
-                {walletMonthLabel(filter.year, filter.month, locale)}
+                {periodLabel}
               </GText>
               <GText color={g.ink3} size={12}>
                 {tc("{count} items", { count: shown.length })}
@@ -789,7 +821,7 @@ export function WalletGuideAllTransactions({
             <WalletGuideRowList rows={shown} />
             <View style={{ alignItems: "center", paddingVertical: 16 }}>
               <GText color={g.ink3} size={12}>
-                {tc("That's every transaction this month")}
+                {isWalletMonthPicked(filter) ? tc("That's every transaction this month") : tc("That's every transaction")}
               </GText>
             </View>
           </View>
