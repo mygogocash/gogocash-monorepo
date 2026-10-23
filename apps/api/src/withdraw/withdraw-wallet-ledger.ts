@@ -27,7 +27,7 @@ import {
  * (ids present; it settles against the MyCashback balance) nor a row with no
  * `mycashback_id` at all.
  */
-export function isGoGoCashBalanceWithdrawal(row: {
+function isGoGoCashBalanceWithdrawal(row: {
   mycashback_id?: unknown;
 }): boolean {
   return Array.isArray(row?.mycashback_id) && row.mycashback_id.length === 0;
