@@ -2181,5 +2181,9 @@
   "gototrackGuideNoMatch": "No shops match your search",
   "gototrackGuideNoShops": "Supported shops can't load right now. Try again later.",
   "gototrackGuidePausedTitle": "GoGoTrack is paused",
-  "gototrackGuidePausedBody": "Reminders are off for a short while. Start cashback with GoGoLink before you shop."
+  "gototrackGuidePausedBody": "Reminders are off for a short while. Start cashback with GoGoLink before you shop.",
+  "gototrackMerchantReminders": "Automatic reminders",
+  "gototrackMerchantRemindsForShop": "GoGoTrack reminds you when you open this shop's app.",
+  "gototrackMerchantStartInGoLink": "Start cashback in GoGoLink before you open this shop.",
+  "gototrackMerchantNotFound": "We couldn't find this shop in GoGoTrack yet."
 }

@@ -317,7 +317,7 @@ const p0Routes = [
     requiredText: [
       "Merchant tracking detail",
       "grocery-galaxy",
-      "Android package detection",
+      "Automatic reminders",
       "GoGoTrack overview",
     ],
   },

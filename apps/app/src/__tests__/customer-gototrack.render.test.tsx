@@ -17,7 +17,9 @@ vi.mock("expo-localization", () => ({
 
 import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
 import { ToastProvider } from "@mobile/components/Toast";
+import { GOTOTRACK_MERCHANT_COPY } from "@mobile/gototrack/merchantPageCopy";
 import { mapGoGoTrackMerchants } from "@mobile/gototrack/useGoGoTrackMerchants";
+import { translateCopy } from "@mobile/i18n/messages";
 
 function renderGoGoTrackScreen(
   props: ComponentProps<typeof CustomerGoGoTrackScreen>,
@@ -97,7 +99,7 @@ describe("CustomerGoGoTrackScreen every live brand (2026-10-19)", () => {
     expect(screen.queryByText("Tracking settings")).toBeNull();
   });
 
-  it("given detection on and a mapped brand > then the merchant page keeps tracking settings", () => {
+  it("given detection on and a mapped brand > then member words: reminders, never the raw Android package", () => {
     const merchants = mapGoGoTrackMerchants([
       {
         merchant_id: "merchant-shopee",
@@ -107,15 +109,61 @@ describe("CustomerGoGoTrackScreen every live brand (2026-10-19)", () => {
       },
     ]);
 
-    renderGoGoTrackScreen({
+    const { container } = renderGoGoTrackScreen({
       capabilityOverride: "automatic",
       merchantCatalogOverride: merchants,
       merchantId: "merchant-shopee",
       mode: "merchant",
     });
 
-    expect(screen.getByText("Android packages: com.shopee.th.")).toBeTruthy();
-    expect(screen.getByText("Tracking settings")).toBeTruthy();
+    expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.reminders)).toBeTruthy();
+    expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.remindsForShop)).toBeTruthy();
+    expect(container.textContent).not.toContain("com.shopee.th");
+    expect(container.textContent).not.toContain("Android packages");
+    expect(container.textContent).not.toContain("merchantId");
+    // The settings sub-page is gone: the GoGoTrack page is the one place for it.
+    expect(screen.queryByText("Tracking settings")).toBeNull();
+    expect(screen.getByText("GoGoTrack overview")).toBeTruthy();
+  });
+
+  it("given a store build > then no 'Play build' wording; the shop starts in GoGoLink", () => {
+    const merchants = mapGoGoTrackMerchants([
+      { merchant_id: "merchant-shopee", merchant_name: "Shopee", android_packages: ["com.shopee.th"], enabled: true },
+    ]);
+
+    const { container } = renderGoGoTrackScreen({
+      capabilityOverride: "catalog",
+      merchantCatalogOverride: merchants,
+      merchantId: "merchant-shopee",
+      mode: "merchant",
+    });
+
+    expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.startInGoLink)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Play build|Store-safe mode/);
+    expect(screen.getByText("Start with GoGoLink")).toBeTruthy();
+  });
+
+  it("given an unknown shop id > then a plain sentence, not a route or package note", () => {
+    const { container } = renderGoGoTrackScreen({
+      capabilityOverride: "automatic",
+      merchantCatalogOverride: [],
+      merchantId: "grocery-galaxy",
+      mode: "merchant",
+    });
+
+    expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.notFound)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Android package detection|this route/);
+  });
+});
+
+describe("GoGoTrack shop page copy", () => {
+  it("new member words > then read in Thai and Vietnamese", () => {
+    for (const english of Object.values(GOTOTRACK_MERCHANT_COPY)) {
+      expect(translateCopy(english, "th"), english).not.toBe(english);
+      expect(translateCopy(english, "vi"), english).not.toBe(english);
+    }
+    expect(translateCopy(GOTOTRACK_MERCHANT_COPY.reminders, "th")).toBe("การเตือนอัตโนมัติ");
+    expect(translateCopy(GOTOTRACK_MERCHANT_COPY.reminders, "vi")).toBe("Nhắc nhở tự động");
   });
 });
 
@@ -187,7 +235,7 @@ describe("CustomerGoGoTrackScreen — Wave B (B5) foundations adopted (source si
   });
 
   it("keeps merchant-detail copy aligned to the Android UsageStats MVP boundary", () => {
-    expect(gogoSenseSource).toContain("Android package detection");
+    expect(gogoSenseSource).toContain("GOTOTRACK_MERCHANT_COPY.reminders");
     expect(gogoSenseSource).toContain("Checking live merchant catalog.");
     expect(webDesignParitySource).toContain("Android Usage Access");
     expect(gogoSenseSource).not.toContain("Notification listener matching");

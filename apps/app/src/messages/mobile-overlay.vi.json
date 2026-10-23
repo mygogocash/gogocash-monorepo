@@ -2107,5 +2107,9 @@
   "gototrackGuideNoMatch": "Không có cửa hàng nào khớp với tìm kiếm",
   "gototrackGuideNoShops": "Hiện chưa tải được các cửa hàng được hỗ trợ. Vui lòng thử lại sau.",
   "gototrackGuidePausedTitle": "GoGoTrack đang tạm dừng",
-  "gototrackGuidePausedBody": "Nhắc nhở tạm tắt trong một thời gian ngắn. Hãy bắt đầu hoàn tiền với GoGoLink trước khi mua sắm."
+  "gototrackGuidePausedBody": "Nhắc nhở tạm tắt trong một thời gian ngắn. Hãy bắt đầu hoàn tiền với GoGoLink trước khi mua sắm.",
+  "gototrackMerchantReminders": "Nhắc nhở tự động",
+  "gototrackMerchantRemindsForShop": "GoGoTrack nhắc bạn khi bạn mở ứng dụng của cửa hàng này.",
+  "gototrackMerchantStartInGoLink": "Hãy bắt đầu hoàn tiền trong GoGoLink trước khi mở cửa hàng này.",
+  "gototrackMerchantNotFound": "Chưa tìm thấy cửa hàng này trong GoGoTrack."
 }

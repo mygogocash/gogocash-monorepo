@@ -934,11 +934,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/gototrack/merchant/[id].tsx",
-    expectedLinks: ["/gototrack", "/gototrack/settings"],
+    // The settings sub-page is gone (2026-10-23); the page itself holds them.
+    expectedLinks: ["/gototrack", "/golink"],
     landmarks: [
       "Merchant tracking detail",
       "Catalog status",
-      "Android package detection",
+      "Automatic reminders",
     ],
     routeId: "gototrackMerchant",
     routeMarkers: [
@@ -947,9 +948,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       'mode="merchant"',
       "merchantId",
     ],
-    screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerGoGoTrackScreen.tsx",
+      "src/gototrack/merchantPageCopy.ts",
+    ],
     userFlow:
-      "Customer opens a GoGoTrack merchant detail screen, reviews detection methods, and returns to overview or settings.",
+      "Customer opens a GoGoTrack merchant detail screen, reads whether GoGoTrack reminds them for it, and returns to the GoGoTrack page or starts in GoGoLink.",
   },
 ];
 

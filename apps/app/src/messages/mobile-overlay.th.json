@@ -2181,5 +2181,9 @@
   "gototrackGuideNoMatch": "ไม่พบร้านที่ตรงกับการค้นหา",
   "gototrackGuideNoShops": "ยังโหลดร้านที่รองรับไม่ได้ในขณะนี้ ลองอีกครั้งภายหลัง",
   "gototrackGuidePausedTitle": "GoGoTrack หยุดชั่วคราว",
-  "gototrackGuidePausedBody": "การเตือนปิดอยู่ชั่วคราว เริ่มรับเงินคืนด้วย GoGoLink ก่อนช้อป"
+  "gototrackGuidePausedBody": "การเตือนปิดอยู่ชั่วคราว เริ่มรับเงินคืนด้วย GoGoLink ก่อนช้อป",
+  "gototrackMerchantReminders": "การเตือนอัตโนมัติ",
+  "gototrackMerchantRemindsForShop": "GoGoTrack จะเตือนคุณเมื่อคุณเปิดแอปของร้านนี้",
+  "gototrackMerchantStartInGoLink": "เริ่มรับเงินคืนใน GoGoLink ก่อนเปิดร้านนี้",
+  "gototrackMerchantNotFound": "ยังไม่พบร้านนี้ใน GoGoTrack"
 }

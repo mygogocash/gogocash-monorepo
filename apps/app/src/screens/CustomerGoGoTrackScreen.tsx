@@ -27,6 +27,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { GOTOTRACK_MERCHANT_COPY } from "@mobile/gototrack/merchantPageCopy";
 import {
   findGoGoTrackMerchant,
   type GoGoTrackMerchant,
@@ -98,7 +99,6 @@ export function CustomerGoGoTrackScreen({
   const merchantLoading = merchantCatalogOverride
     ? false
     : queriedMerchantLoading;
-  const merchantLabel = merchant?.name ?? merchantId;
 
   // GoGoTrack rollout flag (and the market's own switch, as the Profile menu
   // reads it): when hidden every gototrack route bounces to the profile hub.
@@ -148,14 +148,6 @@ export function CustomerGoGoTrackScreen({
             {tc(copy.title)}
           </Text>
           <Text style={styles.body}>{tc(copy.body)}</Text>
-          {merchantId ? (
-            <View style={styles.merchantIdPill}>
-              <Text style={styles.merchantIdLabel}>
-                {merchant ? "merchant" : "merchantId"}
-              </Text>
-              <Text style={styles.merchantIdValue}>{merchantLabel}</Text>
-            </View>
-          ) : null}
         </View>
 
         {windowLayout.canDualPane ? (
@@ -215,15 +207,16 @@ function MerchantContent({
         : "Live catalog found this merchant, but tracking is disabled."
       : "Merchant is not in the live GoGoTrack catalog yet.";
   // Every live brand is listed (2026-10-19), but only mapped ones carry Android
-  // packages; the rest start in GoGoLink even where detection is on.
+  // packages; the rest start in GoGoLink even where detection is on. Members
+  // read what happens for them, never the build or the package ids.
   const startWithGoLink = storeSafe || (merchant !== null && merchant.androidPackages.length === 0);
-  const packageSummary = storeSafe
-    ? "Automatic app detection is unavailable in this Play build. Start in GoGoLink before opening the supported store."
+  const remindersSummary = storeSafe
+    ? GOTOTRACK_MERCHANT_COPY.startInGoLink
     : merchant?.androidPackages.length
-      ? `Android packages: ${merchant.androidPackages.join(", ")}.`
+      ? GOTOTRACK_MERCHANT_COPY.remindsForShop
       : merchant
         ? "This store isn't detected automatically yet. Start in GoGoLink before you shop to earn cashback."
-        : "Android package detection details are not available for this route yet.";
+        : GOTOTRACK_MERCHANT_COPY.notFound;
   return (
     <>
       <View style={styles.card}>
@@ -238,9 +231,9 @@ function MerchantContent({
           title="Catalog status"
         />
         <InfoRow
-          body={packageSummary}
+          body={remindersSummary}
           icon={StoreIcon}
-          title={storeSafe ? "Store-safe mode" : "Android package detection"}
+          title={GOTOTRACK_MERCHANT_COPY.reminders}
         />
         <InfoRow
           body={
@@ -254,10 +247,10 @@ function MerchantContent({
       </View>
       <View style={styles.actionGrid}>
         <PrimaryLink href="/gototrack" label="GoGoTrack overview" />
-        <SecondaryLink
-          href={startWithGoLink ? "/golink" : "/gototrack/settings"}
-          label={startWithGoLink ? "Start with GoGoLink" : "Tracking settings"}
-        />
+        {/* The settings sub-page is gone; the GoGoTrack page above holds them. */}
+        {startWithGoLink ? (
+          <SecondaryLink href="/golink" label="Start with GoGoLink" />
+        ) : null}
       </View>
     </>
   );
@@ -421,29 +414,6 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.body,
       lineHeight: 22,
-    },
-    merchantIdPill: {
-      alignSelf: "flex-start",
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primary,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    merchantIdLabel: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: "700",
-    },
-    merchantIdValue: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: "700",
     },
     card: {
       backgroundColor: colors.card,
