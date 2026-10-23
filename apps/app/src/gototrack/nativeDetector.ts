@@ -13,6 +13,11 @@ export interface GototrackNativeModule {
   startDetection(): Promise<void>;
   stopDetection(): Promise<void>;
   dismissPromptNotification?(): Promise<void>;
+  // F3 (GototrackDetectorModule.kt): the notifications permission the
+  // background reminder needs. Optional so a module without them still loads.
+  hasNotificationPermission?(): Promise<boolean>;
+  requestNotificationPermission?(): Promise<boolean>;
+  openNotificationSettings?(): Promise<void>;
   syncBackgroundPromptConfig?(config: {
     enabled: boolean;
     authToken?: string | null;
@@ -46,6 +51,20 @@ export function createNativeAndroidDetector(
       native.dismissPromptNotification?.() ?? Promise.resolve(),
     syncBackgroundPromptConfig: (config) =>
       native.syncBackgroundPromptConfig?.(config) ?? Promise.resolve(),
+    // Forwarded only where the native module has them, so "unknown" stays
+    // distinguishable from "not allowed".
+    ...(native.hasNotificationPermission
+      ? { hasNotificationPermission: () => native.hasNotificationPermission!() }
+      : {}),
+    ...(native.requestNotificationPermission
+      ? {
+          requestNotificationPermission: () =>
+            native.requestNotificationPermission!(),
+        }
+      : {}),
+    ...(native.openNotificationSettings
+      ? { openNotificationSettings: () => native.openNotificationSettings!() }
+      : {}),
     // Deferred (UsageStats-only MVP): no NotificationListenerService shipped yet.
     hasNotificationListenerPermission: async () => false,
     openNotificationListenerSettings: async () => undefined,

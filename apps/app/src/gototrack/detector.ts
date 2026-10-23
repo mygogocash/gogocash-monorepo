@@ -12,6 +12,20 @@ export type GoGoTrackDetector = {
    * Optional so iOS/web stubs stay untouched; absent there by construction.
    */
   dismissPromptNotification?(): Promise<void>;
+  /**
+   * Android: whether GoGoCash may post notifications (POST_NOTIFICATIONS on
+   * 13+, the app's notification switch before). The background reminder needs
+   * it. Optional: absent without the native module, which callers read as
+   * unknown. Read it through `notificationPermission.ts`.
+   */
+  hasNotificationPermission?(): Promise<boolean>;
+  /**
+   * Android: ask for it. On 13+ the native side opens the app's notification
+   * settings and resolves false until the member allows it; below 13 it only
+   * reports the switch. Ask through `askGoGoTrackNotificationPermission`.
+   */
+  requestNotificationPermission?(): Promise<boolean>;
+  openNotificationSettings?(): Promise<void>;
   syncBackgroundPromptConfig?(config: {
     enabled: boolean;
     authToken?: string | null;
