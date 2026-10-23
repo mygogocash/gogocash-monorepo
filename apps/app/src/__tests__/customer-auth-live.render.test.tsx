@@ -950,7 +950,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(persistMobileSession).toHaveBeenCalledTimes(2);
   });
 
-  it("backend mode > given confirm fails for a non-code reason (network) > shows the sign-in failure copy, not 'code incorrect'", async () => {
+  it("backend mode > given confirm fails for a non-code reason (network) > shows the sign-in failure copy, not 'code incorrect', and files no error", async () => {
     confirmPhoneOtp.mockRejectedValue(
       Object.assign(new Error("network down"), {
         code: "auth/network-request-failed",
@@ -965,11 +965,28 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       ).toBeTruthy();
     });
     expect(screen.queryByText(/verification code is incorrect/i)).toBeNull();
+    // Founder decision (2026-10-23, option B): a dropped connection is not a
+    // defect, so it stays out of Error Tracking; login_failed still counts it.
+    expect(captureHandledException).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
+  });
+
+  it("backend mode > given confirm fails for a non-code, non-network reason > then the failure is still filed", async () => {
+    confirmPhoneOtp.mockRejectedValue(
+      Object.assign(new Error("internal"), { code: "auth/internal-error" }),
+    );
+
+    await reachOtpStepAndSubmit("654321");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Could not sign in. Please try again."),
+      ).toBeTruthy();
+    });
     expect(captureHandledException).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ feature: "phone-otp-login", step: "confirm" }),
     );
-    expect(readStoredSession()).toBeNull();
   });
 
   it("backend mode > resend waits for the countdown and ignores a second click while sending", async () => {

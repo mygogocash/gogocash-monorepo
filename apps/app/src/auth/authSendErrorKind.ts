@@ -277,7 +277,29 @@ export type ExpectedPhoneAuthOutcome =
   | "security-check"
   | "rate-limit"
   | "code"
-  | "code-expired";
+  | "code-expired"
+  | "network";
+
+const FIREBASE_NETWORK_FAILURE_CODE = "auth/network-request-failed";
+
+/**
+ * True when the member's phone could not reach Firebase or the API at all.
+ * Reads the shape instead of importing FirebaseLoginExchangeError: this module
+ * stays a leaf, and firebaseLogin pulls in the consent storage chain.
+ */
+function isDeviceNetworkFailure(error: unknown): boolean {
+  const shape = error as {
+    code?: unknown;
+    name?: unknown;
+    status?: unknown;
+  } | null;
+  if (shape?.code === FIREBASE_NETWORK_FAILURE_CODE) {
+    return true;
+  }
+  // exchangeFirebaseIdToken's transport failure: the request never left the
+  // phone, so the API sent no status. A 429 or 5xx is the server answering.
+  return shape?.name === "FirebaseLoginExchangeError" && shape.status === 0;
+}
 
 /**
  * Maps Firebase's user-correctable phone-auth rejections to typed funnel
@@ -289,6 +311,13 @@ export function toExpectedPhoneAuthOutcome(
   error: unknown,
   step: PhoneAuthOperationStep,
 ): ExpectedPhoneAuthOutcome | null {
+  // Founder decision (2026-10-23, option B): a phone that lost its connection
+  // mid sign-in has no stack to fix, so it leaves Error Tracking; login_failed
+  // still counts it. Persist only touches storage on the phone, so a network
+  // code there would be a real defect and stays an exception.
+  if (step !== "persist" && isDeviceNetworkFailure(error)) {
+    return "network";
+  }
   if (step === "send") {
     const sendKind = toSendErrorKind(error);
     if (sendKind === "invalid-phone") {
