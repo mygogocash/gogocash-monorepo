@@ -15,13 +15,40 @@ export function makeMutable<T>(initial: T): SharedValue<T> {
   return { value: initial };
 }
 
+type AnimationCallback = (finished?: boolean) => void;
+
+let heldCallbacks: AnimationCallback[] | null = null;
+
+/** An animation's "finished" callback: at once, or queued while a test holds them. */
+function finish(callback?: AnimationCallback) {
+  if (!callback) return;
+  if (heldCallbacks) heldCallbacks.push(callback);
+  else callback(true);
+}
+
+/**
+ * Test-only: keep animations "running" by queueing their finished callbacks
+ * until the returned flush runs, so a test can see the steps in between (a
+ * sheet still on screen while it slides out). The flush runs them in order.
+ */
+export function holdAnimationCallbacks(): () => void {
+  heldCallbacks = [];
+  return () => {
+    const queued = heldCallbacks ?? [];
+    heldCallbacks = null;
+    for (const callback of queued) callback(true);
+  };
+}
+
 /** Animation collapses to its end value: tests assert states, not tweens. */
-export function withTiming<T>(toValue: T, _config?: unknown): T {
+export function withTiming<T>(toValue: T, _config?: unknown, callback?: AnimationCallback): T {
+  finish(callback);
   return toValue;
 }
 
 /** Springs settle instantly here, for the same reason `withTiming` does. */
-export function withSpring<T>(toValue: T, _config?: unknown): T {
+export function withSpring<T>(toValue: T, _config?: unknown, callback?: AnimationCallback): T {
+  finish(callback);
   return toValue;
 }
 

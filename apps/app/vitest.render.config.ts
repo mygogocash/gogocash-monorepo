@@ -203,6 +203,11 @@ export default defineConfig({
           "./src/test-support/reanimatedStub.ts",
         ),
       },
+      // Worklets twin of the reanimated stub: scheduleOnRN just calls the function.
+      {
+        find: "react-native-worklets",
+        replacement: path.resolve(__dirname, "./src/test-support/workletsStub.ts"),
+      },
       { find: "react-native", replacement: "react-native-web" },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
