@@ -48,7 +48,6 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
   ["components/ProfileInfoPanel.tsx", "regionHeading"],
   ["components/ProfileInfoPanel.tsx", "socialHeading"],
   ["components/shop/ShopCouponDeals.tsx", "sectionTitle"],
-  ["gototrack/GoGoTrackPermissionGrantSection.tsx", "sectionTitle"],
   ["screens/CustomerAccountSettingsScreen.tsx", "sectionTitle"],
   ["screens/CustomerAccountSetupScreen.tsx", "sectionTitle"],
   ["screens/CustomerCategoryDetailScreen.tsx", "categoryHeading"],

@@ -55,7 +55,7 @@ const accountSettingsSource = readFileSync(
 const gototrackSource = readFileSync(
   resolve(
     dirname(fileURLToPath(import.meta.url)),
-    "../screens/CustomerGoGoTrackScreen.tsx",
+    "../screens/guide/gototrack/GoGoTrackGuide.tsx",
   ),
   "utf8",
 );
@@ -137,10 +137,11 @@ describe("Os grant checklist wiring (#2652)", () => {
     expect(accountSettingsSource).toContain("OsGrantChecklistSection");
   });
 
-  it("aligns GoGoTrack settings CTA with shared Open settings copy", () => {
-    expect(gototrackSource).toContain(
-      "SYSTEM_CONSENT_SHARED_COPY.openSettings",
-    );
+  it("GoGoTrack page > names Android's own settings screen, never a notification-settings label", () => {
+    // The old permissions sub-page used the shared "Open settings" CTA; the
+    // single GoGoTrack page (design approved 2026-10-23) names the screen it
+    // opens, "Open Android settings", from its own copy table.
+    expect(gototrackSource).toContain("COPY.allowButton");
     expect(gototrackSource).not.toMatch(
       /label=["']Open notification settings["']|Open Notification Settings/,
     );

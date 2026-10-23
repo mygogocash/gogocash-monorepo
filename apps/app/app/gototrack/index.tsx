@@ -1,6 +1,6 @@
 import { gototrackDetector } from "@mobile/gototrack/detectorInstance";
-import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
+import { GoGoTrackGuideScreen } from "@mobile/screens/guide/gototrack/GoGoTrackGuideScreen";
 
 export default function GoGoTrackRoute() {
-  return <CustomerGoGoTrackScreen mode="hub" detector={gototrackDetector} />;
+  return <GoGoTrackGuideScreen detector={gototrackDetector} />;
 }

@@ -60,7 +60,9 @@ describe("GoGoTrack dual-pane wiring", () => {
     const source = readMobileFile("src/screens/CustomerGoGoTrackScreen.tsx");
     expect(source).toContain("DualPaneLayout");
     expect(source).toContain("GoGoTrackDualPaneList");
-    expect(source).toContain('mode === "merchant"');
+    // The screen renders only the merchant flow since the GoGoTrack page
+    // redesign (2026-10-23), so it no longer branches on the mode.
+    expect(source).toContain('export type GoGoTrackFlowMode = "merchant"');
     expect(source).toContain("canDualPane");
   });
 

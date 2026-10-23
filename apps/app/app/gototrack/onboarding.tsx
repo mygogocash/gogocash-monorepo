@@ -1,6 +1,7 @@
-import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
-import { gototrackDetector } from "@mobile/gototrack/detectorInstance";
+import { Redirect } from "expo-router";
 
-export default function GoGoTrackOnboardingRoute() {
-  return <CustomerGoGoTrackScreen mode="onboarding" detector={gototrackDetector} />;
+// The single GoGoTrack page (design approved 2026-10-23) replaced the old
+// setup, permissions and settings sub-pages; old links land on it.
+export default function GoGoTrackOnboardingRedirect() {
+  return <Redirect href="/gototrack" />;
 }
