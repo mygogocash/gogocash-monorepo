@@ -93,7 +93,16 @@ export type QuestWindow = {
   cardBannerEn?: string;
   cardBannerTh?: string;
   scoring?: QuestScoring | null;
+  /**
+   * The quest's own cash prize per rank (`rewards`), the list the payout pays
+   * from. Absent when the quest carries none: the page then shows no prize
+   * rather than an invented one.
+   */
+  prizes?: readonly QuestPrize[];
 };
+
+/** One paid rank of a quest, in whole baht. */
+export type QuestPrize = { rank: number; reward: number };
 
 export type QuestScoringState = "shadow" | "live" | "frozen";
 
@@ -264,7 +273,31 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
     ...optional("cardBannerEn", firstText(row.card_banner_en)),
     ...optional("cardBannerTh", firstText(row.card_banner_th)),
     scoring,
+    ...prizesOf(row.rewards),
   };
+}
+
+/**
+ * The quest's `rewards` as prizes, ordered by rank. Fail-closed: a row that is
+ * not a whole rank from 1 with a positive baht amount is dropped, and so is a
+ * second row for a rank already seen, so the page never shows a prize the quest
+ * does not pay. A row with no currency is the baht default.
+ */
+function prizesOf(raw: unknown): { prizes: readonly QuestPrize[] } | Record<string, never> {
+  if (!Array.isArray(raw)) return {};
+  const byRank = new Map<number, number>();
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const { currency, rank, reward } = entry;
+    if (typeof rank !== "number" || !Number.isInteger(rank) || rank < 1) continue;
+    if (typeof reward !== "number" || !Number.isFinite(reward) || reward <= 0) continue;
+    // As the payout reads it: case and spacing do not change the currency.
+    if (currency !== undefined && String(currency).trim().toUpperCase() !== "THB") continue;
+    if (!byRank.has(rank)) byRank.set(rank, reward);
+  }
+  if (byRank.size === 0) return {};
+  const prizes = [...byRank.entries()].sort(([a], [b]) => a - b).map(([rank, reward]) => ({ rank, reward }));
+  return { prizes };
 }
 
 /**

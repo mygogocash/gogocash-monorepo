@@ -1792,7 +1792,7 @@
   "guideQuestTagUnlimited": "ไม่จำกัด",
   "guideQuestTasksPts": "ภารกิจ {points}",
   "guideQuestTop10": "อันดับ 1–10",
-  "guideQuestTop10Cash": "ติดอันดับ 1–10 รับเงินรางวัล",
+  "guideQuestTopNCash": "ติดอันดับ 1–{count} รับเงินรางวัล",
   "guideQuestTotal": "รวม",
   "guideQuestTotalPoints": "คะแนนสะสมทั้งหมด",
   "guideQuestWatchAds": "ดูโฆษณา รับคะแนน",

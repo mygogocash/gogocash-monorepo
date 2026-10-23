@@ -19,3 +19,11 @@ describe("Quest copy (points headline, rewards) > translations", () => {
     expect(translateCopy(english, "vi")).toBe(vi);
   });
 });
+
+describe("quest prize copy follows the quest's own prize list", () => {
+  it("ships 'Finish in the top {count} to win cash' in Thai and Vietnamese, with its placeholder", () => {
+    // The top-N line counts the quest's paid ranks (production pays the top 5), so the number is a placeholder.
+    expect(translateCopy("Finish in the top {count} to win cash", "th")).toBe("ติดอันดับ 1–{count} รับเงินรางวัล");
+    expect(translateCopy("Finish in the top {count} to win cash", "vi")).toBe("Vào top {count} để nhận tiền thưởng");
+  });
+});

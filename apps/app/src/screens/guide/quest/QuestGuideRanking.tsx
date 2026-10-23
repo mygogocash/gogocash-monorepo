@@ -7,17 +7,18 @@ import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import type { QuestPrize } from "@mobile/quest/questRankMapper";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { Crown, ShoppingCartSimple } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { QUEST_PRIZE_MEDAL_WIDTH, QuestPrizeMedal, QuestRankRow, QuestSeeAllRow } from "./QuestGuideParts";
 import {
-  QUEST_GUIDE_PRIZE_BANDS,
   groupNumber,
   questAvatarLetter,
   questGap,
-  questGuidePrize,
+  questPrizeBands,
+  questPrizeForRank,
   readQuestNumber,
   type QuestRankDisplayRow,
 } from "./questGuideModel";
@@ -28,10 +29,10 @@ const PRIZE_GAP = 8;
 export type QuestGuideMine = { pointsValue: string; rankValue: string; spendingValue: string; specialTasksValue: string };
 
 /** Leader in the middle: 88 white circle in a Gold-light ring, a tilted crown, name in Gold light. */
-function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
+function QuestLeader({ prizes, row }: { prizes: readonly QuestPrize[]; row: QuestRankDisplayRow }) {
   const g = useGuide();
   const tc = useCopy();
-  const prize = questGuidePrize(1);
+  const prize = questPrizeForRank(prizes, 1);
   return (
     <View style={{ alignItems: "center", gap: 4, paddingBottom: 4, paddingTop: 8 }}>
       <View>
@@ -62,7 +63,9 @@ function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
         {row.name}
       </GText>
       <GText color={g.white} size={14}>
-        {tc("{points} points · reward {prize} baht", { points: row.points, prize: groupNumber(prize ?? 0) })}
+        {prize
+          ? tc("{points} points · reward {prize} baht", { points: row.points, prize: groupNumber(prize) })
+          : tc("{points} points", { points: row.points })}
       </GText>
     </View>
   );
@@ -109,11 +112,13 @@ export function QuestRankingBand({
   memoryKey,
   mine,
   onSeeAll,
+  prizes,
   rows,
 }: {
   memoryKey: string;
   mine: QuestGuideMine;
   onSeeAll: () => void;
+  prizes: readonly QuestPrize[];
   rows: readonly QuestRankDisplayRow[];
 }) {
   const g = useGuide();
@@ -123,11 +128,11 @@ export function QuestRankingBand({
   const next = rows.slice(1, 5);
   return (
     <>
-      {leader ? <QuestLeader row={leader} /> : null}
+      {leader ? <QuestLeader prizes={prizes} row={leader} /> : null}
       {next.length > 0 ? (
         <View style={{ backgroundColor: g.card, borderRadius: 20, padding: 8 }}>
           {next.map((row, index) => (
-            <QuestRankRow key={row.key} rank={index + 2} row={row} />
+            <QuestRankRow key={row.key} prizes={prizes} rank={index + 2} row={row} />
           ))}
           <QuestSeeAllRow kind="board" onPress={onSeeAll} />
         </View>
@@ -138,32 +143,35 @@ export function QuestRankingBand({
   );
 }
 
-/** Leaderboard tab, the sheet half: prizes by place, then shops to earn points in. */
-export function QuestRankingSheet() {
+/** Leaderboard tab, the sheet half: the quest's prizes by place (none when it has none), then shops to earn points in. */
+export function QuestRankingSheet({ prizes }: { prizes: readonly QuestPrize[] }) {
   const tc = useCopy();
   const router = useRouter();
   const shops = useGuideTopBrands(10);
+  const bands = questPrizeBands(prizes);
   return (
     <>
-      <GuideSection title={tc("Rewards by rank")}>
-        {/*
-         * Swipe for the rest (owner ask, 2026-10-18: the row was clipped at Rank 6–10).
-         * Runs edge to edge under the sheet's 16 gutter and settles on a medal or the end.
-         */}
-        <ScrollView
-          contentContainerStyle={{ gap: PRIZE_GAP, paddingHorizontal: 16 }}
-          decelerationRate="fast"
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          snapToOffsets={QUEST_GUIDE_PRIZE_BANDS.map((_, index) => index * (QUEST_PRIZE_MEDAL_WIDTH + PRIZE_GAP))}
-          style={{ marginHorizontal: -16 }}
-          testID="guide-quest-prize-row"
-        >
-          {QUEST_GUIDE_PRIZE_BANDS.map((band, index) => (
-            <QuestPrizeMedal key={band.label} label={band.label} prize={band.prize} rank={index + 1} />
-          ))}
-        </ScrollView>
-      </GuideSection>
+      {bands.length > 0 ? (
+        <GuideSection title={tc("Rewards by rank")}>
+          {/*
+           * Swipe for the rest (owner ask, 2026-10-18: the row was clipped at Rank 6–10).
+           * Runs edge to edge under the sheet's 16 gutter and settles on a medal or the end.
+           */}
+          <ScrollView
+            contentContainerStyle={{ gap: PRIZE_GAP, paddingHorizontal: 16 }}
+            decelerationRate="fast"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToOffsets={bands.map((_, index) => index * (QUEST_PRIZE_MEDAL_WIDTH + PRIZE_GAP))}
+            style={{ marginHorizontal: -16 }}
+            testID="guide-quest-prize-row"
+          >
+            {bands.map((band, index) => (
+              <QuestPrizeMedal key={band.label} label={band.label} prize={band.prize} rank={index + 1} />
+            ))}
+          </ScrollView>
+        </GuideSection>
+      ) : null}
       {shops.length > 0 ? (
         <GuideSection action={{ label: tc("See all shops"), onPress: () => router.push(HOME_TOP_BRANDS_HREF as never) }} title={tc("Shop to earn points")}>
           <GuideLogoRow brands={shops} />

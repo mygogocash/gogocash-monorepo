@@ -43,7 +43,7 @@ vi.mock("react-native", async () => {
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
-import { QUEST_GUIDE_PRIZE_BANDS, groupNumber } from "@mobile/screens/guide/quest/questGuideModel";
+import { QUEST_GUIDE_SAMPLE_PRIZES, groupNumber, questPrizeBands } from "@mobile/screens/guide/quest/questGuideModel";
 const { CustomerQuestScreen } = await import("@mobile/screens/CustomerQuestScreen");
 const { GuideAnimatedNumber } = await import("@mobile/design/guide/GuideAnimatedNumber");
 
@@ -172,7 +172,7 @@ describe("Quest motion (owner asks from iOS screenshots, 2026-10-18)", () => {
       await openTab("Leaderboard");
       const row = await screen.findByTestId("guide-quest-prize-row");
       expect(getComputedStyle(row).overflowX).toBe("auto");
-      for (const band of QUEST_GUIDE_PRIZE_BANDS) {
+      for (const band of questPrizeBands(QUEST_GUIDE_SAMPLE_PRIZES)) {
         expect(within(row).getByText(`Rank ${band.label}`)).toBeTruthy();
         expect(within(row).getByText(`${groupNumber(band.prize)} baht`)).toBeTruthy();
       }

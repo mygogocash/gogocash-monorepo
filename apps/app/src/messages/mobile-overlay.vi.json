@@ -1716,7 +1716,7 @@
   "guideQuestTagUnlimited": "Không giới hạn",
   "guideQuestTasksPts": "Nhiệm vụ {points}",
   "guideQuestTop10": "Hạng 1–10",
-  "guideQuestTop10Cash": "Vào top 10 để nhận tiền thưởng",
+  "guideQuestTopNCash": "Vào top {count} để nhận tiền thưởng",
   "guideQuestTotal": "Tổng",
   "guideQuestTotalPoints": "Tổng điểm tích lũy",
   "guideQuestWatchAds": "Xem quảng cáo, nhận điểm",

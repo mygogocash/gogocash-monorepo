@@ -4,11 +4,15 @@ import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 import {
   questAvatarLetter,
   questDaysLeft,
+  QUEST_GUIDE_SAMPLE_PRIZES,
   questGap,
-  questGuidePrize,
+  questGuidePrizes,
   questGuideSampleTasks,
   questGuideTaskFromRow,
   questMonthBars,
+  questPrizeBands,
+  questPrizeForRank,
+  questPrizeTopRank,
   questRound,
   questRoundProgress,
   questShopShare,
@@ -39,8 +43,54 @@ describe("quest guide model (owner: tasks and rounds are monthly, 2026-10-08)", 
     expect(Math.round(questRoundProgress(questRound(null, NOW), NOW) * 100)).toBe(23);
   });
 
-  it("prizes > given each rank > then 1st 1,500, 2nd 1,000, 3rd 700, 4–5th 400, 6–10th 200, after that none", () => {
-    expect([1, 2, 3, 4, 5, 6, 10, 11].map(questGuidePrize)).toEqual([1500, 1000, 700, 400, 400, 200, 200, null]);
+  it("sample prizes > given each rank > then 1st 1,500, 2nd 1,000, 3rd 700, 4–5th 400, 6–10th 200, after that none", () => {
+    // The design drawing's numbers, shown only in the fixtures (design preview) build.
+    expect([1, 2, 3, 4, 5, 6, 10, 11].map((rank) => questPrizeForRank(QUEST_GUIDE_SAMPLE_PRIZES, rank))).toEqual([1500, 1000, 700, 400, 400, 200, 200, null]);
+  });
+
+  // The live quest's own prize list (production, Oct 2026): what the payout pays.
+  const LIVE_PRIZES = [
+    { rank: 1, reward: 1200 },
+    { rank: 2, reward: 800 },
+    { rank: 3, reward: 500 },
+    { rank: 4, reward: 300 },
+    { rank: 5, reward: 200 },
+  ];
+
+  it("prizes > given the live quest's list > then each rank gets its own amount and rank 6 gets nothing", () => {
+    expect([1, 2, 5, 6].map((rank) => questPrizeForRank(LIVE_PRIZES, rank))).toEqual([1200, 800, 200, null]);
+    expect(questPrizeTopRank(LIVE_PRIZES)).toBe(5);
+    expect(questPrizeTopRank([])).toBe(0);
+    // "Finish in the top N" must not promise cash to ranks in a gap: 1-3 and 10 paid -> the top 3.
+    expect(questPrizeTopRank([{ rank: 1, reward: 900 }, { rank: 2, reward: 500 }, { rank: 3, reward: 300 }, { rank: 10, reward: 100 }])).toBe(3);
+    // Nothing for 1st means no unbroken run from the top at all.
+    expect(questPrizeTopRank([{ rank: 2, reward: 500 }])).toBe(0);
+  });
+
+  it("prize bands > given ranks sharing an amount > then they merge into one band, as the drawing's 4–5 and 6–10", () => {
+    expect(questPrizeBands(LIVE_PRIZES)).toEqual([
+      { label: "1", prize: 1200 },
+      { label: "2", prize: 800 },
+      { label: "3", prize: 500 },
+      { label: "4", prize: 300 },
+      { label: "5", prize: 200 },
+    ]);
+    expect(questPrizeBands(QUEST_GUIDE_SAMPLE_PRIZES)).toEqual([
+      { label: "1", prize: 1500 },
+      { label: "2", prize: 1000 },
+      { label: "3", prize: 700 },
+      { label: "4–5", prize: 400 },
+      { label: "6–10", prize: 200 },
+    ]);
+    expect(questPrizeBands([])).toEqual([]);
+  });
+
+  it("page prizes > given the design preview > then the drawing's sample; given a real build > then only the quest's own list, never the sample", () => {
+    expect(questGuidePrizes(true, null)).toBe(QUEST_GUIDE_SAMPLE_PRIZES);
+    expect(questGuidePrizes(false, { endPath: "2026-10-31", prizes: LIVE_PRIZES, startPath: "2026-10-01" })).toEqual(LIVE_PRIZES);
+    // No quest, or a quest without prizes: no prize is shown at all rather than an invented one.
+    expect(questGuidePrizes(false, null)).toEqual([]);
+    expect(questGuidePrizes(false, { endPath: "2026-10-31", startPath: "2026-10-01" })).toEqual([]);
   });
 
   it("numbers > given display text like '12th' or '1,250' > then the plain number comes back", () => {

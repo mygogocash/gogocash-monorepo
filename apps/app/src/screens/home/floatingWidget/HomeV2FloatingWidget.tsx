@@ -132,12 +132,15 @@ export function HomeV2FloatingWidget({
     () => (widget ? resolveFloatingWidgetTarget(widget.link) : null),
     [widget],
   );
+  // The widget whose image failed to load: an empty bubble with a × looks broken, so it goes.
+  const [failedWidgetId, setFailedWidgetId] = useState<string | null>(null);
 
   if (
     !enabled ||
     !widget ||
     !target ||
     hidden ||
+    failedWidgetId === widget.id ||
     !prefs.ready ||
     prefs.dismissed ||
     !hasUsableFloatingWidgetBounds(sizedBounds)
@@ -151,6 +154,7 @@ export function HomeV2FloatingWidget({
       bounds={sizedBounds}
       key={widget.id}
       onDismiss={prefs.dismiss}
+      onImageError={() => setFailedWidgetId(widget.id)}
       onMoved={prefs.savePosition}
       savedPosition={prefs.position}
       target={target}
@@ -167,6 +171,8 @@ type FloatingWidgetBubbleProps = {
   readonly appActive: boolean;
   readonly savedPosition: FloatingWidgetPosition | null;
   readonly onDismiss: () => void;
+  /** The image did not load; the parent hides the bubble rather than show it empty. */
+  readonly onImageError?: () => void;
   readonly onMoved: (position: FloatingWidgetPosition) => void;
 };
 
@@ -183,6 +189,7 @@ export function FloatingWidgetBubble({
   appActive,
   savedPosition,
   onDismiss,
+  onImageError,
   onMoved,
 }: FloatingWidgetBubbleProps) {
   const appearance = resolveFloatingWidgetAppearance(widget.appearance);
@@ -467,6 +474,7 @@ export function FloatingWidgetBubble({
                 accessible={false}
                 autoplay={autoplay}
                 contentFit={artwork ? "contain" : "cover"}
+                onError={onImageError}
                 source={{ uri: imageUri }}
                 style={styles.image}
                 testID="home-v2-floating-widget-image"

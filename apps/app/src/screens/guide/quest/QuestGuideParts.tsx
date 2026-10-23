@@ -8,10 +8,11 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import type { QuestPrize } from "@mobile/quest/questRankMapper";
 import { Medal } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
-import { groupNumber, questAvatarLetter, questGuidePrize, type QuestRankDisplayRow } from "./questGuideModel";
+import { groupNumber, questAvatarLetter, questPrizeForRank, type QuestRankDisplayRow } from "./questGuideModel";
 
 /** The round's own name; the quest payload carries no title yet. */
 export const QUEST_GUIDE_TITLE = "Shop & Get Bonus";
@@ -106,10 +107,20 @@ function QuestAvatar({ name }: { name: string }) {
  * A leaderboard row: place (a medal for 1–3 when `medals`), avatar, the
  * shortened name with the prize under it, points on the right.
  */
-export function QuestRankRow({ medals = false, rank, row }: { medals?: boolean; rank: number; row: QuestRankDisplayRow }) {
+export function QuestRankRow({
+  medals = false,
+  prizes,
+  rank,
+  row,
+}: {
+  medals?: boolean;
+  prizes: readonly QuestPrize[];
+  rank: number;
+  row: QuestRankDisplayRow;
+}) {
   const g = useGuide();
   const tc = useCopy();
-  const prize = questGuidePrize(rank);
+  const prize = questPrizeForRank(prizes, rank);
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: 12, padding: 12 }}>
       <View style={{ alignItems: "center", width: 22 }}>
@@ -175,7 +186,17 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
 }
 
 /** Ranks 1–10 in a sheet, medals for the top three, a Line between rows. */
-export function QuestRanksSheet({ onClose, rows, visible }: { onClose: () => void; rows: readonly QuestRankDisplayRow[]; visible: boolean }) {
+export function QuestRanksSheet({
+  onClose,
+  prizes,
+  rows,
+  visible,
+}: {
+  onClose: () => void;
+  prizes: readonly QuestPrize[];
+  rows: readonly QuestRankDisplayRow[];
+  visible: boolean;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const top = rows.slice(0, 10);
@@ -184,7 +205,7 @@ export function QuestRanksSheet({ onClose, rows, visible }: { onClose: () => voi
       <ScrollView style={{ maxHeight: 520 }} testID="guide-quest-ranks-sheet">
         {top.map((row, index) => (
           <View key={row.key} style={{ borderBottomColor: g.line, borderBottomWidth: index === top.length - 1 ? 0 : 1 }}>
-            <QuestRankRow medals rank={index + 1} row={row} />
+            <QuestRankRow medals prizes={prizes} rank={index + 1} row={row} />
           </View>
         ))}
       </ScrollView>
@@ -204,10 +225,12 @@ export function QuestPrizeMedal({ label, prize, rank }: { label: string; prize: 
       <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
         <Medal color={questMedalColor(rank)} size={32} weight="fill" />
       </View>
-      <GText bold size={12} style={{ textAlign: "center" }}>
+      {/* Both labels span the medal's width: shrink-wrapped, Android measured "700 baht" one line
+          wide and drew it wider in bold, so "baht" wrapped out of view (device review, 2026-10-23). */}
+      <GText bold size={12} style={{ alignSelf: "stretch", textAlign: "center" }}>
         {tc("{amount} baht", { amount: groupNumber(prize) })}
       </GText>
-      <GText color={g.ink2} size={12} style={{ textAlign: "center" }}>
+      <GText color={g.ink2} size={12} style={{ alignSelf: "stretch", textAlign: "center" }}>
         {tc("Rank {rank}", { rank: label })}
       </GText>
     </View>

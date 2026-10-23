@@ -19,7 +19,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
 import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
-import { groupNumber, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
+import { groupNumber, questGuidePrizes, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
 
 /** Preview build only: the drawing's four months (the API returns none without a signed-in member). */
 const SAMPLE_MONTH_POINTS = [640, 980, 1120, 1250] as const;
@@ -157,6 +157,8 @@ export function QuestGuideHistoryPage() {
   const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring });
   const sums = useMyQuestPointSumMonths();
   const mine = { ...webQuestMyRank, ...myRank.data };
+  // This round's own prizes; a past month's window carries none, so its ranks show no invented prize.
+  const prizes = questGuidePrizes(sample, isRound ? roundWindow : picked.window);
   const chips = periods.map((period) => ({
     id: period.id,
     label: period.id === QUEST_HISTORY_ROUND_PERIOD_ID ? tc("This round") : monthChip(period.window?.startPath, loc),
@@ -199,7 +201,7 @@ export function QuestGuideHistoryPage() {
             <View style={{ borderColor: g.line, borderRadius: 20, borderWidth: 1, paddingHorizontal: 4, paddingTop: 4 }}>
               {leaderboard.rows.slice(0, 5).map((row, index, shown) => (
                 <View key={row.key} style={{ borderBottomColor: g.line, borderBottomWidth: index === shown.length - 1 ? 0 : 1 }}>
-                  <QuestRankRow medals rank={index + 1} row={row} />
+                  <QuestRankRow medals prizes={prizes} rank={index + 1} row={row} />
                 </View>
               ))}
               <QuestSeeAllRow kind="history" onPress={() => setAllRanks(true)} />
@@ -215,7 +217,7 @@ export function QuestGuideHistoryPage() {
           </GuideSection>
         ) : null}
       </QuestSheet>
-      <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
+      <QuestRanksSheet onClose={() => setAllRanks(false)} prizes={prizes} rows={leaderboard.rows} visible={allRanks} />
     </View>
   );
 }

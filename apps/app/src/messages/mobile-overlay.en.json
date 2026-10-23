@@ -1792,7 +1792,7 @@
   "guideQuestTagUnlimited": "No limit",
   "guideQuestTasksPts": "Tasks {points}",
   "guideQuestTop10": "Ranks 1–10",
-  "guideQuestTop10Cash": "Finish in the top 10 to win cash",
+  "guideQuestTopNCash": "Finish in the top {count} to win cash",
   "guideQuestTotal": "Total",
   "guideQuestTotalPoints": "Points so far",
   "guideQuestWatchAds": "Watch ads, get points",

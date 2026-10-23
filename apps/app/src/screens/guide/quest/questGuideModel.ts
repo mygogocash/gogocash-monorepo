@@ -1,4 +1,4 @@
-import type { QuestWindow } from "@mobile/quest/questRankMapper";
+import type { QuestPrize, QuestWindow } from "@mobile/quest/questRankMapper";
 import { cutMoney2 } from "@gogocash/contracts";
 import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 import { motion } from "@mobile/theme/motion";
@@ -62,25 +62,55 @@ export function questRoundProgress(round: QuestRound, now: Date): number {
 }
 
 /**
- * Prize per rank, from the round's rules picture (no prize field reaches the
- * app yet — sample until the quest carries its own prize list).
+ * The drawing's prizes (the round's rules picture), for the design preview
+ * build only: it has no quest to read a prize list from. A real build shows
+ * the quest's own `rewards`, which is what the payout pays.
  */
-export function questGuidePrize(rank: number): number | null {
-  if (rank === 1) return 1500;
-  if (rank === 2) return 1000;
-  if (rank === 3) return 700;
-  if (rank === 4 || rank === 5) return 400;
-  if (rank >= 6 && rank <= 10) return 200;
-  return null;
+export const QUEST_GUIDE_SAMPLE_PRIZES: readonly QuestPrize[] = [
+  { rank: 1, reward: 1500 },
+  { rank: 2, reward: 1000 },
+  { rank: 3, reward: 700 },
+  { rank: 4, reward: 400 },
+  { rank: 5, reward: 400 },
+  { rank: 6, reward: 200 },
+  { rank: 7, reward: 200 },
+  { rank: 8, reward: 200 },
+  { rank: 9, reward: 200 },
+  { rank: 10, reward: 200 },
+];
+
+/** The prizes the page shows: the drawing's in the design preview, otherwise only the quest's own (none when it has none). */
+export function questGuidePrizes(sample: boolean, window: QuestWindow | null | undefined): readonly QuestPrize[] {
+  if (sample) return QUEST_GUIDE_SAMPLE_PRIZES;
+  return window?.prizes ?? [];
 }
 
-export const QUEST_GUIDE_PRIZE_BANDS: ReadonlyArray<{ label: string; prize: number }> = [
-  { label: "1", prize: 1500 },
-  { label: "2", prize: 1000 },
-  { label: "3", prize: 700 },
-  { label: "4–5", prize: 400 },
-  { label: "6–10", prize: 200 },
-];
+/** The cash prize for one rank, or null when that rank wins nothing. */
+export function questPrizeForRank(prizes: readonly QuestPrize[], rank: number): number | null {
+  return prizes.find((prize) => prize.rank === rank)?.reward ?? null;
+}
+
+/**
+ * The N in "finish in the top N": the unbroken run of paid ranks from 1st, so a
+ * gap is never promised cash (1-3 and 10 paid -> 3). 0 when 1st wins nothing.
+ */
+export function questPrizeTopRank(prizes: readonly QuestPrize[]): number {
+  const paid = new Set(prizes.map((prize) => prize.rank));
+  let top = 0;
+  while (paid.has(top + 1)) top += 1;
+  return top;
+}
+
+/** Prizes grouped for display: consecutive ranks paying the same amount share one band ("4–5", "6–10"). */
+export function questPrizeBands(prizes: readonly QuestPrize[]): Array<{ label: string; prize: number }> {
+  const bands: Array<{ first: number; last: number; prize: number }> = [];
+  for (const { rank, reward } of [...prizes].sort((a, b) => a.rank - b.rank)) {
+    const previous = bands[bands.length - 1];
+    if (previous && previous.prize === reward && previous.last === rank - 1) previous.last = rank;
+    else bands.push({ first: rank, last: rank, prize: reward });
+  }
+  return bands.map(({ first, last, prize }) => ({ label: first === last ? String(first) : `${first}–${last}`, prize }));
+}
 
 /** "12th" → 12, "1,250" → 1250; anything without a number → null. */
 export function readQuestNumber(text: string | null | undefined): number | null {
