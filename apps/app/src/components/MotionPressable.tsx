@@ -1,20 +1,33 @@
 import {
+  type GestureResponderEvent,
   type MouseEvent,
+  Platform,
   Pressable,
   StyleSheet,
+  View,
   type PressableProps,
   type PressableStateCallbackType,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { getInteractionTransformStyle, getPressedScaleStyle, motion } from "@mobile/theme/motion";
+import { motionPressPlan } from "@mobile/theme/motionPressModel";
+import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 
 type MotionPressableProps = PressableProps & {
   hoverLift?: boolean;
   pressScale?: number;
+  /**
+   * The colour a press fades in over the control (founder option B,
+   * 2026-10-23): an absolutely filled layer under the content, with the
+   * resolved style's corner radius, so a pressed background crossfades
+   * instead of snapping.
+   */
+  pressedTint?: string;
   style?: StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
 };
 
@@ -34,13 +47,99 @@ const webInteractiveStyle: WebMotionStyle = {
   willChange: "transform",
 };
 
-export function MotionPressable({
+const webTintTransition = {
+  transitionDuration: motion.cssTransition.duration,
+  transitionProperty: "opacity",
+  transitionTimingFunction: motion.cssTransition.timingFunction,
+} as ViewStyle;
+
+function resolveStyle(style: MotionPressableProps["style"], state: PressableStateCallbackType) {
+  return typeof style === "function" ? style(state) : style;
+}
+
+function tintRadius(style: StyleProp<ViewStyle>) {
+  return StyleSheet.flatten(style)?.borderRadius;
+}
+
+function renderChildren(children: PressableProps["children"], state: PressableStateCallbackType): ReactNode {
+  return typeof children === "function" ? children(state) : children;
+}
+
+/**
+ * The press on phones: the shrink starts on the first frame of the touch and
+ * the release springs back on the UI thread, the menu bar's feel. The caller's
+ * style still sees `pressed`, so existing pressed styles keep working.
+ */
+export function NativeMotionPressable({
+  children,
+  disabled,
+  hoverLift: _hoverLift,
+  onPressIn,
+  onPressOut,
+  pressScale = motion.scale.press,
+  pressedTint,
+  style,
+  testID,
+  ...pressableProps
+}: MotionPressableProps) {
+  const reducedMotion = useReducedMotion();
+  const plan = motionPressPlan({ disabled: Boolean(disabled), pressScale, reducedMotion });
+  const [pressed, setPressed] = useState(false);
+  const progress = useSharedValue(0);
+  const tint = useSharedValue(0);
+  const restScale = plan.scale;
+
+  const handlePressIn = (event: GestureResponderEvent) => {
+    onPressIn?.(event);
+    setPressed(true);
+    progress.value = plan.inMs > 0 ? withTiming(1, timingConfig(plan.inMs, "out")) : 1;
+    tint.value = plan.tintMs > 0 ? withTiming(1, timingConfig(plan.tintMs, "out")) : 1;
+  };
+  const handlePressOut = (event: GestureResponderEvent) => {
+    onPressOut?.(event);
+    setPressed(false);
+    progress.value = plan.release ? withSpring(0, springConfig(plan.release)) : 0;
+    tint.value = plan.tintMs > 0 ? withTiming(0, timingConfig(plan.tintMs, "out")) : 0;
+  };
+
+  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - (1 - restScale) * progress.value }] }));
+  const tintStyle = useAnimatedStyle(() => ({ opacity: tint.value }));
+
+  const state = { hovered: false, pressed } as PressableStateCallbackType;
+  const resolved = resolveStyle(style, state);
+  return (
+    <AnimatedPressable
+      disabled={disabled}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={[resolved, scaleStyle]}
+      testID={testID}
+      {...pressableProps}
+    >
+      {pressedTint ? (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: pressedTint, borderRadius: tintRadius(resolved), pointerEvents: "none" }, tintStyle]}
+          testID={testID ? `${testID}-press-tint` : undefined}
+        />
+      ) : null}
+      {renderChildren(children, state)}
+    </AnimatedPressable>
+  );
+}
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/** The press on web: a CSS transition on transform, plus the same crossfading tint. */
+function WebMotionPressable({
+  children,
   disabled,
   hoverLift = true,
   onHoverIn,
   onHoverOut,
   pressScale = motion.scale.press,
+  pressedTint,
   style,
+  testID,
   ...pressableProps
 }: MotionPressableProps) {
   const [hovered, setHovered] = useState(false);
@@ -66,11 +165,12 @@ export function MotionPressable({
       disabled={disabled}
       onHoverIn={handleHoverIn}
       onHoverOut={handleHoverOut}
+      testID={testID}
       {...pressableProps}
       style={(state) =>
         StyleSheet.flatten([
           webInteractiveStyle,
-          typeof style === "function" ? style(state) : style,
+          resolveStyle(style, state),
           effectiveHoverLift
             ? getInteractionTransformStyle({
                 hovered: interactive && hovered,
@@ -81,6 +181,31 @@ export function MotionPressable({
             : getPressedScaleStyle(state.pressed, effectivePressScale),
         ])
       }
-    />
+    >
+      {(state) => (
+        <>
+          {pressedTint ? (
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  backgroundColor: pressedTint,
+                  borderRadius: tintRadius(resolveStyle(style, state)),
+                  opacity: state.pressed ? 1 : 0,
+                  pointerEvents: "none",
+                },
+                reducedMotion ? null : webTintTransition,
+              ]}
+              testID={testID ? `${testID}-press-tint` : undefined}
+            />
+          ) : null}
+          {renderChildren(children, state)}
+        </>
+      )}
+    </Pressable>
   );
+}
+
+export function MotionPressable(props: MotionPressableProps) {
+  return Platform.OS === "web" ? <WebMotionPressable {...props} /> : <NativeMotionPressable {...props} />;
 }
