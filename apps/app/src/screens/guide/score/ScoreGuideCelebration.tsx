@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
@@ -59,7 +59,7 @@ export function ScoreConfetti() {
   const g = useGuide();
   const reducedMotion = useReducedMotion();
   if (reducedMotion) return null;
-  const colors = [g.green, GUIDE.gold, GUIDE.silver, GUIDE.bronze, g.greenText];
+  const colors = [g.green, g.gold, g.silver, g.bronze, g.greenText];
   return (
     <View aria-hidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.burst]} testID="score-guide-confetti">
       {Array.from({ length: PIECES }, (_, index) => (
