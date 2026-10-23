@@ -252,7 +252,12 @@ function createWalletCouponsStyles(colors: ThemeColors) {
       flex: 1,
       fontFamily: typography.family,
       fontSize: 17,
-      paddingVertical: spacing.sm,
+      // GuideSearch's shape: Thai in the system font needs a line height of its
+      // own, and the row owns the height. With vertical padding instead, iOS
+      // drew the placeholder from mid-row and cut its lower vowels off.
+      lineHeight: 22,
+      minWidth: 0,
+      paddingVertical: 0,
     },
     primaryButton: {
       alignItems: "center",
