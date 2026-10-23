@@ -15,6 +15,7 @@ import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieCo
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
@@ -276,17 +277,20 @@ export function SignInGuide({
         selectedCode={phone.country.code}
         visible={phone.countryMenuOpen}
       />
-      {/* Mounted only while a sign-in is held, so closing it leaves nothing behind. */}
-      {agreeSheet.held ? (
-        <SignInAgreeSheet
-          consent={consent}
-          onAccept={agreeSheet.accept}
-          onClose={agreeSheet.close}
-          onDismissed={agreeSheet.onDismissed}
-          signUp={signUp}
-          visible={agreeSheet.open}
-        />
-      ) : null}
+      {/* Mounted only while a sign-in is held, so closing it leaves nothing behind;
+          the presence lets it slide out when Close drops the held sign-in at once. */}
+      <GuideSheetPresence>
+        {agreeSheet.held ? (
+          <SignInAgreeSheet
+            consent={consent}
+            onAccept={agreeSheet.accept}
+            onClose={agreeSheet.close}
+            onDismissed={agreeSheet.onDismissed}
+            signUp={signUp}
+            visible={agreeSheet.open}
+          />
+        ) : null}
+      </GuideSheetPresence>
       {recaptchaModal}
     </View>
   );

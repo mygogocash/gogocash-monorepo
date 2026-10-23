@@ -93,6 +93,7 @@ import { webAuthPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 import {
   handOverToSignIn,
   peekSignInHandoff,
@@ -300,6 +301,21 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.queryByRole("textbox", { name: "Verification code" }),
     ).toBeNull();
     expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
+  });
+
+  // Review (2026-10-23): Close used to drop the held sign-in and the sheet in
+  // one update, so the sheet every member sees vanished instead of sliding out.
+  it("sheet > given Close > the sheet slides out before it goes", () => {
+    renderSignIn();
+    typeValidPhone();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const flush = holdAnimationCallbacks();
+
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+
+    expect(screen.getByTestId("guide-signin-agree-sheet")).toBeTruthy();
+    act(() => flush());
+    expect(screen.queryByTestId("guide-signin-agree-sheet")).toBeNull();
   });
 
   it("other ways > given the providers > each is its own full-width row like the Sign in button, saying Continue with it (owner, 2026-10-18)", () => {
