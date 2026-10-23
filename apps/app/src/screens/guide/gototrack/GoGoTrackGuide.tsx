@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
@@ -8,6 +8,8 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, GUIDE_SHADOW, guideButtonWords, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ArrowLeft, Bell, Check, Lock, Store } from "@mobile/theme/icons";
 
@@ -340,11 +342,14 @@ function ShopList({
       ) : (
         <View>
           {shown.map((shop) => (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityRole="link"
               key={shop.id}
               onPress={() => onOpenShop(shop.id)}
-              style={({ pressed }) => [styles.shopRow, pressed ? styles.pressed : null]}
+              pressedTint={g.surface}
+              style={styles.shopRow}
             >
               <ShopMark mark={shop.mark} size={40} />
               <GText bold numberOfLines={1} size={16} style={styles.grow}>
@@ -355,7 +360,7 @@ function ShopList({
                   {tc(COPY.rate, { rate: shop.rate })}
                 </GText>
               ) : null}
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       )}
@@ -366,18 +371,22 @@ function ShopList({
 /** "Turn off GoGoTrack": a quiet Line-edged pill, centred, so it never competes with the page. */
 function QuietButton({ label, onPress, testID }: { label: string; onPress(): void; testID: string }) {
   const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.quiet, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={styles.quiet}
       testID={testID}
     >
       <GText bold size={14}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -503,7 +512,6 @@ const createStyles = (g: GuidePalette) =>
     picture: { backgroundColor: g.surface, borderRadius: 16, gap: 10, padding: 14 },
     pictureMark: { alignItems: "center", backgroundColor: g.button, borderRadius: 9, height: 32, justifyContent: "center", width: 32 },
     pictureRow: { alignItems: "center", backgroundColor: g.card, borderRadius: 12, flexDirection: "row", gap: 12, padding: 12 },
-    pressed: { backgroundColor: g.surface },
     privacy: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 14, flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
     quiet: { alignItems: "center", backgroundColor: g.card, borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 44, justifyContent: "center", paddingHorizontal: 20 },
     recentRow: { alignItems: "center", flexDirection: "row", gap: 12 },
