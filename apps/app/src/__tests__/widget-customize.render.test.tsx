@@ -91,6 +91,14 @@ describe("WidgetCustomizeScreen", () => {
     expect(haptics.moment.mock.calls).toEqual([["valueChanged"]]);
   });
 
+  it("style tiles > given Match phone > then its swatch is the design's grey, not the Light card's white", () => {
+    // Owner, 2026-10-23: on a dark phone the white swatch read as a second Light.
+    renderScreen();
+    const swatch = (value: string) => getComputedStyle(screen.getByTestId(`widget-customize-swatch-${value}`)).backgroundColor;
+    expect(swatch("auto")).toMatch(/154\D+163\D+160|#9aa3a0/i);
+    expect(swatch("auto")).not.toBe(swatch("light"));
+  });
+
   it("style > given Match phone > then it is saved as auto", async () => {
     renderScreen();
     fireEvent.click(option("Match phone"));

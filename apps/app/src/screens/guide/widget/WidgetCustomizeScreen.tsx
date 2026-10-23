@@ -9,6 +9,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 import { Text } from "@mobile/theme/AppText";
+import { darkColors } from "@mobile/theme/colorPalettes";
 import { EyeSlash } from "@mobile/theme/icons";
 import { resolveWalletWidgetPalettes } from "@mobile/widgets/walletWidgetPalette";
 import { WALLET_WIDGET_PENDING_AMOUNT, WALLET_WIDGET_READY } from "@mobile/widgets/walletWidgetCopy";
@@ -86,7 +87,14 @@ function WidgetPreview({ hideAmounts, style }: { hideAmounts: boolean; style: Wi
   );
 }
 
-/** Four tiles, each with the style's own card colour as its swatch; the picked one has the Green edge. */
+/**
+ * Match phone has no single card colour (it is Light or Dark by the phone), so
+ * its swatch is the design's neutral grey (#9AA3A0, the dark palette's muted
+ * token) rather than the Light card's white, which read as a second Light.
+ */
+const MATCH_PHONE_SWATCH = darkColors.muted;
+
+/** Four tiles, each with the style's own card colour as its swatch (Match phone: grey); the picked one has the Green edge. */
 function StyleTiles({ onPick, value }: { onPick: (next: WidgetStyle) => void; value: WidgetStyle }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
@@ -95,7 +103,7 @@ function StyleTiles({ onPick, value }: { onPick: (next: WidgetStyle) => void; va
     <View accessibilityRole="radiogroup" style={styles.tiles}>
       {STYLE_OPTIONS.map((option) => {
         const on = option.value === value;
-        const swatch = resolveWalletWidgetPalettes(option.value).colors.background;
+        const swatch = option.value === "auto" ? MATCH_PHONE_SWATCH : resolveWalletWidgetPalettes(option.value).colors.background;
         return (
           <Pressable
             accessibilityLabel={tc(option.label)}
@@ -106,7 +114,7 @@ function StyleTiles({ onPick, value }: { onPick: (next: WidgetStyle) => void; va
             onPress={() => onPick(option.value)}
             style={[styles.tile, { borderColor: on ? g.green : g.line }]}
           >
-            <View style={[styles.swatch, { backgroundColor: swatch }]} />
+            <View style={[styles.swatch, { backgroundColor: swatch }]} testID={`widget-customize-swatch-${option.value}`} />
             <GText bold={on} size={12}>
               {tc(option.label)}
             </GText>
