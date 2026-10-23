@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Dimensions } from "react-native";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reducedMotionState = vi.hoisted(() => ({ enabled: false }));
 vi.mock("@mobile/hooks/useReducedMotion", () => ({
@@ -106,6 +107,59 @@ describe("GuideSheet motion", () => {
     show(false);
     expect(screen.queryByTestId("guide-sheet-panel")).toBeNull();
     expect(handlers.onDismissed).toHaveBeenCalledTimes(1);
+  });
+
+  // Device check (Android, Remove animations on, 2026-10-23): the Modal lays its
+  // first frame out short of the screen and corrects it a frame later, so a
+  // sheet shown at once appeared about 75 dp high and then dropped. With motion
+  // on, the slide from below the screen hides that frame.
+  describe("reduce motion > first frame", () => {
+    type LayoutNode = HTMLElement & { __reactLayoutHandler?: (event: unknown) => void };
+    // happy-dom reports a 0-tall window; give it a phone's height, as react-native-web reads it.
+    beforeEach(() => {
+      Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 844 });
+      act(() => window.dispatchEvent(new Event("resize")));
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, "clientHeight");
+      act(() => window.dispatchEvent(new Event("resize")));
+    });
+    const area = () => screen.getByTestId("guide-sheet-root") as LayoutNode;
+    const layout = (height: number) =>
+      act(() => area().__reactLayoutHandler?.({ nativeEvent: { layout: { height, width: 390, x: 0, y: 0 } } }));
+
+    it("given the sheet opens at once > then it stays hidden until its area fills the screen", () => {
+      reducedMotionState.enabled = true;
+      // The window height the sheet compares against, as react-native-web reports it.
+      const windowHeight = Dimensions.get("window").height;
+      expect(windowHeight).toBeGreaterThan(100);
+      setup();
+      expect(getComputedStyle(area()).opacity).toBe("0");
+      layout(windowHeight - 75);
+      expect(getComputedStyle(area()).opacity).toBe("0");
+      layout(windowHeight);
+      expect(getComputedStyle(area()).opacity).toBe("1");
+    });
+
+    it("given its area never reports the full height > then it shows after a short wait anyway", () => {
+      vi.useFakeTimers();
+      try {
+        reducedMotionState.enabled = true;
+        setup();
+        expect(getComputedStyle(area()).opacity).toBe("0");
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+        expect(getComputedStyle(area()).opacity).toBe("1");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("given motion is on > then the sheet is never held back (its slide covers that frame)", () => {
+      setup();
+      expect(getComputedStyle(area()).opacity).not.toBe("0");
+    });
   });
 
   it("back > given the system back (Escape on web) > then it asks the screen to close it", async () => {

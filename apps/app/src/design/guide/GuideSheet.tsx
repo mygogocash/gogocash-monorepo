@@ -185,6 +185,34 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
   };
 }
 
+/** How long a sheet shown at once (Reduce Motion) waits for its area to fill the window before showing anyway. */
+const FIRST_FRAME_FALLBACK_MS = 120;
+
+/**
+ * Reduce Motion shows a sheet at once, so nothing hides the Modal's first
+ * frame, which Android lays out short of the screen and corrects a frame later
+ * (device check, 2026-10-23: the sheet appeared about 75 dp high, then
+ * dropped). Hold the sheet's area invisible until its layout fills the window,
+ * or a short wait passes, so it never stays hidden. With motion on, the slide
+ * from below the screen already covers that frame.
+ */
+function useSheetFirstFrame({ mounted, reducedMotion, windowHeight }: { mounted: boolean; reducedMotion: boolean; windowHeight: number }) {
+  const [filled, setFilled] = useState(false);
+  // Each opening waits for its own window.
+  useEffect(() => {
+    if (!mounted) setFilled(false);
+  }, [mounted]);
+  useEffect(() => {
+    if (!reducedMotion || !mounted || filled) return;
+    const timer = setTimeout(() => setFilled(true), FIRST_FRAME_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [filled, mounted, reducedMotion]);
+  const onAreaLayout = (event: LayoutChangeEvent) => {
+    if (event.nativeEvent.layout.height >= windowHeight - 1) setFilled(true);
+  };
+  return { hidden: reducedMotion && !filled, onAreaLayout };
+}
+
 /**
  * Sheet (guide 6): white, 24 top corners, a 36×5 Line-strong handle, a 44
  * round close button, Dim 45% behind. With a title the close sits on the
@@ -214,6 +242,8 @@ export function GuideSheet({
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const sheetMotion = useGuideSheetMotion({ onDismissed, visible: visibleProp });
+  const reducedMotion = useReducedMotion();
+  const firstFrame = useSheetFirstFrame({ mounted: sheetMotion.mounted, reducedMotion, windowHeight: screenHeight });
 
   return (
     <Modal
@@ -229,7 +259,11 @@ export function GuideSheet({
       visible={sheetMotion.mounted}
     >
       {/* A sheet sliding out takes no taps: its buttons would act on a sheet the member already left. */}
-      <View style={{ flex: 1, justifyContent: "flex-end", pointerEvents: sheetMotion.visible ? "auto" : "none" }}>
+      <View
+        onLayout={firstFrame.onAreaLayout}
+        style={{ flex: 1, justifyContent: "flex-end", opacity: firstFrame.hidden ? 0 : 1, pointerEvents: sheetMotion.visible ? "auto" : "none" }}
+        testID="guide-sheet-root"
+      >
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: g.dim, pointerEvents: "none" }, sheetMotion.dimStyle]} testID="guide-sheet-dim-layer" />
         {/* Tapping the dim area closes too; screen readers use the close button. */}
         <Pressable accessible={false} onPress={onClose} style={{ flex: 1 }} testID="guide-sheet-dim" />
