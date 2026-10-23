@@ -230,6 +230,19 @@ describe("Withdraw · design B on the real page", () => {
     expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00");
   });
 
+  // Review (2026-10-23): typing 5000 then tapping ฿500 counts down through
+  // figures wider than "500.00", whose box is sized for the final amount; the
+  // figure wrapped to two lines for about 100 ms.
+  it("amount > given a chip after a wider typed amount > the counting figure stays on one line, centred past the box", () => {
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } });
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    const figure = getComputedStyle(screen.getByTestId("withdraw-guide-amount-count"));
+    expect(figure.whiteSpace).toBe("nowrap");
+    expect(Number.parseFloat(figure.left)).toBeLessThan(0);
+    expect(figure.left).toBe(figure.right);
+  });
+
   it("amount > given typing > nothing counts", () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });

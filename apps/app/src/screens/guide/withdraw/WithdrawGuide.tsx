@@ -478,6 +478,9 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   );
 }
 
+/** How far the counting figure may spill past each side of the amount box (pt): room for about ten more 44pt digits than the final amount. */
+const AMOUNT_COUNT_SPILL = 120;
+
 /**
  * The counting figure over the amount box: always mounted so it counts from
  * the figure last shown, drawn only while a quick amount's count runs. Its own
@@ -491,7 +494,7 @@ function AmountCount({ active, onSettled, target }: { active: boolean; onSettled
   }, [active, count.value, onSettled, target]);
   if (!active) return null;
   return (
-    <GText aria-hidden bold size={44} style={styles.amountCount} testID="withdraw-guide-amount-count">
+    <GText aria-hidden bold numberOfLines={1} size={44} style={styles.amountCount} testID="withdraw-guide-amount-count">
       {withdrawAmountInput(count.value)}
     </GText>
   );
@@ -723,7 +726,9 @@ const createStyles = (g: GuidePalette) =>
     amountBlock: { marginTop: 24 },
     amountInput: { color: g.ink, fontSize: 44, fontWeight: "700", lineHeight: 52, maxWidth: 280, minWidth: 48, padding: 0, textAlign: "center" },
     amountTwin: { left: 0, opacity: 0, position: "absolute", top: 0 },
-    amountCount: { color: g.ink, left: 0, lineHeight: 52, pointerEvents: "none", position: "absolute", right: 0, textAlign: "center", top: 0 },
+    // Counting down (5000 to 500) passes figures wider than the box, which is sized
+    // for the final amount: the figure spills evenly past both sides, still centred.
+    amountCount: { color: g.ink, left: -AMOUNT_COUNT_SPILL, lineHeight: 52, pointerEvents: "none", position: "absolute", right: -AMOUNT_COUNT_SPILL, textAlign: "center", top: 0 },
     amountHidden: { color: "transparent" },
     amountRow: { alignItems: "flex-end", flexDirection: "row", gap: 6, justifyContent: "center" },
     amountUnit: { paddingBottom: 3 },
