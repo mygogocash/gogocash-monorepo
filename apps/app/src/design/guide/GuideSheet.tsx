@@ -1,6 +1,6 @@
 import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -12,6 +12,7 @@ import { motion } from "@mobile/theme/motion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 
 import { GuideRoundButton } from "./GuideControls";
+import { guideSheetOpenFrom } from "./guideSheetModel";
 import { GText } from "./GuideText";
 import { GUIDE_ROUND } from "./guideTokens";
 import { useGuide } from "./useGuide";
@@ -102,7 +103,8 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
   const onDismissedRef = useRef(onDismissed);
   onDismissedRef.current = onDismissed;
   const panelHeight = useRef(0);
-  const offset = useSharedValue(visible && !reducedMotion ? screenHeight : 0);
+  // A closed sheet's panel waits below the screen; each opening starts from guideSheetOpenFrom.
+  const offset = useSharedValue(reducedMotion ? 0 : screenHeight);
   const dimShown = useSharedValue(visible && reducedMotion ? 1 : 0);
 
   useEffect(() => {
@@ -129,6 +131,8 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
 
   useEffect(() => {
     if (visible) {
+      // A sheet opening from closed starts below the screen; one reopened mid-exit carries on from where it is.
+      const from = guideSheetOpenFrom({ mounted: mountedRef.current, panelHeight: panelHeight.current, windowHeight: screenHeight });
       mountedRef.current = true;
       setMounted(true);
       if (reducedMotion) {
@@ -136,7 +140,10 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
         dimShown.value = 1;
         return;
       }
-      offset.value = withSpring(0, springConfig("sheet"));
+      offset.value =
+        from === null
+          ? withSpring(0, springConfig("sheet"))
+          : withSequence(withTiming(from, { duration: 0 }), withSpring(0, springConfig("sheet")));
       dimShown.value = withTiming(1, timingConfig(motion.duration.base, "out"));
       return;
     }
