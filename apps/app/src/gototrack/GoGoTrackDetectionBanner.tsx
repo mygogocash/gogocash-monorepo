@@ -100,7 +100,7 @@ function GoGoTrackDetectionBannerLoaded({
 
   useEffect(() => {
     void refreshPermission();
-    void start().then(() => poll());
+    void start();
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") {
         void refreshPermission().then(() => poll());
@@ -108,6 +108,17 @@ function GoGoTrackDetectionBannerLoaded({
     });
     return () => subscription.remove();
   }, [start, poll, refreshPermission]);
+
+  // The page-open check waits for both: detection running AND the catalogue
+  // loaded. Polling straight after start() raced the catalogue, so on a cold
+  // open the allowlist was still empty, the shop the member had just left was
+  // dropped, and nothing checked again until the next return to the app.
+  const hasMerchantPackages = merchantPackages.length > 0;
+  useEffect(() => {
+    if (state.running && hasMerchantPackages) {
+      void poll();
+    }
+  }, [hasMerchantPackages, poll, state.running]);
 
   const match = state.lastMatch;
   const matchIsActionable =

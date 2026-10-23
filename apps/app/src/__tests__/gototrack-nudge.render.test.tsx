@@ -456,4 +456,33 @@ describe("GoGoTrackDetectionBanner merchant allowlist (#973)", () => {
 
     merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
   });
+
+  it("given the catalogue arrives after the page's first check > then the shop just opened is checked once it loads", async () => {
+    // Page-open race: the first check ran while the catalogue was loading, so
+    // the allowlist was empty and the shop the member just left was dropped;
+    // nothing checked again until the app next came to the foreground.
+    merchantPackagesMock.mockReturnValue([]);
+    const detect = vi.fn(async () => ({
+      matched: true,
+      merchantId: "shopee",
+      merchantName: "Shopee",
+      offerId: 101,
+      networkMerchantId: 201,
+      recommendedAction: "activate" as const,
+    }));
+    useGoGoTrackApiMock.mockReturnValue({ detect, activate: vi.fn() });
+    const phone = detector("com.shopee.th");
+
+    const { rerender } = render(createElement(GoGoTrackDetectionBanner, { detector: phone, openUrl: vi.fn() }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(detect).not.toHaveBeenCalled();
+
+    merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
+    rerender(createElement(GoGoTrackDetectionBanner, { detector: phone, openUrl: vi.fn() }));
+
+    expect(await screen.findByText("Activate cashback")).toBeTruthy();
+    expect(detect).toHaveBeenCalledTimes(1);
+  });
 });
