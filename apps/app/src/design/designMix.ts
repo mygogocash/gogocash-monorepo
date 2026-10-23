@@ -1,3 +1,5 @@
+import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
+
 /**
  * Design mix (the style-guide design, #3409).
  *
@@ -147,9 +149,18 @@ export function isDesignMixOn(piece: DesignMixPiece): boolean {
   return parseDesignMix(process.env.EXPO_PUBLIC_DESIGN_MIX).has(piece);
 }
 
-const DESIGN_MIX_SOON_SERVICE_IDS: ReadonlySet<string> = new Set(["golink", "gototrack"]);
+/**
+ * Home grid tiles shown as "Soon" in the mix (owner, 2026-10-07). GoGoTrack is
+ * Soon only where this build hides it: where it is on, Profile opens the
+ * GoGoTrack page, and the tile does the same (GoGoTrack page redesign,
+ * 2026-10-23). GoLink stays Soon.
+ */
+function isDesignMixSoonService(id: string): boolean {
+  if (id === "golink") return true;
+  if (id === "gototrack") return !isGoGoTrackEnabled();
+  return false;
+}
 
-/** Home grid tiles shown as "Soon" in the mix (owner, 2026-10-07). */
 export function applyDesignMixSoonTags<
   T extends { readonly id: string; readonly state: "available" | "comingSoon" },
 >(
@@ -157,6 +168,6 @@ export function applyDesignMixSoonTags<
 ): readonly T[] {
   if (!isDesignMixOn("homeSoonTags")) return services;
   return services.map((service) =>
-    DESIGN_MIX_SOON_SERVICE_IDS.has(service.id) ? ({ ...service, state: "comingSoon" } as T) : service,
+    isDesignMixSoonService(service.id) ? ({ ...service, state: "comingSoon" } as T) : service,
   );
 }
