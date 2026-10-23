@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Image,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,8 +10,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
@@ -201,9 +203,9 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
             value={props.query}
           />
           {props.query ? (
-            <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
+            <MotionPressable hoverLift={false} accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
               <XCircle color={g.ink3} size={20} />
-            </Pressable>
+            </MotionPressable>
           ) : null}
         </View>
         {props.toolbar ? <View style={styles.toolbar}>{props.toolbar}</View> : null}
@@ -212,7 +214,8 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
             {props.categories.map((category) => {
               const on = category === props.category;
               return (
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
                   // RN Web does not turn accessibilityState into aria-selected (as GuideSegmented).
@@ -223,13 +226,14 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
                     chipTapped.current = true;
                     props.onCategory?.(category);
                   }}
-                  style={[styles.chip, on ? styles.chipOn : null]}
+                  style={styles.chip}
                   testID={`shops-category-${category}`}
                 >
+                  <GuideSelectedFill color={g.button} radius={999} selected={on} />
                   <GText bold={on} color={on ? g.white : g.ink} numberOfLines={1} size={14} style={on ? guideButtonWords() : undefined}>
                     {tc(category)}
                   </GText>
-                </Pressable>
+                </MotionPressable>
               );
             })}
           </ScrollView>
@@ -325,10 +329,12 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={[styles.filter]}
       testID={testID}
     >
       <Icon color={g.ink} size={16} />
@@ -336,7 +342,7 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
         {label}
       </GText>
       <ChevronDown color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -361,7 +367,9 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
   return (
     <View style={{ width: side }} testID={`shops-tile-${store.id}`}>
       <BrandDetailLink href={store.href} sourceSection={store.isXtra ? "xtra" : "explore"}>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
+          pressScale={motion.scale.tilePress}
           accessibilityLabel={`${store.brand} ${store.cashback} cashback`}
           accessibilityRole="link"
           testID={`shops-tile-link-${store.id}`}
@@ -400,7 +408,7 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
               {store.cashback}
             </GText>
           </GText>
-        </Pressable>
+        </MotionPressable>
       </BrandDetailLink>
       {/* A sibling of the link, never inside it (no button in a button), over the logo's corner. */}
       <View style={[styles.heartLayer, { height: side, width: side }]}>
@@ -450,20 +458,23 @@ function OptionSheet({
         {options.map((option) => {
           const on = option.value === picked;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
               aria-selected={on}
               key={option.value}
               onPress={() => onPick(option.value)}
-              style={({ pressed }) => [styles.option, pressed ? styles.pressed : null]}
+              pressedTint={g.surface}
+              style={[styles.option]}
               testID={`shops-option-${option.value}`}
             >
               <GText bold={on} size={16}>
                 {tc(option.label)}
               </GText>
               {on ? <Check color={g.greenText} size={20} /> : null}
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -482,7 +493,6 @@ const createStyles = (g: GuidePalette) =>
       justifyContent: "center",
       paddingHorizontal: 16,
     },
-    chipOn: { backgroundColor: g.button },
     chipRow: { marginRight: -GUIDE_EDGE, marginTop: 12 },
     chips: { gap: 8, paddingRight: GUIDE_EDGE },
     empty: { alignItems: "center", gap: 8, marginTop: 32 },
@@ -520,7 +530,6 @@ const createStyles = (g: GuidePalette) =>
       minHeight: 52,
     },
     page: { paddingHorizontal: GUIDE_EDGE },
-    pressed: { backgroundColor: g.surface },
     root: { backgroundColor: g.page, flex: 1 },
     search: {
       alignItems: "center",

@@ -1,7 +1,9 @@
 import { Link } from "expo-router";
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Image, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import type { ResolvedSearchSuggestionItem } from "@mobile/account/searchSuggestionResource";
 import type { OfferSearchMatch } from "@mobile/account/useOfferSearch";
 import { trackCategorySelect } from "@mobile/analytics/events";
@@ -102,9 +104,9 @@ export function SearchGuide(props: SearchGuideProps) {
               value={props.query}
             />
             {props.query ? (
-              <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
+              <MotionPressable hoverLift={false} accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
                 <XCircle color={g.ink3} size={20} weight="fill" />
-              </Pressable>
+              </MotionPressable>
             ) : null}
           </View>
         </View>
@@ -130,28 +132,29 @@ function BeforeTyping(props: SearchGuideProps) {
             <GText bold size={16}>
               {tc("Recent searches")}
             </GText>
-            <Pressable accessibilityRole="button" hitSlop={12} onPress={props.onClearRecent}>
+            <MotionPressable hoverLift={false} accessibilityRole="button" hitSlop={12} onPress={props.onClearRecent}>
               <GText bold color={g.greenText} size={14}>
                 {tc("Clear all")}
               </GText>
-            </Pressable>
+            </MotionPressable>
           </View>
           <View style={styles.recentChips}>
             {props.recent.map((term) => (
               <View key={term} style={styles.recentChip}>
-                <Pressable accessibilityLabel={term} accessibilityRole="button" onPress={() => props.onRecent(term)}>
+                <MotionPressable hoverLift={false} accessibilityLabel={term} accessibilityRole="button" onPress={() => props.onRecent(term)}>
                   <GText numberOfLines={1} size={14}>
                     {term}
                   </GText>
-                </Pressable>
-                <Pressable
+                </MotionPressable>
+                <MotionPressable
+                  hoverLift={false}
                   accessibilityLabel={tc(`Remove ${term} from recent searches`)}
                   accessibilityRole="button"
                   hitSlop={12}
                   onPress={() => props.onRemoveRecent(term)}
                 >
                   <XCircle color={g.ink3} size={16} />
-                </Pressable>
+                </MotionPressable>
               </View>
             ))}
           </View>
@@ -176,7 +179,9 @@ function BeforeTyping(props: SearchGuideProps) {
           </GText>
           <View style={styles.rows}>
             {trending.map((item) => (
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
+                pressScale={motion.scale.subtlePress}
                 accessibilityLabel={item.brand}
                 accessibilityRole="button"
                 key={item.brand}
@@ -185,7 +190,7 @@ function BeforeTyping(props: SearchGuideProps) {
                 testID={`search-trending-${item.brand}`}
               >
                 <ShopRow item={item} />
-              </Pressable>
+              </MotionPressable>
             ))}
           </View>
         </View>
@@ -203,14 +208,14 @@ function CategoryCell({ cell }: { cell: SearchCategoryCell }) {
   return (
     // Today's merchant_category_select fires on the Link, before it navigates.
     <Link asChild href={cell.href as never} onPress={() => trackCategorySelect(null, { categoryName: cell.title, source: "search" })}>
-      <Pressable accessibilityLabel={tc(cell.title)} accessibilityRole="link" style={styles.cell} testID={`search-category-${cell.title}`}>
+      <MotionPressable hoverLift={false} pressScale={motion.scale.tilePress} accessibilityLabel={tc(cell.title)} accessibilityRole="link" style={styles.cell} testID={`search-category-${cell.title}`}>
         <View style={styles.cellDisc}>
           <Icon color={g.ink2} size={22} />
         </View>
         <GText numberOfLines={2} size={12} style={styles.centre}>
           {tc(cell.title)}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </Link>
   );
 }
@@ -250,9 +255,9 @@ function Results(props: SearchGuideProps) {
           {props.matches.map((match, index) => (
             <View key={match.id ?? `${match.brand}-${index}`} testID={`search-result-${match.brand}`}>
               <BrandDetailLink href={match.href ?? brandHref(match.brand)} onPress={() => props.onResult(match, index)} sourceSection="search">
-                <Pressable accessibilityLabel={`${match.brand} ${match.cashback}`} accessibilityRole="link" style={styles.row}>
+                <MotionPressable hoverLift={false} pressScale={motion.scale.subtlePress} accessibilityLabel={`${match.brand} ${match.cashback}`} accessibilityRole="link" style={styles.row}>
                   <ShopRow item={match} />
-                </Pressable>
+                </MotionPressable>
               </BrandDetailLink>
             </View>
           ))}
