@@ -123,8 +123,8 @@ ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Design mix (style-guide design, #3409): "all" or a comma list of pieces from
-# src/design/designMix.ts. Fail-closed: empty keeps the current design. Pinned
-# empty until the owner turns a lane on.
+# src/design/designMix.ts. Empty means the new design, every piece on (owner,
+# 2026-10-23); "none" builds the old design.
 ARG EXPO_PUBLIC_DESIGN_MIX=
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
