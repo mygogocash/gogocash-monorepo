@@ -28,7 +28,7 @@ describe("PushPermissionPrimer motion", () => {
 
   it("activity > given the screen was hidden and shown again > then the primer still goes once it has faded out", () => {
     const handlers = { onCancel: vi.fn(), onContinue: vi.fn() };
-    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { mode }, host(open, handlers));
+    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { children: host(open, handlers), mode });
     const view = render(at("visible", true));
     view.rerender(at("hidden", true));
     view.rerender(at("visible", true));

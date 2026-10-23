@@ -63,7 +63,7 @@ describe("GuideCollapse", () => {
   // flag that only ever goes false would keep closed content on screen and in
   // the accessibility tree.
   it("activity > given the screen was hidden and shown again > then closing still removes the content", () => {
-    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { mode }, box(open));
+    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { children: box(open), mode });
     const view = render(at("visible", true));
     view.rerender(at("hidden", true));
     view.rerender(at("visible", true));
