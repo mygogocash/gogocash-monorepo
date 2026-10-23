@@ -856,7 +856,7 @@ describe("Account hub route parity", () => {
     expect(privacyFile).toContain("PrivacyNoticeArticle");
     expect(privacyFile).toContain("LegalMarkdownBlockView");
     expect(privacyFile).toContain("parseLegalMarkdown");
-    expect(privacyFile).toContain("currentPrivacyNoticeMarkdown");
+    expect(privacyFile).toContain('useRuntimeLegalDocument("privacy-notice")');
     expect(privacyFile).toContain("legalArticleMaxWidth");
     expect(privacyFile).toContain("CustomerDesktopHeader");
     expect(privacyFile).toContain("CustomerMobileBottomNav");

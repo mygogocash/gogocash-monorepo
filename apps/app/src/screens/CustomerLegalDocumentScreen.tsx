@@ -3,13 +3,14 @@ import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   LegalMarkdownBlockView,
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
+import { LegalArticlePending } from "@mobile/legal/LegalArticlePending";
+import { getBundledLegalDocumentRevision } from "@mobile/legal/bundledLegalDocuments";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -26,7 +27,8 @@ export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
     () => parseLegalMarkdown(legal.document?.markdown ?? ""),
     [legal.document?.markdown],
   );
-  const title = legal.document?.title ?? slug;
+  const title =
+    legal.document?.title ?? getBundledLegalDocumentRevision(slug)?.title ?? slug;
 
   /* Same contract as its three legal siblings: back never dead-ends, and a
      signed-out reader is never pushed at the guarded /profile. */
@@ -58,14 +60,7 @@ export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
         title={title}
       >
         <View style={styles.unavailable}>
-          <CustomerRouteState
-            action={{ label: "Try again", onPress: legal.refresh }}
-            body="This legal document is not available on this device yet."
-            embedded
-            testID="legal-document-unavailable"
-            title="Document unavailable"
-            variant="offline"
-          />
+          <LegalArticlePending onRetry={legal.refresh} status={legal.status} />
         </View>
       </ProfileSubPageFrame>
     );

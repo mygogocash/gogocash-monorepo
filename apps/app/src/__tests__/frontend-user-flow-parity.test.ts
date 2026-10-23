@@ -178,7 +178,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
-      "currentPrivacyNoticeMarkdown",
+      'useRuntimeLegalDocument("privacy-notice")',
       "parseLegalMarkdown",
       "privacy-notice-article",
     ],
@@ -208,7 +208,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/terms-of-service.tsx",
     landmarks: [
-      "currentTermsOfServiceMarkdown",
+      'useRuntimeLegalDocument("terms-of-service")',
       "parseLegalMarkdown",
       "terms-of-service-article",
     ],

@@ -31,7 +31,7 @@ import {
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
-import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
+import { LegalArticlePending } from "@mobile/legal/LegalArticlePending";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -60,7 +60,13 @@ export function CustomerPrivacyNoticeScreen() {
     router.replace(session ? "/profile" : "/");
   }, [router, session]);
   const legal = useRuntimeLegalDocument("privacy-notice");
-  const markdown = legal.document?.markdown ?? currentPrivacyNoticeMarkdown;
+  // The text is a chunk of its own on web (#3929); the page chrome draws first.
+  const article = (isDesktop: boolean) =>
+    legal.document ? (
+      <PrivacyNoticeArticle isDesktop={isDesktop} markdown={legal.document.markdown} />
+    ) : (
+      <LegalArticlePending onRetry={legal.refresh} status={legal.status} />
+    );
 
   if (isDesktop && session) {
     return (
@@ -73,7 +79,7 @@ export function CustomerPrivacyNoticeScreen() {
           title={tc(webPrivacyNoticePage.title)}
         >
           <View style={styles.inShellArticleCard}>
-            <PrivacyNoticeArticle isDesktop markdown={markdown} />
+            {article(true)}
           </View>
         </AccountPageShell>
       </View>
@@ -106,7 +112,7 @@ export function CustomerPrivacyNoticeScreen() {
             <>
               <TabletFrame>
                 <View style={styles.desktopArticleSurface}>
-                  <PrivacyNoticeArticle isDesktop markdown={markdown} />
+                  {article(true)}
                 </View>
               </TabletFrame>
               <CustomerDesktopFooterSlot
@@ -129,7 +135,7 @@ export function CustomerPrivacyNoticeScreen() {
               />
               <View style={styles.articleSheet}>
                 <View style={styles.articleSheetContent}>
-                  <PrivacyNoticeArticle isDesktop={false} markdown={markdown} />
+                  {article(false)}
                 </View>
               </View>
             </View>

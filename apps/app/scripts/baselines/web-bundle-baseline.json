@@ -1,33 +1,57 @@
 {
-  "measuredAt": "2026-06-24T15:44:26.507Z",
+  "measuredAt": "2026-10-23T12:53:03.160Z",
   "outputDir": ".bundle-measure",
   "platform": "web",
   "topChunks": [
     {
-      "bytes": 11847679,
-      "path": "_expo/static/js/web/entry-3bd53e765ffd5c384a71b325e732a8fe.js"
+      "bytes": 7489897,
+      "path": "_expo/static/js/web/__common-fd92712217846183307e4bee1199455d.js"
     },
     {
-      "bytes": 284932,
-      "path": "_expo/static/js/web/firebasePhoneAuth-50bd7cc3827a4db1927697a0d4eb8a56.js"
+      "bytes": 1110941,
+      "path": "_expo/static/js/web/entry-31daf094361e99913fb3fabebb680264.js"
     },
     {
-      "bytes": 8992,
-      "path": "_expo/static/js/web/Clipboard-29d2e2de3fb0eb8e4db513900b36cce3.js"
+      "bytes": 1062642,
+      "path": "_expo/static/js/web/Purchases-6e7659a4b740adfe02b07f555dedfe72.js"
     },
     {
-      "bytes": 3608,
-      "path": "_expo/static/js/web/Haptics-5b07c46a8d5aec61249354ac63525f06.js"
+      "bytes": 387805,
+      "path": "_expo/static/js/web/index-16b6f4ed1e6fb8ab10fc86d2781ce088.js"
     },
     {
-      "bytes": 2427,
-      "path": "_expo/static/js/web/SecureStore-1b6cff9cb066d127b7b894c8c454ecd5.js"
+      "bytes": 256350,
+      "path": "_expo/static/js/web/currentPrivacyNoticeMarkdown-7aa42d7c23f22d598b71c8a61155bafb.js"
     },
     {
-      "bytes": 1275,
-      "path": "_expo/static/js/web/firebaseLogin-4dac8d046ce26a500439d20dffffd5ba.js"
+      "bytes": 212896,
+      "path": "_expo/static/js/web/index-2e0475f0abbcf4cc4b3335105820ed70.js"
+    },
+    {
+      "bytes": 172966,
+      "path": "_expo/static/js/web/[id]-be20c1bc26454a704b1395fd1c6815c4.js"
+    },
+    {
+      "bytes": 97291,
+      "path": "_expo/static/js/web/language-a965ad2cd3b2eccf982620d822222010.js"
+    },
+    {
+      "bytes": 96286,
+      "path": "_expo/static/js/web/currentTermsOfServiceMarkdown-45e672e9399c8923b49f95b49e086ddc.js"
+    },
+    {
+      "bytes": 92855,
+      "path": "_expo/static/js/web/_layout-6665aa34560573d887c3cbd449533f18.js"
+    },
+    {
+      "bytes": 75321,
+      "path": "_expo/static/js/web/referral-471bd81a57a2761a40f88c80ab0f61d7.js"
+    },
+    {
+      "bytes": 73161,
+      "path": "_expo/static/js/web/missing-orders-bb98cea85e206d16feb4fe7180ca9e48.js"
     }
   ],
-  "totalJsBytes": 12148913,
-  "totalJsFiles": 6
+  "totalJsBytes": 11938005,
+  "totalJsFiles": 113
 }

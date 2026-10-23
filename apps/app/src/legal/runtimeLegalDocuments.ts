@@ -11,7 +11,10 @@ export type RuntimeLegalDocument = {
   version: string;
 };
 
-export type LegalDocumentSummary = Omit<RuntimeLegalDocument, "markdown"> & {
+/** A document's identity and digest, without its text. Enough to accept or cite it. */
+export type LegalDocumentRevision = Omit<RuntimeLegalDocument, "markdown">;
+
+export type LegalDocumentSummary = LegalDocumentRevision & {
   navigation: {
     footer: boolean;
     labelEn: string;
@@ -411,10 +414,10 @@ function versionParts(version: string): number[] {
   return version.split(".").map(Number);
 }
 
-export function selectNewerLegalDocument(
-  current: RuntimeLegalDocument,
-  candidate: RuntimeLegalDocument,
-): RuntimeLegalDocument {
+export function selectNewerLegalDocument<T extends LegalDocumentRevision>(
+  current: T,
+  candidate: T,
+): T {
   if (current.slug !== candidate.slug) return current;
   const currentParts = versionParts(current.version);
   const candidateParts = versionParts(candidate.version);

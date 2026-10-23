@@ -13,7 +13,9 @@ const routeSource = read("app/terms-of-service.tsx");
 
 describe("Terms of Service page parity (/terms-of-service)", () => {
   it("uses the canonical Terms of Service markdown source", () => {
-    expect(screenSource).toContain("currentTermsOfServiceMarkdown");
+    // The text arrives through the runtime document, on demand (#3929).
+    expect(screenSource).toContain('useRuntimeLegalDocument("terms-of-service")');
+    expect(screenSource).not.toContain("currentTermsOfServiceMarkdown");
     expect(screenSource).toContain("parseLegalMarkdown");
   });
 

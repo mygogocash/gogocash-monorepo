@@ -3,7 +3,7 @@ import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 import {
   canonicalizeLegalTimestamp,
-  type RuntimeLegalDocument,
+  type LegalDocumentRevision,
 } from "./runtimeLegalDocuments";
 
 type TermsRevision = {
@@ -301,7 +301,7 @@ export function isLegalReacceptanceAllowedPath(pathname: string): boolean {
 
 export function canAcceptTermsRevision(
   status: TermsAcceptanceStatus,
-  document: RuntimeLegalDocument | null,
+  document: LegalDocumentRevision | null,
 ): boolean {
   const current = status.current;
   return Boolean(

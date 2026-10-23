@@ -192,7 +192,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
-import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { useRuntimeLegalRevision } from "@mobile/legal/useRuntimeLegalDocument";
 import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
@@ -352,8 +352,8 @@ export function CustomerAuthScreen({
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
-  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const termsRevision = useRuntimeLegalRevision("terms-of-service").revision;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsRevision);
   const signupStartedAtRef = useRef<number | null>(null);
   const signupStartedKeyRef = useRef<string | null>(null);
   const loginAttemptRef = useRef(0);

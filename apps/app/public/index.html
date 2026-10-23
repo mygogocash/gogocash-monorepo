@@ -65,11 +65,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
 
-    <!-- Google AdSense site verification + Auto ads. Publisher ID mirrors the
-         AdMob account (same Google payments profile). If AdSense dashboard
-         (Account > Settings) shows a different pub-ID, update both the client
-         ID below and the second field in public/ads.txt. -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5764948750549562" crossorigin="anonymous"></script>
+    <!-- Google AdSense site verification. Publisher ID mirrors the AdMob account
+         (same Google payments profile). Auto ads itself starts from the app once
+         it is interactive (src/ads/adsenseLoader.ts, #3929), not from this page.
+         If AdSense dashboard (Account > Settings) shows a different pub-ID,
+         update this tag, ADSENSE_CLIENT_ID there, and the second field in
+         public/ads.txt. -->
+    <meta name="google-adsense-account" content="ca-pub-5764948750549562" />
 
     <script type="application/ld+json">
       {

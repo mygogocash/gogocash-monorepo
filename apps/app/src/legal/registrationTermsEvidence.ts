@@ -1,4 +1,4 @@
-import type { RuntimeLegalDocument } from "./runtimeLegalDocuments";
+import type { LegalDocumentRevision } from "./runtimeLegalDocuments";
 
 export type RegistrationTermsEvidence = {
   terms_content_sha256: string;
@@ -10,7 +10,7 @@ const SHA256_RE = /^[a-f0-9]{64}$/;
 
 /** Only validated runtime documents can become registration evidence. */
 export function getRegistrationTermsEvidence(
-  document: RuntimeLegalDocument | null,
+  document: LegalDocumentRevision | null,
 ): RegistrationTermsEvidence | undefined {
   if (
     document?.slug !== "terms-of-service" ||

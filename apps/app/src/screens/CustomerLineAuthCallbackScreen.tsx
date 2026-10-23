@@ -45,7 +45,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
-import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { useRuntimeLegalRevision } from "@mobile/legal/useRuntimeLegalDocument";
 import {
   getRegistrationTermsEvidence,
   type RegistrationTermsEvidence,
@@ -130,8 +130,8 @@ export function CustomerLineAuthCallbackScreen() {
   }>();
   const { replace } = useRouter();
   const tc = useCopy();
-  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
-  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const termsRevision = useRuntimeLegalRevision("terms-of-service").revision;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsRevision);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LineCallbackState>("pending");
   const completionRef = useRef<Promise<void> | null>(null);

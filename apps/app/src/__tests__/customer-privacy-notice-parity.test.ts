@@ -18,7 +18,9 @@ const designSource = read("src/design/webDesignParity.ts");
 describe("Privacy Notice page parity (/privacy-notice)", () => {
   it("draws its legal copy from the shared parity module + markdown source (not inline strings)", () => {
     expect(screenSource).toContain("webPrivacyNoticePage");
-    expect(screenSource).toContain("currentPrivacyNoticeMarkdown");
+    // The text arrives through the runtime document, on demand (#3929).
+    expect(screenSource).toContain('useRuntimeLegalDocument("privacy-notice")');
+    expect(screenSource).not.toContain("currentPrivacyNoticeMarkdown");
   });
 
   it("renders inside the standard app shell (header + bottom nav + scrollable article)", () => {

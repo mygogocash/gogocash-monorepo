@@ -31,7 +31,7 @@ import {
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
-import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
+import { LegalArticlePending } from "@mobile/legal/LegalArticlePending";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -63,7 +63,13 @@ export function CustomerTermsOfServiceScreen() {
     router.replace(session ? "/profile" : "/");
   }, [router, session]);
   const legal = useRuntimeLegalDocument("terms-of-service");
-  const markdown = legal.document?.markdown ?? currentTermsOfServiceMarkdown;
+  // The text is a chunk of its own on web (#3929); the page chrome draws first.
+  const article = (isDesktop: boolean) =>
+    legal.document ? (
+      <TermsOfServiceArticle isDesktop={isDesktop} markdown={legal.document.markdown} />
+    ) : (
+      <LegalArticlePending onRetry={legal.refresh} status={legal.status} />
+    );
 
   if (isDesktop && session) {
     return (
@@ -76,7 +82,7 @@ export function CustomerTermsOfServiceScreen() {
           title={tc(webTermsOfServicePage.title)}
         >
           <View style={styles.inShellArticleCard}>
-            <TermsOfServiceArticle isDesktop markdown={markdown} />
+            {article(true)}
           </View>
         </AccountPageShell>
       </View>
@@ -110,7 +116,7 @@ export function CustomerTermsOfServiceScreen() {
             <>
               <TabletFrame>
                 <View style={styles.desktopArticleSurface}>
-                  <TermsOfServiceArticle isDesktop markdown={markdown} />
+                  {article(true)}
                 </View>
               </TabletFrame>
               <CustomerDesktopFooterSlot
@@ -140,7 +146,7 @@ export function CustomerTermsOfServiceScreen() {
               />
               <View style={styles.articleSheet}>
                 <View style={styles.articleSheetContent}>
-                  <TermsOfServiceArticle isDesktop={false} markdown={markdown} />
+                  {article(false)}
                 </View>
               </View>
             </View>

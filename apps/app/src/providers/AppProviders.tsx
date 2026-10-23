@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
+import { loadAdSenseAfterLaunch } from "@mobile/ads/adsenseLoader";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
 import {
   registerAnalyticsAdapter,
@@ -48,6 +49,7 @@ import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { loadDesignMixLightFont } from "@mobile/design/designMixFonts";
 import { isDesignMixTextRulesOn } from "@mobile/design/designMixType";
 import { designMixOnlyFonts, gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
+import { areLaunchFontsReady } from "@mobile/theme/fontLaunchGate";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
@@ -114,7 +116,11 @@ export function AppProviders({ children }: PropsWithChildren) {
       }),
     [posthogConfig, consent.product_analytics],
   );
-  const fontsReady = fontsLoaded || Boolean(fontError);
+  const fontsReady = areLaunchFontsReady({
+    platform: Platform.OS,
+    loaded: fontsLoaded,
+    error: fontError,
+  });
   const appReady = fontsReady && sessionReady && sessionHydrated;
 
   useEffect(() => {
@@ -153,6 +159,13 @@ export function AppProviders({ children }: PropsWithChildren) {
     configureGtagMeasurement(measurementId);
     return () => unregisterAnalyticsAdapter("GA");
   }, [appReady, consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
+
+  // AdSense Auto ads, after the app is interactive rather than ahead of the
+  // bundle (#3929). Web only: there is no AdSense SDK on native.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !appReady) return;
+    return loadAdSenseAfterLaunch(window);
+  }, [appReady]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(
