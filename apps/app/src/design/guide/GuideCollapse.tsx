@@ -32,12 +32,14 @@ export function GuideCollapse({ children, open, testID }: { children: ReactNode;
   const openRef = useRef(open);
   openRef.current = open;
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  // Set on every setup, not only at first render: Activity and StrictMode run
+  // the cleanup and then this effect again, and the box must still close after.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const measured = useRef(false);
   const progress = useSharedValue(open ? 1 : 0);
   const height = useSharedValue(0);

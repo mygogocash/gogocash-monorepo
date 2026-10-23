@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { createElement } from "react";
+import { Activity, createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PushPermissionPrimer } from "@mobile/components/PushPermissionPrimer";
@@ -23,6 +23,16 @@ describe("PushPermissionPrimer motion", () => {
     view.rerender(host(false, handlers));
     expect(getComputedStyle(overlay()).pointerEvents).toBe("none");
     act(() => flush());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("activity > given the screen was hidden and shown again > then the primer still goes once it has faded out", () => {
+    const handlers = { onCancel: vi.fn(), onContinue: vi.fn() };
+    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { mode }, host(open, handlers));
+    const view = render(at("visible", true));
+    view.rerender(at("hidden", true));
+    view.rerender(at("visible", true));
+    view.rerender(at("visible", false));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

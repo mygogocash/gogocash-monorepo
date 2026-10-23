@@ -49,12 +49,14 @@ export function PushPermissionPrimer({
   presenceRef.current = presence;
   const present = presence?.present ?? true;
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  // Set on every setup: Activity and StrictMode run the cleanup and then this
+  // effect again, and the primer must still leave after.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const exited = useCallback(() => {
     if (alive.current) presenceRef.current?.onExited();
   }, []);

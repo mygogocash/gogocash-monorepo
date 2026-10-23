@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { createElement } from "react";
+import { Activity, createElement } from "react";
 import { Text } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -56,6 +56,19 @@ describe("GuideCollapse", () => {
     view.rerender(box(false));
     expect(getComputedStyle(screen.getByTestId("box")).pointerEvents).toBe("none");
     act(() => flush());
+  });
+
+  // Review (2026-10-23): React Activity (expo-router's activityEnabled) and
+  // StrictMode run an effect's cleanup and then the effect again; an "alive"
+  // flag that only ever goes false would keep closed content on screen and in
+  // the accessibility tree.
+  it("activity > given the screen was hidden and shown again > then closing still removes the content", () => {
+    const at = (mode: "hidden" | "visible", open: boolean) => createElement(Activity, { mode }, box(open));
+    const view = render(at("visible", true));
+    view.rerender(at("hidden", true));
+    view.rerender(at("visible", true));
+    view.rerender(at("visible", false));
+    expect(screen.queryByText("Coupon code")).toBeNull();
   });
 
   it("reduce motion > given the phone asks for less motion > then closing removes the content at once", () => {
