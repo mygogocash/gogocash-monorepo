@@ -4,7 +4,7 @@ import { useSharedValue, withTiming, type SharedValue } from "react-native-reani
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
 
-import { COUNT_UP_MAX_MS, COUNT_UP_PAINT_MS, countUpDurationMs, countUpGain, countUpValueAt } from "./countUpModel";
+import { COUNT_UP_MAX_MS, COUNT_UP_PAINT_MS, countUpDurationFor, countUpGain, countUpValueAt } from "./countUpModel";
 
 /**
  * The last value each remembered figure showed, for this app session. A figure
@@ -34,8 +34,8 @@ export type CountUp = {
  * bounded (under a second, only when the value changes) and throttled to
  * ~30 paints a second; nothing runs while the number sits still.
  */
-export function useCountUp(target: number | null, options: { memoryKey?: string } = {}): CountUp {
-  const { memoryKey } = options;
+export function useCountUp(target: number | null, options: { durationMs?: number; memoryKey?: string } = {}): CountUp {
+  const { durationMs: chosenMs, memoryKey } = options;
   const reducedMotion = useReducedMotion();
   const [initial] = useState(() => (memoryKey === undefined ? undefined : lastShown.get(memoryKey)));
   const [shown, setShown] = useState(initial ?? 0);
@@ -56,7 +56,7 @@ export function useCountUp(target: number | null, options: { memoryKey?: string 
       if (memoryKey !== undefined) lastShown.set(memoryKey, target);
     };
     const from = shownRef.current;
-    const durationMs = countUpDurationMs(from, target);
+    const durationMs = countUpDurationFor(from, target, chosenMs);
     if (reducedMotion || durationMs === 0) {
       settle();
       return;
@@ -82,7 +82,7 @@ export function useCountUp(target: number | null, options: { memoryKey?: string 
       cancelAnimationFrame(frame);
       if (memoryKey !== undefined) lastShown.set(memoryKey, shownRef.current);
     };
-  }, [memoryKey, reducedMotion, target]);
+  }, [chosenMs, memoryKey, reducedMotion, target]);
 
   return reducedMotion && target !== null ? { gain: null, value: target } : { gain: reducedMotion ? null : gain, value: shown };
 }

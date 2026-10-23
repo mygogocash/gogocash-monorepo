@@ -19,19 +19,22 @@ const TABULAR: TextStyle = { fontVariant: ["tabular-nums"] };
  * Screen readers get the final figure, not the steps.
  */
 export function GuideAnimatedNumber({
+  durationMs,
   format = formatCountUp,
   memoryKey,
   style,
   value,
   ...text
 }: Omit<GTextProps, "children"> & {
+  /** The count's length, when the caller picks it (see countUpDurationFor). */
+  durationMs?: number;
   /** How each step reads; grouped whole numbers by default ("1,250"). */
   format?: (value: number) => string;
   /** Remember the figure under this key so a re-mount starts from it (see useCountUp). */
   memoryKey?: string;
   value: number;
 }) {
-  const count = useCountUp(value, { memoryKey });
+  const count = useCountUp(value, { durationMs, memoryKey });
   return (
     <GText accessibilityLabel={format(value)} {...text} style={[TABULAR, style]}>
       {format(count.value)}

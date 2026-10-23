@@ -25,6 +25,17 @@ export function countUpDurationMs(from: number, to: number): number {
 }
 
 /**
+ * How long a count runs when the caller picks the length (a chip-set Withdraw
+ * amount, founder option B, 2026-10-23): still 0 when nothing changed, else the
+ * caller's duration, or the points figures' own length when none is given.
+ */
+export function countUpDurationFor(from: number, to: number, durationMs?: number): number {
+  const natural = countUpDurationMs(from, to);
+  if (natural === 0) return 0;
+  return durationMs ?? natural;
+}
+
+/**
  * The whole number shown `elapsedMs` into a count: the motion tokens' ease-out
  * (fast, then settling), exactly `to` at the end, counting down as readily as up.
  */

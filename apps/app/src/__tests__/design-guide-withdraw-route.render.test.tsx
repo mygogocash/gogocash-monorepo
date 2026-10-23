@@ -220,6 +220,22 @@ describe("Withdraw · design B on the real page", () => {
     expect(screen.getByRole("alert").textContent).toContain("Insufficient available balance.");
   });
 
+  it("amount > given a quick amount chip > the box holds the amount at once while the figure counts up to it (founder option B, 2026-10-23)", async () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    // The form has the final amount from the start; only the drawn figure moves.
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00");
+    expect(screen.getByTestId("withdraw-guide-amount-count")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull(), { timeout: 2000 });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00");
+  });
+
+  it("amount > given typing > nothing counts", () => {
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });
+    expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull();
+  });
+
   it("confirm > given a good amount > sends today's bank transfer and shows the request with its reference", async () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });

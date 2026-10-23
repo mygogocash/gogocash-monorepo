@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { useCountUp } from "@mobile/design/guide/useCountUp";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
 import { GuideSpinIn } from "@mobile/design/guide/GuideMotion";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
@@ -37,7 +39,7 @@ import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import type { WithdrawAmountProblem } from "@mobile/withdraw/withdrawAmountProblem";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
-import { WITHDRAW_QUICK_AMOUNTS, cutThb, withdrawAmountInput, withdrawGuideMethods, type WithdrawGuideReceipt } from "./withdrawGuideModel";
+import { WITHDRAW_CHIP_COUNT_MS, WITHDRAW_QUICK_AMOUNTS, cutThb, withdrawAmountInput, withdrawGuideMethods, type WithdrawGuideReceipt } from "./withdrawGuideModel";
 
 export type WithdrawGuideProps = {
   onBack(): void;
@@ -392,6 +394,20 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   const problem = props.amountProblem;
   // The box is as wide as its number, so "THB" sits right after it (as drawn).
   const [numberWidth, setNumberWidth] = useState(0);
+  // A quick amount's figure counts up to it (founder option B, 2026-10-23). The
+  // form gets the final amount at once; only the drawn figure moves, and typing
+  // never counts. Reduce Motion shows the amount at once.
+  const reducedMotion = useReducedMotion();
+  const [counting, setCounting] = useState(false);
+  const settle = useCallback(() => setCounting(false), []);
+  const pickAmount = (value: number) => {
+    if (!reducedMotion) setCounting(true);
+    props.onChangeAmount(withdrawAmountInput(value));
+  };
+  const typeAmount = (text: string) => {
+    setCounting(false);
+    props.onChangeAmount(text);
+  };
   return (
     <View style={styles.amountBlock}>
       <GText color={g.ink2} size={14} style={styles.center}>
@@ -407,20 +423,23 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
         >
           {props.amount || "0.00"}
         </GText>
-        <TextInput
-          accessibilityLabel={tc("Amount")}
-          // @ts-expect-error RN Web dataSet → data-ph-block (kept out of session replay, as today's box)
-          dataSet={{ phBlock: "true" }}
-          inputMode="decimal"
-          keyboardType="decimal-pad"
-          onChangeText={props.onChangeAmount}
-          placeholder="0.00"
-          placeholderTextColor={g.ink3}
-          style={[styles.amountInput, { outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never]}
-          testID="withdraw-guide-amount"
-          textRole="guide"
-          value={props.amount}
-        />
+        <View>
+          <TextInput
+            accessibilityLabel={tc("Amount")}
+            // @ts-expect-error RN Web dataSet → data-ph-block (kept out of session replay, as today's box)
+            dataSet={{ phBlock: "true" }}
+            inputMode="decimal"
+            keyboardType="decimal-pad"
+            onChangeText={typeAmount}
+            placeholder="0.00"
+            placeholderTextColor={g.ink3}
+            style={[styles.amountInput, { outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never, counting ? styles.amountHidden : null]}
+            testID="withdraw-guide-amount"
+            textRole="guide"
+            value={props.amount}
+          />
+          <AmountCount active={counting} onSettled={settle} target={amountNumber(props.amount)} />
+        </View>
         <GText bold color={g.ink2} size={16} style={styles.amountUnitBig}>
           THB
         </GText>
@@ -438,15 +457,34 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
       ) : null}
       <View style={styles.chips}>
         {WITHDRAW_QUICK_AMOUNTS.map((value) => (
-          <Chip key={value} label={`฿${value.toLocaleString("en-US")}`} onPress={() => props.onChangeAmount(withdrawAmountInput(value))} selected={props.amount === withdrawAmountInput(value)} />
+          <Chip key={value} label={`฿${value.toLocaleString("en-US")}`} onPress={() => pickAmount(value)} selected={props.amount === withdrawAmountInput(value)} />
         ))}
         <Chip
           label={tc("All")}
-          onPress={() => (props.available === null ? undefined : props.onChangeAmount(withdrawAmountInput(props.available)))}
+          onPress={() => (props.available === null ? undefined : pickAmount(props.available))}
           selected={props.available !== null && props.available > 0 && props.amount === withdrawAmountInput(props.available)}
         />
       </View>
     </View>
+  );
+}
+
+/**
+ * The counting figure over the amount box: always mounted so it counts from
+ * the figure last shown, drawn only while a quick amount's count runs. Its own
+ * component, so a count re-renders this figure and not the form.
+ */
+function AmountCount({ active, onSettled, target }: { active: boolean; onSettled: () => void; target: number }) {
+  const styles = useGuideStyles(createStyles);
+  const count = useCountUp(target, { durationMs: WITHDRAW_CHIP_COUNT_MS });
+  useEffect(() => {
+    if (active && count.value === target) onSettled();
+  }, [active, count.value, onSettled, target]);
+  if (!active) return null;
+  return (
+    <GText aria-hidden bold size={44} style={styles.amountCount} testID="withdraw-guide-amount-count">
+      {withdrawAmountInput(count.value)}
+    </GText>
   );
 }
 
@@ -674,6 +712,8 @@ const createStyles = (g: GuidePalette) =>
     amountBlock: { marginTop: 24 },
     amountInput: { color: g.ink, fontSize: 44, fontWeight: "700", lineHeight: 52, maxWidth: 280, minWidth: 48, padding: 0, textAlign: "center" },
     amountTwin: { left: 0, opacity: 0, position: "absolute", top: 0 },
+    amountCount: { color: g.ink, left: 0, lineHeight: 52, pointerEvents: "none", position: "absolute", right: 0, textAlign: "center", top: 0 },
+    amountHidden: { color: "transparent" },
     amountRow: { alignItems: "flex-end", flexDirection: "row", gap: 6, justifyContent: "center" },
     amountUnit: { paddingBottom: 3 },
     amountUnitBig: { paddingBottom: 6 },
