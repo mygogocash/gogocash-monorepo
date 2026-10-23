@@ -16,6 +16,7 @@ export const GUIDE_RAW_PRESSABLE_ALLOWLIST: ReadonlyMap<string, string> = new Ma
   ["src/screens/guide/age/AgeWheel.tsx", "wheel rows sit in a scrolling picker: a press shrink would flicker on every drag"],
   ["src/screens/guide/profileInfo/ProfileInfoPasswordSheet.tsx", "the dim backdrop is not a control"],
   ["src/components/LearnCenterViewer.tsx", "the scrim behind the guide is not a control"],
+  ["src/components/PushPermissionPrimer.tsx", "the dim backdrop is not a control"],
 ]);
 
 /*
@@ -86,12 +87,19 @@ function importsPresence(relativePath: string): boolean {
   return /import \{[^}]*\bGuideSheetPresence\b[^}]*\} from "(@mobile\/design\/guide|\.)\/GuideSheet"/.test(read(relativePath));
 }
 
+/** Components outside the guide folders that new-design screens draw (spec: shared parts are in scope). */
+const SHARED_PRESS_FILES = [
+  "src/components/LearnCenterViewer.tsx",
+  "src/components/LineMiniAppSignInSetupCard.tsx",
+  "src/components/PushPermissionPrimer.tsx",
+];
+
 const SHEET_SCAN_DIRS = ["src/design/guide", "src/screens/guide"];
 const SHARED_SHEET_FILES = ["src/components/PushPermissionPrimer.tsx"];
 
 describe("guide motion guard", () => {
-  it("guide kit > given every kit file > then presses go through MotionPressable except the allowlisted ones", () => {
-    const offenders = tsxFilesUnder("src/design/guide")
+  it("guide > given every kit file, guide screen and shared guide part > then presses go through MotionPressable except the allowlisted ones", () => {
+    const offenders = [...tsxFilesUnder("src/design/guide"), ...tsxFilesUnder("src/screens/guide"), ...SHARED_PRESS_FILES]
       .filter((file) => !GUIDE_RAW_PRESSABLE_ALLOWLIST.has(file))
       .map((file) => [file, rawPressableCount(file)] as const)
       .filter(([, count]) => count > 0)
@@ -118,5 +126,10 @@ describe("guide motion guard", () => {
       }
     }
     expect(uncovered, `sheets closed by removal without a presence:\n${uncovered.join("\n")}`).toEqual([]);
+  });
+
+  it("allowlist > given every allowlisted file > then it still exists and still keeps a raw Pressable, so no entry goes stale", () => {
+    const stale = [...GUIDE_RAW_PRESSABLE_ALLOWLIST.keys()].filter((file) => !fs.existsSync(path.join(mobileRoot, file)) || rawPressableCount(file) === 0);
+    expect(stale, `stale allowlist entries:\n${stale.join("\n")}`).toEqual([]);
   });
 });
