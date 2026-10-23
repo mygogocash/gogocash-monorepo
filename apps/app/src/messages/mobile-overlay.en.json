@@ -1583,6 +1583,7 @@
   "guideScoreCompleteProfile": "Complete profile",
   "guideScoreEverythingIn": "Everything in {tier}, plus",
   "guideScoreHowToEarn": "See how to earn points",
+  "guideScoreLevelUp": "You reached {tier}!",
   "guideScoreLevels": "Member levels",
   "guideScoreMorePoints": "{points} more points",
   "guideScoreOutOf": "out of {max} points",

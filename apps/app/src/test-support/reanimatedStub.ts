@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { createElement, forwardRef, useRef, type ComponentType } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 
 /*
@@ -158,9 +158,23 @@ export function interpolateColor(value: number, input: readonly number[], output
   return output[nearest];
 }
 
-/** The component itself: an animated style is applied once, as useAnimatedStyle's initial style. */
+/** Animated props are their initial values, the same semantics as useAnimatedStyle. */
+export function useAnimatedProps<T>(factory: () => T, _dependencies?: readonly unknown[]): T {
+  return factory();
+}
+
+/**
+ * The component itself: an animated style is applied once, as useAnimatedStyle's
+ * initial style. `animatedProps` (an SVG arc's dash offset, say) is spread onto
+ * the component as the real library does, so a test sees the drawn value rather
+ * than an unknown `animatedProps` attribute.
+ */
 export function createAnimatedComponent<T>(component: T): T {
-  return component;
+  const Inner = component as unknown as ComponentType<Record<string, unknown>>;
+  const Animated = forwardRef<unknown, Record<string, unknown>>(function Animated({ animatedProps, ...props }, ref) {
+    return createElement(Inner, { ...props, ...(animatedProps as Record<string, unknown> | undefined), ref });
+  });
+  return Animated as unknown as T;
 }
 
 const Reanimated = { ScrollView, Text, View, createAnimatedComponent };

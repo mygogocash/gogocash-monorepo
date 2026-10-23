@@ -14,6 +14,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// This suite reads the page's final layout; the count-up and the sweep are
+// covered in design-guide-score-motion.render.test.tsx.
+vi.mock("@mobile/hooks/useReducedMotion", () => ({ useReducedMotion: () => true }));
+
 // Status-bar inset (default 0, the render stub's value); the top-inset case sets a
 // 59pt Dynamic Island. Design-mix pages draw edge to edge, so the page top owns it.
 const topInset = vi.hoisted(() => ({ top: 0 }));

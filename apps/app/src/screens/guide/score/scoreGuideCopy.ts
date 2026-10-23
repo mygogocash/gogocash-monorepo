@@ -17,6 +17,7 @@ export const SCORE_GUIDE_COPY = {
   howToEarn: "See how to earn points",
   invite: "Invite friends",
   isNew: "New",
+  levelUp: "You reached {tier}!",
   levels: "Member levels",
   loading: "Loading your rating score…",
   morePoints: "{points} more points",

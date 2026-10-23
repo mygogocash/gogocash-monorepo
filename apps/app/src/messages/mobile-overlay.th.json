@@ -1583,6 +1583,7 @@
   "guideScoreCompleteProfile": "กรอกโปรไฟล์",
   "guideScoreEverythingIn": "ทุกอย่างใน{tier} และ",
   "guideScoreHowToEarn": "ดูวิธีรับคะแนน",
+  "guideScoreLevelUp": "ยินดีด้วย! คุณถึงระดับ {tier} แล้ว",
   "guideScoreLevels": "ระดับสมาชิก",
   "guideScoreMorePoints": "อีก {points} คะแนน",
   "guideScoreOutOf": "จาก {max} คะแนน",
