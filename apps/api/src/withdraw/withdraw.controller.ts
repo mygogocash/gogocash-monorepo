@@ -13,7 +13,7 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
-import { WithdrawService } from './withdraw.service';
+import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -192,7 +192,9 @@ export class WithdrawController {
   checkWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.checkWithdraw(id);
+    // #3928 — a balance read: answer from the rate table we have rather than
+    // wait on the FX site. `undefined` keeps the default (unscoped) access.
+    return this.withdrawService.checkWithdraw(id, undefined, BALANCE_READ_FX);
   }
 
   // POST that only reads: a body-carrying lookup of one user's withdraw
@@ -211,6 +213,7 @@ export class WithdrawController {
     const result = await this.withdrawService.checkWithdraw(
       userId,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',
@@ -233,7 +236,11 @@ export class WithdrawController {
     // rows through the allowlist (`member-withdraw.ts`). Amounts and totals are
     // passed through untouched.
     return toMemberListCheck(
-      await this.withdrawService.listCheckWithdrawNew(id),
+      await this.withdrawService.listCheckWithdrawNew(
+        id,
+        undefined,
+        BALANCE_READ_FX,
+      ),
     );
   }
 
@@ -249,6 +256,7 @@ export class WithdrawController {
     const result = await this.withdrawService.listCheckWithdrawNew(
       userId,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',
@@ -267,7 +275,12 @@ export class WithdrawController {
   checkWithdrawMyCashback(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.checkWithdrawMyCashback(id);
+    return this.withdrawService.checkWithdrawMyCashback(
+      id,
+      undefined,
+      undefined,
+      BALANCE_READ_FX,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -284,6 +297,7 @@ export class WithdrawController {
       userId,
       undefined,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',

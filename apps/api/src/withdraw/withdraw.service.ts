@@ -126,9 +126,10 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import {
-  lastGoodExchangeRates,
+  fetchExchangeRates,
   rateCurrencyUSD,
   thaiBanks,
+  type FxReadOptions,
 } from 'src/utils/helper';
 import { toMarket } from 'src/utils/market';
 import {
@@ -446,6 +447,15 @@ type MyCashbackBalanceSnapshot = {
    */
   myCashbackUserUnlinked?: true;
 };
+
+/**
+ * #3928 — the FX policy for balance reads a person waits on (wallet screen,
+ * home balance pill, iOS widget, wallet history, the admin ledger): answer from
+ * a rate table up to the #3097 age limit and refresh it in the background.
+ * Withdrawal gates (create, sign, fee preview, dual payout) leave it out and
+ * wait for a table under 10 minutes old, as they always did.
+ */
+export const BALANCE_READ_FX: FxReadOptions = { staleWhileRevalidate: true };
 
 @Injectable()
 export class WithdrawService {
@@ -1763,7 +1773,12 @@ export class WithdrawService {
     };
   }
 
-  async checkWithdraw(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async checkWithdraw(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    // #3928 — BALANCE_READ_FX for display reads only; gates keep the default.
+    fx: FxReadOptions = {},
+  ) {
     if (!id || !isValidObjectId(id)) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -1937,40 +1952,6 @@ export class WithdrawService {
       {} as Record<string, number>,
     );
 
-    const sumWithdrawInUSD = await Promise.all(
-      Object.entries(withdrawnAmountByCurrency).map(
-        async ([currency, amount]) => {
-          if (currency === 'USD') {
-            return { currency, amount, usdAmount: amount };
-          }
-          const converted = await this.convertCurrencyUsd(currency, amount);
-          return {
-            currency,
-            amount,
-            usdAmount: converted.usdAmount,
-            exchangeRate: converted.exchangeRate,
-          };
-        },
-      ),
-    );
-
-    const sumWithdrawInTHB = await Promise.all(
-      Object.entries(withdrawnAmountByCurrency).map(
-        async ([currency, amount]) => {
-          if (currency === 'THB') {
-            return { currency, amount, thbAmount: amount };
-          }
-          const converted = await this.convertCurrencyThb(currency, amount);
-          return {
-            currency,
-            amount,
-            thbAmount: converted.amount,
-            exchangeRate: converted.exchangeRate,
-          };
-        },
-      ),
-    );
-
     const availablePayoutByCurrency = Object.entries(
       payoutConversionGroupCurrency,
     ).reduce(
@@ -1984,39 +1965,137 @@ export class WithdrawService {
       {} as Record<string, number>,
     );
 
-    const payoutInUSD = await Promise.all(
-      Object.entries(availablePayoutByCurrency).map(
-        async ([currency, amount]) => {
-          if (currency === 'USD') {
-            return { currency, amount, usdAmount: amount };
-          }
-          const converted = await this.convertCurrencyUsd(currency, amount);
-          return {
-            currency,
-            amount,
-            usdAmount: converted.usdAmount,
-            exchangeRate: converted.exchangeRate,
-          };
-        },
-      ),
-    );
+    // Administrative credits/debits are a real ledger, not display-only
+    // annotations. Convert each signed entry into both authoritative balance
+    // currencies so every withdrawal gate observes the same result.
+    const adjustmentAmounts = walletAdjustments.map((adjustment) => {
+      const amount = Number(adjustment.amount ?? 0);
+      const sign =
+        adjustment.type === 'credit' ? 1 : adjustment.type === 'debit' ? -1 : 0;
+      return {
+        amount: Number.isFinite(amount) && amount > 0 ? sign * amount : 0,
+        currency: String(adjustment.currency || 'USD').toUpperCase(),
+      };
+    });
 
-    const payoutInTHB = await Promise.all(
-      Object.entries(availablePayoutByCurrency).map(
-        async ([currency, amount]) => {
-          if (currency === 'THB') {
-            return { currency, amount, thbAmount: amount };
-          }
-          const converted = await this.convertCurrencyThb(currency, amount);
-          return {
-            currency,
-            amount,
-            thbAmount: converted.amount,
-            exchangeRate: converted.exchangeRate,
-          };
-        },
+    // #3928 — every conversion, and the MyCashback balance, in one round. Each
+    // group used to wait for the one before it, so a cold or slow FX site cost
+    // one full wait per group: 20 s at the 5 s timeout. The groups do not
+    // depend on each other, and the shared rate table fetches each base once.
+    const [
+      sumWithdrawInUSD,
+      sumWithdrawInTHB,
+      payoutInUSD,
+      payoutInTHB,
+      adjustmentInUSD,
+      adjustmentInTHB,
+      MCBCashback,
+    ] = await Promise.all([
+      Promise.all(
+        Object.entries(withdrawnAmountByCurrency).map(
+          async ([currency, amount]) => {
+            if (currency === 'USD') {
+              return { currency, amount, usdAmount: amount };
+            }
+            const converted = await this.convertCurrencyUsd(
+              currency,
+              amount,
+              fx,
+            );
+            return {
+              currency,
+              amount,
+              usdAmount: converted.usdAmount,
+              exchangeRate: converted.exchangeRate,
+            };
+          },
+        ),
       ),
-    );
+      Promise.all(
+        Object.entries(withdrawnAmountByCurrency).map(
+          async ([currency, amount]) => {
+            if (currency === 'THB') {
+              return { currency, amount, thbAmount: amount };
+            }
+            const converted = await this.convertCurrencyThb(
+              currency,
+              amount,
+              fx,
+            );
+            return {
+              currency,
+              amount,
+              thbAmount: converted.amount,
+              exchangeRate: converted.exchangeRate,
+            };
+          },
+        ),
+      ),
+      Promise.all(
+        Object.entries(availablePayoutByCurrency).map(
+          async ([currency, amount]) => {
+            if (currency === 'USD') {
+              return { currency, amount, usdAmount: amount };
+            }
+            const converted = await this.convertCurrencyUsd(
+              currency,
+              amount,
+              fx,
+            );
+            return {
+              currency,
+              amount,
+              usdAmount: converted.usdAmount,
+              exchangeRate: converted.exchangeRate,
+            };
+          },
+        ),
+      ),
+      Promise.all(
+        Object.entries(availablePayoutByCurrency).map(
+          async ([currency, amount]) => {
+            if (currency === 'THB') {
+              return { currency, amount, thbAmount: amount };
+            }
+            const converted = await this.convertCurrencyThb(
+              currency,
+              amount,
+              fx,
+            );
+            return {
+              currency,
+              amount,
+              thbAmount: converted.amount,
+              exchangeRate: converted.exchangeRate,
+            };
+          },
+        ),
+      ),
+      Promise.all(
+        adjustmentAmounts.map(async ({ amount, currency }) => {
+          if (
+            currency === 'USD' ||
+            currency === 'USDT' ||
+            currency === 'USDC' ||
+            currency === 'CUSD'
+          ) {
+            return amount;
+          }
+          return (
+            (await this.convertCurrencyUsd(currency, amount, fx)).usdAmount || 0
+          );
+        }),
+      ),
+      Promise.all(
+        adjustmentAmounts.map(async ({ amount, currency }) => {
+          if (currency === 'THB') return amount;
+          return (
+            (await this.convertCurrencyThb(currency, amount, fx)).amount || 0
+          );
+        }),
+      ),
+      this.checkWithdrawMyCashback(id, user, undefined, fx),
+    ]);
 
     const _totalPayoutUSD = payoutInUSD.reduce(
       (sum, item) => sum + (item.usdAmount || 0),
@@ -2038,37 +2117,6 @@ export class WithdrawService {
       0,
     );
 
-    // Administrative credits/debits are a real ledger, not display-only
-    // annotations. Convert each signed entry into both authoritative balance
-    // currencies so every withdrawal gate observes the same result.
-    const adjustmentAmounts = walletAdjustments.map((adjustment) => {
-      const amount = Number(adjustment.amount ?? 0);
-      const sign =
-        adjustment.type === 'credit' ? 1 : adjustment.type === 'debit' ? -1 : 0;
-      return {
-        amount: Number.isFinite(amount) && amount > 0 ? sign * amount : 0,
-        currency: String(adjustment.currency || 'USD').toUpperCase(),
-      };
-    });
-    const adjustmentInUSD = await Promise.all(
-      adjustmentAmounts.map(async ({ amount, currency }) => {
-        if (
-          currency === 'USD' ||
-          currency === 'USDT' ||
-          currency === 'USDC' ||
-          currency === 'CUSD'
-        ) {
-          return amount;
-        }
-        return (await this.convertCurrencyUsd(currency, amount)).usdAmount || 0;
-      }),
-    );
-    const adjustmentInTHB = await Promise.all(
-      adjustmentAmounts.map(async ({ amount, currency }) => {
-        if (currency === 'THB') return amount;
-        return (await this.convertCurrencyThb(currency, amount)).amount || 0;
-      }),
-    );
     const walletAdjustmentUSD = adjustmentInUSD.reduce(
       (sum, amount) => sum + amount,
       0,
@@ -2084,8 +2132,6 @@ export class WithdrawService {
     const totalPayoutTHB = isNaN(_totalPayoutTHB)
       ? 0
       : _totalPayoutTHB - _sumWithdrawInTHB + walletAdjustmentTHB;
-
-    const MCBCashback = await this.checkWithdrawMyCashback(id, user);
 
     // Calculate total amount after fee deduction
     // const fee_withdraw_thb = fee.fee_withdraw_thb;
@@ -2236,7 +2282,12 @@ export class WithdrawService {
     };
   }
 
-  async listCheckWithdrawNew(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async listCheckWithdrawNew(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    // #3928 — BALANCE_READ_FX from the wallet history and admin ledger reads.
+    fx: FxReadOptions = {},
+  ) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException({ message: 'User not found' });
     }
@@ -2475,63 +2526,6 @@ export class WithdrawService {
       >,
     );
 
-    const totalsByStatusAndCurrency = await Promise.all(
-      Object.entries(groupedByStatus).map(async ([status, statusData]) => {
-        const currencyTotals = statusData.items.reduce(
-          (acc, item) => {
-            const currency = item.currency || 'USD';
-            // F7 / #998: same payoutNew as the aggregation (fee + optional Max
-            // cap after disclosure) — do not recompute with a second formula.
-            const payout =
-              typeof item.payoutNew === 'number' ? item.payoutNew : 0;
-
-            if (!acc[currency]) {
-              acc[currency] = 0;
-            }
-            acc[currency] += payout > 0 ? payout : 0;
-            return acc;
-          },
-          {} as Record<string, number>,
-        );
-
-        const convertedTotals = await Promise.all(
-          Object.entries(currencyTotals).map(async ([currency, amount]) => {
-            const toUSD = await this.convertCurrencyUsd(
-              currency,
-              Number(amount),
-            );
-            const toTHB = await this.convertCurrencyThb(
-              currency,
-              Number(amount),
-            );
-            return {
-              currency,
-              amount,
-              usdAmount: toUSD.usdAmount,
-              thbAmount: toTHB.amount,
-            };
-          }),
-        );
-
-        const totalUSD = convertedTotals.reduce(
-          (sum, item) => sum + (item.usdAmount || 0),
-          0,
-        );
-        const totalTHB = convertedTotals.reduce(
-          (sum, item) => sum + (item.thbAmount || 0),
-          0,
-        );
-
-        return {
-          status,
-          count: statusData.count,
-          totalPayout: statusData.totalPayout,
-          currencyBreakdown: convertedTotals,
-          totalUSD,
-          totalTHB,
-        };
-      }),
-    );
     // #1351: was `item.status === 'approved'` exactly. `paid` is a live
     // terminal payout state (markWithdrawPaid writes it), so a settled
     // withdrawal fell into NEITHER this bucket nor the pending one below — the
@@ -2587,113 +2581,204 @@ export class WithdrawService {
         {} as Record<string, { netAmount: number; count: number }>,
       );
 
-    const withdrawSumThbApproved = await Object.entries(
-      withdrawSumByCurrencyApproved,
-    ).reduce(
-      async (accPromise, [currency, item]) => {
-        const acc = await accPromise;
-        if (currency === 'THB') {
-          acc.netAmount += item.netAmount || 0;
-          acc.count += item.count || 0;
-        } else if (
-          currency === 'USD' ||
-          currency === 'USDT' ||
-          currency === 'USDC' ||
-          currency === 'CUSD'
-        ) {
-          const toThb = await this.convertCurrencyThb(currency, item.netAmount);
-          acc.netAmount += toThb.amount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'CNY') {
-          const toThb = await this.convertCurrencyThb(currency, item.netAmount);
-          acc.netAmount += toThb.amount || 0;
-          acc.count += item.count || 0;
-        }
-        return acc;
-      },
-      Promise.resolve({ netAmount: 0, count: 0 }),
-    );
+    // #3928 — the status totals and the four withdrawal sums in one round,
+    // for the reason checkWithdraw gives: each used to wait for the one before
+    // it whenever a rate table had to be fetched.
+    const [
+      totalsByStatusAndCurrency,
+      withdrawSumThbApproved,
+      withdrawSumUsdApproved,
+      withdrawSumThbPending,
+      withdrawSumUsdPending,
+    ] = await Promise.all([
+      Promise.all(
+        Object.entries(groupedByStatus).map(async ([status, statusData]) => {
+          const currencyTotals = statusData.items.reduce(
+            (acc, item) => {
+              const currency = item.currency || 'USD';
+              // F7 / #998: same payoutNew as the aggregation (fee + optional Max
+              // cap after disclosure) — do not recompute with a second formula.
+              const payout =
+                typeof item.payoutNew === 'number' ? item.payoutNew : 0;
 
-    const withdrawSumUsdApproved = await Object.entries(
-      withdrawSumByCurrencyApproved,
-    ).reduce(
-      async (accPromise, [currency, item]) => {
-        const acc = await accPromise;
-        if (
-          currency === 'USD' ||
-          currency === 'USDT' ||
-          currency === 'USDC' ||
-          currency === 'CUSD'
-        ) {
-          acc.netAmount += item.netAmount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'THB') {
-          const toUsd = await this.convertCurrencyUsd(currency, item.netAmount);
-          acc.netAmount += toUsd.usdAmount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'CNY') {
-          const toUsd = await this.convertCurrencyUsd(currency, item.netAmount);
-          acc.netAmount += toUsd.usdAmount || 0;
-          acc.count += item.count || 0;
-        }
-        return acc;
-      },
-      Promise.resolve({ netAmount: 0, count: 0 }),
-    );
+              if (!acc[currency]) {
+                acc[currency] = 0;
+              }
+              acc[currency] += payout > 0 ? payout : 0;
+              return acc;
+            },
+            {} as Record<string, number>,
+          );
 
-    const withdrawSumThbPending = await Object.entries(
-      withdrawSumByCurrencyPending,
-    ).reduce(
-      async (accPromise, [currency, item]) => {
-        const acc = await accPromise;
-        if (currency === 'THB') {
-          acc.netAmount += item.netAmount || 0;
-          acc.count += item.count || 0;
-        } else if (
-          currency === 'USD' ||
-          currency === 'USDT' ||
-          currency === 'USDC' ||
-          currency === 'CUSD'
-        ) {
-          const toThb = await this.convertCurrencyThb(currency, item.netAmount);
-          acc.netAmount += toThb.amount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'CNY') {
-          const toThb = await this.convertCurrencyThb(currency, item.netAmount);
-          acc.netAmount += toThb.amount || 0;
-          acc.count += item.count || 0;
-        }
-        return acc;
-      },
-      Promise.resolve({ netAmount: 0, count: 0 }),
-    );
+          const convertedTotals = await Promise.all(
+            Object.entries(currencyTotals).map(async ([currency, amount]) => {
+              const toUSD = await this.convertCurrencyUsd(
+                currency,
+                Number(amount),
+                fx,
+              );
+              const toTHB = await this.convertCurrencyThb(
+                currency,
+                Number(amount),
+                fx,
+              );
+              return {
+                currency,
+                amount,
+                usdAmount: toUSD.usdAmount,
+                thbAmount: toTHB.amount,
+              };
+            }),
+          );
 
-    const withdrawSumUsdPending = await Object.entries(
-      withdrawSumByCurrencyPending,
-    ).reduce(
-      async (accPromise, [currency, item]) => {
-        const acc = await accPromise;
-        if (
-          currency === 'USD' ||
-          currency === 'USDT' ||
-          currency === 'USDC' ||
-          currency === 'CUSD'
-        ) {
-          acc.netAmount += item.netAmount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'THB') {
-          const toUsd = await this.convertCurrencyUsd(currency, item.netAmount);
-          acc.netAmount += toUsd.usdAmount || 0;
-          acc.count += item.count || 0;
-        } else if (currency === 'CNY') {
-          const toUsd = await this.convertCurrencyUsd(currency, item.netAmount);
-          acc.netAmount += toUsd.usdAmount || 0;
-          acc.count += item.count || 0;
-        }
-        return acc;
-      },
-      Promise.resolve({ netAmount: 0, count: 0 }),
-    );
+          const totalUSD = convertedTotals.reduce(
+            (sum, item) => sum + (item.usdAmount || 0),
+            0,
+          );
+          const totalTHB = convertedTotals.reduce(
+            (sum, item) => sum + (item.thbAmount || 0),
+            0,
+          );
+
+          return {
+            status,
+            count: statusData.count,
+            totalPayout: statusData.totalPayout,
+            currencyBreakdown: convertedTotals,
+            totalUSD,
+            totalTHB,
+          };
+        }),
+      ),
+      Object.entries(withdrawSumByCurrencyApproved).reduce(
+        async (accPromise, [currency, item]) => {
+          const acc = await accPromise;
+          if (currency === 'THB') {
+            acc.netAmount += item.netAmount || 0;
+            acc.count += item.count || 0;
+          } else if (
+            currency === 'USD' ||
+            currency === 'USDT' ||
+            currency === 'USDC' ||
+            currency === 'CUSD'
+          ) {
+            const toThb = await this.convertCurrencyThb(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toThb.amount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'CNY') {
+            const toThb = await this.convertCurrencyThb(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toThb.amount || 0;
+            acc.count += item.count || 0;
+          }
+          return acc;
+        },
+        Promise.resolve({ netAmount: 0, count: 0 }),
+      ),
+      Object.entries(withdrawSumByCurrencyApproved).reduce(
+        async (accPromise, [currency, item]) => {
+          const acc = await accPromise;
+          if (
+            currency === 'USD' ||
+            currency === 'USDT' ||
+            currency === 'USDC' ||
+            currency === 'CUSD'
+          ) {
+            acc.netAmount += item.netAmount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'THB') {
+            const toUsd = await this.convertCurrencyUsd(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toUsd.usdAmount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'CNY') {
+            const toUsd = await this.convertCurrencyUsd(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toUsd.usdAmount || 0;
+            acc.count += item.count || 0;
+          }
+          return acc;
+        },
+        Promise.resolve({ netAmount: 0, count: 0 }),
+      ),
+      Object.entries(withdrawSumByCurrencyPending).reduce(
+        async (accPromise, [currency, item]) => {
+          const acc = await accPromise;
+          if (currency === 'THB') {
+            acc.netAmount += item.netAmount || 0;
+            acc.count += item.count || 0;
+          } else if (
+            currency === 'USD' ||
+            currency === 'USDT' ||
+            currency === 'USDC' ||
+            currency === 'CUSD'
+          ) {
+            const toThb = await this.convertCurrencyThb(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toThb.amount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'CNY') {
+            const toThb = await this.convertCurrencyThb(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toThb.amount || 0;
+            acc.count += item.count || 0;
+          }
+          return acc;
+        },
+        Promise.resolve({ netAmount: 0, count: 0 }),
+      ),
+      Object.entries(withdrawSumByCurrencyPending).reduce(
+        async (accPromise, [currency, item]) => {
+          const acc = await accPromise;
+          if (
+            currency === 'USD' ||
+            currency === 'USDT' ||
+            currency === 'USDC' ||
+            currency === 'CUSD'
+          ) {
+            acc.netAmount += item.netAmount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'THB') {
+            const toUsd = await this.convertCurrencyUsd(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toUsd.usdAmount || 0;
+            acc.count += item.count || 0;
+          } else if (currency === 'CNY') {
+            const toUsd = await this.convertCurrencyUsd(
+              currency,
+              item.netAmount,
+              fx,
+            );
+            acc.netAmount += toUsd.usdAmount || 0;
+            acc.count += item.count || 0;
+          }
+          return acc;
+        },
+        Promise.resolve({ netAmount: 0, count: 0 }),
+      ),
+    ]);
     return {
       totalsByStatusAndCurrency,
       data: groupedByStatus,
@@ -2941,6 +3026,8 @@ export class WithdrawService {
       mycashback_linked_ids?: Types.ObjectId[];
     },
     access: AdminGeoAccess = HQ_ACCESS,
+    // #3928 — BALANCE_READ_FX for display reads only; gates keep the default.
+    fx: FxReadOptions = {},
   ): Promise<MyCashbackBalanceSnapshot> {
     let user =
       existingUser ??
@@ -3063,7 +3150,7 @@ export class WithdrawService {
       }[]
     )?.map((item) => ({ amount: item.amount, currency: item.currency }));
 
-    const rate = await rateCurrencyUSD();
+    const rate = await rateCurrencyUSD(fx);
     const rateTHBtoUSD = rate['THB'];
 
     const totalMyCashbackUSD = myCashbackData.reduce((sum, b) => {
@@ -3205,78 +3292,38 @@ export class WithdrawService {
   }
 
   // ── FX conversion (P1-FX): cached, timeout-bounded, fail-closed ─────────────
-  private readonly fxCache = new Map<
-    string,
-    { rate: number; expiresAt: number }
-  >();
-  private readonly FX_TTL_MS = 10 * 60 * 1000; // 10 min — FX moves little intraday
-  private readonly FX_TIMEOUT_MS = 5000;
-
-  /** Test seam: force every cached rate stale so the next call refetches. */
-  expireFxCacheForTest(): void {
-    for (const entry of this.fxCache.values()) {
-      entry.expiresAt = 0;
-    }
-  }
 
   /**
-   * Fetch the `base -> target` exchange rate. Cached for FX_TTL_MS so the hot
-   * balance path (which converts the same currency ~20x per request) makes at
-   * most one upstream call per window, and so we have a value to fall back on.
+   * The `base -> target` rate, read from the shared per-base table in
+   * utils/helper: one fetch of `base` prices both USD and THB, and the
+   * MyCashback balance reads the same table.
    *
-   * FAIL-CLOSED: on a fresh-fetch failure we serve the last known rate if we
-   * have one; only with a cold cache do we THROW. We never return null — callers
-   * do `value || 0`, so a null would silently zero a foreign-currency amount and
-   * corrupt the balance (under-counting withdrawals = over-stating available).
+   * #3928 — with BALANCE_READ_FX (display reads), stale-while-revalidate:
+   * while a table younger than the #3097 age limit exists, the balance answers
+   * from it and the refresh runs in the background, so no member waits on the
+   * free site (p99 was 20 s when it was slow). Without it (withdrawal gates)
+   * a table past 10 minutes is refreshed first. Either way a failed refresh is
+   * not retried for a minute, and the table it falls back to, from memory or
+   * the stored snapshot, is still bounded by that age limit.
+   *
+   * FAIL-CLOSED: with no table young enough we THROW. We never return null —
+   * callers do `value || 0`, so a null would silently zero a foreign-currency
+   * amount and corrupt the balance (under-counting withdrawals = over-stating
+   * available).
    */
-  private async fetchRate(base: string, target: string): Promise<number> {
-    const key = `${base}->${target}`;
-    const now = Date.now();
-    const cached = this.fxCache.get(key);
-    if (cached && cached.expiresAt > now) {
-      return cached.rate;
-    }
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.FX_TIMEOUT_MS);
-      let rate: number | undefined;
-      try {
-        const response = await fetch(
-          `https://api.exchangerate-api.com/v4/latest/${base}`,
-          { signal: controller.signal },
-        );
-        if (!response.ok) {
-          throw new Error(`FX ${base} upstream HTTP ${response.status}`);
-        }
-        const data = await response.json();
-        rate = data?.rates?.[target];
-      } finally {
-        clearTimeout(timer);
-      }
-      if (!rate || !Number.isFinite(rate)) {
-        throw new Error(`FX rate ${key} missing in upstream response`);
-      }
-      this.fxCache.set(key, { rate, expiresAt: now + this.FX_TTL_MS });
+  private async fetchRate(
+    base: string,
+    target: string,
+    fx: FxReadOptions = {},
+  ): Promise<number> {
+    const rate = (await fetchExchangeRates(base, fx))?.[target];
+    if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) {
       return rate;
-    } catch {
-      if (cached) return cached.rate;
-      // #3097 — a cold process (fresh deploy) during an upstream outage: use
-      // the shared helper's last good table, which includes the stored Mongo
-      // snapshot and is bounded by its age limit. Deliberately NOT copied into
-      // this cache, whose fallback has no age limit.
-      const lastGood = (await lastGoodExchangeRates(base))?.[target];
-      if (
-        typeof lastGood === 'number' &&
-        Number.isFinite(lastGood) &&
-        lastGood > 0
-      ) {
-        return lastGood;
-      }
-      throw new HttpException(
-        { message: `Currency conversion temporarily unavailable (${base})` },
-        503,
-      );
     }
+    throw new HttpException(
+      { message: `Currency conversion temporarily unavailable (${base})` },
+      503,
+    );
   }
 
   /**
@@ -3306,17 +3353,19 @@ export class WithdrawService {
   async convertCurrencyUsd(
     currency: string,
     amount: number,
+    fx: FxReadOptions = {},
   ): Promise<{ usdAmount: number | null; exchangeRate: number | null }> {
     if (this.normalizeFxBase(currency) === 'USD') {
       return { usdAmount: amount, exchangeRate: 1 };
     }
-    const exchangeRate = await this.fetchRate(currency, 'USD');
+    const exchangeRate = await this.fetchRate(currency, 'USD', fx);
     return { usdAmount: amount * exchangeRate, exchangeRate };
   }
 
   async convertCurrencyThb(
     currency: string,
     amount: number,
+    fx: FxReadOptions = {},
   ): Promise<{ amount: number | null; exchangeRate: number | null }> {
     if (currency === 'THB') {
       return { amount: amount, exchangeRate: 1 };
@@ -3326,6 +3375,7 @@ export class WithdrawService {
     const exchangeRate = await this.fetchRate(
       this.normalizeFxBase(currency),
       'THB',
+      fx,
     );
     return { amount: amount * exchangeRate, exchangeRate };
   }

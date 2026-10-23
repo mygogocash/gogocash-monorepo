@@ -13,6 +13,11 @@
 // stored, is bounded by FX_LAST_GOOD_MAX_AGE_MS: past that age the helper
 // returns the null sentinel and the caller defers rather than price money at an
 // old rate. A failed fetch with nothing young enough fires the ops alert hook.
+//
+// #3928 — one request per base at a time (concurrent callers share it), no
+// retry for FX_RETRY_AFTER_FAILURE_MS after a failure, and reads a person waits
+// on may opt into stale-while-revalidate, so they never wait on the site while
+// a table young enough for a fallback exists.
 import { cleanFxRates, getFxRatePersistence } from 'src/fx/fx-rate-persistence';
 
 const FX_TTL_MS = 10 * 60 * 1000;
@@ -26,10 +31,34 @@ const FX_TIMEOUT_MS = 5000;
 const FX_LAST_GOOD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Clock skew tolerated between the server that stored a table and the reader. */
 const FX_FUTURE_SKEW_MS = FX_TTL_MS;
+/**
+ * #3928 — after a failed fetch, how long every caller answers from the last
+ * good table (or the null sentinel) instead of asking the site again. Without
+ * it each conversion during an outage waited out FX_TIMEOUT_MS on its own: the
+ * wallet balance did that once per conversion group, 20 s in all.
+ */
+const FX_RETRY_AFTER_FAILURE_MS = 60 * 1000;
 const fxRatesCache = new Map<
   string,
   { rates: Record<string, number>; expiresAt: number; fetchedAt: number }
 >();
+/** The one upstream request per base in flight; concurrent callers share it. */
+const fxRefreshes = new Map<string, Promise<Record<string, number> | null>>();
+/**
+ * Bases whose last fetch failed, with the moment the site may be asked again.
+ * An entry stays until a fetch succeeds, so an outage is logged once.
+ */
+const fxRetryAfter = new Map<string, number>();
+
+type FxReadOptions = {
+  /**
+   * #3928 — answer from a table that is past FX_TTL_MS but still young enough
+   * for a fallback, and refresh it in the background. Only for reads a person
+   * waits on (the wallet balance); withdrawal gates and jobs that price money
+   * leave it out and keep waiting for a fresh table.
+   */
+  readonly staleWhileRevalidate?: boolean;
+};
 
 function isYoungEnough(fetchedAt: number, now: number): boolean {
   const age = now - fetchedAt;
@@ -43,6 +72,13 @@ function isYoungEnough(fetchedAt: number, now: number): boolean {
 /** Test seam: drop the process-local FX table so the next call is cold. */
 function resetFxRatesCacheForTests(): void {
   fxRatesCache.clear();
+  fxRefreshes.clear();
+  fxRetryAfter.clear();
+}
+
+/** Test seam: wait for the background refreshes still in flight. */
+async function settleFxRefreshesForTests(): Promise<void> {
+  await Promise.allSettled(fxRefreshes.values());
 }
 
 /**
@@ -82,13 +118,58 @@ async function lastGoodExchangeRates(
   return rates;
 }
 
+/**
+ * The rate table for `base`: one table prices every target, so the USD and THB
+ * conversions of a currency share one fetch. Fresh for FX_TTL_MS, then one
+ * shared request per base asks the site again.
+ */
 async function fetchExchangeRates(
   base: string,
+  { staleWhileRevalidate = false }: FxReadOptions = {},
 ): Promise<Record<string, number> | null> {
   const now = Date.now();
   const cached = fxRatesCache.get(base);
   if (cached && cached.expiresAt > now) {
     return cached.rates;
+  }
+  if (staleWhileRevalidate && cached && isYoungEnough(cached.fetchedAt, now)) {
+    // Nobody awaits this refresh, so a throwing alert hook must not surface as
+    // an unhandled rejection.
+    refreshExchangeRates(base).catch(() => undefined);
+    return cached.rates;
+  }
+  return refreshExchangeRates(base);
+}
+
+/** Every caller for `base` shares the request already in progress. */
+function refreshExchangeRates(
+  base: string,
+): Promise<Record<string, number> | null> {
+  const inFlight = fxRefreshes.get(base);
+  if (inFlight) return inFlight;
+  const refresh = loadExchangeRates(base).finally(() => {
+    fxRefreshes.delete(base);
+  });
+  fxRefreshes.set(base, refresh);
+  return refresh;
+}
+
+function describeFxError(error: unknown): string {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return `no answer within ${FX_TIMEOUT_MS} ms`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function loadExchangeRates(
+  base: string,
+): Promise<Record<string, number> | null> {
+  const now = Date.now();
+  const retryAt = fxRetryAfter.get(base);
+  if (retryAt !== undefined && retryAt > now) {
+    // The site failed moments ago: answer from the last good table now
+    // instead of waiting on it again.
+    return lastGoodExchangeRates(base, now);
   }
 
   try {
@@ -103,8 +184,11 @@ async function fetchExchangeRates(
         throw new Error(`Failed to fetch exchange rate for ${base}`);
       }
       const data = await response.json();
-      const rates = data?.rates;
-      if (!rates || typeof rates !== 'object') {
+      // #3928 — keep only positive rates under currency codes, and treat a
+      // 200 with none as a failure: a broken answer then falls back to the
+      // last good table instead of being cached as fresh for FX_TTL_MS.
+      const rates = cleanFxRates(data?.rates);
+      if (!rates) {
         throw new Error(`Exchange rates not found for ${base}`);
       }
       fxRatesCache.set(base, {
@@ -113,11 +197,25 @@ async function fetchExchangeRates(
         fetchedAt: now,
       });
       persistLastGood(base, rates, now);
+      if (fxRetryAfter.delete(base)) {
+        console.log(
+          `FX rates for ${base}: the exchange-rate site answers again`,
+        );
+      }
       return rates;
     } finally {
       clearTimeout(timer);
     }
   } catch (error) {
+    // #3928 — one warning per outage, not one per conversion.
+    if (!fxRetryAfter.has(base)) {
+      console.warn(
+        `FX rates for ${base}: the exchange-rate site failed (${describeFxError(error)}); ` +
+          `serving the last good table while it is under ${FX_LAST_GOOD_MAX_AGE_MS / 3_600_000} h old ` +
+          `and asking again every ${FX_RETRY_AFTER_FAILURE_MS / 1000} s`,
+      );
+    }
+    fxRetryAfter.set(base, now + FX_RETRY_AFTER_FAILURE_MS);
     // Fail-soft: serve the last-known rates through a transient outage — from
     // process memory, else from the stored snapshot that survives deploys
     // (#3097) — but only while they are young enough. Anything else falls
@@ -178,8 +276,10 @@ async function convertToTHB(
   return { amount: amount * exchangeRate, exchangeRate };
 }
 
-async function rateCurrencyUSD(): Promise<{ [key: string]: number }[]> {
-  const rates = await fetchExchangeRates('USD');
+async function rateCurrencyUSD(
+  options?: FxReadOptions,
+): Promise<{ [key: string]: number }[]> {
+  const rates = await fetchExchangeRates('USD', options);
   // Preserve the legacy sentinel: callers read rate['THB'] and guard on it.
   return (rates as unknown as { [key: string]: number }[]) ?? [];
 }
@@ -281,7 +381,10 @@ export {
   thaiBanks,
   convertToTHB,
   rateCurrencyUSD,
-  lastGoodExchangeRates,
+  fetchExchangeRates,
   resetFxRatesCacheForTests,
+  settleFxRefreshesForTests,
   FX_LAST_GOOD_MAX_AGE_MS,
+  FX_RETRY_AFTER_FAILURE_MS,
 };
+export type { FxReadOptions };

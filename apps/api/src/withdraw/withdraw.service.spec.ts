@@ -7109,9 +7109,10 @@ describe('WithdrawService', () => {
         } as never)
         .mockResolvedValue({ ok: false } as never);
 
-      // First call populates the cache; force-expire it so the next call refetches.
+      // First call populates the cache; move the clock past the 10-minute TTL
+      // so the next call refreshes.
       await mocks.service.convertCurrencyUsd('THB', 100);
-      mocks.service.expireFxCacheForTest();
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60 * 1000);
 
       const stale = await mocks.service.convertCurrencyUsd('THB', 100);
 
@@ -7245,7 +7246,12 @@ describe('WithdrawService', () => {
 
       await mocks.service.checkWithdraw(VALID_USER_ID);
 
-      expect(mcbSpy).toHaveBeenCalledWith(VALID_USER_ID, userDoc);
+      expect(mcbSpy).toHaveBeenCalledWith(
+        VALID_USER_ID,
+        userDoc,
+        undefined,
+        {},
+      );
       expect(mocks.userModel.findOne).toHaveBeenCalledTimes(1);
     });
 

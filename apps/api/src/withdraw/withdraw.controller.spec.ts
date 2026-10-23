@@ -13,7 +13,7 @@ import { validate } from 'class-validator';
 import type { Request } from 'express';
 import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
-import { WithdrawService } from './withdraw.service';
+import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
 import {
   CreateManualWithdrawRequestDto,
@@ -367,14 +367,23 @@ describe('WithdrawController', () => {
     it('checkWithdraw > given an authenticated request > then it queries the caller sub only', async () => {
       const result = await controller.checkWithdraw(reqWithUser('user-self'));
 
-      expect(service.checkWithdraw).toHaveBeenCalledWith('user-self');
+      // #3928 — a balance read: never waits on the FX site.
+      expect(service.checkWithdraw).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        BALANCE_READ_FX,
+      );
       expect(result).toEqual({ balance: 100 });
     });
 
     it('checkWithdraw > given a request with no user > then it forwards undefined (no cross-user leak)', async () => {
       await controller.checkWithdraw(reqWithUser(undefined));
 
-      expect(service.checkWithdraw).toHaveBeenCalledWith(undefined);
+      expect(service.checkWithdraw).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        BALANCE_READ_FX,
+      );
     });
   });
 
@@ -390,6 +399,7 @@ describe('WithdrawController', () => {
       expect(service.checkWithdraw).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
+        BALANCE_READ_FX,
       );
       expect(service.checkWithdraw).not.toHaveBeenCalledWith('admin-1');
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
@@ -404,7 +414,11 @@ describe('WithdrawController', () => {
   describe('listCheckWithdraw / admin variant', () => {
     it('listCheckWithdraw > given a self request > then it uses the caller sub', () => {
       controller.listCheckWithdraw(reqWithUser('user-self'));
-      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith('user-self');
+      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        BALANCE_READ_FX,
+      );
     });
 
     it('listCheckWithdrawAdmin > given a target userId > then it uses the path userId', async () => {
@@ -415,6 +429,7 @@ describe('WithdrawController', () => {
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
+        BALANCE_READ_FX,
       );
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -428,7 +443,12 @@ describe('WithdrawController', () => {
   describe('checkWithdrawMyCashback / admin variant', () => {
     it('checkWithdrawMyCashback > given a self request > then it uses the caller sub', () => {
       controller.checkWithdrawMyCashback(reqWithUser('user-self'));
-      expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith('user-self');
+      expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        undefined,
+        BALANCE_READ_FX,
+      );
     });
 
     it('checkWithdrawMyCashbackAdmin > given a target userId > then it uses the path userId', async () => {
@@ -440,6 +460,7 @@ describe('WithdrawController', () => {
         'target-user',
         undefined,
         HQ_ACCESS,
+        BALANCE_READ_FX,
       );
     });
   });
