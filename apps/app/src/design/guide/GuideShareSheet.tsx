@@ -278,8 +278,9 @@ export type GuideShareOptions = {
 
 /**
  * Open the share sheet from any screen: `open` shows it with these words and
- * link, `sheet` is the element to place at the screen's root (it is null while
- * closed). Close puts it away.
+ * link, `sheet` is the element to place at the screen's root (always an
+ * element: a presence that draws nothing while closed, and keeps the sheet on
+ * screen while it slides out). Close puts it away.
  */
 export function useGuideShareSheet(): { open(options: GuideShareOptions): void; sheet: ReactNode } {
   const [options, setOptions] = useState<GuideShareOptions | null>(null);
