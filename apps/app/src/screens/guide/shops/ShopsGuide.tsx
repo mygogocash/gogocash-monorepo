@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -245,7 +245,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
         </View>
         {props.children}
       </ScrollView>
-      {sheet === "sort" && props.onSort ? (
+      <GuideSheetPresence>{sheet === "sort" && props.onSort ? (
         <OptionSheet
           onClose={() => setSheet(null)}
           onPick={(value) => {
@@ -257,7 +257,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
           testID="shops-sort-sheet"
           title={tc(sortTitle)}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }

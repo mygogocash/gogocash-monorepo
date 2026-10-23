@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { isOver20 } from "@mobile/account/ageVerification";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -97,7 +97,7 @@ export function AgeGuide(props: AgeGuideProps) {
         </View>
         {done ? <LockedDate dmy={props.verifiedDate ?? ""} /> : <AgeForm {...props} onOpen={() => setWheelOpen(true)} />}
       </ScrollView>
-      {wheelOpen ? (
+      <GuideSheetPresence>{wheelOpen ? (
         <WheelSheet
           onClose={() => setWheelOpen(false)}
           onPick={(dmy) => {
@@ -106,7 +106,7 @@ export function AgeGuide(props: AgeGuideProps) {
           }}
           value={props.value}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }

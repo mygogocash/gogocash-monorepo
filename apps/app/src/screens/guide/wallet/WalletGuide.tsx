@@ -37,7 +37,7 @@ import {
   GuideRoundButton,
   GuideSection,
 } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
@@ -552,7 +552,7 @@ export function WalletGuideRowList({ rows }: { rows: readonly WalletTxRow[] }) {
           row={row}
         />
       ))}
-      <WalletDetailSheet onClose={() => setOpen(null)} row={open} />
+      <GuideSheetPresence>{open ? <WalletDetailSheet onClose={() => setOpen(null)} row={open} /> : null}</GuideSheetPresence>
     </View>
   );
 }

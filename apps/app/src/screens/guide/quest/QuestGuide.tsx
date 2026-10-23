@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Share, View } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
@@ -162,7 +163,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
         </GuideFadeIn>
       </QuestSheet>
       <QuestRanksSheet onClose={() => setAllRanks(false)} prizes={prizes} rows={leaderboard.rows} visible={allRanks} />
-      {share ? (
+      <GuideSheetPresence>{share ? (
         <QuestShareSheetLive
           endLabel={walletShortDate(round.end.getTime(), loc)}
           initialMode={share.mode}
@@ -173,7 +174,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
           round={round}
           sample={sample}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }

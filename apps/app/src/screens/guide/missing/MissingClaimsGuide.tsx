@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideRoundButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -126,7 +126,7 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
           <ClaimList locale={locale} onOpen={setOpenId} props={props} />
         </>
       )}
-      {open ? <DetailsSheet claim={open} locale={locale} onChat={props.onChat} onClose={() => setOpenId(null)} /> : null}
+      <GuideSheetPresence>{open ? <DetailsSheet claim={open} locale={locale} onChat={props.onChat} onClose={() => setOpenId(null)} /> : null}</GuideSheetPresence>
     </MissingPage>
   );
 }

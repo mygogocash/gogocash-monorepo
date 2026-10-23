@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { useGuideSheetMotion } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -83,6 +85,8 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const tc = useCopy();
+  // The guide sheet's slide in and out, with this sheet's own layout (founder option B, 2026-10-23).
+  const sheetMotion = useGuideSheetMotion({ visible: true });
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<1 | 2>(1);
   const [current, setCurrent] = useState("");
@@ -114,10 +118,15 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   };
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+    <Modal animationType="none" onDismiss={sheetMotion.onModalDismiss} onRequestClose={onClose} transparent visible={sheetMotion.mounted}>
       <View style={styles.dim}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.dimLayer, sheetMotion.dimStyle]} />
         <Pressable accessible={false} onPress={onClose} style={styles.grow} />
-        <View style={[styles.sheet, { paddingBottom: 40 + insets.bottom }]} testID="profile-info-password-sheet">
+        <Animated.View
+          onLayout={sheetMotion.onPanelLayout}
+          style={[styles.sheet, { paddingBottom: 40 + insets.bottom }, sheetMotion.panelStyle]}
+          testID="profile-info-password-sheet"
+        >
           <View style={styles.handle} />
           <View style={styles.head}>
             <View style={styles.headWords}>
@@ -165,7 +174,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               <GuideButton disabled={!next || !again} label={tc(COPY.passwordTitle)} loading={busy} onPress={() => void change()} style={styles.mainAfterFields} testID="profile-info-password-save" />
             </View>
           )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -176,7 +185,8 @@ const createStyles = (g: GuidePalette) =>
     alert: { alignItems: "flex-start", flexDirection: "row", gap: 6, marginTop: 8 },
     body: { marginTop: 16 },
     box: { alignItems: "center", backgroundColor: g.card, borderRadius: 12, flexDirection: "row", height: 52 },
-    dim: { backgroundColor: g.dim, flex: 1, justifyContent: "flex-end" },
+    dim: { flex: 1, justifyContent: "flex-end" },
+    dimLayer: { backgroundColor: g.dim, pointerEvents: "none" },
     eye: { alignItems: "center", height: 44, justifyContent: "center", marginRight: 4, width: 44 },
     field: { gap: 8 },
     forgot: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },

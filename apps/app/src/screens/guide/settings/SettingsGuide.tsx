@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -332,7 +333,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           </View>
         )}
       </View>
-      {sheet === "language" ? (
+      <GuideSheetPresence>{sheet === "language" ? (
         <PickSheet
           onClose={close}
           onPick={(code) => {
@@ -344,8 +345,8 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.language)}
           value={language.picked}
         />
-      ) : null}
-      {sheet === "country" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "country" ? (
         <PickSheet
           onClose={close}
           onPick={(code) => {
@@ -357,8 +358,8 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.country)}
           value={country.picked}
         />
-      ) : null}
-      {sheet === "navigation" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "navigation" ? (
         <PickSheet
           note={tc(COPY.navigationHelp)}
           onClose={close}
@@ -371,11 +372,11 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.navigation)}
           value={navigation.picked}
         />
-      ) : null}
-      {sheet === "password" && password?.kind === "change" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "password" && password?.kind === "change" ? (
         <ProfileInfoPasswordSheet actions={password.actions} onClose={close} />
-      ) : null}
-      {sheet === "signOut" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "signOut" ? (
         <SignOutSheet
           onCancel={close}
           onConfirm={() => {
@@ -385,7 +386,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           }}
           pending={signOut.pending}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </ScrollView>
   );
 }

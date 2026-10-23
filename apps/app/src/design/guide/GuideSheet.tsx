@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,33 +16,7 @@ import { GText } from "./GuideText";
 import { GUIDE_ROUND } from "./guideTokens";
 import { useGuide } from "./useGuide";
 
-/** A sheet closes on a short timed slide (not a spring), so it ends on a known schedule. */
-export const GUIDE_SHEET_CLOSE_MS = motion.duration.base;
-
-/**
- * Sheet (guide 6): white, 24 top corners, a 36×5 Line-strong handle, a 44
- * round close button, Dim 45% behind. With a title the close sits on the
- * title row; without one it sits alone on the right.
- *
- * Motion (founder option B, 2026-10-23): it slides up on the sheet spring
- * while the dim fades in, and slides down on a short timed exit before the
- * Modal goes. `onDismissed` fires once the sheet has fully left, on every
- * platform (on iOS after the Modal's own dismissal). Reduce Motion shows and
- * hides it at once.
- */
-export function GuideSheet({
-  centerTitle = false,
-  children,
-  fromTop,
-  gap = 16,
-  headGap,
-  onClose,
-  onDismissed,
-  paddingBottom = 32,
-  testID,
-  title,
-  visible,
-}: {
+export type GuideSheetProps = {
   /** The title in the middle of its row, as the Missing orders pop-ups draw it. */
   centerTitle?: boolean;
   children: ReactNode;
@@ -58,12 +32,68 @@ export function GuideSheet({
   paddingBottom?: number;
   title?: string;
   visible: boolean;
-}) {
-  const tc = useCopy();
-  const g = useGuide();
-  const insets = useSafeAreaInsets();
+};
+
+/** A sheet closes on a short timed slide (not a spring), so it ends on a known schedule. */
+export const GUIDE_SHEET_CLOSE_MS = motion.duration.base;
+
+/** How long a presence keeps a removed sheet if no sheet inside reports its exit (a wrapper that drew none). */
+const GUIDE_PRESENCE_FALLBACK_MS = GUIDE_SHEET_CLOSE_MS * 4;
+
+type GuideSheetPresenceValue = { onExited: () => void; present: boolean };
+const GuideSheetPresenceContext = createContext<GuideSheetPresenceValue | null>(null);
+
+/**
+ * For a sheet the screen closes by removing it (`{open ? <BankSheet/> : null}`):
+ * wrap that conditional in this, and the sheet slides out instead of
+ * vanishing. When the child goes, the last child stays on screen, frozen, and
+ * the GuideSheet inside it (however deep) closes; once its exit ends the child
+ * is dropped. Opening again after that mounts a fresh sheet, as before.
+ */
+export function GuideSheetPresence({ children }: { children: ReactElement | null | false | undefined }) {
+  const live = children || null;
+  const lastRef = useRef<ReactElement | null>(live);
+  if (live) lastRef.current = live;
+  const present = live !== null;
+  const presentRef = useRef(present);
+  presentRef.current = present;
+  const [, drop] = useReducer((n: number) => n + 1, 0);
+  const onExited = useCallback(() => {
+    if (presentRef.current || lastRef.current === null) return;
+    lastRef.current = null;
+    drop();
+  }, []);
+  useEffect(() => {
+    if (present || lastRef.current === null) return;
+    const fallback = setTimeout(onExited, GUIDE_PRESENCE_FALLBACK_MS);
+    return () => clearTimeout(fallback);
+  }, [onExited, present]);
+  const value = useMemo(() => ({ onExited, present }), [onExited, present]);
+  const shown = live ?? lastRef.current;
+  return shown ? <GuideSheetPresenceContext.Provider value={value}>{shown}</GuideSheetPresenceContext.Provider> : null;
+}
+
+/** The presence a sheet sits in, if any: for a sheet-like surface that animates its own exit. */
+export function useGuideSheetPresence(): GuideSheetPresenceValue | null {
+  return useContext(GuideSheetPresenceContext);
+}
+
+/**
+ * A bottom sheet's motion, shared by GuideSheet and the sheets that draw their
+ * own layout (the password sheet): mount, slide up on the sheet spring with the
+ * dim fading in, and on close slide down on a timed exit, then unmount and
+ * report `onDismissed` (and the presence, when the screen removed the sheet).
+ * Spread `onModalDismiss` and `mounted` onto the Modal, `dimStyle` onto the dim
+ * layer, and `panelStyle` / `onPanelLayout` onto the panel.
+ */
+export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onDismissed?: () => void; visible: boolean }) {
   const { height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
+  // Inside a GuideSheetPresence, a removed sheet keeps rendering while it closes.
+  const presence = useContext(GuideSheetPresenceContext);
+  const presenceRef = useRef(presence);
+  presenceRef.current = presence;
+  const visible = visibleProp && (presence?.present ?? true);
   const [mounted, setMounted] = useState(visible);
   const mountedRef = useRef(visible);
   const visibleRef = useRef(visible);
@@ -82,13 +112,19 @@ export function GuideSheet({
     };
   }, []);
 
+  /** The sheet has fully left: tell the caller, and the presence (if any) that it may drop it. */
+  const reportDismissed = () => {
+    onDismissedRef.current?.();
+    presenceRef.current?.onExited();
+  };
+
   /** The exit finished: drop the Modal, unless the sheet was reopened or the screen is gone. */
   const finishExit = useCallback(() => {
     if (!aliveRef.current || visibleRef.current) return;
     mountedRef.current = false;
     setMounted(false);
     // iOS reports the Modal's own dismissal (onDismiss below); elsewhere this is the moment.
-    if (Platform.OS !== "ios") onDismissedRef.current?.();
+    if (Platform.OS !== "ios") reportDismissed();
   }, []);
 
   useEffect(() => {
@@ -126,20 +162,61 @@ export function GuideSheet({
     panelHeight.current = event.nativeEvent.layout.height;
   };
 
+  return {
+    dimStyle,
+    mounted,
+    onModalDismiss: Platform.OS === "ios" ? () => (aliveRef.current && !visibleRef.current ? reportDismissed() : undefined) : undefined,
+    onPanelLayout,
+    panelStyle,
+    /** Whether the sheet is (still) meant to be open: false while it slides out. */
+    visible,
+  };
+}
+
+/**
+ * Sheet (guide 6): white, 24 top corners, a 36×5 Line-strong handle, a 44
+ * round close button, Dim 45% behind. With a title the close sits on the
+ * title row; without one it sits alone on the right.
+ *
+ * Motion (founder option B, 2026-10-23): it slides up on the sheet spring
+ * while the dim fades in, and slides down on a short timed exit before the
+ * Modal goes. `onDismissed` fires once the sheet has fully left, on every
+ * platform (on iOS after the Modal's own dismissal). Reduce Motion shows and
+ * hides it at once.
+ */
+export function GuideSheet({
+  centerTitle = false,
+  children,
+  fromTop,
+  gap = 16,
+  headGap,
+  onClose,
+  onDismissed,
+  paddingBottom = 32,
+  testID,
+  title,
+  visible: visibleProp,
+}: GuideSheetProps) {
+  const tc = useCopy();
+  const g = useGuide();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const sheetMotion = useGuideSheetMotion({ onDismissed, visible: visibleProp });
+
   return (
     <Modal
       animationType="none"
-      onDismiss={Platform.OS === "ios" ? () => (aliveRef.current && !visibleRef.current ? onDismissedRef.current?.() : undefined) : undefined}
+      onDismiss={sheetMotion.onModalDismiss}
       onRequestClose={onClose}
       transparent
-      visible={mounted}
+      visible={sheetMotion.mounted}
     >
       <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: g.dim, pointerEvents: "none" }, dimStyle]} testID="guide-sheet-dim-layer" />
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: g.dim, pointerEvents: "none" }, sheetMotion.dimStyle]} testID="guide-sheet-dim-layer" />
         {/* Tapping the dim area closes too; screen readers use the close button. */}
         <Pressable accessible={false} onPress={onClose} style={{ flex: 1 }} testID="guide-sheet-dim" />
         <Animated.View
-          onLayout={onPanelLayout}
+          onLayout={sheetMotion.onPanelLayout}
           style={[{
             backgroundColor: g.card,
             borderTopLeftRadius: 24,
@@ -149,7 +226,7 @@ export function GuideSheet({
             paddingBottom: fromTop != null ? 0 : paddingBottom + insets.bottom,
             paddingHorizontal: 16,
             paddingTop: 8,
-          }, panelStyle]}
+          }, sheetMotion.panelStyle]}
           testID={testID ?? "guide-sheet-panel"}
         >
           <View
@@ -181,7 +258,7 @@ export function GuideSheet({
             children
           )}
           {/* A pop-up while the sheet is open sits just above its top edge, not behind the modal. */}
-          {visible ? <ToastSheetSlot /> : null}
+          {sheetMotion.visible ? <ToastSheetSlot /> : null}
         </Animated.View>
       </View>
     </Modal>

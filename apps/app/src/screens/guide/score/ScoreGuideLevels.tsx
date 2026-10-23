@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { GuideSection } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -148,7 +148,7 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
           {tc(COPY.tapHint)}
         </GText>
       </View>
-      {open !== null && tiers[open] ? (
+      <GuideSheetPresence>{open !== null && tiers[open] ? (
         <LevelSheet
           current={current}
           index={open}
@@ -160,7 +160,7 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
           score={score}
           tiers={tiers}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </GuideSection>
   );
 }

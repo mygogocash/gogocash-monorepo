@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ThaiPostcodeLookup } from "@mobile/data/thaiPostalLookupLoader";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { CalendarDays, ChevronDown } from "@mobile/theme/icons";
 
@@ -81,7 +81,7 @@ export function MyInfoEditCard({
         />
       </Field>
       <SaveCancel busy={busy} disabled={false} onCancel={onCancel} onSave={() => onSave(draft)} testID="profile-info-my-info" />
-      {sheet === "birthday" ? (
+      <GuideSheetPresence>{sheet === "birthday" ? (
         <BirthdaySheet
           onClose={() => setSheet(null)}
           onPick={(birthdate) => {
@@ -90,8 +90,8 @@ export function MyInfoEditCard({
           }}
           value={draft.birthdate}
         />
-      ) : null}
-      {sheet === "gender" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "gender" ? (
         <ChoiceSheet
           onClose={() => setSheet(null)}
           onPick={(gender) => {
@@ -103,7 +103,7 @@ export function MyInfoEditCard({
           title={tc(COPY.genderLabel)}
           value={draft.gender}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </InfoCard>
   );
 }
@@ -201,7 +201,7 @@ export function AddressEditCard({
         <TypeBox accessibilityLabel={tc(COPY.streetLabel)} autoComplete="street-address" editable={!busy} onChangeText={(address) => set({ address })} placeholder={tc(COPY.streetLabel)} testID="profile-info-street-input" value={draft.address} />
       </Field>
       <SaveCancel busy={busy} disabled={false} onCancel={onCancel} onSave={() => onSave(draft)} testID="profile-info-address" />
-      {sheet === "country" ? (
+      <GuideSheetPresence>{sheet === "country" ? (
         <ChoiceSheet
           onClose={() => setSheet(null)}
           onPick={(country) => {
@@ -214,8 +214,8 @@ export function AddressEditCard({
           title={tc(COPY.countryLabel)}
           value={draft.country}
         />
-      ) : null}
-      {sheet === "state" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "state" ? (
         <ChoiceSheet
           onClose={() => setSheet(null)}
           onPick={(state) => {
@@ -228,8 +228,8 @@ export function AddressEditCard({
           title={tc(COPY.stateLabel)}
           value={draft.state}
         />
-      ) : null}
-      {sheet === "city" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "city" ? (
         <ChoiceSheet
           onClose={() => setSheet(null)}
           onPick={(city) => {
@@ -242,7 +242,7 @@ export function AddressEditCard({
           title={tc(COPY.cityLabel)}
           value={draft.city}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </InfoCard>
   );
 }

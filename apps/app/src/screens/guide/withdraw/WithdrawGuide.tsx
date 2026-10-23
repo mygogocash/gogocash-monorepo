@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -331,7 +331,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
       <BottomBar>
         <GuideButton label={tc("Next")} onPress={next} testID="withdraw-guide-next" />
       </BottomBar>
-      {checkOpen ? (
+      <GuideSheetPresence>{checkOpen ? (
         <GuideSheet onClose={closeCheck} testID="withdraw-guide-check" title={tc("Confirm your withdrawal")} visible>
           <View style={styles.checkHero}>
             <GText color={g.ink2} size={14}>
@@ -373,8 +373,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
             </Pressable>
           </View>
         </GuideSheet>
-      ) : null}
-      {rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} props={props} /> : null}
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} props={props} /> : null}</GuideSheetPresence>
     </View>
   );
 }

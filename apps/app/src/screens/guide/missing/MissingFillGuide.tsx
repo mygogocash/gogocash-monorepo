@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View, useW
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab, webMissingOrdersPage } from "@mobile/design/webDesignParity";
@@ -189,8 +189,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
         </View>
         <LineRow />
       </View>
-      {rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} /> : null}
-      {storesOpen ? (
+      <GuideSheetPresence>{rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{storesOpen ? (
         <StoresSheet
           onClose={() => setStoresOpen(false)}
           onPick={(option) => {
@@ -202,8 +202,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
           selected={props.shop}
           status={props.shopsStatus}
         />
-      ) : null}
-      {checkOpen ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{checkOpen ? (
         <GuideSheet centerTitle onClose={closeCheck} testID="missing-guide-check" title={tc("Check before sending")} visible>
           <MissingCard>
             <View style={styles.checkLines}>
@@ -250,7 +250,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             )}
           </View>
         </GuideSheet>
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </MissingPage>
   );
 }

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from "react";
 import {
   Modal,
   Platform,
@@ -6,8 +7,14 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { GUIDE_SHEET_CLOSE_MS, useGuideSheetPresence } from "@mobile/design/guide/GuideSheet";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { motion } from "@mobile/theme/motion";
+import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pushPermissionCopy } from "@mobile/push/pushPermissionCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -21,6 +28,9 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
  *
  * Same Modal / web-fixed overlay pattern as `LogoutConfirmCard`.
  */
+/** The card grows to full size from this as it fades in (a dialog, not a sheet: it does not slide). */
+const PRIMER_ENTER_SCALE = 0.96;
+
 export function PushPermissionPrimer({
   onCancel,
   onContinue,
@@ -30,19 +40,59 @@ export function PushPermissionPrimer({
 }) {
   const tc = useCopy();
   const styles = useThemedStyles(createPushPermissionPrimerStyles);
+  // Motion (founder option B, 2026-10-23): the dim and the card fade in, the
+  // card growing slightly; inside a GuideSheetPresence it fades back out before
+  // it is dropped. Reduce Motion shows and hides it at once.
+  const reducedMotion = useReducedMotion();
+  const presence = useGuideSheetPresence();
+  const presenceRef = useRef(presence);
+  presenceRef.current = presence;
+  const present = presence?.present ?? true;
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  const exited = useCallback(() => {
+    if (alive.current) presenceRef.current?.onExited();
+  }, []);
+  const shown = useSharedValue(reducedMotion ? 1 : 0);
+  useEffect(() => {
+    if (present) {
+      shown.value = reducedMotion ? 1 : withTiming(1, timingConfig(motion.duration.base, "out"));
+      return;
+    }
+    if (reducedMotion) {
+      shown.value = 0;
+      exited();
+      return;
+    }
+    shown.value = withTiming(0, timingConfig(GUIDE_SHEET_CLOSE_MS, "in"), (finished) => {
+      if (finished) scheduleOnRN(exited);
+    });
+  }, [exited, present, reducedMotion, shown]);
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    transform: [{ scale: PRIMER_ENTER_SCALE + (1 - PRIMER_ENTER_SCALE) * shown.value }],
+  }));
 
   const dialog = (
     <>
-      <Pressable
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        onPress={onCancel}
-        style={styles.backdrop}
-      />
-      <View
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+        <Pressable
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onPress={onCancel}
+          style={styles.backdrop}
+        />
+      </Animated.View>
+      <Animated.View
         {...({ role: "dialog" } as const)}
         accessibilityLabel={tc(pushPermissionCopy.primerTitle)}
-        style={styles.card}
+        style={[styles.card, cardStyle]}
       >
         <Text style={styles.title}>{tc(pushPermissionCopy.primerTitle)}</Text>
         <Text style={styles.body}>{tc(pushPermissionCopy.primerBody)}</Text>
@@ -68,7 +118,7 @@ export function PushPermissionPrimer({
             </Text>
           </MotionPressable>
         </View>
-      </View>
+      </Animated.View>
     </>
   );
 
@@ -78,7 +128,7 @@ export function PushPermissionPrimer({
 
   return (
     <Modal
-      animationType="fade"
+      animationType="none"
       onRequestClose={onCancel}
       statusBarTranslucent
       transparent

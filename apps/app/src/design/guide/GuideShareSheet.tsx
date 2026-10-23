@@ -10,7 +10,7 @@ import { playHaptic } from "@mobile/lib/hapticMoment";
 import { CoinVertical, DotsThree, FacebookLogo, Link, MessengerLogo } from "@mobile/theme/icons";
 
 import { useGuideCopiedFlag } from "./GuideBlocks";
-import { GuideSheet } from "./GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "./GuideSheet";
 import { GUIDE_SHARE_COPY as COPY } from "./guideShareCopy";
 import {
   facebookShareUrl,
@@ -285,6 +285,7 @@ export function useGuideShareSheet(): { open(options: GuideShareOptions): void; 
   const [options, setOptions] = useState<GuideShareOptions | null>(null);
   return {
     open: setOptions,
-    sheet: options ? <GuideShareSheet {...options} onClose={() => setOptions(null)} /> : null,
+    // Wrapped so closing slides the sheet out instead of removing it at once.
+    sheet: <GuideSheetPresence>{options ? <GuideShareSheet {...options} onClose={() => setOptions(null)} /> : null}</GuideSheetPresence>,
   };
 }

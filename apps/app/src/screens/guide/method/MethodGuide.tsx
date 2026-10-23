@@ -8,7 +8,7 @@ import {
   GuideButton,
   GuideRoundButton,
 } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -301,7 +301,7 @@ function MethodForm(props: MethodGuideProps) {
         testID="method-save"
       />
       {/* Mounted only while open, so closing leaves nothing behind. */}
-      {banksOpen ? (
+      <GuideSheetPresence>{banksOpen ? (
         <BankSheet
           onClose={() => setBanksOpen(false)}
           onPick={(savedName) => {
@@ -309,7 +309,7 @@ function MethodForm(props: MethodGuideProps) {
             setBanksOpen(false);
           }}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }

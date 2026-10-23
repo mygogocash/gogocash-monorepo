@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { useNotificationSettings } from "@mobile/account/useNotificationSettings";
@@ -252,13 +253,13 @@ export function SettingsGuideRoute() {
   return (
     <>
       {page}
-      {downloadOpen ? (
+      <GuideSheetPresence>{downloadOpen ? (
         <DownloadSheet email={maskedEmail} onCancel={() => setDownloadOpen(false)} onSend={() => void sendExport()} pending={rights.exportPending} />
-      ) : null}
+      ) : null}</GuideSheetPresence>
       {/* The OS asks only after this in-app primer, and only from here (#2650). */}
-      {notifications.showPushPrimer ? (
+      <GuideSheetPresence>{notifications.showPushPrimer ? (
         <PushPermissionPrimer onCancel={notifications.dismissPushPrimer} onContinue={notifications.confirmPushPrimer} />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </>
   );
 }

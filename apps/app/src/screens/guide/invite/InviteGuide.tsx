@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -261,7 +262,7 @@ export function InviteGuide(props: InviteGuideProps) {
           </>
         )}
       </View>
-      {sheet === "share" ? (
+      <GuideSheetPresence>{sheet === "share" ? (
         <InviteShareSheet
           channels={props.shareChannels}
           code={props.code}
@@ -272,12 +273,12 @@ export function InviteGuide(props: InviteGuideProps) {
           onSaveQr={props.onSaveQr}
           onShare={props.onShare}
         />
-      ) : null}
-      {sheet === "steps" ? <InviteStepsSheet limit={limit} onClose={close} percent={percent} /> : null}
-      {sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}
-      {sheet === "code" && inviteCode ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "steps" ? <InviteStepsSheet limit={limit} onClose={close} percent={percent} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "code" && inviteCode ? (
         <InviteCodeSheet bonus={{ live: percent !== null, payable: props.sharePayable ?? percent !== null }} entry={inviteCode} onClose={close} />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }
