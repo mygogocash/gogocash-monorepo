@@ -672,7 +672,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
         expect(routerReplace).toHaveBeenCalledWith("/welcome");
       });
     } finally {
-      delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+      process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     }
   });
 

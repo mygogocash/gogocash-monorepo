@@ -173,7 +173,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   vi.useRealTimers();
 });
 
@@ -250,7 +250,7 @@ describe("All services · the page", () => {
   });
 
   it("mix off > given a phone > today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerServicesScreen));
 
     expect(screen.queryByTestId("guide-services-screen")).toBeNull();

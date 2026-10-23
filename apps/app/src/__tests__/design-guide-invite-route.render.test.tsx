@@ -70,7 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Invite friends · your draft on the real page", () => {
@@ -82,7 +82,7 @@ describe("Invite friends · your draft on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderReferral();
     expect(screen.queryByTestId("invite-guide-screen")).toBeNull();
     expect(screen.getByText("Refer & Earn")).toBeTruthy();

@@ -104,7 +104,7 @@ describe("FAQs · the picked page on the real screen", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "");
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "none");
     renderScreen();
     expect(screen.queryByTestId("faqs-guide")).toBeNull();
     expect(screen.getByTestId("faq-group-cashback")).toBeTruthy();

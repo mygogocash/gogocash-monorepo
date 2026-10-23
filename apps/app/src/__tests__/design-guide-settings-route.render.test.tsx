@@ -106,7 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   vi.restoreAllMocks();
 });
 
@@ -123,7 +123,7 @@ describe("Account Settings look A · on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", async () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     await renderSettings();
     expect(screen.queryByTestId("settings-guide-screen")).toBeNull();
   });

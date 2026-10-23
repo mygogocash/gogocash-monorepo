@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Personal Information · design H on the real page", () => {
@@ -67,7 +67,7 @@ describe("Personal Information · design H on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderInfo();
     expect(screen.queryByTestId("profile-info-guide-screen")).toBeNull();
   });

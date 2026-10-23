@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-23** — [design-mix-default](./delivery/design-mix-default.md):
+  the new design is the default for every build and update. An unset
+  `EXPO_PUBLIC_DESIGN_MIX` now turns every piece on; `none` restores the old
+  design. Store builds 1.0.11 (47 / 125) had shipped the old design because
+  only Railway web set `all`.
 - **2026-10-21** — [affiliate-networks](./cashback/affiliate-networks.md):
   every partner link carries the member tag (#3111). AccessTrade general
   Shop Now taps mint a member-tagged custom creative landing on the shop's

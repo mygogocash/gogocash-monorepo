@@ -49,7 +49,7 @@ function fillOf(element: HTMLElement): string {
 describe("design guide kit at night", () => {
   it("held > given dark with the piece off > still the day ink (no night words on a white page)", () => {
     const pieces = process.env.EXPO_PUBLIC_DESIGN_MIX;
-    process.env.EXPO_PUBLIC_DESIGN_MIX = "";
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     try {
       inTheme("dark", createElement(GText, { size: 14 }, "Held"));
       expect(channels(getComputedStyle(screen.getByText("Held")).color)).toBe(rgb(GUIDE.ink));

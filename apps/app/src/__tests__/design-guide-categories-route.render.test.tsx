@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Categories · design B on the real page", () => {
@@ -67,7 +67,7 @@ describe("Categories · design B on the real page", () => {
   });
 
   it("mix off > given a phone > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerCategoryDirectoryScreen));
 
     expect(screen.queryByTestId("categories-guide-screen")).toBeNull();

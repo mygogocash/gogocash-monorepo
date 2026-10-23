@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("My Rating Score · look B on the real page", () => {
@@ -57,7 +57,7 @@ describe("My Rating Score · look B on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderScore();
     expect(screen.queryByTestId("score-guide-screen")).toBeNull();
   });

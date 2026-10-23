@@ -10,10 +10,13 @@ timestamp: 2026-10-18T00:00:00Z
 
 Four cards from the gogocash-v2 Home appear on the design-mix Home, ported in
 the design-mix stack (home group: the app side; engagement group: the API and
-admin). Every one of them needs three switches, and all three ship off:
+admin). Every one of them needs three switches. The design-mix piece is on by
+default; the client and server flags ship off:
 
 - **The design-mix piece**, in `EXPO_PUBLIC_DESIGN_MIX`: `homeDailyRewards`,
-  `homeMoreFeed`, `homeFlashSale`, `homeFloatingWidget`.
+  `homeMoreFeed`, `homeFlashSale`, `homeFloatingWidget`. On unless the lane
+  sets `none` (since 2026-10-23, see
+  [design-mix-default](../delivery/design-mix-default.md)).
 - **A client flag.** A build-time ceiling, pinned to `"0"` on every lane.
   Changing it needs a new bundle.
 - **A server flag.** The runtime brake. It is read per request, and only the

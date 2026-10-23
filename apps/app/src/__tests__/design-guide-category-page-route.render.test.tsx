@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Category page · design A on the real page", () => {
@@ -79,7 +79,7 @@ describe("Category page · design A on the real page", () => {
   });
 
   it("mix off > given a phone > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderTravel();
 
     expect(screen.queryByTestId("shops-guide-screen")).toBeNull();

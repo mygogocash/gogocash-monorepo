@@ -1,12 +1,13 @@
 /**
  * Design mix (the style-guide design, #3409).
  *
- * The owner keeps the old (legacy) design as the base and borrows chosen
- * pieces of the new (v2) design. `EXPO_PUBLIC_DESIGN_MIX` lists those pieces
- * ("all", or a comma list). Owner, 2026-10-09: this is the design going
- * forward, so release builds honour it too. It fails closed: unset or empty
- * turns every piece off, and every release lane pins it empty until the owner
- * turns a lane on.
+ * The old (legacy) design is the base and the new (v2) design is borrowed
+ * piece by piece. `EXPO_PUBLIC_DESIGN_MIX` lists those pieces ("all", or a
+ * comma list). Owner, 2026-10-23: the new design is the default for every
+ * build and update, so unset or empty turns every piece ON. `none` is the
+ * only way back to the old design, and it wins over anything listed with it.
+ * Until 2026-10-23 unset meant off, which is how store builds 1.0.11 (47) and
+ * (125) shipped the old design while production web showed the new one.
  */
 
 export const DESIGN_MIX_PIECES = [
@@ -130,8 +131,9 @@ const KNOWN_PIECES: ReadonlySet<string> = new Set(DESIGN_MIX_PIECES);
 export function parseDesignMix(
   raw: string | undefined,
 ): ReadonlySet<DesignMixPiece> {
-  if (!raw) return new Set();
+  if (!raw?.trim()) return new Set(DESIGN_MIX_PIECES);
   const names = raw.split(",").map((name) => name.trim());
+  if (names.includes("none")) return new Set();
   if (names.includes("all")) return new Set(DESIGN_MIX_PIECES);
   return new Set(
     names.filter((name): name is DesignMixPiece => KNOWN_PIECES.has(name)),

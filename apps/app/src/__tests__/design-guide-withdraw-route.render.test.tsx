@@ -156,7 +156,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Withdraw · design B on the real page", () => {
@@ -167,7 +167,7 @@ describe("Withdraw · design B on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderWithdraw();
     expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
   });

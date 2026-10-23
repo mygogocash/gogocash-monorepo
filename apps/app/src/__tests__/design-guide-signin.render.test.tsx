@@ -176,7 +176,7 @@ beforeEach(() => {
 afterEach(() => {
   spendSignInHandoff();
   vi.unstubAllEnvs();
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   resetPendingAgeAttestationForTests();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -635,7 +635,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
   });
 
   it("switch > given the mix is off > keeps today's page with the boxes on it", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderSignIn();
 
     expect(screen.queryByTestId("guide-signin-screen")).toBeNull();

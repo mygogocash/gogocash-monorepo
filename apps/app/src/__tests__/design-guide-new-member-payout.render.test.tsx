@@ -137,7 +137,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("New member · the real add-payout page", () => {
@@ -176,7 +176,7 @@ describe("New member · the real add-payout page", () => {
   });
 
   it("saved > given the mix is off > keeps today's page even from the new-member page", async () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     nav.params = { from: "new-member" };
     renderAddPayout();
 

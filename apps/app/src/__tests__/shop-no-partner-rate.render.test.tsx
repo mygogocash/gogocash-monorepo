@@ -192,7 +192,7 @@ describe("#3129 > live shop page (legacy body)", () => {
   it.each(MEMBER_RATE_CASES)(
     "given %s > then the hero shows the member rate",
     (_name, data, rate) => {
-      renderShop(data, "");
+      renderShop(data, "none");
 
       expect(screen.getByText("Cashback up to")).toBeTruthy();
       expect(screen.getAllByText(rate).length).toBeGreaterThan(0);
@@ -202,7 +202,7 @@ describe("#3129 > live shop page (legacy body)", () => {
   );
 
   it("given no member rate and a partner rate > then it says Earn cashback with no figure", () => {
-    renderShop(NO_MEMBER_RATE, "");
+    renderShop(NO_MEMBER_RATE, "none");
 
     expect(screen.getByText("Earn cashback")).toBeTruthy();
     expect(screen.queryByText("Cashback up to")).toBeNull();
@@ -213,13 +213,13 @@ describe("#3129 > live shop page (legacy body)", () => {
   it("given the Extra Cashback tag on > then it carries the member rate, or no figure without one", () => {
     const tag = { offer_display_tags: { extra_cashback_tag: true } };
 
-    const view = renderShop({ ...MEMBER_RATE_CASES[0][1], ...tag }, "");
+    const view = renderShop({ ...MEMBER_RATE_CASES[0][1], ...tag }, "none");
     expect(
       screen.getByTestId("shop-detail-extra-cashback-tag").textContent,
     ).toContain(`Extra Cashback ${MEMBER_RATE_CASES[0][2]}`);
     view.unmount();
 
-    renderShop({ ...NO_MEMBER_RATE, ...tag }, "");
+    renderShop({ ...NO_MEMBER_RATE, ...tag }, "none");
     const text = screen.getByTestId(
       "shop-detail-extra-cashback-tag",
     ).textContent;

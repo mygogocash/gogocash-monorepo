@@ -62,7 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("My Rating Score · pull to refresh", () => {
@@ -75,7 +75,7 @@ describe("My Rating Score · pull to refresh", () => {
   });
 
   it("today's page > given the mix off > a pull re-reads the rating too", async () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     const { container } = renderScore();
     await pullToRefresh(container);
     expect(rating.refresh).toHaveBeenCalledTimes(1);

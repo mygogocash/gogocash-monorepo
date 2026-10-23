@@ -172,7 +172,7 @@ describe("Quest page · where the sheet opens (preview build)", () => {
   }
 
   afterEach(() => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   });
 
   it("header Share > given the piece on > the sheet opens on Share this quest, with my rank to add", async () => {

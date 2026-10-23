@@ -27,6 +27,10 @@ export default defineConfig({
     // "backend" (see src/config/mobileAppConfig.ts).
     env: {
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "fixtures",
+      // Builds default to the new design when this is unset (owner, 2026-10-23).
+      // The suite pins the old design so each test opts into the pieces it
+      // covers; `none` is the explicit opt-out, and a test resets to it.
+      EXPO_PUBLIC_DESIGN_MIX: "none",
     },
     environment: "happy-dom",
     // Vitest defaults to a 5s test budget. These tests MOUNT whole screens of a

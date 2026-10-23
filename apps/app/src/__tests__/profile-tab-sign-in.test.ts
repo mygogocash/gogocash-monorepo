@@ -27,7 +27,7 @@ describe("profileTabSignsInInPlace", () => {
     vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "guideSignIn");
     platformState.OS = "web";
     expect(profileTabSignsInInPlace()).toBe(false);
-    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "");
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "none");
     platformState.OS = "ios";
     expect(profileTabSignsInInPlace()).toBe(false);
   });

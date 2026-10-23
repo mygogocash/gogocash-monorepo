@@ -26,6 +26,7 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 - [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
+- [design-mix-default](./design-mix-default.md) — every build ships the new design unless `EXPO_PUBLIC_DESIGN_MIX=none`
 - [play-production-access](./play-production-access.md) — live Play production gate, Open/Closed/Production receipts, `production-open` submit profile
 - [app-store-review](./app-store-review.md) — iOS 1.0 is public (Ready for Distribution); GOGO HOLDING enrollment `4J79CNBTJZ` still Pending; SIWA Identifiers unreachable
 - [email-auth](./email-auth.md) — apex SPF must be a single record; Google DKIM authenticating; LINE DMARC reject history
