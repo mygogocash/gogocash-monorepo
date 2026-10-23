@@ -65,10 +65,25 @@ describe("GuideCollapse", () => {
     expect(screen.queryByText("Coupon code")).toBeNull();
   });
 
-  it("grow > given the content grows while open > then the box stays open with the new line shown", () => {
-    const view = render(box(true));
-    view.rerender(box(true, ["Coupon code", "This code has expired"]));
-    expect(screen.getByText("Coupon code")).toBeTruthy();
+  // Review Focus 4: an error line appears under the coupon input. happy-dom
+  // never measures, so the test hands the content its layout the way
+  // react-native-web does (the handler it keeps on the node); styles are read
+  // on render in the stub, hence the rerender after each layout.
+  it("grow > given the content grows while open > then the box follows its new height and stays open", () => {
+    const lines = ["Coupon code", "This code has expired"];
+    const view = render(box(true, lines.slice(0, 1)));
+    const content = () => screen.getByTestId("box").firstElementChild as HTMLElement & { __reactLayoutHandler?: (event: unknown) => void };
+    const layout = (height: number) =>
+      act(() => content().__reactLayoutHandler?.({ nativeEvent: { layout: { height, width: 320, x: 0, y: 0 } } }));
+
+    layout(40);
+    view.rerender(box(true, lines.slice(0, 1)));
+    expect(getComputedStyle(screen.getByTestId("box")).height).toBe("40px");
+
+    view.rerender(box(true, lines));
+    layout(64);
+    view.rerender(box(true, lines));
+    expect(getComputedStyle(screen.getByTestId("box")).height).toBe("64px");
     expect(screen.getByText("This code has expired")).toBeTruthy();
   });
 });

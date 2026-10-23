@@ -3,6 +3,11 @@ import { createElement } from "react";
 import { Text } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const reducedMotionState = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@mobile/hooks/useReducedMotion", () => ({
+  useReducedMotion: () => reducedMotionState.enabled,
+}));
+
 import { NativeMotionPressable } from "@mobile/components/MotionPressable";
 
 /** A mouse event react-native-web's responder system tracks (happy-dom leaves pageX/pageY at 0). */
@@ -40,8 +45,14 @@ function renderPressable(props: Partial<Parameters<typeof NativeMotionPressable>
   return { button: screen.getByTestId("p"), handlers };
 }
 
+/** The scale the control is drawn at (the test stub settles animations at once). */
+function drawnScale(element: Element): string {
+  return getComputedStyle(element).transform;
+}
+
 afterEach(() => {
   vi.useRealTimers();
+  reducedMotionState.enabled = false;
 });
 
 describe("NativeMotionPressable (the phone press, founder option B, 2026-10-23)", () => {
@@ -56,14 +67,41 @@ describe("NativeMotionPressable (the phone press, founder option B, 2026-10-23)"
     expect(handlers.onPress).toHaveBeenCalledTimes(1);
   });
 
-  it("press > given a press that is let go without a tap > then press-in and press-out fire but press does not", () => {
+  // Review Focus 3: the press is taken away before a tap (the finger slides
+  // off, or a scroll takes over). react-native-web terminates the responder
+  // when a container of the control scrolls, as a phone's scroll view does.
+  // The control springs back, the caller hears press-in and press-out, and
+  // press never fires.
+  it("press > given a scroll takes the press away before a tap > then it springs back, press-in and press-out fire, press does not", () => {
     vi.useFakeTimers();
     const { button, handlers } = renderPressable();
     pressIn(button);
-    act(() => pointer("mouseUp", button));
+    expect(drawnScale(button)).toContain("scale(0.97)");
+    act(() => {
+      fireEvent.scroll(button.parentElement as HTMLElement);
+    });
     expect(handlers.onPressIn).toHaveBeenCalledTimes(1);
     expect(handlers.onPressOut).toHaveBeenCalledTimes(1);
     expect(handlers.onPress).not.toHaveBeenCalled();
+    expect(drawnScale(button)).toContain("scale(1)");
+  });
+
+  it("scale > given the finger is down > then the control is drawn at the press scale, and back at 1 once let go", () => {
+    vi.useFakeTimers();
+    const { button } = renderPressable();
+    expect(drawnScale(button)).toContain("scale(1)");
+    pressIn(button);
+    expect(drawnScale(button)).toContain("scale(0.97)");
+    act(() => pointer("mouseUp", button));
+    expect(drawnScale(button)).toContain("scale(1)");
+  });
+
+  it("reduce motion > given the phone asks for less motion > then a press does not shrink the control", () => {
+    reducedMotionState.enabled = true;
+    vi.useFakeTimers();
+    const { button } = renderPressable();
+    pressIn(button);
+    expect(drawnScale(button)).toContain("scale(1)");
   });
 
   it("style > given the finger is down > then the caller's style function sees pressed", () => {

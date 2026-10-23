@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 
 /*
@@ -67,11 +68,15 @@ export function withDelay<T>(_delay: number, animation: T): T {
 }
 
 /**
- * `useSharedValue` is a plain box, matching `makeMutable`. Kept as its own
- * export because components import the hook, not the factory.
+ * `useSharedValue` is a plain box, matching `makeMutable`, and the same box on
+ * every render, as in Reanimated. A fresh box per render (as this stub once
+ * did) reset every shared value on re-render, so a test could never see an
+ * animated style move: a pressed control read as unpressed (review, 2026-10-23).
  */
 export function useSharedValue<T>(initial: T): SharedValue<T> {
-  return { value: initial };
+  const box = useRef<SharedValue<T> | null>(null);
+  if (box.current === null) box.current = { value: initial };
+  return box.current;
 }
 
 export const Easing = {
