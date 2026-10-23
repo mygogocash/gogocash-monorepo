@@ -30,6 +30,19 @@ export type GoGoTrackSettingsState = {
 
 export type GoGoTrackSettingsField = keyof GoGoTrackSettingsState;
 
+/**
+ * What the shared cache holds: the member's settings plus the server kill
+ * switch. `featureEnabled` is read-only (never part of a write), so it stays
+ * out of `GoGoTrackSettingsState` and its writable field names.
+ */
+type GoGoTrackSettingsCache = GoGoTrackSettingsState & {
+  /** `feature_enabled` from GET /gototrack/settings; false = paused for everyone (gototrack-gate.ts). */
+  featureEnabled?: boolean;
+};
+
+/** The stable code the API's kill switch answers with (apps/api gototrack-gate.ts). */
+const GOTOTRACK_DISABLED_CODE = "GOTOTRACK_DISABLED";
+
 type SettingsApi = {
   getSettings(): Promise<unknown>;
   updateSettings(update: GoGoTrackSettingsUpdate): Promise<unknown>;
@@ -73,9 +86,11 @@ export function resetOfflineGoGoTrackSettingsForTests(): void {
   }
 }
 
-function normalize(data: unknown): GoGoTrackSettingsState {
+function normalize(data: unknown): GoGoTrackSettingsCache {
   const d = (data ?? {}) as Record<string, unknown>;
   return {
+    // Only an explicit false pauses: an older API without the field is on.
+    featureEnabled: d.feature_enabled !== false,
     enabled: Boolean(d.enabled),
     usageStatsEnabled: Boolean(d.usage_stats_enabled),
     notificationListenerEnabled: Boolean(d.notification_listener_enabled),
@@ -211,14 +226,29 @@ export function useGoGoTrackSettings(
     },
   });
 
-  const settings = canFetchSettings
+  const cached: GoGoTrackSettingsCache = canFetchSettings
     ? (query.data ?? DEFAULTS)
     : api
       ? DEFAULTS
       : offlineSettings;
+  // The cache entry is replaced, never mutated, so its identity is the key.
+  const settings = useMemo<GoGoTrackSettingsState>(() => {
+    const { featureEnabled: _killSwitch, ...memberSettings } = cached;
+    return memberSettings;
+  }, [cached]);
   const isSettingsReady = canFetchSettings
     ? query.isFetched && !query.isLoading
     : false;
+  // Whether `settings` is the answer rather than a placeholder: the server's
+  // once it loads, or at once where no server copy will ever come (no api, a
+  // fixtures build, no usable backend JWT). A live session whose api client is
+  // still being built is not known yet, so a page never flashes defaults.
+  const liveApiExpected =
+    apiOverride === undefined
+      ? env.accountDataSource === "backend" &&
+        hasUsableMobileSessionToken(session, "backend")
+      : api !== null;
+  const settingsKnown = canFetchSettings ? isSettingsReady : !liveApiExpected;  const featureEnabled = cached.featureEnabled !== false;
 
   const setFields = useCallback(
     (partial: Partial<GoGoTrackSettingsState>) => {
@@ -234,11 +264,11 @@ export function useGoGoTrackSettings(
         return;
       }
 
-      const previous = api
-        ? queryClient.getQueryData<GoGoTrackSettingsState>(queryKey) ?? DEFAULTS
+      const previous: GoGoTrackSettingsCache = api
+        ? queryClient.getQueryData<GoGoTrackSettingsCache>(queryKey) ?? DEFAULTS
         : offlineSettingsSnapshot;
 
-      const optimistic: GoGoTrackSettingsState = { ...previous };
+      const optimistic: GoGoTrackSettingsCache = { ...previous };
       for (const field of touched) {
         optimistic[field] = partial[field] as boolean;
       }
@@ -310,8 +340,17 @@ export function useGoGoTrackSettings(
             });
           }
         })
-        .catch(() => {
-          queryClient.setQueryData(queryKey, previous);
+        .catch((error: unknown) => {
+          // The kill switch answered: roll back AND record the pause, so the
+          // page shows GoGoTrack as unavailable instead of a dead button.
+          const paused =
+            error instanceof ApiError &&
+            error.status === 503 &&
+            error.code === GOTOTRACK_DISABLED_CODE;
+          queryClient.setQueryData(
+            queryKey,
+            paused ? { ...previous, featureEnabled: false } : previous,
+          );
           if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
             void writeBackgroundPromptsEnabled(
               previous.backgroundPromptsEnabled,
@@ -343,5 +382,12 @@ export function useGoGoTrackSettings(
     [setFields],
   );
 
-  return { isSettingsReady, settings, setField, setFields };
+  return {
+    featureEnabled,
+    isSettingsReady,
+    settings,
+    settingsKnown,
+    setField,
+    setFields,
+  };
 }
