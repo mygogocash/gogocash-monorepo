@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { GoGoPassBrandedCheckoutProps } from "@mobile/billing/GoGoPassBrandedCheckout.types";
 import { GoGoPassMark } from "@mobile/components/GoGoPassMark";
 import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
+import { GuideCollapse } from "@mobile/design/guide/GuideCollapse";
+import { GuideSpinIn } from "@mobile/design/guide/GuideMotion";
 import { GuideButton, GuideIconDisc, GuideRoundButton, GuideSection, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -127,19 +129,32 @@ function FaqRow({ answer, last, onPress, open, question }: { answer: string; las
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const Icon = open ? Minus : Plus;
+  // The mark spins only after a tap on this row; the one the page opens with stays still.
+  const [tapped, setTapped] = useState(false);
   return (
     <View style={[styles.faq, last ? null : styles.perkRule]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} style={styles.faqHead}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        onPress={() => {
+          setTapped(true);
+          onPress();
+        }}
+        style={styles.faqHead}
+      >
         <GText bold numberOfLines={2} size={14} style={styles.grow}>
           {question}
         </GText>
-        <Icon color={g.green} size={20} />
+        <GuideSpinIn key={open ? "open" : "closed"} spin={tapped}>
+          <Icon color={g.green} size={20} />
+        </GuideSpinIn>
       </Pressable>
-      {open ? (
+      <GuideCollapse open={open}>
         <GText color={g.ink2} size={14}>
           {answer}
         </GText>
-      ) : null}
+      </GuideCollapse>
     </View>
   );
 }

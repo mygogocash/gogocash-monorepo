@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import type { CustomerFaqGroup } from "@mobile/design/faqCatalog";
+import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideIconDisc, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -12,9 +13,7 @@ import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   ArrowLeft,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Coins,
   ExternalLink,
   MessageCircle,
@@ -208,7 +207,6 @@ function QuestionRow({
 }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const Caret = open ? ChevronUp : ChevronDown;
   return (
     <View style={last ? null : styles.divider} testID={testID}>
       <Pressable accessibilityLabel={question} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} style={styles.question}>
@@ -221,13 +219,13 @@ function QuestionRow({
             ) : null}
             <GText size={16}>{question}</GText>
           </View>
-          <Caret color={g.ink3} size={20} />
+          <GuideChevron color={g.ink3} open={open} />
         </View>
-        {open ? (
+        <GuideCollapse open={open}>
           <GText color={g.ink2} size={14} style={styles.answer}>
             {answer}
           </GText>
-        ) : null}
+        </GuideCollapse>
       </Pressable>
     </View>
   );

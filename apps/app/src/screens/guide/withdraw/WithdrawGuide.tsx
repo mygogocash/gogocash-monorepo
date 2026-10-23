@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
+import { GuideSpinIn } from "@mobile/design/guide/GuideMotion";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -19,7 +21,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle,
-  ChevronDown,
   ChevronUp,
   Coins,
   HelpCircle,
@@ -257,10 +258,12 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   </GText>
                 ) : null}
               </View>
-              {menuOpen ? <ChevronUp color={g.ink2} size={20} /> : <ChevronDown color={g.ink2} size={20} />}
+              <GuideChevron color={g.ink2} open={menuOpen} />
             </Pressable>
-            {menuOpen ? (
-              // RN's Role list has no "listbox"; react-native-web passes it straight to the DOM.
+            {/* The list hangs under the field; inside, it folds open and shut (founder option B, 2026-10-23). */}
+            <View style={styles.menuHang}>
+              <GuideCollapse open={menuOpen}>
+              {/* RN's Role list has no "listbox"; react-native-web passes it straight to the DOM. */}
               <View role={"listbox" as never} style={styles.menu}>
                 {methods.map((method) => {
                   const picked = method.id === props.selectedMethodId;
@@ -319,14 +322,17 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   </GText>
                 </Pressable>
               </View>
-            ) : null}
+              </GuideCollapse>
+            </View>
           </View>
         </View>
         {/* No sum under the coupon (owner, 2026-10-14): Next's check sheet shows the calculation. */}
         <CouponBox open={couponShown} onOpen={() => setCouponOpen((open) => !open)} props={props} />
         {checkOpen ? null : <Errors errors={props.errors} />}
         {/* The open list hangs over the page; a phone's scroll area does not count it, so room is added. */}
-        {menuOpen ? <View style={{ height: menuHeight(methods.length) }} testID="withdraw-guide-menu-room" /> : null}
+        <GuideCollapse open={menuOpen}>
+          <View style={{ height: menuHeight(methods.length) }} testID="withdraw-guide-menu-room" />
+        </GuideCollapse>
       </KeyboardAwareScreen>
       <BottomBar>
         <GuideButton label={tc("Next")} onPress={next} testID="withdraw-guide-next" />
@@ -463,9 +469,14 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
   const g = useGuide();
   const tc = useCopy();
   const coupon = props.coupon;
+  // The mark spins only after a tap; the one the page opens with stays still.
+  const [tapped, setTapped] = useState(false);
   return (
     <View style={styles.couponCard}>
-      <Pressable accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={onOpen} style={styles.couponHead}>
+      <Pressable accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={() => {
+          setTapped(true);
+          onOpen();
+        }} style={styles.couponHead}>
         <View style={[styles.mark, styles.disc]}>
           <BadgePercent color={g.green} size={20} />
         </View>
@@ -482,9 +493,12 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
             {tc("Use a code to lower the withdrawal fee")}
           </GText>
         </View>
-        {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
+        {/* The owner's two marks stay; a tap turns one into the other (founder option B, 2026-10-23). */}
+        <GuideSpinIn key={open ? "open" : "closed"} spin={tapped}>
+          {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
+        </GuideSpinIn>
       </Pressable>
-      {open ? (
+      <GuideCollapse open={open}>
         <View style={styles.couponBody}>
           {coupon.applied ? (
             <View style={styles.couponApplied}>
@@ -522,7 +536,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
             </GText>
           ) : null}
         </View>
-      ) : null}
+      </GuideCollapse>
     </View>
   );
 }
@@ -692,7 +706,8 @@ const createStyles = (g: GuidePalette) =>
     line: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between", minHeight: 24 },
     lineEnd: { alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 8, justifyContent: "flex-end" },
     mark: { alignItems: "center", flexShrink: 0, justifyContent: "center" },
-    menu: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, left: 0, overflow: "hidden", position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
+    menu: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    menuHang: { left: 0, position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
     menuAction: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52, paddingHorizontal: 16 },
     menuLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
     menuPicked: { backgroundColor: g.surface },

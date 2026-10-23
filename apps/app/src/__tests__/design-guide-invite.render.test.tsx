@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -34,6 +34,7 @@ vi.mock("react-native-safe-area-context", async (importOriginal) => {
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { InviteGuide, type InviteCodeEntry, type InviteGuideProps } from "@mobile/screens/guide/invite/InviteGuide";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 
 /** Icons on a mint disc take the Home menu icons' green (owner, 2026-10-15). */
 const HOME_ICON_GREEN = "#00AA80";
@@ -260,6 +261,22 @@ describe("Invite friends · your draft · how-to and FAQ pop-ups", () => {
     expect(sheet.getByText(FAQS[0].answer)).toBeTruthy();
     expect(sheet.queryByText(FAQS[1].answer)).toBeNull();
     fireEvent.click(sheet.getByRole("button", { name: FAQS[1].question }));
+    expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
+  });
+
+  it("faq > given another question is tapped > the open answer folds away while the new one opens (founder option B, 2026-10-23)", () => {
+    renderInvite();
+    fireEvent.click(screen.getByRole("button", { name: /FAQs/ }));
+    const sheet = within(screen.getByTestId("invite-guide-faq"));
+    expect(sheet.getByText(FAQS[0].answer)).toBeTruthy();
+    const flush = holdAnimationCallbacks();
+    fireEvent.click(sheet.getByRole("button", { name: FAQS[1].question }));
+    expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
+    expect(sheet.getByRole("button", { name: FAQS[0].question }).getAttribute("aria-expanded")).toBe("false");
+    // Still folding: the old answer stays until its fold ends.
+    expect(sheet.getByText(FAQS[0].answer)).toBeTruthy();
+    act(() => flush());
+    expect(sheet.queryByText(FAQS[0].answer)).toBeNull();
     expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
   });
 

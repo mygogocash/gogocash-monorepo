@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -14,6 +14,7 @@ vi.mock("expo-localization", () => ({
 }));
 
 import { WithdrawGuide, type WithdrawGuideProps } from "@mobile/screens/guide/withdraw/WithdrawGuide";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 
 const KBANK: PayoutMethod = {
@@ -131,6 +132,21 @@ describe("Withdraw · design B · fill", () => {
     expect(screen.queryByTestId("guide-sheet-panel")).toBeNull();
     fireEvent.click(within(list).getByRole("option", { name: /PromptPay/ }));
     expect(value.onSelectMethod).toHaveBeenCalledWith(PROMPTPAY.id);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("fill > given a method is picked > the list folds away smoothly instead of vanishing (founder option B, 2026-10-23)", () => {
+    const { value } = renderGuide();
+    const field = screen.getByRole("button", { name: /Withdraw to account/ });
+    fireEvent.click(field);
+    const list = screen.getByRole("listbox");
+    const flush = holdAnimationCallbacks();
+    fireEvent.click(within(list).getByRole("option", { name: /PromptPay/ }));
+    expect(value.onSelectMethod).toHaveBeenCalledWith(PROMPTPAY.id);
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+    // Still folding: the rows stay on screen until the fold ends.
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    act(() => flush());
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
