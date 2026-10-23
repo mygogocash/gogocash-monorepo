@@ -1777,10 +1777,19 @@ export class UserService {
       throw new UnauthorizedException('User not found');
     }
 
+    // Only delete the previous object when it is one of our own avatar
+    // uploads. avatar_url once held client-supplied values (LINE sign-in), so
+    // a foreign ref here must never turn an avatar upload into a delete of
+    // someone else's slip, evidence or export.
     const avatar_url = await this.storedMediaService.replace(
       file,
       MEDIA_FOLDER.PROFILE_AVATARS,
-      user.avatar_url,
+      this.storedMediaService.isStoredInFolder(
+        user.avatar_url,
+        MEDIA_FOLDER.PROFILE_AVATARS,
+      )
+        ? user.avatar_url
+        : undefined,
     );
 
     return this.userModel.findByIdAndUpdate(
@@ -1796,7 +1805,12 @@ export class UserService {
       throw new UnauthorizedException('Avatar not found');
     }
 
-    return this.storedMediaService.getReadableStream(ref);
+    // The ref must also be an avatar object: matching avatar_url alone is not
+    // enough, because avatar_url is not proof the object is an avatar.
+    return this.storedMediaService.getReadableStream(ref, {
+      folders: [MEDIA_FOLDER.PROFILE_AVATARS],
+      legacyDriveIds: false,
+    });
   }
 
   private readonly deletionLogger = new Logger('AccountDeletion');

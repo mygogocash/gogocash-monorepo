@@ -39,6 +39,7 @@ describe('UserService', () => {
   let storedMediaService: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
+    isStoredInFolder: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -87,6 +88,7 @@ describe('UserService', () => {
         contentType: 'image/jpeg',
         stream: {},
       }),
+      isStoredInFolder: jest.fn().mockReturnValue(true),
     };
     const userModel = {
       findById,
@@ -874,6 +876,10 @@ describe('UserService', () => {
 
       await service.uploadProfileAvatar(id, file);
 
+      expect(storedMediaService.isStoredInFolder).toHaveBeenCalledWith(
+        'local-media:old.jpg',
+        MEDIA_FOLDER.PROFILE_AVATARS,
+      );
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         file,
         MEDIA_FOLDER.PROFILE_AVATARS,
@@ -883,6 +889,26 @@ describe('UserService', () => {
         id,
         { avatar_url: 'local-media:avatar.jpg' },
         { returnDocument: 'after' },
+      );
+    });
+
+    it('uploadProfileAvatar > given a stored avatar_url outside the avatar folder > then uploads without deleting that object', async () => {
+      const id = new Types.ObjectId();
+      const file = { mimetype: 'image/jpeg' } as Express.Multer.File;
+      const foreign =
+        'https://media.gogocash.co/withdraw-slips/1700000000000-slip.png';
+      findById.mockResolvedValue({ avatar_url: foreign });
+      storedMediaService.isStoredInFolder.mockReturnValue(false);
+      findByIdAndUpdate.mockResolvedValue({
+        avatar_url: 'local-media:avatar.jpg',
+      });
+
+      await service.uploadProfileAvatar(id, file);
+
+      expect(storedMediaService.replace).toHaveBeenCalledWith(
+        file,
+        MEDIA_FOLDER.PROFILE_AVATARS,
+        undefined,
       );
     });
 
@@ -901,16 +927,15 @@ describe('UserService', () => {
   describe('streamProfileAvatar', () => {
     it('streamProfileAvatar > given matching ref > then returns the readable stream', async () => {
       const id = new Types.ObjectId();
-      findById.mockResolvedValue({ avatar_url: 'local-media:avatar.jpg' });
+      const ref = 'local-media:profile-avatars/1700000000000-me.jpg';
+      findById.mockResolvedValue({ avatar_url: ref });
 
-      const result = await service.streamProfileAvatar(
-        id,
-        'local-media:avatar.jpg',
-      );
+      const result = await service.streamProfileAvatar(id, ref);
 
-      expect(storedMediaService.getReadableStream).toHaveBeenCalledWith(
-        'local-media:avatar.jpg',
-      );
+      expect(storedMediaService.getReadableStream).toHaveBeenCalledWith(ref, {
+        folders: [MEDIA_FOLDER.PROFILE_AVATARS],
+        legacyDriveIds: false,
+      });
       expect(result.contentType).toBe('image/jpeg');
     });
 

@@ -531,7 +531,12 @@ export class LineAuthDto extends RegistrationTermsEvidenceDto {
   @IsOptional()
   username?: string;
 
-  @ApiProperty({ description: 'LINE Profile Picture URL', required: false })
+  @ApiProperty({
+    description:
+      'Ignored. Kept so older app builds that still send it validate; the avatar is taken from the verified LINE profile.',
+    required: false,
+    deprecated: true,
+  })
   @IsString()
   @IsOptional()
   picture_url?: string;

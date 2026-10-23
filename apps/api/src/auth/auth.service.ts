@@ -25,6 +25,7 @@ import {
 import { ethers } from 'ethers';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
+import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -3168,6 +3169,11 @@ export class AuthService {
           "We couldn't verify this LINE account. Start LINE sign-in again.",
         );
       }
+      // The avatar comes from the verified LINE profile, never from the
+      // request body: a client-supplied picture_url let a member point
+      // avatar_url at any stored object, which the avatar stream would then
+      // serve and the next avatar upload would delete.
+      const lineAvatarUrl = lineProfileAvatarUrl(lineProfile.pictureUrl);
 
       // STEP 1: Verify temporary OTP token if email is provided
       // This ensures the user has completed OTP verification before linking email
@@ -3245,8 +3251,8 @@ export class AuthService {
           provider: userExist.provider || 'line',
           email_verified: payload.email ? true : userExist.email_verified,
           // Keep the LINE profile photo when the account has none yet.
-          ...(payload.picture_url && !userExist.avatar_url
-            ? { avatar_url: payload.picture_url }
+          ...(lineAvatarUrl && !userExist.avatar_url
+            ? { avatar_url: lineAvatarUrl }
             : {}),
         });
 
@@ -3296,7 +3302,7 @@ export class AuthService {
         email_verified: !!payload.email,
         age_attested_at: new Date(),
         ...termsAcceptance,
-        ...(payload.picture_url ? { avatar_url: payload.picture_url } : {}),
+        ...(lineAvatarUrl ? { avatar_url: lineAvatarUrl } : {}),
       };
       const user = (
         await this.accountRegistration.registerVerified({

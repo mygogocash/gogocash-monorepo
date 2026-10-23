@@ -187,6 +187,40 @@ export function parseR2PublicUrl(
   return objectKey ? { objectKey } : null;
 }
 
+/**
+ * True when an object key sits inside `folderPrefix` as the uploader writes it
+ * (the same slug rule as buildMediaObjectKey), or inside the one
+ * `gcs/<bucket>-<hash>/` segment the GCS→R2 migration nests copies under.
+ * Dot segments and backslashes never match, so a key cannot name one folder
+ * while pointing at another.
+ */
+export function isObjectKeyInMediaFolder(
+  objectKey: string,
+  folderPrefix: string,
+): boolean {
+  const key = objectKey.trim();
+  if (!isCanonicalObjectKey(key)) {
+    return false;
+  }
+  const prefix = `${normalizeSlugSegment(folderPrefix, 80) || 'uploads'}/`;
+  const unnested = unnestGcsObjectKey(key);
+  return unnested.startsWith(prefix) && unnested.length > prefix.length;
+}
+
+/** A key with no dot segments or backslashes, so it names exactly one object. */
+export function isCanonicalObjectKey(objectKey: string): boolean {
+  return (
+    objectKey.length > 0 &&
+    !objectKey.includes('\\') &&
+    !objectKey.split('/').some((segment) => segment === '.' || segment === '..')
+  );
+}
+
+/** The original key of a GCS→R2 migrated copy (`gcs/<bucket>-<hash>/<key>`). */
+export function unnestGcsObjectKey(objectKey: string): string {
+  return /^gcs\/[^/]+\/(.+)$/.exec(objectKey)?.[1] ?? objectKey;
+}
+
 export function rewriteGcsPublicUrlToR2(
   gcsUrl: string,
   r2PublicBaseUrl: string,

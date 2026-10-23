@@ -1915,7 +1915,7 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
-    it('given a new LINE identity with a picture_url > persists avatar_url on the created user', async () => {
+    it('given a new LINE identity whose verified LINE profile has a picture > persists it as avatar_url on the created user', async () => {
       const created = makeUser({
         id_firebase: `line_${payload.id_line}`,
         id_line: payload.id_line,
@@ -1933,14 +1933,18 @@ describe('AuthService', () => {
       });
       (axios.get as jest.Mock)
         .mockResolvedValueOnce({ data: { client_id: 'channel' } })
-        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+        .mockResolvedValueOnce({
+          data: {
+            userId: payload.id_line,
+            pictureUrl: 'https://profile.line-scdn.net/avatar.png',
+          },
+        });
 
       await expect(
         service.signInLine(
           {
             ...payload,
             age_attested: true,
-            picture_url: 'https://profile.line-scdn.net/avatar.png',
           },
           'token',
         ),
@@ -1959,6 +1963,98 @@ describe('AuthService', () => {
         }),
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('given a new LINE identity whose request body carries a picture_url > ignores it so a client cannot point avatar_url at stored media', async () => {
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_line: payload.id_line }),
+          created: true,
+        }),
+      };
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        {
+          ...payload,
+          age_attested: true,
+          picture_url:
+            'https://media.gogocash.co/withdraw-slips/1700000000000-slip.png',
+        },
+        'token',
+      );
+
+      const registered = accountRegistration.registerVerified.mock.calls[0][0]
+        .user as Record<string, unknown>;
+      expect(registered).not.toHaveProperty('avatar_url');
+    });
+
+    it('given a verified LINE profile picture outside the LINE image host > drops it', async () => {
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_line: payload.id_line }),
+          created: true,
+        }),
+      };
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({
+          data: {
+            userId: payload.id_line,
+            pictureUrl: 'http://profile.line-scdn.net/avatar.png',
+          },
+        });
+
+      await service.signInLine({ ...payload, age_attested: true }, 'token');
+
+      const registered = accountRegistration.registerVerified.mock.calls[0][0]
+        .user as Record<string, unknown>;
+      expect(registered).not.toHaveProperty('avatar_url');
+    });
+
+    it('given an existing LINE member without an avatar > links the verified profile picture and ignores the body picture_url', async () => {
+      const existing = makeUser({ id_line: payload.id_line, avatar_url: '' });
+      const updated = makeUser({ id_line: payload.id_line });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({
+          data: {
+            userId: payload.id_line,
+            pictureUrl: 'https://profile.line-scdn.net/real.png',
+          },
+        });
+
+      await service.signInLine(
+        {
+          ...payload,
+          picture_url:
+            'https://media.gogocash.co/withdraw-slips/1700000000000-slip.png',
+        },
+        'token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({
+          avatar_url: 'https://profile.line-scdn.net/real.png',
+        }),
+      );
     });
 
     it('given a legacy LINE account without a stored Firebase id > persists the synthetic session identity used by the auth guard', async () => {

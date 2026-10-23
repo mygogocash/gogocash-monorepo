@@ -133,6 +133,29 @@ describe("pathImage", () => {
     delete process.env.NEXT_PUBLIC_API_URL;
   });
 
+  it("given an R2 withdraw slip or missing-order evidence URL on any media host > then proxies through the authenticated same-origin BFF", () => {
+    for (const url of [
+      "https://media.gogocash.co/withdraw-slips/1700000000000-slip.png",
+      "https://media-staging.gogocash.co/missing-orders/1700000000000-proof.webp",
+      "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/withdraw-slips/1700000000000-slip.png",
+      "https://media.gogocash.co/gcs/gogocash-abc123/withdraw-slips/slip.png",
+    ]) {
+      expect(pathImage(url)).toBe(
+        "/api/backend/admin/stored-media/stream?ref=" + encodeURIComponent(url),
+      );
+    }
+  });
+
+  it("given a catalog image whose file name merely mentions a private folder > then leaves it untouched", () => {
+    expect(
+      pathImage(
+        "https://media.gogocash.co/banner-home/1700000000000-missing-orders-promo.webp",
+      ),
+    ).toBe(
+      "https://media.gogocash.co/banner-home/1700000000000-missing-orders-promo.webp",
+    );
+  });
+
   it("given a local-media ref > then proxies through the authenticated same-origin BFF", () => {
     process.env.NEXT_PUBLIC_API_URL = "https://preview-api.example";
     expect(pathImage("local-media:banner-home/123-hero.png")).toBe(
