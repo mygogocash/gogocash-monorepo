@@ -211,9 +211,22 @@ async function signOutNativeFirebaseClients(): Promise<unknown[]> {
     const rnfbAuth = await import("@react-native-firebase/auth");
     await rnfbAuth.signOut(rnfbAuth.getAuth());
   } catch (error) {
-    errors.push(error);
+    // RNFB's native signOut rejects with auth/no-current-user when no Firebase
+    // user is signed in. That is the state logout wants, not a cleanup failure.
+    // It is common: a native LINE sign-in never creates a Firebase user, and the
+    // SDK drops its user once a revoked session fails to refresh. Counting it
+    // turned those logouts into MobileSessionTeardownError and an error toast.
+    if (!isNoCurrentFirebaseUserError(error)) {
+      errors.push(error);
+    }
   }
   return errors;
+}
+
+const RNFB_NO_CURRENT_USER_CODE = "auth/no-current-user";
+
+function isNoCurrentFirebaseUserError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === RNFB_NO_CURRENT_USER_CODE;
 }
 
 // Sign out of the Firebase client. SECURITY (prod-readiness F5): on web,
