@@ -40,6 +40,15 @@ export function holdAnimationCallbacks(): () => void {
   };
 }
 
+/**
+ * Test-only: forget a hold that a test never flushed (it failed first), so
+ * the next test's animations finish at once again. The render setup runs this
+ * after every test.
+ */
+export function resetAnimationCallbacksForTests(): void {
+  heldCallbacks = null;
+}
+
 /** Animation collapses to its end value: tests assert states, not tweens. */
 export function withTiming<T>(toValue: T, _config?: unknown, callback?: AnimationCallback): T {
   finish(callback);

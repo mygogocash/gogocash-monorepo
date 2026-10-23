@@ -74,7 +74,8 @@ export function GuideCollapse({ children, open, testID }: { children: ReactNode;
 
   if (!rendered) return null;
   return (
-    <Animated.View style={[{ overflow: "hidden" }, boxStyle]} testID={testID}>
+    // Folding away, the content takes no taps: a row tapped mid-fold would act on a closed box.
+    <Animated.View style={[{ overflow: "hidden", pointerEvents: open ? "auto" : "none" }, boxStyle]} testID={testID}>
       {/* Positioned so it measures its own height, not the folding box's. */}
       <Animated.View onLayout={onContentLayout} style={[{ left: 0, position: "absolute", right: 0, top: 0 }, contentStyle]}>
         {children}

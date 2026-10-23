@@ -51,6 +51,20 @@ describe("GuideSheet motion", () => {
     expect(handlers.onDismissed).toHaveBeenCalledTimes(1);
   });
 
+  // Review (2026-10-23): a sheet sliding out stays on screen for its exit, and
+  // a "Confirm and withdraw" tapped then would act on a sheet the member left.
+  it("close > given the sheet is sliding out > then nothing on it takes a tap, and it takes taps again when reopened", () => {
+    const { show } = setup();
+    const root = () => screen.getByTestId("guide-sheet-panel").parentElement as HTMLElement;
+    expect(getComputedStyle(root()).pointerEvents).not.toBe("none");
+    const flush = holdAnimationCallbacks();
+    show(false);
+    expect(getComputedStyle(root()).pointerEvents).toBe("none");
+    show(true);
+    expect(getComputedStyle(root()).pointerEvents).not.toBe("none");
+    act(() => flush());
+  });
+
   it("reopen > given it is reopened while still sliding out > then it stays open and nothing reports a dismissal", () => {
     const { handlers, show } = setup();
     const flush = holdAnimationCallbacks();

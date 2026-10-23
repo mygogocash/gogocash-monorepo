@@ -47,6 +47,17 @@ describe("GuideCollapse", () => {
     expect(screen.queryByText("Coupon code")).toBeNull();
   });
 
+  // Review (2026-10-23): rows in a folding box (the Withdraw method list) must
+  // not take a tap while they fold away.
+  it("close > given the box is folding away > then its content takes no taps", () => {
+    const view = render(box(true));
+    expect(getComputedStyle(screen.getByTestId("box")).pointerEvents).not.toBe("none");
+    const flush = holdAnimationCallbacks();
+    view.rerender(box(false));
+    expect(getComputedStyle(screen.getByTestId("box")).pointerEvents).toBe("none");
+    act(() => flush());
+  });
+
   it("reduce motion > given the phone asks for less motion > then closing removes the content at once", () => {
     reducedMotionState.enabled = true;
     const view = render(box(true));

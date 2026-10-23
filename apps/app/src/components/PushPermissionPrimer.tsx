@@ -122,8 +122,11 @@ export function PushPermissionPrimer({
     </>
   );
 
+  // Fading out, it takes no taps: "Continue" would open the permission prompt after the member left.
+  const touches = { pointerEvents: present ? "auto" : "none" } as const;
+
   if (Platform.OS === "web") {
-    return <View style={[styles.overlay, webFixedOverlayStyle]}>{dialog}</View>;
+    return <View style={[styles.overlay, webFixedOverlayStyle, touches]}>{dialog}</View>;
   }
 
   return (
@@ -134,7 +137,7 @@ export function PushPermissionPrimer({
       transparent
       visible
     >
-      <View style={styles.overlay}>{dialog}</View>
+      <View style={[styles.overlay, touches]}>{dialog}</View>
     </Modal>
   );
 }

@@ -218,7 +218,8 @@ export function GuideSheet({
       transparent
       visible={sheetMotion.mounted}
     >
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      {/* A sheet sliding out takes no taps: its buttons would act on a sheet the member already left. */}
+      <View style={{ flex: 1, justifyContent: "flex-end", pointerEvents: sheetMotion.visible ? "auto" : "none" }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: g.dim, pointerEvents: "none" }, sheetMotion.dimStyle]} testID="guide-sheet-dim-layer" />
         {/* Tapping the dim area closes too; screen readers use the close button. */}
         <Pressable accessible={false} onPress={onClose} style={{ flex: 1 }} testID="guide-sheet-dim" />

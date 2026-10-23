@@ -120,7 +120,8 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
 
   return (
     <Modal animationType="none" onDismiss={sheetMotion.onModalDismiss} onRequestClose={onClose} transparent visible={sheetMotion.mounted}>
-      <View style={styles.dim}>
+      {/* Sliding out, it takes no taps (as GuideSheet). */}
+      <View style={[styles.dim, { pointerEvents: sheetMotion.visible ? "auto" : "none" }]}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.dimLayer, sheetMotion.dimStyle]} />
         <Pressable accessible={false} onPress={onClose} style={styles.grow} />
         <Animated.View
