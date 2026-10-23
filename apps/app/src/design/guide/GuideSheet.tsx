@@ -103,6 +103,9 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
   const onDismissedRef = useRef(onDismissed);
   onDismissedRef.current = onDismissed;
   const panelHeight = useRef(0);
+  // Each close gets a number; only the latest close's exit may end the sheet. An
+  // earlier exit can finish late, after a reopen and a second close.
+  const closeGeneration = useRef(0);
   // A closed sheet's panel waits below the screen; each opening starts from guideSheetOpenFrom.
   const offset = useSharedValue(reducedMotion ? 0 : screenHeight);
   const dimShown = useSharedValue(visible && reducedMotion ? 1 : 0);
@@ -120,9 +123,9 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
     presenceRef.current?.onExited();
   };
 
-  /** The exit finished: drop the Modal, unless the sheet was reopened or the screen is gone. */
-  const finishExit = useCallback(() => {
-    if (!aliveRef.current || visibleRef.current) return;
+  /** The exit finished: drop the Modal, unless the sheet was reopened, closed again since, or the screen is gone. */
+  const finishExit = useCallback((generation: number) => {
+    if (!aliveRef.current || visibleRef.current || generation !== closeGeneration.current) return;
     mountedRef.current = false;
     setMounted(false);
     // iOS reports the Modal's own dismissal (onDismiss below); elsewhere this is the moment.
@@ -149,15 +152,17 @@ export function useGuideSheetMotion({ onDismissed, visible: visibleProp }: { onD
     }
     if (!mountedRef.current) return;
     const distance = panelHeight.current || screenHeight;
+    closeGeneration.current += 1;
+    const generation = closeGeneration.current;
     if (reducedMotion) {
       offset.value = distance;
       dimShown.value = 0;
-      finishExit();
+      finishExit(generation);
       return;
     }
     dimShown.value = withTiming(0, timingConfig(GUIDE_SHEET_CLOSE_MS, "in"));
     offset.value = withTiming(distance, timingConfig(GUIDE_SHEET_CLOSE_MS, "in"), (finished) => {
-      if (finished) scheduleOnRN(finishExit);
+      if (finished) scheduleOnRN(finishExit, generation);
     });
     // Driven by `visible` and the motion setting only; the shared values and refs are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps

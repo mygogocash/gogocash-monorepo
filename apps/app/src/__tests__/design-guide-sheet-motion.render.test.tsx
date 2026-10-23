@@ -65,6 +65,19 @@ describe("GuideSheet motion", () => {
     act(() => flush());
   });
 
+  // Review (2026-10-23): the first exit's completion can land after the sheet
+  // was reopened and closed again; only the latest exit may end the sheet.
+  it("close, reopen, close > given both exits finish > then the dismissal is reported once", () => {
+    const { handlers, show } = setup();
+    const flush = holdAnimationCallbacks();
+    show(false);
+    show(true);
+    show(false);
+    act(() => flush());
+    expect(screen.queryByTestId("guide-sheet-panel")).toBeNull();
+    expect(handlers.onDismissed).toHaveBeenCalledTimes(1);
+  });
+
   it("reopen > given it is reopened while still sliding out > then it stays open and nothing reports a dismissal", () => {
     const { handlers, show } = setup();
     const flush = holdAnimationCallbacks();
