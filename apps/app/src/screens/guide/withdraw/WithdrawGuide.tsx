@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -401,15 +401,27 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   const g = useGuide();
   const tc = useCopy();
   const problem = props.amountProblem;
-  // The box is as wide as its number, so "THB" sits right after it (as drawn).
+  // "THB" sits right after the number (as drawn), the pair centred. On a phone
+  // the box sizes itself to its text in the same frame (native measure), so it
+  // never clips and scrolls a figure, typing or counting. A browser input
+  // cannot, so on the web the box takes a hidden copy's measured width.
+  const web = Platform.OS === "web";
   const [numberWidth, setNumberWidth] = useState(0);
-  // A quick amount's figure counts up to it (founder option B, 2026-10-23). The
-  // form gets the final amount at once; only the drawn figure moves, and typing
-  // never counts. Reduce Motion shows the amount at once.
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // A quick amount counts up to it (founder option B, 2026-10-23), in the box
+  // itself: the form takes the final amount at once and only the shown figure
+  // moves. Typing never counts. Reduce Motion shows the amount at once.
   const reducedMotion = useReducedMotion();
   const [counting, setCounting] = useState(false);
-  const settle = useCallback(() => setCounting(false), []);
+  const target = amountNumber(props.amount);
+  const count = useCountUp(target, { durationMs: WITHDRAW_CHIP_COUNT_MS, instant: !counting, paintMs: WITHDRAW_CHIP_COUNT_PAINT_MS });
+  useEffect(() => {
+    if (counting && count.value === target) setCounting(false);
+  }, [count.value, counting, target]);
+  const shown = counting ? withdrawAmountInput(count.value) : props.amount;
   const pickAmount = (value: number) => {
+    // A chip ends typing: no caret or keyboard over the counting figure.
+    inputRef.current?.blur();
     if (!reducedMotion) setCounting(true);
     props.onChangeAmount(withdrawAmountInput(value));
   };
@@ -423,32 +435,32 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
         {tc("Amount")}
       </GText>
       <View style={styles.amountRow}>
-        <GText
-          aria-hidden
-          bold
-          onLayout={(event) => setNumberWidth(event.nativeEvent.layout.width)}
-          size={44}
-          style={styles.amountTwin}
-        >
-          {props.amount || "0.00"}
-        </GText>
-        <View>
-          <TextInput
-            accessibilityLabel={tc("Amount")}
-            // @ts-expect-error RN Web dataSet → data-ph-block (kept out of session replay, as today's box)
-            dataSet={{ phBlock: "true" }}
-            inputMode="decimal"
-            keyboardType="decimal-pad"
-            onChangeText={typeAmount}
-            placeholder="0.00"
-            placeholderTextColor={g.ink3}
-            style={[styles.amountInput, { outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never, counting ? styles.amountHidden : null]}
-            testID="withdraw-guide-amount"
-            textRole="guide"
-            value={props.amount}
-          />
-          <AmountCount active={counting} onSettled={settle} target={amountNumber(props.amount)} />
-        </View>
+        {web ? (
+          <GText
+            aria-hidden
+            bold
+            onLayout={(event) => setNumberWidth(event.nativeEvent.layout.width)}
+            size={44}
+            style={styles.amountTwin}
+          >
+            {shown || "0.00"}
+          </GText>
+        ) : null}
+        <TextInput
+          accessibilityLabel={tc("Amount")}
+          // @ts-expect-error RN Web dataSet → data-ph-block (kept out of session replay, as today's box)
+          dataSet={{ phBlock: "true" }}
+          inputMode="decimal"
+          keyboardType="decimal-pad"
+          onChangeText={typeAmount}
+          placeholder="0.00"
+          placeholderTextColor={g.ink3}
+          ref={inputRef}
+          style={[styles.amountInput, web ? ({ outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never) : null]}
+          testID="withdraw-guide-amount"
+          textRole="guide"
+          value={shown}
+        />
         <GText bold color={g.ink2} size={16} style={styles.amountUnitBig}>
           THB
         </GText>
@@ -478,27 +490,8 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   );
 }
 
-/** How far the counting figure may spill past each side of the amount box (pt): room for about ten more 44pt digits than the final amount. */
-const AMOUNT_COUNT_SPILL = 120;
-
-/**
- * The counting figure over the amount box: always mounted so it counts from
- * the figure last shown, drawn only while a quick amount's count runs. Its own
- * component, so a count re-renders this figure and not the form.
- */
-function AmountCount({ active, onSettled, target }: { active: boolean; onSettled: () => void; target: number }) {
-  const styles = useGuideStyles(createStyles);
-  const count = useCountUp(target, { durationMs: WITHDRAW_CHIP_COUNT_MS });
-  useEffect(() => {
-    if (active && count.value === target) onSettled();
-  }, [active, count.value, onSettled, target]);
-  if (!active) return null;
-  return (
-    <GText aria-hidden bold numberOfLines={1} size={44} style={styles.amountCount} testID="withdraw-guide-amount-count">
-      {withdrawAmountInput(count.value)}
-    </GText>
-  );
-}
+/** A chip's count is short (320 ms), so it paints every frame rather than every other one. */
+const WITHDRAW_CHIP_COUNT_PAINT_MS = 16;
 
 function Chip({ label, onPress, selected }: { label: string; onPress: () => void; selected: boolean }) {
   const styles = useGuideStyles(createStyles);
@@ -726,10 +719,6 @@ const createStyles = (g: GuidePalette) =>
     amountBlock: { marginTop: 24 },
     amountInput: { color: g.ink, fontSize: 44, fontWeight: "700", lineHeight: 52, maxWidth: 280, minWidth: 48, padding: 0, textAlign: "center" },
     amountTwin: { left: 0, opacity: 0, position: "absolute", top: 0 },
-    // Counting down (5000 to 500) passes figures wider than the box, which is sized
-    // for the final amount: the figure spills evenly past both sides, still centred.
-    amountCount: { color: g.ink, left: -AMOUNT_COUNT_SPILL, lineHeight: 52, pointerEvents: "none", position: "absolute", right: -AMOUNT_COUNT_SPILL, textAlign: "center", top: 0 },
-    amountHidden: { color: "transparent" },
     amountRow: { alignItems: "flex-end", flexDirection: "row", gap: 6, justifyContent: "center" },
     amountUnit: { paddingBottom: 3 },
     amountUnitBig: { paddingBottom: 6 },

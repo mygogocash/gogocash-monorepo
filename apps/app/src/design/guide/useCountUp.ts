@@ -32,10 +32,16 @@ export type CountUp = {
  *
  * Text cannot ride the native driver, so the count runs on frames from JS —
  * bounded (under a second, only when the value changes) and throttled to
- * ~30 paints a second; nothing runs while the number sits still.
+ * ~30 paints a second (`paintMs` for a short count that needs every frame);
+ * nothing runs while the number sits still. `instant` shows each new target at
+ * once, as Reduce Motion does: a figure the member is typing never counts, and
+ * the next count starts from what they typed.
  */
-export function useCountUp(target: number | null, options: { durationMs?: number; memoryKey?: string } = {}): CountUp {
-  const { durationMs: chosenMs, memoryKey } = options;
+export function useCountUp(
+  target: number | null,
+  options: { durationMs?: number; instant?: boolean; memoryKey?: string; paintMs?: number } = {},
+): CountUp {
+  const { durationMs: chosenMs, instant = false, memoryKey, paintMs = COUNT_UP_PAINT_MS } = options;
   const reducedMotion = useReducedMotion();
   const [initial] = useState(() => (memoryKey === undefined ? undefined : lastShown.get(memoryKey)));
   const [shown, setShown] = useState(initial ?? 0);
@@ -57,7 +63,7 @@ export function useCountUp(target: number | null, options: { durationMs?: number
     };
     const from = shownRef.current;
     const durationMs = countUpDurationFor(from, target, chosenMs);
-    if (reducedMotion || durationMs === 0) {
+    if (reducedMotion || instant || durationMs === 0) {
       settle();
       return;
     }
@@ -72,7 +78,7 @@ export function useCountUp(target: number | null, options: { durationMs?: number
         settle();
         return;
       }
-      if (at - paintedAt >= COUNT_UP_PAINT_MS && value !== shownRef.current) {
+      if (at - paintedAt >= paintMs && value !== shownRef.current) {
         paintedAt = at;
         show(value);
       }
@@ -82,9 +88,9 @@ export function useCountUp(target: number | null, options: { durationMs?: number
       cancelAnimationFrame(frame);
       if (memoryKey !== undefined) lastShown.set(memoryKey, shownRef.current);
     };
-  }, [chosenMs, memoryKey, reducedMotion, target]);
+  }, [chosenMs, instant, memoryKey, paintMs, reducedMotion, target]);
 
-  return reducedMotion && target !== null ? { gain: null, value: target } : { gain: reducedMotion ? null : gain, value: shown };
+  return (reducedMotion || instant) && target !== null ? { gain: null, value: target } : { gain: reducedMotion ? null : gain, value: shown };
 }
 
 /**

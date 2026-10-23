@@ -220,33 +220,42 @@ describe("Withdraw · design B on the real page", () => {
     expect(screen.getByRole("alert").textContent).toContain("Insufficient available balance.");
   });
 
-  it("amount > given a quick amount chip > the box holds the amount at once while the figure counts up to it (founder option B, 2026-10-23)", async () => {
+  // Founder option B (2026-10-23): a quick amount counts up. Device review
+  // (Android, 2026-10-23): a second figure laid over the box drew its digits
+  // apart from the box's own, a typing caret stayed in the counting figure, and
+  // the box and "THB" jumped to the final width first. The box now counts in
+  // place and lets go of the keyboard.
+  it("amount > given a quick amount chip > the box counts up to it in place, with no second figure over it", async () => {
     renderWithdraw();
     fireEvent.click(screen.getByRole("button", { name: "฿500" }));
-    // The form has the final amount from the start; only the drawn figure moves.
-    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00");
-    expect(screen.getByTestId("withdraw-guide-amount-count")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull(), { timeout: 2000 });
-    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00");
+    expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull();
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).not.toBe("500.00");
+    await waitFor(() => expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00"), { timeout: 2000 });
   });
 
-  // Review (2026-10-23): typing 5000 then tapping ฿500 counts down through
-  // figures wider than "500.00", whose box is sized for the final amount; the
-  // figure wrapped to two lines for about 100 ms.
-  it("amount > given a chip after a wider typed amount > the counting figure stays on one line, centred past the box", () => {
+  it("amount > given Next straight after a chip > the check uses the final amount, not the counting figure", () => {
     renderWithdraw();
-    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } });
     fireEvent.click(screen.getByRole("button", { name: "฿500" }));
-    const figure = getComputedStyle(screen.getByTestId("withdraw-guide-amount-count"));
-    expect(figure.whiteSpace).toBe("nowrap");
-    expect(Number.parseFloat(figure.left)).toBeLessThan(0);
-    expect(figure.left).toBe(figure.right);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("480.00")).toBeTruthy();
   });
 
-  it("amount > given typing > nothing counts", () => {
+  it("amount > given a chip while typing > the box lets go of the keyboard, so no caret sits in the counting figure", () => {
+    renderWithdraw();
+    const input = screen.getByLabelText("Amount") as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: "5000" } });
+    expect(document.activeElement).toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("amount > given typing > nothing counts: the box shows each keystroke as typed", () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });
-    expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull();
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("250");
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2500" } });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("2500");
   });
 
   it("confirm > given a good amount > sends today's bank transfer and shows the request with its reference", async () => {
