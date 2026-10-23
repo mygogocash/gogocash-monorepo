@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type ReactNode, useState } from "react";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { type SharedValue, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { getInteractionTransformStyle, getPressedScaleStyle, motion } from "@mobile/theme/motion";
@@ -103,7 +103,6 @@ export function NativeMotionPressable({
   };
 
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - (1 - restScale) * progress.value }] }));
-  const tintStyle = useAnimatedStyle(() => ({ opacity: tint.value }));
 
   const state = { hovered: false, pressed } as PressableStateCallbackType;
   const resolved = resolveStyle(style, state);
@@ -116,18 +115,27 @@ export function NativeMotionPressable({
       testID={testID}
       {...pressableProps}
     >
-      {pressedTint ? (
-        <Animated.View
-          style={[StyleSheet.absoluteFill, { backgroundColor: pressedTint, borderRadius: tintRadius(resolved), pointerEvents: "none" }, tintStyle]}
-          testID={testID ? `press-tint:${testID}` : undefined}
-        />
-      ) : null}
+      {pressedTint ? <PressTint color={pressedTint} radius={tintRadius(resolved)} testID={testID} tint={tint} /> : null}
       {renderChildren(children, state)}
     </AnimatedPressable>
   );
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/**
+ * The pressed tint layer, its own component so a control without a tint does
+ * not run an animated style for it (most guide rows and tiles have none).
+ */
+function PressTint({ color, radius, testID, tint }: { color: string; radius: ViewStyle["borderRadius"]; testID?: string; tint: SharedValue<number> }) {
+  const tintStyle = useAnimatedStyle(() => ({ opacity: tint.value }));
+  return (
+    <Animated.View
+      style={[StyleSheet.absoluteFill, { backgroundColor: color, borderRadius: radius, pointerEvents: "none" }, tintStyle]}
+      testID={testID ? `press-tint:${testID}` : undefined}
+    />
+  );
+}
 
 /** The press on web: a CSS transition on transform, plus the same crossfading tint. */
 function WebMotionPressable({
