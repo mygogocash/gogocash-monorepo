@@ -1,12 +1,5 @@
 import { useEffect, useRef } from "react";
-import {
-  Animated,
-  Modal,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Animated, Modal, StyleSheet, useWindowDimensions, View, Pressable } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideWebContent } from "@mobile/components/GuideWebContent";
@@ -70,13 +63,14 @@ export function LearnCenterViewer({
 
   const title = tc("Learn Center");
   const escapeHatch = (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityRole="link"
       onPress={() => openExternalUrl(url)}
       style={styles.viewerEscapeHatch}
     >
       <Text style={styles.viewerEscapeLink}>{tc("Open in browser")}</Text>
-    </Pressable>
+    </MotionPressable>
   );
   const closeButton = (
     <MotionPressable
@@ -107,6 +101,7 @@ export function LearnCenterViewer({
     >
       <View style={[styles.viewerRoot, isDesktop ? styles.viewerRootDesktop : null]}>
         <Animated.View style={[styles.viewerScrimHolder, { opacity }]}>
+          {/* The scrim is the dim behind the guide, not a control: it does not press. */}
           <Pressable
             accessibilityLabel={tc("Close guide")}
             accessibilityRole="button"

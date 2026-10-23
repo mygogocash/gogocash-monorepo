@@ -1,6 +1,9 @@
 import { useRouter } from "expo-router";
-import { Platform, Pressable, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import type { GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -105,20 +108,24 @@ function StyleTiles({ onPick, value }: { onPick: (next: WidgetStyle) => void; va
         const on = option.value === value;
         const swatch = option.value === "auto" ? MATCH_PHONE_SWATCH : resolveWalletWidgetPalettes(option.value).colors.background;
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.tilePress}
             accessibilityLabel={tc(option.label)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             aria-checked={on}
             key={option.value}
             onPress={() => onPick(option.value)}
-            style={[styles.tile, { borderColor: on ? g.green : g.line }]}
+            style={[styles.tile, { borderColor: g.line }]}
           >
+            {/* The chosen style's green edge fades in over its line edge (founder option B, 2026-10-23). */}
+            <GuideSelectedFill borderColor={g.green} color={g.card} edgeWidth={1.5} outset={1.5} radius={12} selected={on} />
             <View style={[styles.swatch, { backgroundColor: swatch }]} testID={`widget-customize-swatch-${option.value}`} />
             <GText bold={on} size={12}>
               {tc(option.label)}
             </GText>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </View>

@@ -1,10 +1,13 @@
 import { Fragment, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import type { CustomerFaqGroup } from "@mobile/design/faqCatalog";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideIconDisc, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -116,7 +119,8 @@ export function FaqsGuide(props: FaqsGuideProps) {
                 const on = id === filter;
                 const label = tc(id === "all" ? "All" : FAQS_GUIDE_GROUP_WORDS[id].chip);
                 return (
-                  <Pressable
+                  <MotionPressable
+                    hoverLift={false}
                     accessibilityLabel={label}
                     accessibilityRole="button"
                     accessibilityState={{ selected: on }}
@@ -125,12 +129,13 @@ export function FaqsGuide(props: FaqsGuideProps) {
                     hitSlop={{ bottom: 4, top: 4 }}
                     key={id}
                     onPress={() => setFilter(id)}
-                    style={[styles.chip, on ? styles.chipOn : null]}
+                    style={styles.chip}
                   >
+                    <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={on} />
                     <GText bold={on} color={on ? g.green : g.ink} size={14}>
                       {label}
                     </GText>
-                  </Pressable>
+                  </MotionPressable>
                 );
               })}
             </ScrollView>
@@ -164,18 +169,21 @@ export function FaqsGuide(props: FaqsGuideProps) {
                 {LINKS.map((link, index) => (
                   <Fragment key={link.id}>
                     {index > 0 ? <View style={styles.linkDivider} /> : null}
-                    <Pressable
+                    <MotionPressable
+                      hoverLift={false}
+                      pressScale={motion.scale.subtlePress}
                       accessibilityLabel={tc(link.label)}
                       accessibilityRole="button"
                       onPress={() => props.onLink(link.id)}
-                      style={({ pressed }) => [styles.linkRow, pressed ? styles.pressed : null]}
+                      pressedTint={g.surface}
+                      style={[styles.linkRow]}
                     >
                       <GuideIconDisc icon={link.icon} />
                       <GText size={16} style={styles.grow}>
                         {tc(link.label)}
                       </GText>
                       <ChevronRight color={g.ink3} size={16} />
-                    </Pressable>
+                    </MotionPressable>
                   </Fragment>
                 ))}
               </View>
@@ -209,7 +217,7 @@ function QuestionRow({
   const g = useGuide();
   return (
     <View style={last ? null : styles.divider} testID={testID}>
-      <Pressable accessibilityLabel={question} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} style={styles.question}>
+      <MotionPressable hoverLift={false} pressScale={motion.scale.subtlePress} accessibilityLabel={question} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} style={styles.question}>
         <View style={styles.questionHead}>
           <View style={styles.words}>
             {label ? (
@@ -226,7 +234,7 @@ function QuestionRow({
             {answer}
           </GText>
         </GuideCollapse>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -239,11 +247,13 @@ function ChatCard({ chat, onPress }: { chat: FaqsGuideProps["chat"]; onPress(): 
   const line = chat === "line";
   const title = tc(line ? "Chat with us on LINE" : "Chat with us");
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={title}
       accessibilityRole={line ? "link" : "button"}
       onPress={onPress}
-      style={({ pressed }) => [styles.chat, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={[styles.chat]}
       testID="faqs-guide-chat"
     >
       <View style={styles.chatDisc}>
@@ -256,7 +266,7 @@ function ChatCard({ chat, onPress }: { chat: FaqsGuideProps["chat"]; onPress(): 
         </GText>
       </View>
       {line ? <ExternalLink color={g.ink3} size={20} /> : <ChevronRight color={g.ink3} size={16} />}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -267,7 +277,6 @@ const createStyles = (g: GuidePalette) =>
     chat: { alignItems: "center", borderColor: g.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12 },
     chatDisc: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
     chip: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
-    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
     chips: { gap: 8 },
     chipsRow: { flexGrow: 0, marginTop: 16 },
     divider: { borderBottomColor: g.line, borderBottomWidth: 1 },
@@ -280,7 +289,6 @@ const createStyles = (g: GuidePalette) =>
     linkDivider: { backgroundColor: g.line, height: 1, marginLeft: 52 },
     linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64 },
     page: { paddingHorizontal: GUIDE_EDGE },
-    pressed: { backgroundColor: g.surface },
     question: { minHeight: 56, paddingVertical: 16 },
     questionHead: { alignItems: "center", flexDirection: "row", gap: 12 },
     root: { backgroundColor: g.page, flex: 1 },

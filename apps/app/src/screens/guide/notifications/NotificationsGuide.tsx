@@ -1,6 +1,8 @@
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideEmptyState, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideFadeIn } from "@mobile/design/guide/GuideMotion";
@@ -80,9 +82,9 @@ function Row({ last, onOpen, row }: { last: boolean; onOpen(path: string): void;
   const style = [styles.row, last ? null : styles.rule, row.unread ? styles.rowUnread : null];
   if (!path) return <View style={style}>{body}</View>;
   return (
-    <Pressable accessibilityRole="button" onPress={() => onOpen(path)} style={({ pressed }) => [style, pressed ? styles.pressed : null]} testID="notification-row">
+    <MotionPressable hoverLift={false} pressScale={motion.scale.subtlePress} accessibilityRole="button" onPress={() => onOpen(path)} pressedTint={g.surface} style={[style]} testID="notification-row">
       {body}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -213,7 +215,6 @@ const createStyles = (g: GuidePalette) =>
     dot: { backgroundColor: g.green, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 8, marginTop: 6, width: 8 },
     grow: { flex: 1, minWidth: 0 },
     head: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
-    pressed: { backgroundColor: g.surface },
     row: { alignItems: "flex-start", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
     rowUnread: { backgroundColor: g.tint },
     rule: { borderBottomColor: g.line, borderBottomWidth: 1 },
