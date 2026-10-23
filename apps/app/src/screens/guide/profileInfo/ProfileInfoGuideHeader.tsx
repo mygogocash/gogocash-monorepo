@@ -1,6 +1,7 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
@@ -54,7 +55,8 @@ function Photo({ initial, photo }: { initial: string; photo: ProfileInfoPhoto })
   const label = tc(photo.url ? COPY.changePhoto : COPY.addPhoto);
   const BadgeIcon = photo.url ? Edit2 : Plus;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ busy: photo.busy, disabled: photo.busy }}
@@ -82,7 +84,7 @@ function Photo({ initial, photo }: { initial: string; photo: ProfileInfoPhoto })
       <View style={styles.badge} testID={photo.url ? "profile-info-photo-change" : "profile-info-photo-add"}>
         <BadgeIcon color={g.white} size={16} weight="bold" />
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -131,9 +133,9 @@ export function ProfileInfoGuideHeader({
             <GText color={g.ink2} size={14}>
               {tc(COPY.userId, { id: shortUserId(userId) })}
             </GText>
-            <Pressable accessibilityLabel={tc(COPY.copyUserId)} accessibilityRole="button" onPress={onCopyUserId} style={styles.copy} testID="profile-info-copy-id">
+            <MotionPressable hoverLift={false} accessibilityLabel={tc(COPY.copyUserId)} accessibilityRole="button" onPress={onCopyUserId} style={styles.copy} testID="profile-info-copy-id">
               <Copy color={g.ink2} size={16} />
-            </Pressable>
+            </MotionPressable>
           </View>
         ) : null}
       </View>

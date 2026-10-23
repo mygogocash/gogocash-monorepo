@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, type TextInputProps } from "react-native";
+import { StyleSheet, View, type TextInputProps } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideButton, GuideIconDisc } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -39,13 +41,13 @@ export function InfoCard({
           {title}
         </GText>
         {onEdit && !editing ? (
-          <Pressable accessibilityLabel={`${tc(COPY.edit)} ${title}`} accessibilityRole="button" onPress={onEdit} style={styles.editHit}>
+          <MotionPressable hoverLift={false} accessibilityLabel={`${tc(COPY.edit)} ${title}`} accessibilityRole="button" onPress={onEdit} style={styles.editHit}>
             {({ pressed }) => (
               <View style={[styles.editPill, pressed ? styles.pressed : null]}>
                 <GText size={14}>{tc(COPY.edit)}</GText>
               </View>
             )}
-          </Pressable>
+          </MotionPressable>
         ) : null}
       </View>
       <View style={editing ? styles.fields : styles.rows}>{children}</View>
@@ -93,11 +95,11 @@ export function TextAction({ accessibilityLabel, label, onPress }: { accessibili
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={styles.textAction}>
+    <MotionPressable hoverLift={false} accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={styles.textAction}>
       <GText color={g.greenText} size={14}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -138,7 +140,9 @@ export function PickBox({
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -151,7 +155,7 @@ export function PickBox({
         {value || placeholder}
       </GText>
       <Icon color={g.ink3} size={20} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -203,11 +207,11 @@ export function SaveCancel({ busy, disabled, onCancel, onSave, testID }: { busy:
   return (
     <View style={styles.saveCancel}>
       <GuideButton disabled={disabled} label={tc(COPY.save)} loading={busy} onPress={onSave} testID={testID ? `${testID}-save` : undefined} />
-      <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.cancel} testID={testID ? `${testID}-cancel` : undefined}>
+      <MotionPressable hoverLift={false} accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.cancel} testID={testID ? `${testID}-cancel` : undefined}>
         <GText color={g.ink2} size={14} style={styles.underline}>
           {tc(COPY.cancel)}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -220,13 +224,13 @@ export function LinkRow({ icon, label, onPress }: { icon: IconComponent; label: 
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="link" onPress={onPress} style={({ pressed }) => [styles.linkRow, pressed ? styles.pressed : null]}>
+    <MotionPressable hoverLift={false} pressScale={motion.scale.subtlePress} accessibilityLabel={label} accessibilityRole="link" onPress={onPress} pressedTint={g.surface} style={[styles.linkRow]}>
       <GuideIconDisc icon={icon} />
       <GText size={16} style={styles.grow}>
         {label}
       </GText>
       <ChevronRight color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -268,7 +272,9 @@ export function ChoiceSheet({
         {options.map((option, index) => {
           const on = option.value === picked;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               aria-checked={on}
@@ -286,7 +292,7 @@ export function ChoiceSheet({
               ) : (
                 <View style={styles.choiceOff} />
               )}
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>

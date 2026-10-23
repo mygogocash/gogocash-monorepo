@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   lineMiniAppSetupAction,
   lineMiniAppSetupBody,
@@ -45,13 +46,14 @@ export function LineMiniAppSignInSetupCard({
       </Text>
       <Text style={styles.body}>{tc(lineMiniAppSetupBody)}</Text>
       <Link asChild href="/profile/verify-phone">
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={tc(lineMiniAppSetupAction)}
           accessibilityRole="link"
           style={styles.action}
         >
           <Text style={styles.actionText}>{tc(lineMiniAppSetupAction)}</Text>
-        </Pressable>
+        </MotionPressable>
       </Link>
     </View>
   );

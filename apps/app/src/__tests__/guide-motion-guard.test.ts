@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
 export const GUIDE_RAW_PRESSABLE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   ["src/design/guide/GuideSheet.tsx", "the dim backdrop is not a control"],
   ["src/design/guide/GuideDock.tsx", "the menu bar keeps its own motion"],
+  ["src/screens/guide/age/AgeWheel.tsx", "wheel rows sit in a scrolling picker: a press shrink would flicker on every drag"],
+  ["src/screens/guide/profileInfo/ProfileInfoPasswordSheet.tsx", "the dim backdrop is not a control"],
 ]);
 
 /*

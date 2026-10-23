@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import {
@@ -79,9 +81,9 @@ export function CommunityGrid({ items, onOpen }: { items: readonly CommunityItem
         const frame = [styles.item, itemWidth ? { width: itemWidth } : styles.itemFallback];
         const href = item.href;
         return href ? (
-          <Pressable accessibilityLabel={item.label} accessibilityRole="link" key={item.id} onPress={() => onOpen(href)} style={frame}>
+          <MotionPressable hoverLift={false} pressScale={motion.scale.tilePress} accessibilityLabel={item.label} accessibilityRole="link" key={item.id} onPress={() => onOpen(href)} style={frame}>
             {body}
-          </Pressable>
+          </MotionPressable>
         ) : (
           <View key={item.id} style={frame}>
             {body}

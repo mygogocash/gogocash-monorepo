@@ -126,6 +126,7 @@ export function GuideSpinIn({ children, spin, testID }: { children: ReactNode; s
 export function GuideSelectedFill({
   borderColor,
   color,
+  edgeWidth = 1,
   outset = 0,
   radius,
   selected,
@@ -133,6 +134,8 @@ export function GuideSelectedFill({
 }: {
   borderColor?: string;
   color: string;
+  /** The chosen edge's width (a radio tile draws 2). */
+  edgeWidth?: number;
   /** Reach this far past the option's own edge (its border width), so a chosen option shows one edge. */
   outset?: number;
   radius: number;
@@ -151,7 +154,7 @@ export function GuideSelectedFill({
       style={[
         { bottom: -outset, left: -outset, position: "absolute", right: -outset, top: -outset },
         { backgroundColor: color, borderRadius: radius, pointerEvents: "none" },
-        borderColor ? { borderColor, borderWidth: 1 } : null,
+        borderColor ? { borderColor, borderWidth: edgeWidth } : null,
         animated,
       ]}
       testID={testID}

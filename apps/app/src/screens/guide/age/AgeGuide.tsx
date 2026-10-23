@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { isOver20 } from "@mobile/account/ageVerification";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
@@ -125,7 +127,9 @@ function AgeForm(props: AgeGuideProps & { onOpen(): void }) {
       <GText bold size={14} style={styles.label}>
         {tc("Birth date")}
       </GText>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
+        pressScale={motion.scale.subtlePress}
         accessibilityLabel={tc("Birth date")}
         accessibilityRole="button"
         disabled={props.disabled}
@@ -137,7 +141,7 @@ function AgeForm(props: AgeGuideProps & { onOpen(): void }) {
           {picked || tc("Day / Month / Year")}
         </GText>
         <CalendarDays color={g.ink3} size={20} />
-      </Pressable>
+      </MotionPressable>
       {alert ? (
         <View accessibilityRole="alert" style={styles.alert}>
           <AlertCircle color={g.red} size={16} />

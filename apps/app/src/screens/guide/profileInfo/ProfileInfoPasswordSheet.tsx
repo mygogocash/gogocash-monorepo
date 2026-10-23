@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { useGuideSheetMotion } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -53,9 +54,9 @@ function PasswordBox({ error = false, label, onChange, testID, value }: { error?
           testID={testID}
           value={value}
         />
-        <Pressable accessibilityLabel={tc(shown ? COPY.hidePassword : COPY.showPassword)} accessibilityRole="button" onPress={() => setShown((visible) => !visible)} style={styles.eye}>
+        <MotionPressable hoverLift={false} accessibilityLabel={tc(shown ? COPY.hidePassword : COPY.showPassword)} accessibilityRole="button" onPress={() => setShown((visible) => !visible)} style={styles.eye}>
           {shown ? <EyeSlash color={g.ink3} size={20} /> : <Eye color={g.ink3} size={20} />}
-        </Pressable>
+        </MotionPressable>
       </View>
     </View>
   );
@@ -153,11 +154,11 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               />
               {wrong ? <Alert text={tc(COPY.wrongPassword)} /> : null}
               <View style={styles.forgotRow}>
-                <Pressable accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
+                <MotionPressable hoverLift={false} accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
                   <GText color={g.greenText} size={14}>
                     {tc(COPY.forgotPassword)}
                   </GText>
-                </Pressable>
+                </MotionPressable>
               </View>
               <GuideButton disabled={!current} label={tc(COPY.confirm)} loading={busy} onPress={() => void confirm()} style={styles.mainAfterLink} testID="profile-info-password-confirm" />
             </View>

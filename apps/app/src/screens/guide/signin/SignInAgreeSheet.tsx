@@ -1,7 +1,9 @@
 import { Link } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -136,7 +138,9 @@ function TickRow({
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={label}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
@@ -148,7 +152,7 @@ function TickRow({
         {checked ? <Check color={g.white} size={16} weight="bold" /> : null}
       </View>
       {children}
-    </Pressable>
+    </MotionPressable>
   );
 }
 

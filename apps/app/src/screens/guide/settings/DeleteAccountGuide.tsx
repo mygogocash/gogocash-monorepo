@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ACCOUNT_DELETION_CONFIRM_WORD } from "@mobile/account/useAccountDataRights";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -44,12 +45,12 @@ function PassNote({ pass }: { pass: NonNullable<DeleteAccountGuideProps["pass"]>
           {tc(COPY.passBody)}
         </GText>
         {pass.onManage ? (
-          <Pressable accessibilityLabel={tc(COPY.passManage)} accessibilityRole="link" onPress={pass.onManage} style={styles.passLink}>
+          <MotionPressable hoverLift={false} accessibilityLabel={tc(COPY.passManage)} accessibilityRole="link" onPress={pass.onManage} style={styles.passLink}>
             <GText bold color={g.greenText} size={14}>
               {tc(COPY.passManage)}
             </GText>
             <ChevronRight color={g.greenText} size={16} />
-          </Pressable>
+          </MotionPressable>
         ) : pass.elsewhere ? (
           <GText color={g.ink2} size={14}>
             {tc(COPY.passElsewhere)}

@@ -1,5 +1,7 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -44,17 +46,16 @@ export function SignInCountrySheet({
         {countries.map((country, index) => {
           const selected = country.code === selectedCode;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityLabel={`${tc(country.label)} ${country.dialCode}`}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               key={country.code}
               onPress={() => onSelect(country)}
-              style={({ pressed }) => [
-                styles.row,
-                index > 0 ? styles.rowRule : null,
-                pressed ? { backgroundColor: g.surface } : null,
-              ]}
+              pressedTint={g.surface}
+              style={[styles.row, index > 0 ? styles.rowRule : null]}
             >
               <Text style={styles.flag}>{country.flag}</Text>
               <GText size={16} style={styles.name}>
@@ -68,7 +69,7 @@ export function SignInCountrySheet({
                   <Check color={g.greenText} size={20} weight="bold" />
                 ) : null}
               </View>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>

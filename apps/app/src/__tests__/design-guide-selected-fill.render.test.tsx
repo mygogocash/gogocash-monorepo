@@ -31,6 +31,12 @@ describe("GuideSelectedFill", () => {
     expect(style.bottom).toBe("-1px");
   });
 
+  it("edge width > given a tile whose chosen edge is 2 points > then the fill draws it 2 points wide", () => {
+    render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", edgeWidth: 2, outset: 1, radius: 16, selected: true, testID: "fill" }));
+    const style = getComputedStyle(screen.getByTestId("fill"));
+    expect(style.borderTopWidth || style.borderWidth).toBe("2px");
+  });
+
   it("border > given a selected border colour > then the fill draws a 1 point edge in it", () => {
     render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", radius: 18, selected: true, testID: "fill" }));
     const style = getComputedStyle(screen.getByTestId("fill"));
