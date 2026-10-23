@@ -8,13 +8,16 @@ import { SYSTEM_CONSENT_GOTOTRACK_COPY } from "@mobile/consent/systemConsentCopy
  * Never reword these in place: `translateCopy` is keyed by the English string,
  * so an edit orphans the Thai and Vietnamese entries (`gototrackGuide*` keys in
  * `src/messages/mobile-overlay.{en,th,vi}.json`). One table lets the i18n test
- * check every string the page shows. "Back", "Loading", "Up to {rate}" and the
- * denied title already have reviewed translations; "GoGoTrack" and "GoGoCash"
+ * check every string the page shows. "Back", "Loading", "Try again", "Up to
+ * {rate}" and the denied title already have reviewed translations; "GoGoTrack" and "GoGoCash"
  * are brand names and stay as they are.
  */
 export const GOTOTRACK_GUIDE_COPY = {
   back: "Back",
   loading: "Loading",
+  /** The member's settings did not load: shown with a retry, never as Off. */
+  loadFailed: "GoGoTrack can't load right now.",
+  retry: "Try again",
   // Off
   exampleLabel: "Example: GoGoCash asks to activate cashback when Shopee opens",
   exampleTitle: "Cashback available at Shopee",
@@ -59,7 +62,8 @@ export const GOTOTRACK_GUIDE_COPY = {
   rate: "Up to {rate}",
   goLink: "Start cashback with GoGoLink",
   noMatch: "No shops match your search",
-  noShops: "Supported shops can't load right now. Try again later.",
+  // Neutral on purpose: the shop list cannot tell a failed load from an empty one.
+  noShops: "No supported shops to show right now.",
   // Paused by the server kill switch
   pausedTitle: "GoGoTrack is paused",
   pausedBody: "Reminders are off for a short while. Start cashback with GoGoLink before you shop.",

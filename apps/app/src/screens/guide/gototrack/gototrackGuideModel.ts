@@ -11,7 +11,7 @@ import { resolveMessageTimestamp } from "@mobile/screens/v2/activity/messages/ac
  * sheet sits over off) and catalog; loading and unavailable are the states
  * the boards imply.
  */
-export type GoGoTrackPageState = "loading" | "unavailable" | "off" | "on" | "catalog";
+export type GoGoTrackPageState = "loading" | "error" | "unavailable" | "off" | "on" | "catalog";
 
 export type GoGoTrackPageInput = {
   /** The build's GoGoTrack mode; "hidden" never reaches the page (the route redirects). */
@@ -20,6 +20,8 @@ export type GoGoTrackPageInput = {
   detectorSupported: boolean;
   /** The member's settings are the server's answer, not placeholders. */
   settingsKnown: boolean;
+  /** Loading the member's settings failed: offer a retry, never the defaults as their choice. */
+  settingsFailed: boolean;
   /** The server kill switch (`feature_enabled`). */
   featureEnabled: boolean;
   /** The member's server opt-in (`enabled`): detect refuses without it. */
@@ -30,6 +32,7 @@ export type GoGoTrackPageInput = {
 
 export function resolveGoGoTrackPageState(input: GoGoTrackPageInput): GoGoTrackPageState {
   if (input.mode === "catalog" || !input.detectorSupported) return "catalog";
+  if (input.settingsFailed) return "error";
   if (!input.settingsKnown) return "loading";
   if (!input.featureEnabled) return "unavailable";
   if (input.usageAccess === null) return "loading";

@@ -316,6 +316,58 @@ describe("useGoGoTrackSettings (render)", () => {
     expect(result.current.settings.enabled).toBe(false);
   });
 
+  it("kill switch > given a save answered a bare 503 (the API sanitiser drops the code) > then the settings are re-read and the pause shows", async () => {
+    // apps/api SanitisedExceptionFilter passes only allowlisted codes, and
+    // GOTOTRACK_DISABLED is not on it, so production 503s arrive without it.
+    const getSettings = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce({ enabled: false, feature_enabled: true })
+      .mockResolvedValue({ enabled: false, feature_enabled: false });
+    const api = {
+      getSettings,
+      updateSettings: vi.fn(async () => {
+        throw new ApiError("GoGoTrack is temporarily paused.", 503);
+      }),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.featureEnabled).toBe(true);
+
+    act(() => {
+      result.current.setFields({ enabled: true, usageStatsEnabled: true });
+    });
+
+    await waitFor(() => expect(result.current.featureEnabled).toBe(false));
+    expect(getSettings).toHaveBeenCalledTimes(2);
+    expect(result.current.settings.enabled).toBe(false);
+  });
+
+  it("settingsFailed > given the GET fails > then not known (no defaults shown as the member's choice); a retry re-reads", async () => {
+    const getSettings = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new ApiError("Forbidden", 403))
+      .mockResolvedValue({ enabled: true });
+    const api = { getSettings, updateSettings: vi.fn(async () => ({})) };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.settingsFailed).toBe(true));
+    expect(result.current.settingsKnown).toBe(false);
+
+    act(() => {
+      result.current.retrySettings();
+    });
+
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.settingsFailed).toBe(false);
+    expect(result.current.settings.enabled).toBe(true);
+  });
+
   it("settingsKnown > given the live settings are still loading > then false; once loaded > then true", async () => {
     let answer: (value: unknown) => void = () => undefined;
     const api = {

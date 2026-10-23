@@ -242,13 +242,24 @@ export function useGoGoTrackSettings(
   // Whether `settings` is the answer rather than a placeholder: the server's
   // once it loads, or at once where no server copy will ever come (no api, a
   // fixtures build, no usable backend JWT). A live session whose api client is
-  // still being built is not known yet, so a page never flashes defaults.
+  // still being built is not known yet, so a page never flashes defaults. A
+  // failed load is not an answer either (`settingsFailed`): its defaults must
+  // not be shown, or written back, as the member's choice.
   const liveApiExpected =
     apiOverride === undefined
       ? env.accountDataSource === "backend" &&
         hasUsableMobileSessionToken(session, "backend")
       : api !== null;
-  const settingsKnown = canFetchSettings ? isSettingsReady : !liveApiExpected;  const featureEnabled = cached.featureEnabled !== false;
+  const settingsFailed =
+    canFetchSettings && query.isError && query.data === undefined;
+  const settingsKnown = canFetchSettings
+    ? isSettingsReady && !settingsFailed
+    : !liveApiExpected;
+  const featureEnabled = cached.featureEnabled !== false;
+  const refetchSettings = query.refetch;
+  const retrySettings = useCallback(() => {
+    void refetchSettings();
+  }, [refetchSettings]);
 
   const setFields = useCallback(
     (partial: Partial<GoGoTrackSettingsState>) => {
@@ -342,15 +353,18 @@ export function useGoGoTrackSettings(
         })
         .catch((error: unknown) => {
           // The kill switch answered: roll back AND record the pause, so the
-          // page shows GoGoTrack as unavailable instead of a dead button.
-          const paused =
-            error instanceof ApiError &&
-            error.status === 503 &&
-            error.code === GOTOTRACK_DISABLED_CODE;
+          // page shows GoGoTrack as unavailable instead of a dead button. The
+          // API's sanitiser only passes allowlisted codes, so a 503 usually
+          // arrives bare: re-read the settings, whose `feature_enabled` says.
+          const unavailable = error instanceof ApiError && error.status === 503;
+          const paused = unavailable && error.code === GOTOTRACK_DISABLED_CODE;
           queryClient.setQueryData(
             queryKey,
             paused ? { ...previous, featureEnabled: false } : previous,
           );
+          if (unavailable && !paused) {
+            void queryClient.invalidateQueries({ exact: true, queryKey });
+          }
           if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
             void writeBackgroundPromptsEnabled(
               previous.backgroundPromptsEnabled,
@@ -385,7 +399,9 @@ export function useGoGoTrackSettings(
   return {
     featureEnabled,
     isSettingsReady,
+    retrySettings,
     settings,
+    settingsFailed,
     settingsKnown,
     setField,
     setFields,

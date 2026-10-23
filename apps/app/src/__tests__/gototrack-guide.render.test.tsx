@@ -22,6 +22,7 @@ vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
   };
 });
 
+import { ApiError } from "@mobile/api/client";
 import { ToastProvider } from "@mobile/components/Toast";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import * as telemetry from "@mobile/gototrack/telemetry";
@@ -248,6 +249,22 @@ describe("GoGoTrack page · On", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: COPY.remind }).getAttribute("aria-checked")).toBe("true"));
   });
 
+  it("reminder > given the member came back without allowing notifications > then a later return does not turn it on by itself", async () => {
+    const phone = { notifications: false, usageAccess: true };
+    const api = fakeApi({ background_prompts_enabled: false, enabled: true });
+    renderPage({ api, detector: fakeDetector(phone) });
+
+    fireEvent.click(await screen.findByRole("switch", { name: COPY.remind }));
+    await comeBack();
+    expect(api.updateSettings).not.toHaveBeenCalled();
+
+    // Later the member allows notifications for some other reason and returns.
+    phone.notifications = true;
+    await comeBack();
+
+    expect(api.updateSettings).not.toHaveBeenCalled();
+  });
+
   it("reminder > given it is on > then turning it off saves the preference off", async () => {
     const api = fakeApi({ background_prompts_enabled: true, enabled: true });
     renderPage({ api, detector: fakeDetector({ notifications: true, usageAccess: true }) });
@@ -303,6 +320,32 @@ describe("GoGoTrack page · honest states", () => {
     await screen.findByTestId("gototrack-guide-loading");
     expect(screen.queryByRole("button", { name: COPY.turnOn })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("error > given the settings fail to load > then a retry, never the defaults shown as Off; the retry loads the page", async () => {
+    const api = fakeApi({ enabled: true });
+    api.getSettings.mockRejectedValueOnce(new ApiError("Forbidden", 403));
+    renderPage({ api, detector: fakeDetector({ notifications: true, usageAccess: true }) });
+
+    await screen.findByText(COPY.loadFailed);
+    expect(screen.queryByRole("button", { name: COPY.turnOn })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.retry }));
+
+    await screen.findByTestId("gototrack-guide-on");
+  });
+
+  it("loading > given the native Usage Access check fails > then Off, never stuck loading", async () => {
+    const detector = {
+      ...fakeDetector({ notifications: true, usageAccess: false }),
+      hasUsageAccessPermission: vi.fn(async () => {
+        throw new Error("React context is unavailable");
+      }),
+    };
+    renderPage({ api: fakeApi({ enabled: true }), detector });
+
+    await screen.findByTestId("gototrack-guide-off");
+    expect(screen.getByRole("button", { name: COPY.turnOn })).toBeTruthy();
   });
 
   it("kill switch > given the server reports GoGoTrack paused > then the paused note and GoGoLink, never Turn on", async () => {

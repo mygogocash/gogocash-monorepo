@@ -24,6 +24,7 @@ const known: GoGoTrackPageInput = {
   featureEnabled: true,
   mode: "automatic",
   optedIn: false,
+  settingsFailed: false,
   settingsKnown: true,
   usageAccess: false,
 };
@@ -43,6 +44,10 @@ describe("resolveGoGoTrackPageState", () => {
 
   it("given the settings are not known yet > then loading, never off", () => {
     expect(resolveGoGoTrackPageState({ ...known, settingsKnown: false })).toBe("loading");
+  });
+
+  it("given the settings failed to load > then error (with a retry), never the defaults shown as off", () => {
+    expect(resolveGoGoTrackPageState({ ...known, settingsFailed: true, settingsKnown: false })).toBe("error");
   });
 
   it("given Usage Access not checked yet > then loading", () => {

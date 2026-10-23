@@ -10,7 +10,7 @@ import {
   askGoGoTrackNotificationPermission,
   readGoGoTrackNotificationPermission,
 } from "@mobile/gototrack/notificationPermission";
-import { useGoGoTrack } from "@mobile/gototrack/useGoGoTrack";
+import { useGoGoTrack, type RefreshPermissionOptions } from "@mobile/gototrack/useGoGoTrack";
 import { useGoGoTrackApi } from "@mobile/gototrack/useGoGoTrackApi";
 import { useGoGoTrackBackgroundPrompts } from "@mobile/gototrack/useGoGoTrackBackgroundPrompts";
 import { useGoGoTrackMerchants } from "@mobile/gototrack/useGoGoTrackMerchants";
@@ -103,7 +103,7 @@ export function GoGoTrackGuideScreen({
   const capability = capabilityOverride ?? getGoGoTrackMode();
   const automatic = capability === "automatic" && detector.isAndroidSupported();
 
-  const { featureEnabled, settings, settingsKnown, setFields } = useGoGoTrackSettings(apiOverride, {
+  const { featureEnabled, retrySettings, settings, settingsFailed, settingsKnown, setFields } = useGoGoTrackSettings(apiOverride, {
     onPersistError: () => toast.show(tc(toastErrorMessages.saveGoGoTrackSettingsFailed)),
   });
   const { loading: merchantsLoading, merchants } = useGoGoTrackMerchants(undefined, apiOverride);
@@ -114,6 +114,11 @@ export function GoGoTrackGuideScreen({
     detector,
     merchantPackages: [],
   });
+  // A native check that fails reads as "not granted", never a page stuck loading.
+  const checkUsageAccess = useCallback(
+    (options?: RefreshPermissionOptions) => refreshPermission(options).catch(() => false),
+    [refreshPermission],
+  );
 
   const [usageAccess, setUsageAccess] = useState<boolean | null>(null);
   const [notifications, setNotifications] = useState<boolean | null>(null);
@@ -131,23 +136,34 @@ export function GoGoTrackGuideScreen({
     featureEnabled,
     mode: capability === "catalog" ? "catalog" : "automatic",
     optedIn: settings.enabled,
+    settingsFailed,
     settingsKnown,
     usageAccess,
   });
   const shops = useMemo(() => supportedGoGoTrackShops(merchants, automatic ? "automatic" : "catalog"), [automatic, merchants]);
 
-  /** The opt-in, deliberately: with the reminder on where the phone already allows notifications. */
-  const commitTurnOn = useCallback(async () => {
-    const allowed = await readGoGoTrackNotificationPermission(detector);
-    setNotifications(allowed);
-    setFields({ enabled: true, usageStatsEnabled: true, ...(allowed === true ? { backgroundPromptsEnabled: true } : {}) });
-  }, [detector, setFields]);
+  /**
+   * The opt-in, deliberately: with the reminder on where the phone already
+   * allows notifications. Synchronous on purpose: callers read the phone first,
+   * so Usage Access, the sheet and the write land in one render, and Off never
+   * flashes between the grant and the opt-in.
+   */
+  const commitTurnOn = useCallback(
+    (notificationsAllowed: boolean | null) => {
+      setFields({
+        enabled: true,
+        usageStatsEnabled: true,
+        ...(notificationsAllowed === true ? { backgroundPromptsEnabled: true } : {}),
+      });
+    },
+    [setFields],
+  );
 
   // Read the phone's answers once on open (Android with the detector only).
   useEffect(() => {
     if (!automatic) return;
     let active = true;
-    void refreshPermission().then((granted) => {
+    void checkUsageAccess().then((granted) => {
       if (active) setUsageAccess(granted);
     });
     void readGoGoTrackNotificationPermission(detector).then((allowed) => {
@@ -156,31 +172,34 @@ export function GoGoTrackGuideScreen({
     return () => {
       active = false;
     };
-  }, [automatic, detector, refreshPermission]);
+  }, [automatic, checkUsageAccess, detector]);
 
   // Coming back from Android settings: re-read both, and finish what the member started.
   const onReturnRef = useRef<() => Promise<void>>(async () => undefined);
   onReturnRef.current = async () => {
     if (!automatic) return;
     setReturns((count) => count + 1);
-    const granted = await refreshPermission({ fromForeground: true });
+    const granted = await checkUsageAccess({ fromForeground: true });
+    const allowed = await readGoGoTrackNotificationPermission(detector);
+    // Everything below is synchronous, so it lands in one render.
     setUsageAccess(granted);
+    setNotifications(allowed);
     if (pendingTurnOnRef.current) {
       if (granted) {
         pendingTurnOnRef.current = false;
         askedUsageAccessRef.current = false;
         setAllowOpen(false);
         setDenied(false);
-        await commitTurnOn();
+        commitTurnOn(allowed);
       } else if (askedUsageAccessRef.current) {
         setDenied(true);
       }
     }
-    const allowed = await readGoGoTrackNotificationPermission(detector);
-    setNotifications(allowed);
-    if (pendingReminderRef.current && allowed !== false) {
+    // One trip to Android's notification settings answers one tap: on if the
+    // member allowed it, otherwise the switch stays off until they tap again.
+    if (pendingReminderRef.current) {
       pendingReminderRef.current = false;
-      setFields({ backgroundPromptsEnabled: true });
+      if (allowed !== false) setFields({ backgroundPromptsEnabled: true });
     }
   };
   useEffect(() => {
@@ -219,10 +238,12 @@ export function GoGoTrackGuideScreen({
     playHaptic("primaryPress");
     setTurningOn(true);
     try {
-      const granted = await refreshPermission();
+      const granted = await checkUsageAccess();
+      const allowed = granted ? await readGoGoTrackNotificationPermission(detector) : null;
       setUsageAccess(granted);
       if (granted) {
-        await commitTurnOn();
+        setNotifications(allowed);
+        commitTurnOn(allowed);
         return;
       }
       pendingTurnOnRef.current = true;
@@ -267,6 +288,7 @@ export function GoGoTrackGuideScreen({
     }
     const allowed = await readGoGoTrackNotificationPermission(detector);
     if (allowed !== false) {
+      pendingReminderRef.current = false;
       setNotifications(allowed);
       setFields({ backgroundPromptsEnabled: true });
       return;
@@ -286,6 +308,10 @@ export function GoGoTrackGuideScreen({
       onBack={() => goBackOr(router, "/profile")}
       onGoLink={() => router.push("/golink")}
       onOpenShop={(id) => router.push(`/gototrack/merchant/${encodeURIComponent(id)}` as never)}
+      onRetry={() => {
+        playHaptic("primaryPress");
+        retrySettings();
+      }}
       onTurnOff={turnOff}
       recent={recent}
       reminder={{ on: reminderOn, onToggle: () => void toggleReminder() }}

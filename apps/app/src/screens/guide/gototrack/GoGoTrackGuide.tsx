@@ -26,6 +26,8 @@ export type GoGoTrackGuideProps = {
   onBack(): void;
   onGoLink(): void;
   onOpenShop(id: string): void;
+  /** Loading the member's settings failed: try again. */
+  onRetry(): void;
   turnOn: { busy: boolean; onPress(): void };
   allow: { denied: boolean; onClose(): void; onOpenSettings(): void; visible: boolean };
   reminder: { on: boolean; onToggle(): void };
@@ -194,7 +196,7 @@ function AllowSheet({ allow }: { allow: GoGoTrackGuideProps["allow"] }) {
         </View>
       </View>
       {allow.denied ? (
-        <View accessibilityRole="alert" style={styles.denied} testID="gototrack-guide-allow-denied">
+        <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.denied} testID="gototrack-guide-allow-denied">
           <GText bold color={g.amber} size={14}>
             {tc(COPY.allowDenied)}
           </GText>
@@ -406,6 +408,15 @@ export function GoGoTrackGuide(props: GoGoTrackGuideProps) {
         <ActivityIndicator accessibilityLabel={tc(COPY.loading)} color={g.ink3} size="small" />
       </View>
     );
+  } else if (state === "error") {
+    body = (
+      <View style={styles.loading} testID="gototrack-guide-error">
+        <GText color={g.ink2} size={16} style={styles.center}>
+          {tc(COPY.loadFailed)}
+        </GText>
+      </View>
+    );
+    footer = <GuideButton label={tc(COPY.retry)} onPress={props.onRetry} testID="gototrack-guide-retry" />;
   } else if (state === "unavailable") {
     body = <AmberNote body={tc(COPY.pausedBody)} testID="gototrack-guide-paused" title={tc(COPY.pausedTitle)} />;
     footer = <GuideButton label={tc(COPY.goLink)} onPress={props.onGoLink} testID="gototrack-guide-golink" />;
