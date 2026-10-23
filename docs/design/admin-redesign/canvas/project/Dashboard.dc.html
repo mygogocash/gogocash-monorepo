@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Platform dashboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 100vh; background: #F4F6F5; color: #1F2421; font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+  <nav aria-label="Admin sections" style="flex: 1 1 304px; max-width: 100%; min-width: 0; display: flex; align-items: stretch">
+    <div style="width: 64px; flex: 0 0 64px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0; border-right: 1px solid #E6EAE8; box-sizing: border-box">
+      <a href="#" aria-label="GoGoCash admin home" title="GoGoCash admin home" style="width: 36px; height: 36px; border-radius: 10px; background: #00805F; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; font-weight: 700; text-decoration: none; margin-bottom: 14px">GO</a>
+      <sc-for list="{{railTop}}" as="r" hint-placeholder-count="5">
+        <button type="button" aria-label="{{r.label}}" title="{{r.label}}" aria-pressed="{{r.pressed}}" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.d}}"></path></svg>
+        </button>
+      </sc-for>
+      <div style="width: 24px; height: 1px; background: #E6EAE8; margin: 8px 0"></div>
+      <button type="button" aria-label="Settings" title="Settings" aria-pressed="false" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4"></path></svg>
+      </button>
+    </div>
+    <div style="flex: 1 1 auto; min-width: 0; padding: 20px 12px 24px 14px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+      <div style="font-size: 16px; line-height: 24px; font-weight: 700; padding: 0 8px">Overview</div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <div style="font-size: 12px; line-height: 16px; color: #56605C; padding: 0 8px 6px">Overview</div>
+        <sc-for list="{{navItems}}" as="n" hint-placeholder-count="3">
+          <a href="#" aria-current="{{n.current}}" style="display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; text-decoration: none; color: {{n.fg}}; background: {{n.bg}}; font-weight: {{n.weight}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px; color: {{n.iconFg}}"><path d="{{n.d}}"></path></svg>
+            <span>{{n.label}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </div>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; border-bottom: 1px solid #E6EAE8">
+      <nav aria-label="Breadcrumb" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 220px; color: #626C67">
+        <span style="display: inline-flex; align-items: center; gap: 6px">
+          <button type="button" style="font: inherit; border: 0; background: transparent; padding: 0; color: #626C67; cursor: pointer">Overview</button>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </span>
+        <span aria-current="page" style="color: #1F2421; font-weight: 500">Platform dashboard</span>
+      </nav>
+      <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; flex: 0 1 300px; min-width: 180px; box-sizing: border-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 16px; color: #626C67"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+        <input type="search" aria-label="Search members, orders and partners" placeholder="Search members, orders" style="font: inherit; border: 0; flex: 1 1 auto; min-width: 0; background: transparent; color: #1F2421">
+        <kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: #56605C; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 6px; padding: 2px 6px">⌘K</kbd>
+      </label>
+      <button type="button" aria-label="Account menu" title="Account menu" style="width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 999px; background: #1F2421; color: #FFFFFF; font-size: 12px; line-height: 16px; font-weight: 700; cursor: pointer; padding: 0">AD</button>
+    </header>
+
+    <div style="display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 1088px; box-sizing: border-box; padding: 24px 24px 48px">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+        <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11M12 20V5M19 20v-6M3 20h18"></path></svg>
+        </span>
+        <div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Platform dashboard</h1>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+          </div>
+          <span style="color: #56605C">What needs you today, then how the last 30 days went. Updated 15/10/2026 · 09:30.</span>
+        </div>
+      </div>
+
+      <section aria-labelledby="todo-title" style="display: flex; flex-direction: column; padding: {{todoPad}}; border: 1px solid #F6D9B8; border-radius: 14px; background: #FFFFFF">
+        <button type="button" onClick="{{toggleTodo}}" aria-expanded="{{todoExpanded}}" aria-controls="todo-list" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 0 0 {{todoHeadGap}}; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer">
+          <span aria-hidden="true" style="width: 32px; height: 32px; flex: 0 0 32px; border-radius: 10px; background: #FDF1E4; color: #A35300; display: flex; align-items: center; justify-content: center">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10v4.5M12 17.5h.01"></path></svg>
+          </span>
+          <h2 id="todo-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Needs you today</h2>
+          <span style="flex: 1 1 auto; display: flex"><span style="font-size: 12px; line-height: 16px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #FDF1E4; color: #A35300">{{todoCount}}</span></span>
+          <span style="display: flex; align-items: center; gap: 2px; color: #00805F; font-weight: 500">{{todoToggle}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{todoChevron}}"></path></svg></span>
+        </button>
+        <sc-if value="{{todoOpen}}" hint-placeholder-val="{{true}}">
+        <div id="todo-list" style="display: flex; flex-direction: column">
+        <sc-for list="{{todo}}" as="t" hint-placeholder-count="5">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 0; border-top: 1px solid #E6EAE8">
+            <span aria-hidden="true" style="width: 32px; height: 32px; flex: 0 0 32px; border-radius: 10px; background: {{t.tileBg}}; color: {{t.tileFg}}; display: flex; align-items: center; justify-content: center">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{t.d}}"></path></svg>
+            </span>
+            <span style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <span style="font-weight: 700">{{t.title}}</span>
+              <span style="font-size: 12px; line-height: 16px; color: #626C67">{{t.sub}}</span>
+            </span>
+            <span style="font-weight: 700; white-space: nowrap">{{t.amount}}</span>
+            <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid {{t.btnLine}}; border-radius: 8px; background: {{t.btnBg}}; color: {{t.btnFg}}; font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap">{{t.btn}}</button>
+          </div>
+        </sc-for>
+        </div>
+        </sc-if>
+      </section>
+
+      <section aria-labelledby="kpi-title" style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+          <div style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+            <h2 id="kpi-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">How the platform did</h2>
+            <span style="color: #56605C">{{rangeSentence}}</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <div style="position: relative">
+              <button type="button" aria-haspopup="listbox" aria-expanded="{{countryExpanded}}" onClick="{{toggleCountry}}" style="height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; border: 1px solid {{countryLine}}; border-radius: 8px; background: #FFFFFF; color: #1F2421; font: inherit; cursor: pointer; box-shadow: {{countryRing}}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#56605C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>
+                <span style="color: #56605C">Country</span>
+                <span style="font-weight: 500">{{countryLabel}}</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#56605C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{countryChevron}}"></path></svg>
+              </button>
+              <sc-if value="{{countryMenuOpen}}" hint-placeholder-val="{{false}}">
+                <div role="listbox" aria-label="Country" style="position: absolute; right: 0; top: 40px; z-index: 5; width: 232px; padding: 4px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 10px; box-shadow: 0 12px 32px rgba(31, 36, 33, 0.14); display: flex; flex-direction: column; gap: 2px">
+                  <sc-for list="{{countries}}" as="c" hint-placeholder-count="9">
+                    <button type="button" role="option" aria-selected="{{c.selected}}" onClick="{{c.pick}}" style="display: flex; width: 100%; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-top: {{c.divider}}; border-radius: 6px; background: {{c.bg}}; color: #1F2421; font: inherit; font-weight: {{c.weight}}; text-align: left; cursor: pointer">
+                      <span style="flex: 1 1 auto">{{c.name}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{c.code}}</span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{c.tick}}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+                    </button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </div>
+            <div role="group" aria-label="Time range" style="display: inline-flex; gap: 2px; padding: 2px; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 8px">
+              <sc-for list="{{ranges}}" as="g" hint-placeholder-count="4">
+                <button type="button" aria-pressed="{{g.on}}" style="height: 30px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: {{g.bg}}; color: {{g.fg}}; font: inherit; font-weight: {{g.weight}}; box-shadow: {{g.shadow}}; cursor: pointer">{{g.label}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); gap: 16px; align-items: stretch">
+          <sc-for list="{{kpis}}" as="k" hint-placeholder-count="4">
+            <div style="display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; min-width: 0">
+              <span style="color: #56605C">{{k.label}}</span>
+              <span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px"><span style="font-size: 28px; line-height: 36px; font-weight: 700">{{k.value}}</span><span style="color: #56605C">{{k.unit}}</span></span>
+              <span style="display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: #626C67">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{k.arrowFg}}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{k.arrow}}"></path></svg>
+                <span style="color: {{k.arrowFg}}; font-weight: 500">{{k.delta}}</span>
+              </span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+
+      <section aria-labelledby="chart-title" style="display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF">
+        <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <h2 id="chart-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Conversions per day</h2>
+          <span style="color: #56605C">{{chartSub}}</span>
+        </div>
+        <div role="img" aria-label="{{chartAria}}" style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 8px">
+          <div aria-hidden="true" style="position: relative; height: 200px; font-size: 12px; line-height: 16px; color: #626C67">
+            <span style="position: absolute; right: 0; top: -8px">60</span>
+            <span style="position: absolute; right: 0; top: 59px">40</span>
+            <span style="position: absolute; right: 0; top: 125px">20</span>
+            <span style="position: absolute; right: 0; top: 192px">0</span>
+          </div>
+          <div style="position: relative; height: 200px">
+            <span aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; border-top: 1px dashed #E6EAE8"></span>
+            <span aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 67px; border-top: 1px dashed #E6EAE8"></span>
+            <span aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 133px; border-top: 1px dashed #E6EAE8"></span>
+            <span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; border-top: 1px solid #C9D1CD"></span>
+            <svg viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible">
+              <path d="{{chartArea}}" fill="#E7F6F0" fill-opacity="0.8"></path>
+              <polyline points="{{chartLine}}" fill="none" stroke="#00805F" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>
+            </svg>
+            <span aria-hidden="true" title="{{lastLabel}}" style="position: absolute; left: {{lastX}}; top: {{lastY}}; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 999px; background: #006B52; box-shadow: 0 0 0 2px #FFFFFF"></span>
+          </div>
+          <span></span>
+          <div aria-hidden="true" style="position: relative; height: 24px; font-size: 12px; line-height: 16px; color: #626C67">
+            <sc-for list="{{ticks}}" as="x" hint-placeholder-count="5">
+              <span style="position: absolute; top: 8px; left: {{x.left}}; transform: {{x.shift}}; white-space: nowrap">{{x.label}}</span>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: stretch">
+        <sc-for list="{{tables}}" as="t" hint-placeholder-count="2">
+          <section style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+            <div style="display: flex; align-items: center; gap: 8px; min-height: 32px">
+              <h2 style="margin: 0; flex: 1 1 auto; font-size: 16px; line-height: 24px; font-weight: 700">{{t.title}}</h2>
+              <a href="#" style="display: flex; align-items: center; gap: 2px; color: #00805F; font-weight: 500; text-decoration: none">View all<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></a>
+            </div>
+
+            <sc-if value="{{layoutA}}" hint-placeholder-val="{{true}}">
+            <div style="flex: 1 1 auto; overflow-x: auto; border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF">
+              <div role="table" aria-label="{{t.title}}" style="min-width: 380px">
+                <div role="row" style="display: grid; grid-template-columns: minmax(0, 1.7fr) 84px minmax(0, 0.9fr) 108px; gap: 12px; padding: 10px 16px; background: #F4F6F5; color: #626C67; font-size: 12px; line-height: 16px; font-weight: 500">
+                  <span role="columnheader">{{t.first}}</span>
+                  <span role="columnheader">Conversions</span>
+                  <span role="columnheader">Share</span>
+                  <span role="columnheader">Total payout</span>
+                </div>
+                <sc-for list="{{t.rows}}" as="r" hint-placeholder-count="5">
+                  <div role="row" style="display: grid; grid-template-columns: minmax(0, 1.7fr) 84px minmax(0, 0.9fr) 108px; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid #E6EAE8">
+                    <span role="cell" style="display: flex; align-items: center; gap: 10px; min-width: 0">
+                      <span aria-hidden="true" style="width: 32px; height: 32px; flex: 0 0 32px; border-radius: 8px; border: 1px solid {{r.logoLine}}; background: {{r.logoBg}}; color: {{r.logoFg}}; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; font-weight: 700">{{r.initials}}</span>
+                      <span style="font-weight: 700; overflow-wrap: anywhere">{{r.name}}</span>
+                    </span>
+                    <span role="cell">{{r.count}}</span>
+                    <span role="cell" style="display: flex; align-items: center; gap: 8px; min-width: 0"><span style="width: 36px">{{r.pct}}</span><span aria-hidden="true" style="flex: 1 1 auto; height: 6px; border-radius: 999px; background: #F4F6F5; overflow: hidden"><span style="display: block; height: 100%; width: {{r.bar}}; background: #00805F; border-radius: 999px"></span></span></span>
+                    <span role="cell">{{r.payout}}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{layoutB}}" hint-placeholder-val="{{false}}">
+            <ol aria-label="{{t.title}}" style="flex: 1 1 auto; margin: 0; padding: 4px 16px; list-style: none; border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF">
+              <sc-for list="{{t.rows}}" as="r" hint-placeholder-count="5">
+                <li style="display: grid; grid-template-columns: 20px 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-top: {{r.listLine}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 700; color: #626C67; text-align: center">{{r.rank}}</span>
+                  <span aria-hidden="true" style="width: 36px; height: 36px; border-radius: 10px; border: 1px solid {{r.logoLine}}; background: {{r.logoBg}}; color: {{r.logoFg}}; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; font-weight: 700">{{r.initials}}</span>
+                  <span style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+                    <span style="font-weight: 700; overflow-wrap: anywhere">{{r.name}}</span>
+                    <span style="display: flex; align-items: center; gap: 8px"><span style="width: 32px; font-size: 12px; line-height: 16px; color: #626C67">{{r.pct}}</span><span aria-hidden="true" style="flex: 1 1 auto; max-width: 200px; height: 6px; border-radius: 999px; background: #F4F6F5; overflow: hidden"><span style="display: block; height: 100%; width: {{r.bar}}; background: #00805F; border-radius: 999px"></span></span></span>
+                  </span>
+                  <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right">
+                    <span style="font-weight: 700">{{r.count}} conversions</span>
+                    <span style="font-size: 12px; line-height: 16px; color: #626C67">{{r.payout}} payout</span>
+                  </span>
+                </li>
+              </sc-for>
+            </ol>
+            </sc-if>
+
+            <sc-if value="{{layoutC}}" hint-placeholder-val="{{false}}">
+            <div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px">
+              <ol aria-label="{{t.title}}, top 3" style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+                <sc-for list="{{t.top}}" as="r" hint-placeholder-count="3">
+                  <li style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid {{r.cardLine}}; border-radius: 12px; background: {{r.cardBg}}; min-width: 0">
+                    <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                      <span aria-hidden="true" style="width: 40px; height: 40px; border-radius: 10px; border: 1px solid {{r.logoLine}}; background: {{r.logoBg}}; color: {{r.logoFg}}; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; font-weight: 700">{{r.initials}}</span>
+                      <span style="font-size: 12px; line-height: 16px; font-weight: 700; color: {{r.rankFg}}; background: {{r.rankBg}}; border-radius: 999px; padding: 2px 8px">#{{r.rank}}</span>
+                    </span>
+                    <span style="font-weight: 700; overflow-wrap: anywhere">{{r.name}}</span>
+                    <span style="display: flex; flex-direction: column; gap: 2px">
+                      <span style="font-size: 20px; line-height: 28px; font-weight: 700">{{r.count}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{r.pct}} of conversions</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{r.payout}} payout</span>
+                    </span>
+                  </li>
+                </sc-for>
+              </ol>
+              <ol style="margin: 0; padding: 0 16px; list-style: none; border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF">
+                <sc-for list="{{t.rest}}" as="r" hint-placeholder-count="2">
+                  <li style="display: grid; grid-template-columns: 20px 28px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 10px 0; border-top: {{r.listLine}}">
+                    <span style="font-size: 12px; line-height: 16px; font-weight: 700; color: #626C67; text-align: center">{{r.rank}}</span>
+                    <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; border: 1px solid {{r.logoLine}}; background: {{r.logoBg}}; color: {{r.logoFg}}; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 16px; font-weight: 700">{{r.initials}}</span>
+                    <span style="font-weight: 700; overflow-wrap: anywhere">{{r.name}}</span>
+                    <span style="color: #56605C">{{r.count}} · {{r.pct}}</span>
+                    <span style="min-width: 110px; text-align: right">{{r.payout}}</span>
+                  </li>
+                </sc-for>
+              </ol>
+            </div>
+            </sc-if>
+          </section>
+        </sc-for>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startView":{"editor":"enum","options":["folded","open"],"default":"folded","section":"View"},"tables":{"editor":"enum","options":["A","B","C"],"default":"A","section":"View"},"country":{"editor":"enum","options":["closed","menu"],"default":"closed","section":"View"},"$preview":{"width":1440,"height":1592}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    // "Needs you today" opens folded: one line with the task count, click to show the list.
+    // The country picker filters "How the platform did" only; the menu can start open.
+    this.state = { todoOpen: (props && props.startView) === 'open', countryMenu: (props && props.country) === 'menu', country: 'all' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startView !== this.props.startView && this.props.startView) {
+      this.setState({ todoOpen: this.props.startView === 'open' });
+    }
+    if (prevProps.country !== this.props.country && this.props.country) {
+      this.setState({ countryMenu: this.props.country === 'menu' });
+    }
+  }
+
+  renderVals() {
+    const self = this;
+    const I = {
+      home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+      money: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01',
+      users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.15a3.5 3.5 0 0 1 0 6.7',
+      store: 'M4 9.5V20h16V9.5M3 4h18l-1.5 5.5a2.5 2.5 0 0 1-4.75.5 2.5 2.5 0 0 1-4.5 0 2.5 2.5 0 0 1-4.75-.5zM10 20v-5h4v5',
+      growth: 'M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13',
+      chart: 'M5 20V11M12 20V5M19 20v-6M3 20h18',
+      pulse: 'M3 12h4l2-6 4 12 2-6h6',
+      flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+      search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5',
+      pause: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 9v6M14 9v6',
+      bank: 'M3 9.5 12 4l9 5.5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18',
+      up: 'M7 17 17 7M9 7h8v8',
+      down: 'M7 7l10 10M17 9v8H9'
+    };
+    const rail = [['Overview', I.home], ['Money', I.money], ['Members', I.users], ['Brands and catalog', I.store], ['Growth', I.growth]];
+    const railTop = rail.map(function (r, i) {
+      const on = i === 0;
+      return { label: r[0], d: r[1], pressed: on ? 'true' : 'false', bg: on ? '#E7F6F0' : 'transparent', fg: on ? '#00805F' : '#56605C' };
+    });
+    const navItems = [['Platform dashboard', I.chart], ['Platform activity', I.pulse], ['Feature status', I.flag]].map(function (n, i) {
+      const on = i === 0;
+      return { label: n[0], d: n[1], current: on ? 'page' : 'false', fg: on ? '#006B52' : '#1F2421', bg: on ? '#E7F6F0' : 'transparent', iconFg: on ? '#00805F' : '#56605C', weight: on ? 700 : 400 };
+    });
+    const primary = { btnBg: '#00805F', btnFg: '#FFFFFF', btnLine: '#00805F' };
+    const secondary = { btnBg: '#FFFFFF', btnFg: '#1F2421', btnLine: '#E6EAE8' };
+    const todo = [
+      Object.assign({ d: I.clock, tileBg: '#FDF1E4', tileFg: '#A35300', title: 'Withdrawal waiting more than 48 hours', sub: 'Arthit Kongsri · asked 12/10/2026 · 21:33 · MiniPay USDC', amount: '≈ 1,485.00 THB', btn: 'Review' }, primary),
+      Object.assign({ d: I.money, tileBg: '#FDF1E4', tileFg: '#A35300', title: 'Withdrawals waiting for review', sub: '3 requests · oldest waiting since 12/10/2026 · 21:33', amount: '≈ 7,095.00 THB to send', btn: 'Review' }, primary),
+      Object.assign({ d: I.search, tileBg: '#E8EFFC', tileFg: '#2457C5', title: 'Missing conversion claims not sent to the partner', sub: '7 claims · oldest filed 12/10/2026 · 21:33', amount: '7 to send', btn: 'Review' }, primary),
+      Object.assign({ d: I.pause, tileBg: '#F4F6F5', tileFg: '#56605C', title: 'Held conversions waiting for a decision', sub: '4 conversions · held since 13/10/2026 · 08:15', amount: '412.60 THB', btn: 'Review' }, primary),
+      Object.assign({ d: I.bank, tileBg: '#E8EFFC', tileFg: '#2457C5', title: 'Waiting on member bank details', sub: '1 request · Nicha Wongsa · expires in 14 days', amount: '800.00 THB', btn: 'View' }, secondary)
+    ];
+    const ranges = ['7D', '30D', '90D', 'All'].map(function (label) {
+      const on = label === '30D';
+      return { label: label, on: on ? 'true' : 'false', bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 500, shadow: on ? '0 1px 2px rgba(31, 36, 33, 0.12)' : 'none' };
+    });
+    const kpi = function (label, value, unit, delta, isUp) {
+      return { label: label, value: value, unit: unit, delta: delta, arrow: isUp ? I.up : I.down, arrowFg: isUp ? '#006B52' : '#C2410C' };
+    };
+    const kpis = [
+      kpi('Conversions', '1,284', 'conversions', 'Up 16.5%', true),
+      kpi('Sales through GoGoCash', '2,480,320.00', 'THB', 'Up 8.2%', true),
+      kpi('Total payout', '96,412.50', 'THB', 'Up 11.0%', true),
+      kpi('New members', '312', 'members', 'Down 8.5%', false)
+    ];
+    // Conversions per day, 16/09/2026 to 15/10/2026: 30 days summing to the 1,284 above. y runs 0 to 60.
+    const days = [36, 39, 33, 42, 45, 50, 38, 37, 40, 35, 44, 47, 54, 48, 40, 37, 43, 45, 50, 56, 42, 39, 36, 44, 49, 52, 45, 41, 38, 39];
+    const px = function (i) { return 5 + i * 10; };
+    const py = function (n) { return 200 - n / 60 * 200; };
+    const pts = days.map(function (n, i) { return px(i) + ',' + py(n).toFixed(1); });
+    const last = days.length - 1;
+    const avg = Math.round(days.reduce(function (a, b) { return a + b; }, 0) / days.length);
+    const ticks = [[0, '16/09'], [7, '23/09'], [14, '30/09'], [21, '07/10'], [last, '15/10']].map(function (t, k, all) {
+      const shift = k === 0 ? 'none' : (k === all.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)');
+      const left = k === 0 ? '0%' : (k === all.length - 1 ? '100%' : (px(t[0]) / 300 * 100).toFixed(2) + '%');
+      return { label: t[1], left: left, shift: shift };
+    });
+    // Logo stand-ins: the brand's own uploaded logo goes in this tile on the real page.
+    // Partners have no logo file, so they keep a plain initials tile (never redraw a partner's logo).
+    const LOGO = {
+      warm: ['#FDF1E4', '#A35300', '#F6D9B8'], blue: ['#E8EFFC', '#2457C5', '#C9D8F5'], violet: ['#F1ECFB', '#5B3FA8', '#DDD3F3'],
+      plus: ['#FDE7F1', '#A3195B', '#F5C7DC'], gold: ['#FBF3D5', '#7A5B00', '#EDDFA6'], plain: ['#F4F6F5', '#56605C', '#E6EAE8']
+    };
+    const r = function (name, initials, tone, count, pct, payout) {
+      const t = LOGO[tone];
+      return { name: name, initials: initials, logoBg: t[0], logoFg: t[1], logoLine: t[2], count: count, pct: pct + '%', bar: pct + '%', payout: payout };
+    };
+    const ranked = function (rows) {
+      return rows.map(function (row, i) {
+        const gold = i === 0;
+        return Object.assign({}, row, {
+          rank: String(i + 1), listLine: i === 0 ? '0' : '1px solid #E6EAE8',
+          cardBg: gold ? '#F3FBF8' : '#FFFFFF', cardLine: gold ? '#CDEBDF' : '#E6EAE8',
+          rankBg: gold ? '#E7F6F0' : '#F4F6F5', rankFg: gold ? '#006B52' : '#56605C'
+        });
+      });
+    };
+    const brandRows = ranked([
+      r('Shopee TH', 'S', 'warm', '412', 32, '30,580.00 THB'), r('Lazada TH', 'L', 'blue', '268', 21, '19,940.00 THB'), r('Agoda', 'A', 'violet', '96', 7, '14,210.00 THB'),
+      r('Klook', 'K', 'plus', '88', 7, '6,120.00 THB'), r('Central Online', 'C', 'gold', '74', 6, '5,330.00 THB')
+    ]);
+    const partnerRows = ranked([
+      r('Involve Asia', 'IA', 'plain', '702', 55, '51,860.00 THB'), r('AccessTrade', 'AT', 'plain', '318', 25, '23,410.50 THB'), r('Optimise', 'OP', 'plain', '141', 11, '12,270.00 THB'),
+      r('Impact', 'IM', 'plain', '123', 10, '8,872.00 THB')
+    ]);
+    const table = function (title, first, rows) {
+      return { title: title, first: first, rows: rows, top: rows.slice(0, 3), rest: rows.slice(3).map(function (row, i) { return Object.assign({}, row, { listLine: i === 0 ? '0' : '1px solid #E6EAE8' }); }) };
+    };
+    const tables = [table('Top brands', 'Brand', brandRows), table('By partner', 'Partner', partnerRows)];
+    const layout = this.props.tables || 'A';
+
+    // The countries GoGoCash runs in (seeded country registry), all of them by default.
+    const COUNTRIES = [['all', 'All countries', ''], ['TH', 'Thailand', 'TH'], ['VN', 'Vietnam', 'VN'], ['PH', 'Philippines', 'PH'], ['LA', 'Laos', 'LA'],
+      ['ID', 'Indonesia', 'ID'], ['SG', 'Singapore', 'SG'], ['MY', 'Malaysia', 'MY'], ['MM', 'Myanmar', 'MM']];
+    const picked = this.state.country || 'all';
+    const countries = COUNTRIES.map(function (c, i) {
+      const on = c[0] === picked;
+      return {
+        name: c[1], code: c[2], selected: on ? 'true' : 'false', bg: on ? '#F3FBF8' : 'transparent', weight: on ? 700 : 400,
+        tick: on ? '#00805F' : 'transparent', divider: i === 1 ? '1px solid #E6EAE8' : '0',
+        pick: function () { self.setState({ country: c[0], countryMenu: false }); }
+      };
+    });
+    const pickedName = COUNTRIES.filter(function (c) { return c[0] === picked; })[0][1];
+    const menuOpen = !!this.state.countryMenu;
+    const rangeText = 'Last 30 days, 16/09/2026 to 15/10/2026, against the 30 days before.';
+    const todoOpen = !!this.state.todoOpen;
+    const todoCount = todo.length === 1 ? '1 task needs your action' : todo.length + ' tasks need your action';
+    return {
+      railTop: railTop, navItems: navItems, todo: todo, ranges: ranges, kpis: kpis, tables: tables, ticks: ticks,
+      layoutA: layout === 'A', layoutB: layout === 'B', layoutC: layout === 'C',
+      countries: countries, countryLabel: pickedName, countryMenuOpen: menuOpen, countryExpanded: menuOpen ? 'true' : 'false',
+      countryLine: menuOpen || picked !== 'all' ? '#00805F' : '#E6EAE8', countryRing: menuOpen ? '0 0 0 1px #00805F' : 'none',
+      countryChevron: menuOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6',
+      toggleCountry: function () { self.setState({ countryMenu: !self.state.countryMenu }); },
+      rangeSentence: picked === 'all' ? rangeText : pickedName + ' · ' + rangeText,
+      chartSub: avg + ' a day on average.',
+      chartAria: 'Conversions per day for the last 30 days, between ' + Math.min.apply(null, days) + ' and ' + Math.max.apply(null, days) + ' a day',
+      chartLine: pts.join(' '),
+      chartArea: 'M' + px(0) + ',200 L' + pts.join(' L') + ' L' + px(last) + ',200 Z',
+      lastX: (px(last) / 300 * 100).toFixed(2) + '%',
+      lastY: (py(days[last]) / 200 * 100).toFixed(2) + '%',
+      lastLabel: '15/10/2026: ' + days[last] + ' conversions',
+      todoOpen: todoOpen,
+      todoExpanded: todoOpen ? 'true' : 'false',
+      todoCount: todoCount,
+      todoToggle: todoOpen ? 'Hide' : 'Show',
+      todoChevron: todoOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6',
+      todoPad: todoOpen ? '20px 24px 8px' : '16px 24px',
+      todoHeadGap: todoOpen ? '8px' : '0',
+      toggleTodo: function () { self.setState({ todoOpen: !self.state.todoOpen }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

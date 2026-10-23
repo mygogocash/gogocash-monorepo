@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GGC Admin: Withdraw queue, dark mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#121614}
+a{color:#20C7A1}a:hover{color:#5FE0BD}
+button,input,select{font-family:inherit;font-size:inherit}
+input::placeholder{color:#8E9994}
+:focus-visible{outline:2px solid #20C7A1;outline-offset:2px}
+input[type=checkbox]{accent-color:#20C7A1;width:16px;height:16px;margin:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #121614; font-family: 'DM Sans', system-ui, sans-serif; color: #EEF2F0; font-size: 14px; line-height: 20px">
+
+  <nav aria-label="Admin sections" style="flex: 1 1 304px; max-width: 100%; display: flex; align-items: stretch">
+    <div style="width: 64px; flex: 0 0 64px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0; border-right: 1px solid rgba(255,255,255,0.08); box-sizing: border-box">
+      <a href="#" aria-label="GoGoCash admin home" style="width: 36px; height: 36px; border-radius: 10px; background: #20C7A1; color: #0B0F0D; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; line-height: 16px; text-decoration: none; margin-bottom: 14px">GO</a>
+      <sc-for list="{{railTop}}" as="r" hint-placeholder-count="5">
+        <button type="button" aria-label="{{r.label}}" title="{{r.label}}" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.d}}"></path></svg>
+        </button>
+      </sc-for>
+      <div style="width: 24px; height: 1px; background: rgba(255,255,255,0.08); margin: 8px 0"></div>
+      <sc-for list="{{railBottom}}" as="r" hint-placeholder-count="1">
+        <button type="button" aria-label="{{r.label}}" title="{{r.label}}" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.d}}"></path></svg>
+        </button>
+      </sc-for>
+      <div style="flex: 1 1 auto"></div>
+      <button type="button" aria-label="Collapse menu" title="Collapse menu" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: #8E9994; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM9 5v14"></path></svg>
+      </button>
+    </div>
+
+    <div style="flex: 1 1 auto; min-width: 0; padding: 20px 12px 24px 14px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+      <div style="font-size: 16px; line-height: 24px; font-weight: 700; color: #EEF2F0; padding: 0 8px">{{sectionLabel}}</div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <div style="font-size: 12px; line-height: 16px; color: #8E9994; padding: 0 8px 6px">{{g.title}}</div>
+          <sc-for list="{{g.items}}" as="it" hint-placeholder-count="3">
+            <a href="#" aria-current="{{it.current}}" style="display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; text-decoration: none; font-size: 14px; line-height: 20px; color: {{it.fg}}; background: {{it.bg}}; font-weight: {{it.weight}}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{it.iconFg}}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px"><path d="{{it.d}}"></path></svg>
+              <span>{{it.label}}</span>
+            </a>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #1A1F1D; border: 1px solid #2A322F; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; border-bottom: 1px solid #2A322F">
+      <nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 6px; flex: 1 1 220px; color: #8E9994">
+        <a href="#" style="color: #8E9994; text-decoration: none">Money</a>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        <a href="#" style="color: #8E9994; text-decoration: none">Payouts</a>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        <span aria-current="page" style="color: #EEF2F0; font-weight: 500">Withdraw</span>
+      </nav>
+      <button type="button" style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #2E3633; border-radius: 999px; background: #202624; color: #EEF2F0; cursor: pointer">
+        <span style="width: 8px; height: 8px; border-radius: 999px; background: #20C7A1"></span>
+        <span>Market: Thailand</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid #2E3633; border-radius: 8px; background: #151917; flex: 0 1 300px; min-width: 180px; box-sizing: border-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8E9994" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+        <input type="search" aria-label="Search members, orders and partners" placeholder="Search members, orders, partners" style="border: 0; outline: none; flex: 1 1 auto; min-width: 0; background: transparent; color: #EEF2F0">
+        <kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: #B4BEB9; background: #232A27; border: 1px solid #2E3633; border-radius: 6px; padding: 2px 6px">⌘K</kbd>
+      </label>
+      <button type="button" aria-label="Help" style="width: 36px; height: 36px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #B4BEB9; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"></path></svg>
+      </button>
+      <button type="button" aria-label="Notifications" style="width: 36px; height: 36px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #B4BEB9; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"></path></svg>
+      </button>
+      <button type="button" aria-label="Account menu" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: #EEF2F0; color: #1A1F1D; font-size: 12px; line-height: 16px; font-weight: 700; cursor: pointer; padding: 0">AD</button>
+    </header>
+
+    <div style="padding: 24px 24px 40px; display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 1240px; box-sizing: border-box">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+        <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(32,199,161,0.14); color: #20C7A1; display: flex; align-items: center; justify-content: center">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01"></path></svg>
+        </div>
+        <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700; color: #EEF2F0">Withdraw</h1>
+        <span style="font-size: 12px; line-height: 16px; color: #B4BEB9; background: #232A27; border: 1px solid #2E3633; border-radius: 999px; padding: 2px 10px">Sample data</span>
+      </div>
+
+      <nav aria-label="Withdraw views" style="display: flex; flex-wrap: wrap; gap: 24px; border-bottom: 1px solid #2A322F">
+        <a href="#" aria-current="page" style="padding: 0 0 10px; color: #EEF2F0; font-weight: 700; text-decoration: none; border-bottom: 2px solid #EEF2F0; margin-bottom: -1px">Queue</a>
+        <a href="#" style="padding: 0 0 10px; color: #B4BEB9; text-decoration: none">Approved</a>
+        <a href="#" style="padding: 0 0 10px; color: #B4BEB9; text-decoration: none">Paid</a>
+        <a href="#" style="padding: 0 0 10px; color: #B4BEB9; text-decoration: none">Rejected</a>
+        <a href="#" style="padding: 0 0 10px; color: #B4BEB9; text-decoration: none">Fee coupons</a>
+      </nav>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+        <div style="display: flex; flex-direction: column; flex: 1 1 260px">
+          <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; color: #EEF2F0">Waiting for review</h2>
+          <span style="color: #8E9994">4 requests · ฿9,470.00 waiting</span>
+        </div>
+        <button type="button" style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #EEF2F0; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B4BEB9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"></path></svg>
+          Export CSV
+        </button>
+        <button type="button" style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #EEF2F0; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B4BEB9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"></path></svg>
+          Filter
+        </button>
+        <button type="button" disabled="disabled" style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #2A322F; border-radius: 8px; background: #1A1F1D; color: #6F7A75; cursor: not-allowed">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"></path></svg>
+          Save view
+        </button>
+      </div>
+
+      <section aria-labelledby="glance-title-dark" style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+          <h3 id="glance-title-dark" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; flex: 1 1 auto; color: #EEF2F0">At a glance</h3>
+          <label style="display: flex; align-items: center; gap: 8px; color: #B4BEB9">
+            Split by
+            <select style="height: 36px; padding: 0 10px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #EEF2F0">
+              <option>Payout method</option>
+              <option>Market</option>
+              <option>Verification</option>
+            </select>
+          </label>
+        </div>
+        <div style="overflow-x: auto; border: 1px solid #2A322F; border-radius: 10px">
+          <table style="width: 100%; min-width: 640px; border-collapse: collapse; text-align: left; color: #EEF2F0">
+            <thead>
+              <tr style="color: #8E9994; font-size: 12px; line-height: 16px">
+                <th scope="col" style="font-weight: 500; padding: 12px 16px; border-bottom: 1px solid #2A322F">Payout method</th>
+                <th scope="col" style="font-weight: 500; padding: 12px 16px; border-bottom: 1px solid #2A322F">Waiting</th>
+                <th scope="col" style="font-weight: 500; padding: 12px 16px; border-bottom: 1px solid #2A322F">Amount waiting</th>
+                <th scope="col" style="font-weight: 500; padding: 12px 16px; border-bottom: 1px solid #2A322F">Oldest request</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" style="font-weight: 400; padding: 12px 16px; border-bottom: 1px solid #2A322F">Bank account</th>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">2</td>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">฿7,200.00</td>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">1 d 14 h</td>
+              </tr>
+              <tr>
+                <th scope="row" style="font-weight: 400; padding: 12px 16px; border-bottom: 1px solid #2A322F">PromptPay</th>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">2</td>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">฿2,270.00</td>
+                <td style="padding: 12px 16px; border-bottom: 1px solid #2A322F">18 h</td>
+              </tr>
+              <tr style="background: #202624; font-weight: 700">
+                <th scope="row" style="padding: 12px 16px">Total</th>
+                <td style="padding: 12px 16px">4</td>
+                <td style="padding: 12px 16px">฿9,470.00</td>
+                <td style="padding: 12px 16px">1 d 14 h</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="queue-title-dark" style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+          <label style="display: flex; align-items: center; gap: 10px; flex: 1 1 auto; cursor: pointer">
+            <input type="checkbox" checked="{{allChecked}}" onChange="{{toggleAll}}">
+            <span id="queue-title-dark" style="font-size: 16px; line-height: 24px; font-weight: 700; color: #EEF2F0">Requests by member</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; color: #B4BEB9">
+            Sort by
+            <select style="height: 36px; padding: 0 10px; border: 1px solid #2E3633; border-radius: 8px; background: #202624; color: #EEF2F0">
+              <option>Oldest first</option>
+              <option>Largest amount</option>
+            </select>
+          </label>
+          <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #2E3633; border-radius: 8px; background: #151917; flex: 0 1 240px; min-width: 160px; box-sizing: border-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8E9994" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+            <input type="search" aria-label="Search requests" placeholder="Search requests" style="border: 0; outline: none; flex: 1 1 auto; min-width: 0; background: transparent; color: #EEF2F0">
+          </label>
+        </div>
+
+        <sc-if value="{{hasSel}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 10px; background: #EEF2F0; color: #1A1F1D">
+            <span style="flex: 1 1 auto; font-weight: 700">{{selLabel}}</span>
+            <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 700; cursor: pointer">Approve</button>
+            <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid rgba(26,31,29,0.24); border-radius: 8px; background: transparent; color: #1A1F1D; cursor: pointer">Reject</button>
+            <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid rgba(26,31,29,0.24); border-radius: 8px; background: transparent; color: #1A1F1D; cursor: pointer">Assign to me</button>
+            <button type="button" onClick="{{clearSel}}" style="height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #56605C; cursor: pointer">Clear</button>
+          </div>
+        </sc-if>
+
+        <div style="overflow-x: auto">
+          <div style="min-width: 860px; display: flex; flex-direction: column; gap: 12px">
+            <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
+              <div style="border: 1px solid #2A322F; border-radius: 10px; overflow: hidden">
+                <div style="display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; background: #202624; border-bottom: 1px solid #2A322F">
+                  <input type="checkbox" aria-label="{{m.selectLabel}}" checked="{{m.checked}}" onChange="{{m.toggle}}">
+                  <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                    <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <span style="font-weight: 700; color: #EEF2F0">{{m.name}}</span>
+                      <span style="font-size: 12px; line-height: 16px; border-radius: 999px; padding: 2px 8px; background: {{m.vBg}}; color: {{m.vFg}}">{{m.vLabel}}</span>
+                    </span>
+                    <span style="display: flex; align-items: center; gap: 2px; max-width: 100%">
+                      <span style="font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 16px; color: #B4BEB9; white-space: nowrap">{{m.uid}}</span>
+                      <button type="button" aria-label="{{m.copyLabel}}" title="{{m.copyLabel}}" style="font: inherit; width: 24px; height: 24px; flex: 0 0 24px; margin: -4px 0; border: 0; border-radius: 6px; background: transparent; color: #B4BEB9; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                      </button>
+                    </span>
+                  </div>
+                  <span style="color: #B4BEB9">{{m.summary}}</span>
+                </div>
+                <sc-for list="{{m.reqs}}" as="r" hint-placeholder-count="2">
+                  <div style="display: grid; grid-template-columns: 28px 24px minmax(0, 1fr) 150px 150px 140px 36px; align-items: center; gap: 12px; padding: {{rowPad}}; background: {{r.rowBg}}; border-top: {{r.divider}}">
+                    <input type="checkbox" aria-label="{{r.selectLabel}}" checked="{{r.checked}}" onChange="{{r.toggle}}">
+                    <span style="display: flex; align-items: center; justify-content: center">
+                      <sc-if value="{{r.isPending}}" hint-placeholder-val="{{true}}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8E9994" stroke-width="2" stroke-linecap="round" role="img" aria-label="Pending"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"></circle></svg>
+                      </sc-if>
+                    </span>
+                    <div style="display: flex; flex-direction: column; min-width: 0">
+                      <span><span style="font-weight: 700; color: #EEF2F0">{{r.amount}}</span><span style="color: #8E9994"> · {{r.id}}</span></span>
+                      <span style="color: #8E9994">{{r.method}}</span>
+                    </div>
+                    <span style="color: #B4BEB9">{{r.when}}</span>
+                    <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px">
+                      <span style="font-size: 12px; line-height: 16px; border-radius: 999px; padding: 2px 8px; border: 1px solid {{r.chipLine}}; background: {{r.chipBg}}; color: {{r.chipFg}}; font-weight: 500">{{r.chipLabel}}</span>
+                      <sc-if value="{{r.hasNote}}" hint-placeholder-val="{{false}}">
+                        <span style="font-size: 12px; line-height: 16px; color: #8E9994">{{r.note}}</span>
+                      </sc-if>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px">
+                      <sc-if value="{{r.hasReviewer}}" hint-placeholder-val="{{false}}">
+                        <span style="width: 24px; height: 24px; border-radius: 999px; background: #EEF2F0; color: #1A1F1D; font-size: 10px; line-height: 24px; text-align: center; font-weight: 700">AD</span>
+                        <span style="color: #EEF2F0">{{r.reviewer}}</span>
+                      </sc-if>
+                      <sc-if value="{{r.noReviewer}}" hint-placeholder-val="{{true}}">
+                        <span style="color: #8E9994">Unassigned</span>
+                      </sc-if>
+                    </div>
+                    <button type="button" aria-label="{{r.moreLabel}}" style="width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #B4BEB9; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path></svg>
+                    </button>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"density":{"editor":"enum","options":["comfortable","compact"],"default":"comfortable","section":"Shell"},"accent":{"editor":"color","default":"#20C7A1","options":["#20C7A1","#5FE0BD","#00AA80"],"section":"Brand"},"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 'money', selected: {} };
+  }
+
+  setMany(ids, on) {
+    const next = Object.assign({}, this.state.selected);
+    ids.forEach(function (id) { if (on) { next[id] = true; } else { delete next[id]; } });
+    this.setState({ selected: next });
+  }
+
+  renderVals() {
+    const self = this;
+    const accent = this.props.accent ?? '#20C7A1';
+    const compact = (this.props.density ?? 'comfortable') === 'compact';
+    const sel = this.state.selected;
+
+    const nav = { text: '#D5DCD8', activeBg: 'rgba(32,199,161,0.12)', activeFg: '#5FE0BD', activeIcon: accent, icon: '#8E9994', railFg: '#9AA59F', railActiveBg: 'rgba(32,199,161,0.14)', railActiveFg: accent };
+
+    const I = {
+      home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+      wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01',
+      users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.15a3.5 3.5 0 0 1 0 6.7',
+      store: 'M4 9.5V20h16V9.5M3 4h18l-1.5 5.5a2.5 2.5 0 0 1-4.75.5 2.5 2.5 0 0 1-4.5 0 2.5 2.5 0 0 1-4.75-.5zM10 20v-5h4v5',
+      megaphone: 'M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13',
+      sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4',
+      chart: 'M5 20V11M11 20V5M17 20v-6M3 20h18',
+      pulse: 'M3 12h4l3-7 4 14 3-7h4',
+      flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
+      swap: 'M4 8h13l-3-3M20 16H7l3 3',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+      tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
+      refresh: 'M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4',
+      receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+      search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+      gift: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13',
+      lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+      plus: 'M12 5v14M5 12h14',
+      star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
+      inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5',
+      link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+      image: 'M4 5h16v14H4zM4 15l4.5-4.5L13 15M13.5 13.5 16 11l4 4M15 8.5h.01',
+      ticket: 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v10',
+      mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+      globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
+      key: 'M14.5 9.5a4.5 4.5 0 1 1-3.6 1.8L3 19.2V21h3v-2h2v-2h2l1.3-1.3',
+      shield: 'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z',
+      doc: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6'
+    };
+
+    const SECTIONS = [
+      { key: 'home', label: 'Overview', d: I.home, groups: [
+        { title: 'Overview', items: [['Platform dashboard', I.chart], ['Platform activity', I.pulse], ['Feature status', I.flag]] }
+      ] },
+      { key: 'money', label: 'Money', d: I.wallet, groups: [
+        { title: 'Payouts', items: [['Withdraw', I.wallet], ['Referral payouts', I.gift], ['Stuck reservations', I.lock]] },
+        { title: 'Conversions', items: [['Conversion lists', I.swap], ['Created conversions', I.plus], ['Held conversions', I.clock], ['Untagged orders', I.tag], ['Refresh from partner', I.refresh]] },
+        { title: 'Investigate', items: [['Transactions', I.receipt], ['Missing conversions', I.search]] }
+      ] },
+      { key: 'members', label: 'Members', d: I.users, groups: [
+        { title: 'Members', items: [['GoGoCash users', I.users], ['MyCashBack users', I.wallet], ['MyCashBack contested', I.flag]] },
+        { title: 'Plans', items: [['Membership', I.star], ['Subscription', I.refresh], ['GoGoPass', I.ticket], ['Credit score', I.chart]] },
+        { title: 'Support', items: [['Customer inbox', I.inbox]] }
+      ] },
+      { key: 'brands', label: 'Brands and catalog', d: I.store, groups: [
+        { title: 'Brands', items: [['Brands', I.store], ['Create brand', I.plus], ['Commission', I.receipt], ['Policy', I.doc], ['User tracking links', I.link], ['Top brands', I.star], ['Landing rails', I.image], ['Tracking liveness', I.pulse]] },
+        { title: 'Commerce', items: [['Shops (Shopee / Lazada)', I.store], ['Catalog overview', I.chart], ['Products', I.tag], ['Inventory', I.receipt], ['Orders', I.inbox]] },
+        { title: 'Discovery', items: [['Search', I.search], ['Category', I.tag], ['Discover', I.globe]] },
+        { title: 'Partners', items: [['Partner program', I.link]] }
+      ] },
+      { key: 'growth', label: 'Growth', d: I.megaphone, groups: [
+        { title: 'Banners', items: [['Home page banner', I.image], ['Page banners', I.image], ['Modal popups', I.doc], ['Popup status', I.pulse], ['Flash sale', I.clock], ['Floating widget', I.plus]] },
+        { title: 'Engagement', items: [['Quest', I.flag], ['Create reward', I.gift], ['Create points', I.star], ['Sponsors', I.megaphone], ['Campaigns and email', I.mail]] },
+        { title: 'Coupons', items: [['Coupon history', I.ticket], ['Withdraw fee coupons', I.ticket]] },
+        { title: 'Referral', items: [['Referral', I.users], ['Invite funnel', I.chart], ['Invite claims', I.inbox]] }
+      ] },
+      { key: 'settings', label: 'Settings', d: I.sliders, groups: [
+        { title: 'Platform', items: [['Markets', I.globe], ['Product access', I.key], ['Social login', I.shield], ['Fee structure', I.receipt], ['Referral program', I.gift]] },
+        { title: 'Access', items: [['Admin users', I.users], ['Roles', I.shield]] },
+        { title: 'Compliance', items: [['Legal', I.doc]] }
+      ] }
+    ];
+
+    const current = SECTIONS.find(function (s) { return s.key === self.state.section; }) || SECTIONS[1];
+    const railItem = function (s) {
+      const on = s.key === current.key;
+      return { label: s.label, d: s.d, pressed: on ? 'true' : 'false', bg: on ? nav.railActiveBg : 'transparent', fg: on ? nav.railActiveFg : nav.railFg, pick: function () { self.setState({ section: s.key }); } };
+    };
+    const groups = current.groups.map(function (g) {
+      return { title: g.title, items: g.items.map(function (pair) {
+        const on = current.key === 'money' && pair[0] === 'Withdraw';
+        return { label: pair[0], d: pair[1], current: on ? 'page' : 'false', fg: on ? nav.activeFg : nav.text, bg: on ? nav.activeBg : 'transparent', iconFg: on ? nav.activeIcon : nav.icon, weight: on ? 700 : 400 };
+      }) };
+    });
+
+    const DATA = [
+      { name: 'Somchai Jaidee', uid: '66f1c2a9e4b07d3a1c5e8f20', verified: true, total: '฿3,450.00', reqs: [
+        { id: 'WD-24817', amount: '฿2,000.00', method: 'Bank account · ••• 4821', when: '14 Oct, 09:12', status: 'pending', reviewer: null, note: null },
+        { id: 'WD-24822', amount: '฿1,450.00', method: 'PromptPay · ••• 7790', when: '14 Oct, 10:40', status: 'pending', reviewer: null, note: null }
+      ] },
+      { name: 'Nicha Wongsa', uid: '670a8b13c2d94e5f6a7b8c90', verified: true, total: '฿820.00', reqs: [
+        { id: 'WD-24790', amount: '฿820.00', method: 'PromptPay · ••• 3315', when: '13 Oct, 18:05', status: 'pending', reviewer: 'You', note: null }
+      ] },
+      { name: 'Arthit Kongsri', uid: '6702f4d1a8b3c6e9d0f1a2b3', verified: false, total: '฿5,200.00', reqs: [
+        { id: 'WD-24751', amount: '฿5,200.00', method: 'Bank account · ••• 0937', when: '12 Oct, 21:33', status: 'pending', reviewer: null, note: null }
+      ] }
+    ];
+
+    const LOOK = {
+      pending: { label: 'Pending', bg: 'transparent', fg: '#B4BEB9', line: '#3A4440' }
+    };
+
+    const allIds = [];
+    const members = DATA.map(function (m) {
+      const ids = m.reqs.map(function (r) { return r.id; });
+      ids.forEach(function (id) { allIds.push(id); });
+      const allOn = ids.every(function (id) { return !!sel[id]; });
+      const n = m.reqs.length;
+      return {
+        name: m.name,
+        uid: m.uid,
+        copyLabel: 'Copy user ID of ' + m.name,
+        summary: n + (n === 1 ? ' request · ' : ' requests · ') + m.total,
+        vLabel: m.verified ? 'Verified' : 'Unverified',
+        vBg: m.verified ? 'rgba(32,199,161,0.14)' : 'rgba(240,163,94,0.14)',
+        vFg: m.verified ? '#5FE0BD' : '#F0A35E',
+        selectLabel: 'Select all requests from ' + m.name,
+        checked: allOn,
+        toggle: function () { self.setMany(ids, !allOn); },
+        reqs: m.reqs.map(function (r, i) {
+          const on = !!sel[r.id];
+          const look = LOOK[r.status];
+          return {
+            id: r.id, amount: r.amount, method: r.method, when: r.when,
+            note: r.note, hasNote: !!r.note,
+            reviewer: r.reviewer, hasReviewer: !!r.reviewer, noReviewer: !r.reviewer,
+            isPending: r.status === 'pending',
+            chipLabel: look.label, chipBg: look.bg, chipFg: look.fg, chipLine: look.line,
+            checked: on,
+            rowBg: on ? '#1E2B26' : '#1A1F1D',
+            divider: i === 0 ? '0' : '1px solid #2A322F',
+            selectLabel: 'Select request ' + r.id,
+            moreLabel: 'More actions for ' + r.id,
+            toggle: function () { self.setMany([r.id], !on); }
+          };
+        })
+      };
+    });
+
+    const selCount = allIds.filter(function (id) { return !!sel[id]; }).length;
+    const allChecked = selCount === allIds.length;
+
+    return {
+      railTop: SECTIONS.slice(0, 5).map(railItem),
+      railBottom: SECTIONS.slice(5).map(railItem),
+      sectionLabel: current.label,
+      groups: groups,
+      members: members,
+      rowPad: compact ? '8px 16px' : '14px 16px',
+      hasSel: selCount > 0,
+      selLabel: selCount + (selCount === 1 ? ' request selected' : ' requests selected'),
+      allChecked: allChecked,
+      toggleAll: function () { self.setMany(allIds, !allChecked); },
+      clearSel: function () { self.setState({ selected: {} }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
