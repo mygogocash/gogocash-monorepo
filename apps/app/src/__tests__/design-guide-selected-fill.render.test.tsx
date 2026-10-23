@@ -22,6 +22,15 @@ describe("GuideSelectedFill", () => {
     expect(getComputedStyle(screen.getByTestId("fill")).opacity).toBe("0");
   });
 
+  it("outset > given a chip with its own 1 point edge > then the fill reaches over that edge, so the chosen chip shows one edge", () => {
+    render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", outset: 1, radius: 18, selected: true, testID: "fill" }));
+    const style = getComputedStyle(screen.getByTestId("fill"));
+    expect(style.top).toBe("-1px");
+    expect(style.left).toBe("-1px");
+    expect(style.right).toBe("-1px");
+    expect(style.bottom).toBe("-1px");
+  });
+
   it("border > given a selected border colour > then the fill draws a 1 point edge in it", () => {
     render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", radius: 18, selected: true, testID: "fill" }));
     const style = getComputedStyle(screen.getByTestId("fill"));

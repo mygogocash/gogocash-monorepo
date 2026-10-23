@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -126,12 +126,15 @@ export function GuideSpinIn({ children, spin, testID }: { children: ReactNode; s
 export function GuideSelectedFill({
   borderColor,
   color,
+  outset = 0,
   radius,
   selected,
   testID,
 }: {
   borderColor?: string;
   color: string;
+  /** Reach this far past the option's own edge (its border width), so a chosen option shows one edge. */
+  outset?: number;
   radius: number;
   selected: boolean;
   testID?: string;
@@ -146,7 +149,7 @@ export function GuideSelectedFill({
   return (
     <Animated.View
       style={[
-        StyleSheet.absoluteFill,
+        { bottom: -outset, left: -outset, position: "absolute", right: -outset, top: -outset },
         { backgroundColor: color, borderRadius: radius, pointerEvents: "none" },
         borderColor ? { borderColor, borderWidth: 1 } : null,
         animated,

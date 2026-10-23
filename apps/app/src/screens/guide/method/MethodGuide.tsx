@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideSearch, GuideSegmented } from "@mobile/design/guide/GuideBlocks";
-import {
-  GuideButton,
-  GuideRoundButton,
-} from "@mobile/design/guide/GuideControls";
+import { GuideButton, GuideRoundButton, GuideSwitch } from "@mobile/design/guide/GuideControls";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -172,10 +171,13 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
   const card = KIND_CARD[kind];
   const Icon = card.icon;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={[styles.card]}
       testID={`method-kind-${kind}`}
     >
       <View style={styles.disc}>
@@ -200,7 +202,7 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
         </GText>
       </View>
       <ChevronRight color={g.ink3} size={20} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -319,7 +321,9 @@ function DefaultSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
   const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={tc("Set as Default Method")}
       accessibilityRole="switch"
       accessibilityState={{ checked: on }}
@@ -329,10 +333,8 @@ function DefaultSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
       <GText bold size={14}>
         {tc("Set as Default Method")}
       </GText>
-      <View style={[styles.track, on ? styles.trackOn : null]}>
-        <View style={[styles.knob, on ? styles.knobOn : null]} />
-      </View>
-    </Pressable>
+      <GuideSwitch on={on} />
+    </MotionPressable>
   );
 }
 
@@ -364,11 +366,14 @@ function BankSheet({
       />
       <ScrollView keyboardShouldPersistTaps="handled">
         {searchBanks(query).map((bank) => (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.subtlePress}
             accessibilityRole="button"
             key={bank.id}
             onPress={() => onPick(bank.en)}
-            style={({ pressed }) => [styles.bankRow, pressed ? styles.pressed : null]}
+            pressedTint={g.surface}
+            style={[styles.bankRow]}
             testID={`method-bank-${bank.id}`}
           >
             <BankMark bank={bank} />
@@ -376,7 +381,7 @@ function BankSheet({
               {bankName(bank)}
             </GText>
             <ChevronRight color={g.ink3} size={20} />
-          </Pressable>
+          </MotionPressable>
         ))}
       </ScrollView>
     </GuideSheet>
@@ -418,16 +423,7 @@ const createStyles = (g: GuidePalette) =>
     },
     form: { gap: 16 },
     grow: { flex: 1 },
-    knob: {
-      backgroundColor: g.card,
-      borderRadius: 999,
-      height: 27,
-      marginLeft: 2,
-      width: 27,
-    },
-    knobOn: { marginLeft: 22 },
     page: { paddingHorizontal: GUIDE_EDGE },
-    pressed: { backgroundColor: g.surface },
     root: { backgroundColor: g.page, flex: 1 },
     save: { marginTop: 8 },
     spacer: { width: 44 },
@@ -451,12 +447,4 @@ const createStyles = (g: GuidePalette) =>
       flexDirection: "row",
       justifyContent: "space-between",
     },
-    track: {
-      backgroundColor: g.lineStrong,
-      borderRadius: 999,
-      height: 31,
-      justifyContent: "center",
-      width: 51,
-    },
-    trackOn: { backgroundColor: g.green },
   });

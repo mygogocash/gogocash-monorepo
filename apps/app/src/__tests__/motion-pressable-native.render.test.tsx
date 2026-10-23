@@ -78,7 +78,7 @@ describe("NativeMotionPressable (the phone press, founder option B, 2026-10-23)"
 
   it("tint > given a pressed tint > then a layer with the resolved corner radius sits under the content and takes no touches", () => {
     const { button } = renderPressable();
-    const tint = screen.getByTestId("p-press-tint");
+    const tint = screen.getByTestId("press-tint:p");
     expect(button.contains(tint)).toBe(true);
     expect(button.firstElementChild).toBe(tint);
     const style = getComputedStyle(tint);
@@ -88,7 +88,7 @@ describe("NativeMotionPressable (the phone press, founder option B, 2026-10-23)"
 
   it("tint > given no pressed tint > then no layer is drawn", () => {
     renderPressable({ pressedTint: undefined });
-    expect(screen.queryByTestId("p-press-tint")).toBeNull();
+    expect(screen.queryByTestId("press-tint:p")).toBeNull();
   });
 
   it("disabled > given a disabled control > then no handler fires", () => {

@@ -119,7 +119,7 @@ export function NativeMotionPressable({
       {pressedTint ? (
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: pressedTint, borderRadius: tintRadius(resolved), pointerEvents: "none" }, tintStyle]}
-          testID={testID ? `${testID}-press-tint` : undefined}
+          testID={testID ? `press-tint:${testID}` : undefined}
         />
       ) : null}
       {renderChildren(children, state)}
@@ -196,7 +196,7 @@ function WebMotionPressable({
                 },
                 reducedMotion ? null : webTintTransition,
               ]}
-              testID={testID ? `${testID}-press-tint` : undefined}
+              testID={testID ? `press-tint:${testID}` : undefined}
             />
           ) : null}
           {renderChildren(children, state)}

@@ -1,6 +1,8 @@
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -120,7 +122,9 @@ function MethodRow({ last, method, onOpen }: { last: boolean; method: PayoutMeth
     maskedAccount: words.masked,
   });
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={`${tc("Edit")}, ${spoken}`}
       accessibilityRole="button"
       onPress={() => onOpen(method.id)}
@@ -145,7 +149,7 @@ function MethodRow({ last, method, onOpen }: { last: boolean; method: PayoutMeth
         </GText>
       </View>
       <ChevronRight color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 

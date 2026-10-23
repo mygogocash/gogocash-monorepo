@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -103,7 +104,8 @@ export function BankPicker({
       <GText bold size={14}>
         {tc("Bank Name")}
       </GText>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={tc("Bank Name")}
         accessibilityRole="button"
         onPress={onPress}
@@ -124,7 +126,7 @@ export function BankPicker({
           {shown || tc("Choose a bank")}
         </GText>
         <ChevronRight color={g.ink3} size={20} />
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }

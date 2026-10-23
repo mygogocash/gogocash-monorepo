@@ -212,16 +212,8 @@ export function SaveCancel({ busy, disabled, onCancel, onSave, testID }: { busy:
   );
 }
 
-/** A 51×31 switch: on Green with the knob right, off Line strong; the knob 27 white. */
-export function GuideSwitch({ on }: { on: boolean }) {
-  const styles = useGuideStyles(createStyles);
-  const g = useGuide();
-  return (
-    <View style={[styles.switch, { backgroundColor: on ? g.green : g.lineStrong }]}>
-      <View style={[styles.knob, on ? { right: 2 } : { left: 2 }]} />
-    </View>
-  );
-}
+/** The kit's animated switch, kept under its old name here for this page's callers. */
+export { GuideSwitch } from "@mobile/design/guide/GuideControls";
 
 /** A Line-edged list row to another page: 40 disc, 16 words, a 16 Ink 3 arrow. */
 export function LinkRow({ icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
@@ -342,14 +334,12 @@ const createStyles = (g: GuidePalette) =>
     grow: { flex: 1, minWidth: 0 },
     input: { color: g.ink, flex: 1, fontSize: 16, height: 48, minWidth: 0 },
     // A switch's knob is white by day and night, as on every phone.
-    knob: { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, position: "absolute", top: 2, width: 27 },
     linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 8 },
     pressed: { backgroundColor: g.surface },
     readRow: { alignItems: "center", flexDirection: "row", gap: 12 },
     readWords: { flex: 1, gap: 2, minWidth: 0 },
     rows: { gap: 16 },
     saveCancel: { marginTop: 8 },
-    switch: { borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 },
     textAction: { alignItems: "center", height: 44, justifyContent: "center", marginVertical: -10 },
     underline: { textDecorationLine: "underline" },
   });

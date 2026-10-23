@@ -1,10 +1,12 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
@@ -37,6 +39,7 @@ import {
   GuideRoundButton,
   GuideSection,
 } from "@mobile/design/guide/GuideControls";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
@@ -226,20 +229,22 @@ function WalletMonthSheet({
   const [allTime, setAllTime] = useState(!isWalletMonthPicked(start));
   const [year, setYear] = useState(start.year ?? now.getFullYear());
   const [month, setMonth] = useState(start.month ?? now.getMonth());
-  const chipStyle = (on: boolean) => ({
+  // The chosen chip's solid fill fades in over its edge (founder option B, 2026-10-23).
+  const chipStyle = {
     alignItems: "center" as const,
-    backgroundColor: on ? g.solid : "transparent",
+    backgroundColor: "transparent",
     borderColor: g.line,
     borderRadius: GUIDE_ROUND,
-    borderWidth: on ? 0 : 1,
+    borderWidth: 1,
     height: 36,
     justifyContent: "center" as const,
     paddingHorizontal: 16,
-  });
+  };
   return (
     <GuideSheet onClose={onClose} title={tc("Choose month")} visible={visible}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={tc("All time, every month")}
           accessibilityRole="button"
           accessibilityState={{ selected: allTime }}
@@ -248,16 +253,18 @@ function WalletMonthSheet({
             if (!allTime) playHaptic("segmentChange");
             setAllTime(true);
           }}
-          style={chipStyle(allTime)}
+          style={chipStyle}
         >
+          <GuideSelectedFill borderColor={g.solid} color={g.solid} outset={1} radius={GUIDE_ROUND} selected={allTime} />
           <GText bold color={allTime ? g.white : g.ink} size={14}>
             {tc("All time")}
           </GText>
-        </Pressable>
+        </MotionPressable>
         {walletPickerYears(now).map((y) => {
           const on = !allTime && y === year;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
               hitSlop={{ bottom: 4, top: 4 }}
@@ -268,12 +275,13 @@ function WalletMonthSheet({
                 setYear(y);
                 if (isFutureMonth(y, month, now)) setMonth(now.getMonth());
               }}
-              style={chipStyle(on)}
+              style={chipStyle}
             >
+              <GuideSelectedFill borderColor={g.solid} color={g.solid} outset={1} radius={GUIDE_ROUND} selected={on} />
               <GText bold color={on ? g.white : g.ink} size={14}>
                 {String(y)}
               </GText>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -282,7 +290,8 @@ function WalletMonthSheet({
           const future = isFutureMonth(year, m, now);
           const on = !allTime && m === month && !future;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityLabel={`${walletMonthShort(m, locale)} ${year}`}
               accessibilityRole="button"
               accessibilityState={{ disabled: future, selected: on }}
@@ -295,7 +304,7 @@ function WalletMonthSheet({
               }}
               style={{
                 alignItems: "center",
-                backgroundColor: on ? g.button : g.surface,
+                backgroundColor: g.surface,
                 borderRadius: 12,
                 height: 44,
                 justifyContent: "center",
@@ -304,6 +313,7 @@ function WalletMonthSheet({
                 flexGrow: 1,
               }}
             >
+              <GuideSelectedFill color={g.button} radius={12} selected={on} />
               <GText
                 bold={on}
                 color={on ? g.white : future ? g.ink3 : g.ink}
@@ -312,7 +322,7 @@ function WalletMonthSheet({
               >
                 {walletMonthShort(m, locale)}
               </GText>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -368,18 +378,21 @@ function WalletGuideRow({
   const locale = useWalletLocale();
   const tone = walletAmountTone(row, g);
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "flex-start",
-        backgroundColor: pressed ? g.surface : "transparent",
+        backgroundColor: "transparent",
         borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
         gap: 12,
         paddingVertical: 12,
-      })}
+      }}
       testID="guide-wallet-row"
     >
       <WalletRowMark row={row} size={40} />
@@ -403,7 +416,7 @@ function WalletGuideRow({
       >
         {row.amount}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -703,12 +716,15 @@ export function WalletGuidePage({
               />
             ) : null}
           </View>
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.subtlePress}
             accessibilityRole="button"
             onPress={() => router.push("/wallet/coupons")}
-            style={({ pressed }) => ({
+            pressedTint={g.surface}
+            style={{
               alignItems: "center",
-              backgroundColor: pressed ? g.surface : "transparent",
+              backgroundColor: "transparent",
               borderColor: g.line,
               borderRadius: 12,
               borderWidth: 1,
@@ -717,14 +733,14 @@ export function WalletGuidePage({
               height: 52,
               marginTop: 4,
               paddingHorizontal: 12,
-            })}
+            }}
           >
             <Ticket color={g.ink} size={24} />
             <GText size={16} style={{ flex: 1 }}>
               {tc("Use a withdrawal coupon code")}
             </GText>
             <ChevronRight color={g.ink3} size={16} />
-          </Pressable>
+          </MotionPressable>
         </GuideSection>
         <GuideSection title={tc("Transactions")}>
           <WalletGuideControls filter={filter} setFilter={setFilter} />

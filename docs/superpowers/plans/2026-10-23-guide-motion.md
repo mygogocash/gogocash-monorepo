@@ -245,7 +245,7 @@ carries the feel.
 - [ ] **Step 7: Run the kit regression,** one suite at a time. Run
   `npx vitest run --config vitest.render.config.ts src/__tests__/design-guide-kit.render.test.tsx src/__tests__/design-guide-kit-fixes.render.test.tsx src/__tests__/design-guide-home.render.test.tsx src/__tests__/design-guide-withdraw-route.render.test.tsx`.
   Expected: all pass. A test that asserted a pressed `backgroundColor` now
-  asserts the `-press-tint` layer's colour instead. Change the assertion, not
+  asserts the `press-tint:<testID>` layer's colour instead. Change the assertion, not
   the behaviour.
 - [ ] **Step 8: Commit.** `feat(app): guide kit controls press like the menu bar`
 
@@ -527,7 +527,7 @@ For each of Tasks 8-12:
 - [ ] **Step 2: Run the area's suites** with
   `cd apps/app && npx vitest run --config vitest.render.config.ts <globs from the table>`.
   Expected: 0 failed in the `Tests` line. Where a test asserted a pressed
-  colour, assert the `-press-tint` layer instead.
+  colour, assert the `press-tint:<testID>` layer instead.
 - [ ] **Step 3: Commit.** `feat(app): <area> screens press like the menu bar`
 
 ### Task 13: Guard covers every guide screen and the shared files

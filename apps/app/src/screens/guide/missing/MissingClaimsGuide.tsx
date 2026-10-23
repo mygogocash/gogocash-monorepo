@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideRoundButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
@@ -107,19 +110,21 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
             {MISSING_GUIDE_STATUS_FILTERS.map((option) => {
               const on = option.value === props.filter;
               return (
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
                   accessibilityLabel={tc(option.label)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
                   hitSlop={{ bottom: 4, top: 4 }}
                   key={option.value}
                   onPress={() => props.onFilter(option.value)}
-                  style={[styles.chip, on ? styles.chipOn : null]}
+                  style={styles.chip}
                 >
+                  <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={on} />
                   <GText bold={on} color={on ? g.green : g.ink} size={14}>
                     {tc(option.label)}
                   </GText>
-                </Pressable>
+                </MotionPressable>
               );
             })}
           </ScrollView>
@@ -170,12 +175,15 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
         const status = missingStatus(claim.status, g);
         const shop = claim.merchantName || tc("Shop");
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.subtlePress}
             accessibilityLabel={`${shop}, ${tc(status.word)}`}
             accessibilityRole="button"
             key={claim.id}
             onPress={() => onOpen(claim.id)}
-            style={({ pressed }) => [styles.row, index < props.claims.length - 1 ? styles.rowLine : null, pressed ? styles.pressed : null]}
+            pressedTint={g.surface}
+            style={[styles.row, index < props.claims.length - 1 ? styles.rowLine : null]}
             testID={`missing-guide-claim-${claim.id}`}
           >
             <MissingDisc />
@@ -191,7 +199,7 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
               </GText>
             </View>
             <ChevronRight color={g.ink3} size={16} />
-          </Pressable>
+          </MotionPressable>
         );
       })}
       {props.pageCount > 1 ? (
@@ -258,18 +266,20 @@ function DetailsSheet({
           </MissingLine>
         </MissingCard>
       </View>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={tc("Chat with us about this claim")}
         accessibilityRole="button"
         onPress={() => onChat(claim.id)}
-        style={({ pressed }) => [styles.chat, pressed ? styles.pressed : null]}
+        pressedTint={g.surface}
+        style={[styles.chat]}
         testID="missing-guide-chat"
       >
         <MessageCircle color={g.ink} size={20} weight="fill" />
         <GText bold size={14}>
           {tc("Chat with us about this claim")}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </GuideSheet>
   );
 }
@@ -297,7 +307,6 @@ const createStyles = (g: GuidePalette) =>
       justifyContent: "center",
       paddingHorizontal: 14,
     },
-    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
     chips: { gap: 8 },
     chipsRow: { flexGrow: 0, marginTop: 12 },
     detailsHead: { alignItems: "center", flexDirection: "row", gap: 12 },
@@ -305,7 +314,6 @@ const createStyles = (g: GuidePalette) =>
     empty: { paddingTop: 64 },
     list: { marginTop: 16 },
     pager: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 16 },
-    pressed: { backgroundColor: g.surface },
     row: { alignItems: "center", flexDirection: "row", gap: 12, paddingVertical: 12 },
     rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
     search: { marginTop: 24 },

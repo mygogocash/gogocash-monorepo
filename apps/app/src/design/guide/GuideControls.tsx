@@ -1,11 +1,15 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, View, type StyleProp, type ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { motion } from "@mobile/theme/motion";
+import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { ChevronRight, ShoppingCartSimple, type IconComponent } from "@mobile/theme/icons";
 
 import { GuideGradientFill } from "./GuideGradient";
+import { GuideSelectedFill } from "./GuideMotion";
 import { GText } from "./GuideText";
 import { guideButtonIcon, guideButtonWords, GUIDE_ON_BAND, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
 import { useGuide } from "./useGuide";
@@ -339,5 +343,37 @@ export function GuideShopNowButton({ label, onPress, testID }: { label: string; 
         {label}
       </GText>
     </MotionPressable>
+  );
+}
+
+/** How far the knob travels: 51 track − 27 knob − 2 on each side. */
+const SWITCH_TRAVEL = 20;
+
+/**
+ * A 51×31 switch: on Green with the knob right, off Line strong; the knob 27
+ * white. Drawing only: the row around it is the control (role "switch"). The
+ * knob slides and the green fades in over the base duration (founder option B,
+ * 2026-10-23); Reduce Motion moves it at once.
+ */
+export function GuideSwitch({ on, testID }: { on: boolean; testID?: string }) {
+  const g = useGuide();
+  const reducedMotion = useReducedMotion();
+  const knob = useSharedValue(on ? SWITCH_TRAVEL : 0);
+  useEffect(() => {
+    const target = on ? SWITCH_TRAVEL : 0;
+    knob.value = reducedMotion ? target : withTiming(target, timingConfig(motion.duration.base, "out"));
+  }, [knob, on, reducedMotion]);
+  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: knob.value }] }));
+  return (
+    <View style={{ backgroundColor: g.lineStrong, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 }}>
+      <GuideSelectedFill color={g.green} radius={GUIDE_ROUND} selected={on} testID={testID ? `${testID}-on` : undefined} />
+      <Animated.View
+        style={[
+          { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, left: 2, position: "absolute", top: 2, width: 27 },
+          knobStyle,
+        ]}
+        testID={testID ? `${testID}-knob` : undefined}
+      />
+    </View>
   );
 }

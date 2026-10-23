@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
-import { GuideSpinIn } from "@mobile/design/guide/GuideMotion";
+import { GuideSelectedFill, GuideSpinIn } from "@mobile/design/guide/GuideMotion";
 import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -241,7 +243,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
             {tc("Withdraw to account")}
           </GText>
           <View style={styles.dropdownWrap}>
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityLabel={`${tc("Withdraw to account")}: ${selected ? words(selected).place : tc("Choose a payout method")}`}
               accessibilityRole="button"
               aria-expanded={menuOpen}
@@ -261,7 +264,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                 ) : null}
               </View>
               <GuideChevron color={g.ink2} open={menuOpen} />
-            </Pressable>
+            </MotionPressable>
             {/* The list hangs under the field; inside, it folds open and shut (founder option B, 2026-10-23). */}
             <View style={styles.menuHang}>
               <GuideCollapse open={menuOpen}>
@@ -271,7 +274,9 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   const picked = method.id === props.selectedMethodId;
                   const w = words(method);
                   return (
-                    <Pressable
+                    <MotionPressable
+                      hoverLift={false}
+                      pressScale={motion.scale.subtlePress}
                       accessibilityLabel={w.place}
                       aria-selected={picked}
                       key={method.id}
@@ -292,10 +297,12 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                         </GText>
                       </View>
                       {picked ? <Check color={g.green} size={20} /> : <View style={styles.tickSpace} />}
-                    </Pressable>
+                    </MotionPressable>
                   );
                 })}
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc("Add a withdrawal method")}
                   accessibilityRole="button"
                   onPress={() => {
@@ -308,8 +315,10 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   <GText color={g.greenText} size={16}>
                     {tc("Add a withdrawal method")}
                   </GText>
-                </Pressable>
-                <Pressable
+                </MotionPressable>
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc(withdrawCopy.manageMethod)}
                   accessibilityRole="button"
                   onPress={() => {
@@ -322,7 +331,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   <GText color={g.ink2} size={16}>
                     {tc(withdrawCopy.manageMethod)}
                   </GText>
-                </Pressable>
+                </MotionPressable>
               </View>
               </GuideCollapse>
             </View>
@@ -374,11 +383,11 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           <Errors errors={props.errors} />
           <View>
             <GuideButton label={tc("Confirm and withdraw")} loading={props.withdrawing} onPress={props.onConfirm} testID="withdraw-guide-confirm" />
-            <Pressable accessibilityLabel={tc("Edit")} accessibilityRole="button" disabled={props.withdrawing} onPress={closeCheck} style={styles.textButton}>
+            <MotionPressable hoverLift={false} accessibilityLabel={tc("Edit")} accessibilityRole="button" disabled={props.withdrawing} onPress={closeCheck} style={styles.textButton}>
               <GText color={g.ink2} size={14} style={styles.underline}>
                 {tc("Edit")}
               </GText>
-            </Pressable>
+            </MotionPressable>
           </View>
         </GuideSheet>
       ) : null}</GuideSheetPresence>
@@ -492,13 +501,15 @@ function Chip({ label, onPress, selected }: { label: string; onPress: () => void
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
-      <View style={[styles.chip, selected ? styles.chipOn : null]}>
+    <MotionPressable hoverLift={false} accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
+      <View style={styles.chip}>
+        {/* The chosen chip's fill fades in over its edge (founder option B, 2026-10-23). */}
+        <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={selected} />
         <GText bold={selected} color={selected ? g.green : g.ink} size={14}>
           {label}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -511,7 +522,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
   const [tapped, setTapped] = useState(false);
   return (
     <View style={styles.couponCard}>
-      <Pressable accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={() => {
+      <MotionPressable hoverLift={false} accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={() => {
           setTapped(true);
           onOpen();
         }} style={styles.couponHead}>
@@ -535,7 +546,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
         <GuideSpinIn key={open ? "open" : "closed"} spin={tapped}>
           {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
         </GuideSpinIn>
-      </Pressable>
+      </MotionPressable>
       <GuideCollapse open={open}>
         <View style={styles.couponBody}>
           {coupon.applied ? (
@@ -548,9 +559,9 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
                   {tc("Coupon saves {amount} THB", { amount: cutThb(coupon.discount) })}
                 </GText>
               </View>
-              <Pressable accessibilityLabel={tc("Remove coupon")} accessibilityRole="button" onPress={coupon.onRemove} style={styles.iconButton}>
+              <MotionPressable hoverLift={false} accessibilityLabel={tc("Remove coupon")} accessibilityRole="button" onPress={coupon.onRemove} style={styles.iconButton}>
                 <X color={g.ink2} size={20} />
-              </Pressable>
+              </MotionPressable>
             </View>
           ) : (
             <View style={styles.couponRow}>
@@ -695,11 +706,11 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
       </KeyboardAwareScreen>
       <BottomBar>
         <GuideButton label={tc("Back to my wallet")} onPress={props.onBackToWallet} />
-        <Pressable accessibilityLabel={tc("View withdrawal history")} accessibilityRole="button" onPress={props.onHistory} style={styles.textButton}>
+        <MotionPressable hoverLift={false} accessibilityLabel={tc("View withdrawal history")} accessibilityRole="button" onPress={props.onHistory} style={styles.textButton}>
           <GText color={g.ink2} size={14} style={styles.underline}>
             {tc("View withdrawal history")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </BottomBar>
     </View>
   );
@@ -724,7 +735,6 @@ const createStyles = (g: GuidePalette) =>
     checkHero: { alignItems: "center", gap: 4 },
     chip: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
     chipHit: { height: 44, justifyContent: "center" },
-    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 4 },
     couponApplied: { alignItems: "center", flexDirection: "row", gap: 8 },
     couponBody: { gap: 8, paddingBottom: 12, paddingHorizontal: 16 },
