@@ -18,3 +18,21 @@ describe("guideSheetOpenFrom", () => {
     expect(guideSheetOpenFrom({ mounted: true, panelHeight: 420, windowHeight: 844 })).toBeNull();
   });
 });
+
+/*
+ * Device review (Android, Reduce Motion on, 2026-10-23): a guide sheet showed
+ * its first frame about 75 dp too high, then dropped into place. The Modal's
+ * window was not edge to edge until a frame after it opened, while the panel's
+ * bottom padding already assumed it was; with motion on, the slide-up hid it.
+ * The window must cover the status and navigation bars from its first frame.
+ */
+describe("GuideSheet Modal window (Android)", () => {
+  it("GuideSheet > given its Modal > then the window is edge to edge from the first frame", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const source = readFileSync(resolve(__dirname, "../design/guide/GuideSheet.tsx"), "utf8");
+    const modal = source.slice(source.indexOf("<Modal"), source.indexOf(">", source.indexOf("visible={sheetMotion.mounted}")));
+    expect(modal).toMatch(/\bstatusBarTranslucent\b/);
+    expect(modal).toMatch(/\bnavigationBarTranslucent\b/);
+  });
+});

@@ -218,8 +218,13 @@ export function GuideSheet({
   return (
     <Modal
       animationType="none"
+      // Android: the window is edge to edge from its first frame, as the panel's
+      // inset padding assumes. Without these it became so a frame later, and a
+      // sheet shown at once (Reduce Motion) jumped down into place.
+      navigationBarTranslucent
       onDismiss={sheetMotion.onModalDismiss}
       onRequestClose={onClose}
+      statusBarTranslucent
       transparent
       visible={sheetMotion.mounted}
     >
