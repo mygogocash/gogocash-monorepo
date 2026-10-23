@@ -1,6 +1,6 @@
 # Admin redesign
 
-The October 2026 admin redesign, designed tab by tab with the founder and approved on 23 October 2026. This folder holds the design source so the team can build the pages. It is design only: nothing here is used by the admin or the app.
+The October 2026 admin redesign, designed tab by tab with the founder. Tabs 1 to 7 were approved on 23 October 2026; tab 8 is still being designed. This folder holds the design source so the team can build the pages. It is design only: nothing here is used by the admin or the app.
 
 ## Links
 
@@ -12,7 +12,7 @@ The GGC V2 repo (`mygogocash/gogocash-v2`, `docs/design/admin-redesign/`) keeps 
 
 ## Tabs
 
-Every tab is approved. A letter after the page number is another stage or mode of the same page.
+Tabs 1 to 7 are approved. Tab 8 has its first three pages approved (8A to 8C) and more stages to come. A letter after the page number is another stage or mode of the same page.
 
 | Tab | Boards |
 | --- | --- |
@@ -23,6 +23,7 @@ Every tab is approved. A letter after the page number is another stage or mode o
 | 5 · Missing conversions | `Missing` (claims list) and the claim stages `MissingReview`, `MissingPhoto`, `MissingTracking`, `MissingSubmitted`, `MissingApproved`, `MissingPaid`, `MissingRejected` |
 | 6 · Brands | `Brands` (list), `BrandsStates`, the brand page `BrandsPage`, `BrandsInfoEdit`, `BrandsReview`, `BrandsOff`, the program page `BrandsProgram`, `BrandsEdit`, `BrandsProgramUpsize`, and Create brand `BrandsCreate`, `BrandsCreateInfo`, `BrandsCreateJoined`, `BrandsCreateUsed`, `BrandsCreateNew`, `BrandsCreateNewAll` |
 | 7 · Platform dashboard | `Dashboard`, `DashboardOpen`, `DashboardCountry` |
+| 8 · Fee structure | `Fee` (overview), `FeeCashEdit` (cashback fee on edit mode), `FeeWdEdit` (withdrawal fee on edit mode). Their side bar shows a draft of the regrouped menu, which is still being designed. |
 
 ## What is in this folder
 
@@ -32,7 +33,7 @@ Every tab is approved. A letter after the page number is another stage or mode o
 | `canvas/project/<Page>.dc.html` | One component per page (for example `Brands.dc.html`), holding the markup and the sample data for every stage of that page. |
 | `canvas/project/<Page><Stage>.dc.html` | Small wrapper boards that open a page component at one stage, through `<dc-import name="…" start-view="…">`. |
 | `canvas/project/ds/ggcadmin/tokens.json` | The design tokens the boards use. |
-| `canvas/project/assets/` | The images the boards show: the anonymised sample transfer slip and the Shopee sample logo and cover. |
+| `canvas/project/assets/` | The images the boards show: the anonymised sample transfer slip, the Shopee sample logo and cover, and the GoGoCash logo. |
 
 All member names, emails, phone numbers and IDs on the boards are made-up sample data.
 
@@ -49,3 +50,8 @@ The design shows some things the server and app cannot do yet. They are to be fi
 - Edit and Edit upsize event each opening only their own part of the program page.
 - Taglines and product type descriptions shown to members.
 - Cash product lines paying members 70% after the fee.
+
+For Fee structure:
+
+- Recording every fee change (who, when, old value to new value) for the Change history section. The server keeps only the current values today.
+- The cashback max caps are stored but nothing reads them, so the design leaves them out.

@@ -541,6 +541,36 @@
    "w": 1440,
    "x": 7600,
    "y": 8022
+  },
+  "Fee.dc.html": {
+   "expand": "fill",
+   "h": 1700,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1A · Fee structure",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "FeeCashEdit.dc.html": {
+   "expand": "fill",
+   "h": 1738,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1B · Cashback fee on edit mode",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "FeeWdEdit.dc.html": {
+   "expand": "fill",
+   "h": 1961,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1C · Withdrawal fee on edit mode",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
   }
  },
  "createdOnFiles": {
@@ -774,6 +804,33 @@
    "w": 240,
    "x": 0,
    "y": -640
+  },
+  "t_p8": {
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "p8",
+   "text": "8 · Fee structure",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "s_p8": {
+   "fill": "teal",
+   "page": "p8",
+   "size": 40,
+   "text": "Designing · 8A, 8B, 8C APPROVED 23 Oct 2026. The side bar on these pages shows a draft of the regrouped menu, still being designed. 8B and 8C drawn: Edit opens one section at a time (as 3B); 8B = only the cashback fee, on one line with what members get and a worked example, Save cashback fee; 8C = default fee, minimum and currency as boxes, the country table as boxes with an Action menu each, Add a country adds a highlighted row at the bottom (minimum must be more than the fee), Save withdrawal fees. 8A drawn 23 Oct 2026 (owner: go). Owner decisions: (1) cashback max caps dropped (stored but nothing reads them); (2) referral bonus shown as live (10%) while the owner checks the 15% rule with the team; (3) Change history added (who, when, old to new; needs the server to record changes). 8A = header rule, 3 summary frames (Cashback fee 30% with members/GoGoCash bar; Referral bonus with friend/inviter/GoGoCash split on a 100.00 THB payout; Withdrawal fee 20.00 THB, minimum 50.00 THB), Cashback fee section (Edit), Withdrawal fee section (Edit) with the default and one country table, Change history. Refs: Etsy fees, Square and Zillow fee groups, Google Ads change history, Square activity log. 23 Oct: the Referral bonus frame now says the inviter earns only on the friend's first 10 approved conversions; the Cashback fee section has a 'Paid on' row for that number (live it is set on the Referral page as Earned conversions, with the inviter reward %). 23 Oct (owner): frames are Cashback fee, Withdrawal fee, Withdrawal minimum amount; Referral bonus is read only here (A), changed only on the Referral page, with a link. 23 Oct: the Cashback fee section keeps only Cashback fee and Members get; its line reads 'Applied to all brands and programs'; the Example / Applies to rows and the referral box are removed. Still to draw: confirm before save, saved, failed to load, view only.",
+   "w": 720,
+   "x": 0,
+   "y": -1741
+  },
+  "d_p8": {
+   "fill": "gray",
+   "page": "p8",
+   "size": 40,
+   "text": "Drawn from the real admin, 23 Oct 2026 (read only): Fee › Fee Structure (FeeForm.tsx). Live values: cashback fee 30, referral bonus 10, global max cap 30% (per country: TH and US 30%, the rest 0); withdrawal default 20 / 50 THB; TH 20 / 50 THB, US VN PH LA ID SG MY MM 1 / 5 USD. Server: GET /admin/get-fee-rate (viewer), PATCH /admin/update-fee-rate/:id (superadmin, fee:manage, HQ only), one record, no change history. Cashback max caps are stored but nothing reads them.",
+   "w": 1000,
+   "x": 800,
+   "y": -1741
   }
  },
  "order": [
@@ -830,7 +887,10 @@
   "BrandsCreateJoined.dc.html",
   "BrandsCreateUsed.dc.html",
   "BrandsCreateNew.dc.html",
-  "BrandsCreateNewAll.dc.html"
+  "BrandsCreateNewAll.dc.html",
+  "Fee.dc.html",
+  "FeeCashEdit.dc.html",
+  "FeeWdEdit.dc.html"
  ],
  "pages": [
   {
@@ -860,6 +920,10 @@
   {
    "id": "p7",
    "name": "7 · Platform dashboard · Done"
+  },
+  {
+   "id": "p8",
+   "name": "8 · Fee structure · Designing"
   }
  ],
  "title": "Admin design study"
