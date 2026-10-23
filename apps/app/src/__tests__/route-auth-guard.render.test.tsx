@@ -136,4 +136,22 @@ describe("WalletRoute self-guard across hydrate", () => {
     render(createElement(WalletRoute));
     expect(screen.getByTestId("wallet-screen")).toBeTruthy();
   });
+
+  it("given the new sign-in design > when logged out > then sign-in opens inside the Wallet tab, so the tab bar stays", () => {
+    // Owner, 2026-10-23: Wallet should show the same sign-in as Profile, with the dock.
+    gate.signsInInPlace = true;
+    mockReady = true;
+    mockIsAuthed = false;
+    try {
+      render(createElement(WalletRoute));
+      const auth = screen.getByTestId("auth-screen");
+      expect(auth.getAttribute("data-mode")).toBe("login");
+      expect(auth.getAttribute("data-callback")).toBe("/wallet");
+      expect(auth.getAttribute("data-in-tabs")).toBe("true");
+      expect(screen.queryByTestId("redirect")).toBeNull();
+      expect(screen.queryByTestId("wallet-screen")).toBeNull();
+    } finally {
+      gate.signsInInPlace = false;
+    }
+  });
 });

@@ -376,7 +376,9 @@ export function CustomerMobileBottomNav({
       // land wherever the guard actually sends it (login), not on a wallet
       // reveal it's about to be redirected away from. A not-ready (hydrating)
       // session resolves to "/wallet" here too (queued), so it falls through
-      // to the reveal below exactly like the authed case.
+      // to the reveal below exactly like the authed case — and so does a
+      // signed-out tap under the new sign-in design, where the Wallet tab
+      // signs in in place and nothing redirects away from the reveal.
       if (protectedTarget && protectedTarget !== "/wallet") {
         router.push(protectedTarget as never);
         return;

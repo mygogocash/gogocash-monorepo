@@ -85,7 +85,10 @@ const selfMounting = fs
  * Screens a route renders only on native, where no desktop header exists. Each
  * entry is checked below against the gate that keeps it off the web.
  */
-const NATIVE_ONLY_EMBEDS = new Set(["CustomerAuthScreen at /profile"]);
+const NATIVE_ONLY_EMBEDS = new Set([
+  "CustomerAuthScreen at /profile",
+  "CustomerAuthScreen at /wallet",
+]);
 
 describe("desktop header", () => {
   it("reads a real route table and a real set of self-mounting screens", () => {
@@ -107,11 +110,13 @@ describe("desktop header", () => {
   });
 
   it("given the native-only embeds > then each is really gated off the web", () => {
-    // The Profile tab signs in in place only in the app; the web keeps the
-    // /login redirect, so no desktop page can render both headers.
+    // The Profile and Wallet tabs sign in in place only in the app; the web keeps
+    // the /login redirect, so no desktop page can render both headers.
     const gate = fs.readFileSync(path.join(mobileRoot, "src/navigation/profileTabSignIn.ts"), "utf8");
     expect(gate).toMatch(/return Platform\.OS !== "web" && isDesignMixOn\("guideSignIn"\);/);
-    const profileRoute = fs.readFileSync(path.join(appRoot, "(tabs)/profile.tsx"), "utf8");
-    expect(profileRoute).toContain("profileTabSignsInInPlace()");
+    for (const tab of ["profile", "wallet"]) {
+      const route = fs.readFileSync(path.join(appRoot, `(tabs)/${tab}.tsx`), "utf8");
+      expect(route).toContain("profileTabSignsInInPlace()");
+    }
   });
 });
