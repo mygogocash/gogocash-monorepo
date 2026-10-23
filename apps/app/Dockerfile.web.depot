@@ -255,6 +255,11 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
     find /app/apps/app/dist -type f -name '*.map' -delete; \
     test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
+# Brotli twins for nginx to serve (#3929). After the step above: the PostHog
+# inject rewrites every bundle, and a twin made earlier would serve different
+# bytes than its `.js`.
+RUN node apps/app/scripts/precompress-web-assets.mjs --dir /app/apps/app/dist
+
 # Bake only the validated Firebase helper host and API host into the nginx
 # template. Keep ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.
 # The API host serves the share smart links the template proxies (/q/, /s/,

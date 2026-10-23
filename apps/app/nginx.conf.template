@@ -26,6 +26,22 @@ map "$accepts_markdown:$uri" $markdown_variant {
     "~^1:/(?<md_page>[a-z0-9-]+)/?$" /_md/$md_page.md;
 }
 
+# Brotli for the JS bundles (#3929). nginx:alpine has no brotli module, so the
+# web Dockerfiles write a `.js.br` twin beside each bundle
+# (scripts/precompress-web-assets.mjs) and the `.js` location below serves it
+# to clients that accept br. A bundle without a twin falls back to the plain
+# file and on-the-fly gzip, as before.
+map $http_accept_encoding $js_br_suffix {
+    default         "";
+    "~*\bbr\b"      .br;
+}
+
+# Set only when try_files picked the twin, so the plain file never claims br.
+map $uri $js_content_encoding {
+    default         "";
+    "~\.js\.br$"    br;
+}
+
 server {
     listen       ${PORT} default_server;
     listen       [::]:${PORT} default_server;
@@ -387,6 +403,44 @@ server {
     # under those trees also stay hard 404s (not HTML).
     location ~* \.map$ {
         return 404;
+    }
+
+    # Hashed bundles, Brotli first (see the maps at the top). Regex, so it wins
+    # over the /_expo/ prefix for `.js`; `.js.map` already matched above.
+    location ~ ^/_expo/static/js/.+\.js$ {
+        # The twin is `text/javascript`, a type gzip_types does not list, so
+        # on-the-fly gzip never re-encodes Brotli bytes. The plain file keeps
+        # `application/javascript` and is gzipped as before.
+        types {
+            application/javascript js;
+            text/javascript        br;
+        }
+        expires    1y;
+        add_header Cache-Control "public, immutable";
+        add_header Vary "Accept-Encoding";
+        add_header Content-Encoding $js_content_encoding;
+        # Security headers (nginx does NOT merge add_header across location levels,
+        # so they are repeated per-location). See the `/` block for the rationale.
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        try_files  $uri$js_br_suffix $uri =404;
+    }
+
+    # Font files. nginx's mime.types has no `.ttf`, so they went out as
+    # application/octet-stream and were never gzipped (#3929).
+    location ~ ^/assets/.+\.ttf$ {
+        types {
+            font/ttf ttf;
+        }
+        gzip_types font/ttf;
+        gzip_vary  on;
+        expires    1y;
+        add_header Cache-Control "public, immutable";
+        # Security headers (nginx does NOT merge add_header across location levels,
+        # so they are repeated per-location). See the `/` block for the rationale.
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        try_files  $uri =404;
     }
 
     # Markdown twins for Accept: text/markdown (see the maps at the top).

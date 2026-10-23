@@ -195,9 +195,11 @@ COPY apps/app ./apps/app
 # in its config would ship to every browser. Read-only: nothing scanned runs.
 COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
 RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
+# Last: Brotli twins for nginx to serve (#3929), once the maps are gone.
 RUN npm run export:web -w @gogocash/mobile \
  && find /app/apps/app/dist -type f -name '*.map' -delete \
- && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
+ && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)" \
+ && node apps/app/scripts/precompress-web-assets.mjs --dir /app/apps/app/dist
 
 # Bake only the validated Firebase helper host and API host into the nginx
 # template. Keep ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.
