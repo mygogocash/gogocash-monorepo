@@ -54,6 +54,23 @@ describe("useReducedMotion", () => {
     await vi.waitFor(() => expect(result.current).toBe(true));
   });
 
+  // Review (2026-10-23): most guide sheets mount fresh when they open. An
+  // instance that started at false let a Reduce Motion member see the slide
+  // before the async query answered, so new instances start from what the app
+  // already learned.
+  it("a new instance starts with the setting an earlier one learned, on its first render", async () => {
+    reduceMotionFlag = true;
+    const first = renderHook(() => useReducedMotion());
+    await vi.waitFor(() => expect(first.result.current).toBe(true));
+    const seen: boolean[] = [];
+    renderHook(() => {
+      const reduced = useReducedMotion();
+      seen.push(reduced);
+      return reduced;
+    });
+    expect(seen[0]).toBe(true);
+  });
+
   it("removes the reduceMotionChanged listener on unmount (no leak)", async () => {
     const { unmount } = renderHook(() => useReducedMotion());
     await vi.waitFor(() => expect(addEventListener).toHaveBeenCalled());
