@@ -2151,6 +2151,104 @@ describe('WithdrawService', () => {
   // withdraw summary down — for every currency, not just cUSD. That endpoint
   // backs both the customer withdraw screen and the admin per-user ledger, so a
   // single mixed-case row was enough to break them.
+  // Owner, 2026-10-23: wallet history rows show each brand's logo. The list
+  // already joins the conversion's offer for its display name, so it hands the
+  // app that offer's card logo as well, picked by the same rule as brand cards.
+  describe('listCheckWithdrawNew brand logos (wallet history)', () => {
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      jest.spyOn(global, 'fetch' as never).mockResolvedValue({
+        ok: true,
+        json: async () => ({ rates: { THB: 36.5, USD: 1 } }),
+      } as never);
+    });
+
+    it('listCheckWithdrawNew > given a shop purchase, a minted payout and a banner-only shop > then only the shop row carries a logo and no raw media leaks', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([
+          {
+            _id: 'shop',
+            conversion_status: 'approved',
+            currency: 'THB',
+            payoutNew: 10,
+            offer_name: 'Lazada',
+            offer_media: {
+              logo_desktop: ' https://cdn.example/lazada-square.png ',
+              banner: 'https://cdn.example/lazada-cover.png',
+            },
+          },
+          {
+            _id: 'quest',
+            conversion_status: 'approved',
+            currency: 'THB',
+            payoutNew: 5,
+            offer_name: 'reward_conversion_quest',
+            merchant_id: 0,
+          },
+          {
+            _id: 'cover-only',
+            conversion_status: 'pending',
+            currency: 'THB',
+            payoutNew: 3,
+            offer_name: "Lotus's",
+            offer_media: {
+              logo_desktop: 'https://cdn.example/lotus-cover.png?v=2',
+              banner: 'https://cdn.example/lotus-cover.png',
+            },
+          },
+        ]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const items = Object.values(
+        result.data as Record<string, { items: Record<string, unknown>[] }>,
+      ).flatMap((group) => group.items);
+      const byId = Object.fromEntries(
+        items.map((item) => [String(item._id), item]),
+      );
+      expect(byId.shop.offer_logo).toBe(
+        'https://cdn.example/lazada-square.png',
+      );
+      expect(byId.quest.offer_logo).toBeNull();
+      // Its only "logo" is a copy of the cover art, which is not a brand mark.
+      expect(byId['cover-only'].offer_logo).toBeNull();
+      expect(items.some((item) => 'offer_media' in item)).toBe(false);
+
+      const listPipeline = mocks.conversionModel.aggregate.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, any>[])
+        .find((pipeline: Record<string, any>[]) =>
+          pipeline.some((stage) => stage.$project?.offer_name_display),
+        );
+      const project = listPipeline!.find(
+        (stage) => stage.$project?.offer_name_display,
+      )!.$project;
+      expect(project.offer_media).toEqual({
+        logo_desktop: '$offer.logo_desktop',
+        logo_mobile: '$offer.logo_mobile',
+        logo_circle: '$offer.logo_circle',
+        logo: '$offer.logo',
+        banner: '$offer.banner',
+        banner_mobile: '$offer.banner_mobile',
+      });
+    });
+  });
+
   describe('CUSD reporting currency normalisation', () => {
     // These tests prove the peg is resolved locally; the USD -> THB step that
     // follows must not depend on the live FX provider, or a provider outage

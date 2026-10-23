@@ -75,6 +75,7 @@ import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
+import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
@@ -2387,6 +2388,17 @@ export class WithdrawService {
                 { $ifNull: ['$offer.offer_name', null] },
               ],
             },
+            // Wallet history shows each brand's logo (owner, 2026-10-23). The
+            // card-logo fields only; resolved to `offer_logo` below and never
+            // returned raw.
+            offer_media: {
+              logo_desktop: '$offer.logo_desktop',
+              logo_mobile: '$offer.logo_mobile',
+              logo_circle: '$offer.logo_circle',
+              logo: '$offer.logo',
+              banner: '$offer.banner',
+              banner_mobile: '$offer.banner_mobile',
+            },
             payout: 1,
             sale_amount: 1,
             add_point: 1,
@@ -2416,6 +2428,13 @@ export class WithdrawService {
     // read or changed here.
     for (const item of allConversions) {
       Object.assign(item, resolveMemberRejectionFields(item));
+      // The brand's card logo, by the same rule as brand cards: null for a
+      // minted payout (no offer joins) or a shop whose only "logo" is its cover.
+      const media = item.offer_media;
+      item.offer_logo =
+        (media && typeof media === 'object' && resolvePublicOfferLogo(media)) ||
+        null;
+      delete item.offer_media;
     }
     const groupedByStatus: Record<
       string,

@@ -62,6 +62,15 @@ export type WalletTxRow = {
    */
   accountName?: string;
   kind: WalletTxKind;
+  /**
+   * Earn rows from a shop: the brand's card logo as the API resolved it
+   * (`offer_logo`: a URL, path or legacy media id; owner, 2026-10-23). The
+   * screen turns it into an image URL. Absent for a minted payout, a
+   * withdrawal, or a shop with no logo; the row then keeps its kind icon.
+   * Raw on purpose: this mapper stays free of app-only imports, because the
+   * API's member-withdraw contract test runs it too.
+   */
+  logoRef?: string;
   amount: string;
   currency: string;
   status: WalletTxStatus;
@@ -659,6 +668,9 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   // `offer_name` sentinel would otherwise land in the brand column.
   // Otherwise: admin catalog display name beats the Involve network name.
   const minted = payoutBrand(c);
+  // The API resolves the offer's card logo (`offer_logo`); a minted payout has
+  // no shop, so it never takes one.
+  const logoRef = minted ? "" : str(c.offer_logo).trim();
   const brand =
     minted ||
     str(c.offer_name_display).trim() ||
@@ -678,6 +690,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     infoIsOrderId: earnInfo.infoIsOrderId,
     infoIsStatusFallback: earnInfo.infoIsStatusFallback,
     kind: "earn",
+    ...(logoRef ? { logoRef } : {}),
     status,
     statusLabel: mapConversionStatusLabel(
       str(c.conversion_status),

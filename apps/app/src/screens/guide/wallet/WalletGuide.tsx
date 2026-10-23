@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -16,6 +17,8 @@ import {
 } from "@mobile/api/walletTransactions";
 import { isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
+import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
+import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
@@ -318,7 +321,39 @@ function WalletMonthSheet({
   );
 }
 
-/** A transaction row: grey icon circle, name / date · item / status word, amount on the right. */
+/**
+ * The row's round mark: the shop's logo when it has one (owner, 2026-10-23),
+ * else the kind icon. A logo that fails to load falls back to the icon rather
+ * than leaving an empty circle.
+ */
+export function WalletRowMark({ row, size }: { row: WalletTxRow; size: 40 | 56 }) {
+  const g = useGuide();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const uri = row.logoRef
+    ? resolveOfferMediaUrl(row.logoRef, getMobileEnv().apiUrl, { width: BRAND_LOGO_IMAGE_WIDTH })
+    : undefined;
+  if (uri && failedUri !== uri) {
+    return (
+      <Image
+        accessible={false}
+        cachePolicy="memory-disk"
+        contentFit="contain"
+        onError={() => setFailedUri(uri)}
+        recyclingKey={row.id}
+        source={{ uri }}
+        style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: size, width: size }}
+        testID="guide-wallet-logo"
+      />
+    );
+  }
+  return (
+    <View testID="guide-wallet-kind-icon">
+      <GuideIconDisc icon={KIND_ICON[walletRowKind(row)]} size={size} />
+    </View>
+  );
+}
+
+/** A transaction row: the round mark (brand logo or kind icon), name / date · item / status word, amount on the right. */
 function WalletGuideRow({
   last,
   onPress,
@@ -347,7 +382,7 @@ function WalletGuideRow({
       })}
       testID="guide-wallet-row"
     >
-      <GuideIconDisc icon={KIND_ICON[walletRowKind(row)]} />
+      <WalletRowMark row={row} size={40} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <GText bold numberOfLines={1} size={14}>
           {formatWalletTxBrand(row, tc)}
@@ -406,7 +441,7 @@ function WalletDetailSheet({
     <GuideSheet onClose={onClose} visible>
       <View style={{ gap: 16 }} testID="guide-wallet-detail">
         <View style={{ alignItems: "center", gap: 8, marginTop: -24 }}>
-          <GuideIconDisc icon={KIND_ICON[kind]} size={56} />
+          <WalletRowMark row={row} size={56} />
           <View
             style={{ alignItems: "baseline", flexDirection: "row", gap: 4 }}
           >
