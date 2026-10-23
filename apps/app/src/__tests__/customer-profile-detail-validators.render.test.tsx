@@ -177,9 +177,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
   });
 
-  it("fires haptics.success on a clean save (all required fields valid)", async () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+  it("plays the success kind on a clean save (all required fields valid)", async () => {
+    // playHaptic("saveLanded") reaches the engine as success, once, and nothing else.
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     renderInfoScreen(
       createElement(CustomerProfileDetailScreen, { mode: "info" }),
     );
@@ -187,13 +187,10 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     enterEditAndFillValid();
     fireEvent.click(screen.getByText("Save"));
 
-    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
-    expect(errorSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(momentSpy.mock.calls).toEqual([["success"]]));
   });
 
   it("a validation rejection is silent (cleared username, all else valid)", () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     renderInfoScreen(
       createElement(CustomerProfileDetailScreen, { mode: "info" }),
@@ -208,15 +205,12 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     fireEvent.click(screen.getByText("Save"));
 
     expect(screen.getByText((content) => content.includes("at least 3 characters"))).toBeTruthy();
-    expect(errorSpy).not.toHaveBeenCalled();
     expect(momentSpy).not.toHaveBeenCalled();
-    expect(successSpy).not.toHaveBeenCalled();
   });
 
   // #958 — name-only edit with empty address / zip / birthdate / id must succeed.
   it("#958 > saves a name-only change without requiring address, zip, birthdate, or id", async () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     renderInfoScreen(
       createElement(CustomerProfileDetailScreen, { mode: "info" }),
     );
@@ -227,8 +221,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
     fireEvent.click(screen.getByText("Save"));
 
-    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
-    expect(errorSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(momentSpy.mock.calls).toEqual([["success"]]));
     expect(
       screen.queryByText("Address must be at least 10 characters."),
     ).toBeNull();
@@ -245,8 +238,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   });
 
   it("#958 > dirty invalid zip blocks save with zip error only, silently", () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     renderInfoScreen(
       createElement(CustomerProfileDetailScreen, { mode: "info" }),
     );
@@ -260,8 +252,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
     fireEvent.click(screen.getByText("Save"));
 
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(successSpy).not.toHaveBeenCalled();
+    expect(momentSpy).not.toHaveBeenCalled();
     // Banner prefixes each line with "- " (see ProfileInfoPanel error list).
     expect(
       screen.getByText((content) =>
@@ -292,7 +283,7 @@ describe("Personal Information look A save (useProfileInfoSave) — haptics", ()
     expect(source).toContain("if (errors.length > 0) return refuse(errors[0]);");
     const refuse = source.match(/const refuse = \(message: string\) => \{[\s\S]*?\n  \};/)?.[0];
     expect(refuse).toBeTruthy();
-    expect(refuse).not.toContain("haptics.");
-    expect(source).toMatch(/const fail = \(message: string\) => \{\s*refuse\(message\);\s*void haptics\.error\(\);/);
+    expect(refuse).not.toContain("playHaptic(");
+    expect(source).toMatch(/const fail = \(message: string\) => \{\s*refuse\(message\);\s*playHaptic\("saveFailed"\);/);
   });
 });

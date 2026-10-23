@@ -36,7 +36,7 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { LinkMyCashbackConnectorRow } from "@mobile/components/LinkMyCashbackConnectorRow";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
 import { Check, CheckCircle } from "@mobile/theme/icons";
@@ -257,23 +257,23 @@ export function CustomerMyCashbackSignInScreen() {
     switch (outcome.kind) {
       case "linked":
         setSuccessKind("linked");
-        void haptics.success();
+        playHaptic("saveLanded");
         void invalidateLinkedMyCashbackQueries(queryClient);
         setLinkStep("success");
         return true;
       case "already-linked":
         setSuccessKind("already-linked");
-        void haptics.success();
+        playHaptic("saveLanded");
         void invalidateLinkedMyCashbackQueries(queryClient);
         setLinkStep("success");
         return true;
       case "conflict":
-        void haptics.error();
+        playHaptic("saveFailed");
         setOtpError(true);
         setOtpErrorMessage(tc(linkCopy.claimConflict));
         return false;
       case "no-match":
-        void haptics.error();
+        playHaptic("saveFailed");
         setOtpError(true);
         setOtpErrorMessage(tc(linkCopy.claimNoMatch));
         return false;
@@ -391,7 +391,7 @@ export function CustomerMyCashbackSignInScreen() {
       setResendSeconds(RESEND_COUNTDOWN_SECONDS);
       setLinkStep("verify");
     } catch (error) {
-      void haptics.error();
+      playHaptic("saveFailed");
       setMethodError(mapClaimError(error));
     } finally {
       setBusy(false);
@@ -431,7 +431,7 @@ export function CustomerMyCashbackSignInScreen() {
       }
       setResendSeconds(RESEND_COUNTDOWN_SECONDS);
     } catch (error) {
-      void haptics.error();
+      playHaptic("saveFailed");
       setOtpError(true);
       setOtpErrorMessage(mapClaimError(error));
     } finally {
@@ -446,12 +446,12 @@ export function CustomerMyCashbackSignInScreen() {
 
     if (isFixturesBuild) {
       if (otpDigits === LINK_VERIFY_OTP) {
-        void haptics.success();
+        playHaptic("saveLanded");
         setSuccessKind("linked");
         setLinkStep("success");
         return;
       }
-      void haptics.error();
+      playHaptic("saveFailed");
       setOtpError(true);
       setOtpErrorMessage(tc(linkCopy.verifyInvalidOtp));
       return;
@@ -493,7 +493,7 @@ export function CustomerMyCashbackSignInScreen() {
       );
       applyClaimResult(result);
     } catch (error) {
-      void haptics.error();
+      playHaptic("saveFailed");
       setOtpError(true);
       setOtpErrorMessage(mapClaimError(error));
     } finally {

@@ -38,6 +38,7 @@ vi.mock("@mobile/hooks/useToast", () => ({
 }));
 
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
+import { haptics } from "@mobile/lib/haptics";
 
 function renderPanel() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -191,6 +192,35 @@ describe("Profile social links — the Link buttons do something", () => {
       );
     });
     expect(controller.link).not.toHaveBeenCalled();
+  });
+
+  it("haptics > a sign-in method not available yet is refused with the Warning feel (owner, 2026-10-24)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      controller.isProviderSupported.mockReturnValue(false);
+      renderPanel();
+
+      fireEvent.click(screen.getByRole("button", { name: "Link with Facebook" }));
+
+      await waitFor(() => expect(toastShow).toHaveBeenCalled());
+      expect(moment.mock.calls).toEqual([["attention"]]);
+    } finally {
+      moment.mockRestore();
+    }
+  });
+
+  it("haptics > a link that lands is a success, once", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      renderPanel();
+
+      fireEvent.click(screen.getByRole("button", { name: "Link with Telegram" }));
+
+      await waitFor(() => expect(toastShow).toHaveBeenCalledWith("Account linked."));
+      expect(moment.mock.calls).toEqual([["success"]]);
+    } finally {
+      moment.mockRestore();
+    }
   });
 
   it("given a provider mid-flight > then its row reports progress", () => {

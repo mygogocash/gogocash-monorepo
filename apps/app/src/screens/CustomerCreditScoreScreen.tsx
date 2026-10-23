@@ -18,7 +18,7 @@ import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ScoreGuideRoute } from "@mobile/screens/guide/score/ScoreGuideRoute";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { mobileShellLayout, webCreditScorePage } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -129,7 +129,7 @@ function CreditScoreErrorState({ onRetry }: { onRetry: () => void }) {
       </Text>
       <Pressable
         onPress={() => {
-          haptics.impact();
+          playHaptic("primaryPress");
           onRetry();
         }}
         role="button"
@@ -408,7 +408,7 @@ function ScoreRow({
           // tab as its else branch, so 4 of the 5 possible to-do rows sent the
           // member home. /profile/info remains the literal default.
           <Link asChild href={href ?? "/profile/info"}>
-            <Pressable hitSlop={8} onPress={() => haptics.impact()} style={styles.rowCta}>
+            <Pressable hitSlop={8} onPress={() => playHaptic("navigate")} style={styles.rowCta}>
               <Text style={styles.rowCtaText}>{tc(cta)}</Text>
             </Pressable>
           </Link>
@@ -540,7 +540,7 @@ function CreditScoreBoostCard() {
         monthly.transactions.
       */}
       <Link asChild href="/brand">
-        <Pressable onPress={() => haptics.impact()} style={styles.boostButton}>
+        <Pressable onPress={() => playHaptic("navigate")} style={styles.boostButton}>
           <Text style={styles.boostButtonText}>{tc(webCreditScorePage.boostCta)}</Text>
         </Pressable>
       </Link>

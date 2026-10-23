@@ -21,6 +21,7 @@ import { guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, 
 import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
 import { useGuide, useGuideSoftCardStops } from "@mobile/design/guide/useGuide";
 
@@ -62,7 +63,8 @@ export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; point
   const g = useGuide();
   const tc = useCopy();
   const total = points === null ? null : readQuestNumber(points);
-  const count = useCountUp(total, { memoryKey: `${memoryKey}:points` });
+  // Points are the server's and the member earned them: a rise lands with rewardLanded.
+  const count = useCountUp(total, { memoryKey: `${memoryKey}:points`, reward: true });
   return (
     <View style={{ alignItems: "center", paddingVertical: 8 }}>
       <View
@@ -368,7 +370,9 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
               // Same channel the referral page reports for a copied link (the server keeps a fixed list).
               void reportReferralShare({ channel: "copy" });
               void copyToClipboard(url).then((ok) => {
-                if (ok) flagCopied();
+                if (!ok) return;
+                playHaptic("valueCopied");
+                flagCopied();
               });
             });
           }}

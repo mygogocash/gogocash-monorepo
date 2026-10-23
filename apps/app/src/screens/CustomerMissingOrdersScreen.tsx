@@ -89,7 +89,7 @@ import {
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useToast } from "@mobile/hooks/useToast";
 import {
@@ -765,7 +765,7 @@ function MissingOrdersFormPanel({
             );
           }
           setSubmitError(null);
-          haptics.success();
+          playHaptic("saveLanded");
           setSubmittedOpen(true);
           onSent?.(receiptFor(readMissingOrderClaimId(response)));
           onSubmitted();
@@ -795,7 +795,7 @@ function MissingOrdersFormPanel({
           setSubmitRetryAvailable(
             evidenceUploadEnabled && !isMissingOrderRepeatClaimError(error),
           );
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           uploadAbortRef.current = null;
           setUploadProgress(null);
@@ -806,7 +806,7 @@ function MissingOrdersFormPanel({
     }
 
     setSubmitError(null);
-    haptics.success();
+    playHaptic("saveLanded");
     setSubmittedOpen(true);
     onSent?.(receiptFor(null));
     onSubmitted();
@@ -1900,6 +1900,7 @@ function MissingOrderClaimCard({
           : webProfileHeroCard.copyFailedToast,
       ),
     );
+    if (copied) playHaptic("valueCopied");
   };
 
   return (

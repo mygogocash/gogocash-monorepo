@@ -12,6 +12,7 @@ import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { ArrowLeft, Copy, Storefront, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
@@ -146,7 +147,9 @@ export function MissingCopyValue({ value }: { value: string }) {
       accessibilityRole="button"
       onPress={() => {
         void copyToClipboard(value).then((ok) => {
-          if (ok) toast.show(tc("Copied to clipboard"));
+          if (!ok) return;
+          toast.show(tc("Copied to clipboard"));
+          playHaptic("valueCopied");
         });
       }}
       style={styles.copy}

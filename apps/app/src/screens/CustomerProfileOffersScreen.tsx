@@ -13,7 +13,7 @@ import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -63,7 +63,7 @@ export function CustomerProfileOffersScreen() {
         return;
       }
       toast.show(tc("Copied to clipboard"));
-      void haptics.success();
+      playHaptic("valueCopied");
     });
   };
 

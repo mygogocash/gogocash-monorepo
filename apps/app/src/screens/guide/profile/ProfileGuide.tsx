@@ -17,6 +17,7 @@ import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
 import {
   ArrowRight,
@@ -149,7 +150,9 @@ function InviteCard() {
           hitSlop={{ bottom: 2, top: 2 }}
           onPress={() => {
             void copyToClipboard(inviteLink.inviteUrl).then((ok) => {
-              if (ok) flagCopied();
+              if (!ok) return;
+              playHaptic("valueCopied");
+              flagCopied();
             });
           }}
           pressedTint={g.solidPressed}
@@ -270,7 +273,9 @@ export function ProfileGuidePage({
                 hitSlop={{ bottom: 12, top: 12 }}
                 onPress={() => {
                   void copyToClipboard(identity.userId).then((ok) => {
-                    if (ok) toast.show(tc("Copied to clipboard"));
+                    if (!ok) return;
+                    toast.show(tc("Copied to clipboard"));
+                    playHaptic("valueCopied");
                   });
                 }}
                 style={{ alignItems: "center", flexDirection: "row", gap: 8 }}

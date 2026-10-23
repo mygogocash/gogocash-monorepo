@@ -38,7 +38,7 @@ import {
 } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { readClipboardResult } from "@mobile/lib/clipboard";
 import {
@@ -417,7 +417,7 @@ export function CustomerGoLinkScreen({
    * path, the guide and the consent wall exist exactly once in this screen.
    */
   const openGoLinkGuide = () => {
-    haptics.impact();
+    playHaptic("sheetOpen");
     setGuidelineOpen(true);
   };
   const closeGoLinkResult = () => {
@@ -1001,7 +1001,7 @@ export function GoLinkResultDialog({
               <MotionPressable
                 accessibilityRole="button"
                 onPress={() => {
-                  haptics.impact();
+                  playHaptic("sheetOpen");
                   setTermsPanelOpen(true);
                 }}
                 pressScale={motion.scale.subtlePress}

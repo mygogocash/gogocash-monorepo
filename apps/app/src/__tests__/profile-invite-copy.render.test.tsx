@@ -26,6 +26,7 @@ vi.mock("@mobile/auth/useReferralInviteLink", () => ({
 }));
 
 import { ToastProvider } from "@mobile/components/Toast";
+import { haptics } from "@mobile/lib/haptics";
 const { CustomerProfileScreen } = await import("@mobile/screens/CustomerProfileScreen");
 
 function renderProfile() {
@@ -57,5 +58,26 @@ describe("Profile Copy Link", () => {
     });
     expect(clip.copy).not.toHaveBeenCalled();
     expect(screen.queryByText("Copied to clipboard")).toBeNull();
+  });
+
+  it("haptics > a copy that lands ticks valueCopied once; a copy the clipboard refused is silent (haptic language, 2026-10-24)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      renderProfile();
+      await act(async () => {
+        fireEvent.click(screen.getByText("Copy Link"));
+      });
+      expect(await screen.findByText("Copied to clipboard")).toBeTruthy();
+      expect(moment.mock.calls).toEqual([["valueChanged"]]);
+
+      moment.mockClear();
+      clip.copy.mockResolvedValueOnce(false);
+      await act(async () => {
+        fireEvent.click(screen.getByText("Copy Link"));
+      });
+      expect(moment).not.toHaveBeenCalled();
+    } finally {
+      moment.mockRestore();
+    }
   });
 });

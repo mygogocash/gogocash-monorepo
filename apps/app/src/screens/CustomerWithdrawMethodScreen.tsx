@@ -9,7 +9,7 @@ import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMethodEmptyIllustration";
 import { PayoutMethodCard } from "@mobile/components/PayoutMethodCard";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { mobileShellLayout, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
@@ -80,7 +80,7 @@ function MethodListGuideScreen({ methods, refetch, status }: Pick<ReturnType<typ
       onAdd={() => router.push("/method/create")}
       onBack={() => goBackOr(router, "/profile")}
       onOpen={(methodId) => {
-        void haptics.impact();
+        playHaptic("navigate");
         router.push(`/method/create?id=${methodId}` as never);
       }}
       status={status}
@@ -163,12 +163,11 @@ function WithdrawMethodBankCard({
 }) {
   return (
     <Link asChild href={`/method/create?id=${method.id}` as never}>
-      {/* Wave B (B3) — selecting a saved payout method is a meaningful pick, so a
-          medium-impact haptic acknowledges the tap before navigating to edit it
-          (fire-and-forget; no-op on web). Navigation stays owned by the Link. */}
+      {/* Opening a saved payout method only navigates to edit it, so it is silent
+          (haptic language, navigate is "none"). Navigation stays owned by the Link. */}
       <MotionPressable
         onPress={() => {
-          void haptics.impact();
+          playHaptic("navigate");
         }}
         pressScale={0.99}
         style={StyleSheet.flatten([style])}

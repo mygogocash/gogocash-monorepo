@@ -8,7 +8,7 @@ const queryClear = vi.hoisted(() => vi.fn());
 const resetObservabilityIdentity = vi.hoisted(() => vi.fn());
 const captureHandledException = vi.hoisted(() => vi.fn());
 const toastShow = vi.hoisted(() => vi.fn());
-const hapticsSuccess = vi.hoisted(() => vi.fn(async () => {}));
+const hapticsMoment = vi.hoisted(() => vi.fn(async (_kind: string) => {}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({ replace: routerReplace }),
@@ -34,8 +34,10 @@ vi.mock("@mobile/auth/session", async (importActual) => ({
 vi.mock("@mobile/analytics/events", () => ({
   trackLogout,
 }));
+// The hook names its moment through the real policy table (playHaptic); only
+// the engine under it is mocked.
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { success: hapticsSuccess },
+  haptics: { moment: hapticsMoment },
 }));
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException,
@@ -71,7 +73,8 @@ describe("useMobileLogout (render)", () => {
     expect(clearMobileAppSession.mock.invocationCallOrder[0]).toBeLessThan(
       trackLogout.mock.invocationCallOrder[0],
     );
-    expect(hapticsSuccess).toHaveBeenCalledTimes(1);
+    // Signing out is silent by policy (owner, 2026-10-24): leaving is not good news.
+    expect(hapticsMoment).not.toHaveBeenCalled();
   });
 
   it("conditional logout > given a newer token owns the session > leaves that account and UI intact", async () => {
@@ -105,7 +108,7 @@ describe("useMobileLogout (render)", () => {
     expect(queryClear).not.toHaveBeenCalled();
     expect(resetObservabilityIdentity).not.toHaveBeenCalled();
     expect(trackLogout).not.toHaveBeenCalled();
-    expect(hapticsSuccess).not.toHaveBeenCalled();
+    expect(hapticsMoment).not.toHaveBeenCalled();
     expect(captureHandledException).toHaveBeenCalledWith(failure, {
       feature: "auth-logout",
       step: "session-clear",
@@ -131,7 +134,7 @@ describe("useMobileLogout (render)", () => {
     expect(queryClear).toHaveBeenCalledTimes(1);
     expect(resetObservabilityIdentity).toHaveBeenCalledTimes(1);
     expect(trackLogout).not.toHaveBeenCalled();
-    expect(hapticsSuccess).not.toHaveBeenCalled();
+    expect(hapticsMoment).not.toHaveBeenCalled();
     expect(captureHandledException).toHaveBeenCalledWith(failure, {
       feature: "auth-logout",
       step: "session-clear",

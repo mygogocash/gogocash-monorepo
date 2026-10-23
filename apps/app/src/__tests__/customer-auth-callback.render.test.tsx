@@ -8,18 +8,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // and drives its REAL state machine via the expo-router param stub, asserting the
 // haptic feedback the screen now emits per status transition.
 //
-// Haptics is the meaningful native win on this screen: success() on the signed-in
-// state, error() on expired/failed. We mock @mobile/lib/haptics and assert it
-// fires (once, keyed on the status), NOT on every render.
+// Haptics is the meaningful native win on this screen: the success kind on the
+// signed-in state, failure on expired/failed. The screen names its moments
+// through the real policy table (playHaptic); we mock only the engine under it,
+// @mobile/lib/haptics, and assert the kind it plays fires (once, keyed on the
+// status), NOT on every render.
 
 const hapticsSuccess = vi.fn(() => Promise.resolve());
 const hapticsError = vi.fn(() => Promise.resolve());
 
 vi.mock("@mobile/lib/haptics", () => ({
   haptics: {
-    success: () => hapticsSuccess(),
-    error: () => hapticsError(),
-    impact: () => Promise.resolve(),
+    moment: (kind: string) =>
+      kind === "success" ? hapticsSuccess() : kind === "failure" ? hapticsError() : Promise.resolve(),
   },
 }));
 

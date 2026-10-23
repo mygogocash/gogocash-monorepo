@@ -50,6 +50,7 @@ import { useProductAccessMe } from "@mobile/productAccess";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   mobileShellLayout,
   profileHubSubNavItems,
@@ -365,7 +366,9 @@ function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?:
     void copyInviteLink(inviteUrl).then((copied) => {
       // Confirm the copy with a transient toast, reusing the existing translated
       // catalog string (key walletTransactionsCopied) so Thai resolves too.
-      if (copied) toast.show(tc("Copied to clipboard"));
+      if (!copied) return;
+      toast.show(tc("Copied to clipboard"));
+      playHaptic("valueCopied");
     });
   };
 

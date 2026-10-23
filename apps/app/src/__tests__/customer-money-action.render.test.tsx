@@ -43,6 +43,7 @@ import {
   registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
+import { haptics } from "@mobile/lib/haptics";
 import {
   writeGranularConsent,
   _resetConsentCacheForTesting,
@@ -346,6 +347,42 @@ describe("CustomerMoneyActionScreen (render)", () => {
   });
 });
 
+describe("CustomerMoneyActionScreen withdraw haptics (haptic language, 2026-10-24)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function attempt(amount: string) {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    renderWithdrawScreen();
+    fireEvent.change(screen.getAllByPlaceholderText("0.00")[0], { target: { value: amount } });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    return moment;
+  }
+
+  it("below the minimum > refused with the Warning feel, once, and nothing is sent", () => {
+    const moment = attempt("25");
+
+    expect(screen.getByText(/Minimum withdrawal is 50\.00 THB\./)).toBeTruthy();
+    expect(moment.mock.calls).toEqual([["attention"]]);
+  });
+
+  it("over the balance > the inline message says it, silently (only the minimum is refused out loud)", () => {
+    const moment = attempt("999999");
+
+    expect(screen.getByText(/Insufficient available balance/)).toBeTruthy();
+    expect(moment).not.toHaveBeenCalled();
+  });
+
+  it("a valid withdrawal > the commit knock on the tap, then the reward when it is confirmed", async () => {
+    const moment = attempt("100");
+
+    await waitFor(() => {
+      expect(moment.mock.calls).toEqual([["commit"], ["success"]]);
+    });
+  });
+});
+
 describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
   const capture = vi.fn();
 
@@ -447,16 +484,23 @@ describe("CustomerMoneyActionScreen — Wave B foundations adopted (source signa
     expect(moneyActionSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a confirmed withdrawal + error on a refused one; an invalid attempt is silent", () => {
-    // evaluateWithdraw runs on the device before any request, so its rejection
-    // (invalid amount / insufficient / no method) is silent (haptic language,
-    // 2026-10-22). The submit's catch, after the server answered, still buzzes.
-    expect(moneyActionSource).toContain('from "@mobile/lib/haptics"');
-    expect(moneyActionSource).toContain("haptics.success(");
-    expect(moneyActionSource).toContain("haptics.error(");
-    const rejectedAttempt = moneyActionSource.match(/if \(!decision\.ok\) \{[\s\S]*?withdrawFormAttemptRef\.current \+= 1;/);
-    expect(rejectedAttempt?.[0]).toBeTruthy();
-    expect(rejectedAttempt?.[0]).not.toContain("haptics.");
+  it("plays its moments through the policy table: rewardLanded on a confirmed withdrawal, saveFailed on a refused one; only the minimum is refused out loud", () => {
+    // evaluateWithdraw runs on the device before any request, so an invalid
+    // amount, an insufficient balance or a missing method is silent (haptic
+    // language, 2026-10-22); an amount under the minimum is `refused`
+    // (2026-10-24). The submit's catch, after the server answered, still buzzes.
+    expect(moneyActionSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(moneyActionSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(moneyActionSource).toContain('playHaptic("rewardLanded")');
+    expect(moneyActionSource).toContain('playHaptic("saveFailed")');
+    const rejectedAttempt = moneyActionSource.match(/if \(!decision\.ok\) \{[\s\S]*?withdrawFormAttemptRef\.current \+= 1;/)?.[0];
+    expect(rejectedAttempt).toBeTruthy();
+    expect(rejectedAttempt?.match(/playHaptic\(/g)).toHaveLength(1);
+    expect(rejectedAttempt).toMatch(/if \(decision\.error === WITHDRAW_BELOW_MINIMUM_MESSAGE\) \{\s*playHaptic\("refused"\);\s*\}/);
+  });
+
+  it("a saved payout method answers back with saveLanded, as its failure always did", () => {
+    expect(moneyActionSource).toMatch(/setErrors\(\[\]\);[\s\S]{0,200}playHaptic\("saveLanded"\);\s*setPpCode\(""\);/);
   });
 
   it("formats the available balance with thousands separators (web parity: 3,180.24 not 3180.24)", () => {

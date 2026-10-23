@@ -11,7 +11,7 @@ import { AppState, StyleSheet, View } from "react-native";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -139,11 +139,12 @@ function GoGoTrackDetectionBannerLoaded({
     activationInFlightRef.current = true;
     setIsActivating(true);
     setActivationError(null);
-    void haptics.impact();
+    playHaptic("primaryPress");
     void activate()
       .then((result) => {
         if (!result) {
           setActivationError(tc(toastErrorMessages.cashbackActivationFailed));
+          playHaptic("saveFailed");
           return undefined;
         }
         const open = openUrl ?? openAffiliateDeeplink;
@@ -155,6 +156,7 @@ function GoGoTrackDetectionBannerLoaded({
         // Never surface the raw upstream error (e.g. "Request failed with status 500") in the
         // on-screen banner — always show the already-localized activation-failure copy.
         setActivationError(tc(toastErrorMessages.cashbackActivationFailed));
+        playHaptic("saveFailed");
       })
       .finally(() => {
         activationInFlightRef.current = false;

@@ -88,7 +88,7 @@ import {
   toastErrorMessages,
 } from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import {
@@ -773,7 +773,7 @@ export function CustomerAuthScreen({
       variant: "error",
     });
     AccessibilityInfo.announceForAccessibility(spoken);
-    haptics.error();
+    playHaptic("saveFailed");
     if (presentation.playStoreUrl) {
       await Linking.openURL(presentation.playStoreUrl).catch(() => undefined);
     }
@@ -1093,7 +1093,7 @@ export function CustomerAuthScreen({
               ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           otpSendInFlightRef.current = false;
@@ -1138,12 +1138,12 @@ export function CustomerAuthScreen({
     // demo-stub instant check applies to fixtures mode alone.
     const isInvalidFullCode = !liveAuth && nextDigits.length === 6 && nextDigits !== "123456";
 
-    // Light tap as each digit lands; an error buzz the moment a full code is wrong.
-    if (nextDigits.length > otpInput.length) {
-      haptics.impact();
-    }
+    // Typing a digit is silent, as the system one-time-code field is: a tap per
+    // digit is the phone that buzzes on every touch (haptic language,
+    // 2026-10-24). Only the answer to the full code is felt: an error buzz the
+    // moment it is wrong, success when it signs the member in.
     if (isInvalidFullCode) {
-      haptics.error();
+      playHaptic("saveFailed");
     }
 
     setOtpInput(nextDigits);
@@ -1166,7 +1166,7 @@ export function CustomerAuthScreen({
     const attempt = activePhoneOtpAttemptRef.current;
     if (!attempt) {
       setOtpFailure("system");
-      haptics.error();
+      playHaptic("saveFailed");
       return;
     }
     // Issue #250: track which step fails so a backend/exchange failure is
@@ -1234,7 +1234,7 @@ export function CustomerAuthScreen({
         await persistSessionForIntent(session, intentGeneration);
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
-        haptics.success();
+        playHaptic("saveLanded");
         router.replace(postLoginPathForSession(session) as never);
       } catch (error) {
         // No session is written, no navigation happens. Record the failing
@@ -1287,7 +1287,7 @@ export function CustomerAuthScreen({
         }
         setOtpFailure(failure);
         emitLoginFailed("phone", failure);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         otpSubmitInFlightRef.current = false;
@@ -1308,7 +1308,7 @@ export function CustomerAuthScreen({
       // Success haptic on a verified sign-in, then persist the session so the
       // auth guard flips to signed-in. Demo sessions are returning users
       // (is_new_user: false) so they land on home, not the link/payment funnel.
-      haptics.success();
+      playHaptic("saveLanded");
       void runMobileAuthTransition(async (transitionLease) => {
         try {
           const session = buildDemoMobileSession({
@@ -1320,11 +1320,11 @@ export function CustomerAuthScreen({
           // A failed session write must not silently land the user on a "signed-in"
           // destination — surface the error and keep them on the OTP step.
           setOtpFailure("system");
-          haptics.error();
+          playHaptic("saveFailed");
         }
       });
     } else {
-      haptics.error();
+      playHaptic("saveFailed");
     }
   };
 
@@ -1337,7 +1337,7 @@ export function CustomerAuthScreen({
       const currentAttempt = activePhoneOtpAttemptRef.current;
       if (!currentAttempt) {
         setOtpFailure("system");
-        haptics.error();
+        playHaptic("saveFailed");
         return;
       }
       authOperationInFlightRef.current = true;
@@ -1374,7 +1374,7 @@ export function CustomerAuthScreen({
               ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           otpSendInFlightRef.current = false;
@@ -1446,7 +1446,7 @@ export function CustomerAuthScreen({
     intentGeneration: number,
   ) => {
     await persistSessionForIntent(session, intentGeneration);
-    haptics.success();
+    playHaptic("saveLanded");
     consumePendingPrivacyAcceptance();
     trackRegistrationIfNewUser(session);
     router.replace(postLoginPathForSession(session) as never);
@@ -1532,7 +1532,7 @@ export function CustomerAuthScreen({
         const kind = toEmailAuthErrorKind(error);
         setEmailError(kind);
         emitLoginFailed("email", kind);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         setEmailBusy(false);
@@ -1574,7 +1574,7 @@ export function CustomerAuthScreen({
         );
         await sendEmailPasswordReset(email);
         setResetSentMask(maskedDestination);
-        haptics.success();
+        playHaptic("saveLanded");
       } catch (error) {
         const { toEmailAuthErrorKind } = await import(
           "@mobile/auth/emailAuthErrorKind"
@@ -1592,10 +1592,10 @@ export function CustomerAuthScreen({
             // `rate-limit` KEEPS the gate — that is the case it exists for.
             setResetCooldownUntil(null);
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } else {
           setResetSentMask(maskedDestination);
-          haptics.success();
+          playHaptic("saveLanded");
         }
       } finally {
         authOperationInFlightRef.current = false;
@@ -1791,7 +1791,7 @@ export function CustomerAuthScreen({
             durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
           });
           emitLoginFailed("line", toSendErrorKind(error));
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -1855,7 +1855,7 @@ export function CustomerAuthScreen({
           const kind = toSendErrorKind(error);
           toastCtx?.show(tc(sendErrorCopy[kind]));
           emitLoginFailed("telegram", kind);
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -1900,7 +1900,7 @@ export function CustomerAuthScreen({
             ),
           );
           emitLoginFailed("wallet", kind);
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -2124,7 +2124,7 @@ export function CustomerAuthScreen({
           title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
         });
         emitLoginFailed(provider.id, kind);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
@@ -2222,7 +2222,7 @@ export function CustomerAuthScreen({
               durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
             });
             emitLoginFailed(busyProviderId, toSendErrorKind(error));
-            haptics.error();
+            playHaptic("saveFailed");
           } finally {
             authOperationInFlightRef.current = false;
             setSocialBusyProviderId(null);
@@ -2248,7 +2248,7 @@ export function CustomerAuthScreen({
             title: `Could not sign in with ${providerLabel}`,
           });
           emitLoginFailed(busyProviderId, "generic");
-          haptics.error();
+          playHaptic("saveFailed");
           return;
         }
 
@@ -2297,7 +2297,7 @@ export function CustomerAuthScreen({
           durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
         });
         emitLoginFailed(busyProviderId, kind);
-        haptics.error();
+        playHaptic("saveFailed");
         authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
       }

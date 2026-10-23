@@ -21,6 +21,7 @@ vi.mock("react-native", async () => {
 });
 
 import { ToastProvider } from "@mobile/components/Toast";
+import { haptics } from "@mobile/lib/haptics";
 const { CustomerProfileScreen } = await import("@mobile/screens/CustomerProfileScreen");
 
 function renderProfile() {
@@ -51,6 +52,18 @@ describe("Profile from the design guide (owner approved, 2026-10-08)", () => {
     const copy = await screen.findByTestId("guide-profile-copy-link");
     fireEvent.click(copy);
     expect(await screen.findByText("Copied")).toBeTruthy();
+  });
+
+  it("invite card > given the link copied > the valueCopied tick plays as Copied shows (it was silent; haptic language, 2026-10-24)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      renderProfile();
+      fireEvent.click(await screen.findByTestId("guide-profile-copy-link"));
+      expect(await screen.findByText("Copied")).toBeTruthy();
+      expect(moment.mock.calls).toEqual([["valueChanged"]]);
+    } finally {
+      moment.mockRestore();
+    }
   });
 
   it("menu > given the grouped menu > then each group has its heading and Log Out is the red last row", async () => {

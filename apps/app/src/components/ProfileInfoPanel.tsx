@@ -47,7 +47,7 @@ import {
   type MobileSession,
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { minimumTapTargetStyle } from "@mobile/theme/tapTarget";
@@ -384,7 +384,7 @@ export function ProfileInfoPanel({
       // Never claim success we did not get. The member keeps their typing and
       // stays in edit mode so a retry costs nothing.
       setErrors(["We couldn't save your changes. Please try again."]);
-      void haptics.error();
+      playHaptic("saveFailed");
       return;
     } finally {
       if (ownsActiveSave()) {
@@ -399,7 +399,7 @@ export function ProfileInfoPanel({
     setIsEditing(false);
     setEditOwnerIdentity(null);
     // Success haptic on a clean save (cosmetic, never throws).
-    void haptics.success();
+    playHaptic("saveLanded");
   };
 
   const canRenderOwnedForm =
@@ -428,7 +428,7 @@ export function ProfileInfoPanel({
             const requestIdentity = resolveMobileSessionIdentity(session);
             if (!requestIdentity) {
               setErrors(["Please sign in again before editing your information."]);
-              void haptics.error();
+              playHaptic("saveFailed");
               return;
             }
             if (
@@ -562,6 +562,8 @@ function ProfileSocialLinkSection() {
       toast.show(
         `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
       );
+      // Refused short of failure: nothing was tried, and the toast says why.
+      playHaptic("refused");
       return;
     }
     if (busyProvider) {
@@ -574,19 +576,19 @@ function ProfileSocialLinkSection() {
 
     if (outcome.status === "linked") {
       toast.show(tc("Account linked."));
-      void haptics.success();
+      playHaptic("saveLanded");
       return;
     }
     if (outcome.status === "unlinked") {
       toast.show(tc("Account unlinked."));
-      void haptics.success();
+      playHaptic("saveLanded");
       return;
     }
     // "cancelled" (member closed the popup) and "redirecting" (LINE handoff in
     // flight) are both non-events — a toast for either would read as a failure.
     if (outcome.status === "failed") {
       toast.show(tc(socialLinkFailureCopy[outcome.code]));
-      void haptics.error();
+      playHaptic("saveFailed");
     }
   };
 

@@ -112,10 +112,12 @@ vi.mock("@mobile/auth/socialLinkClient", () => {
 
 const hapticsSuccess = vi.hoisted(() => vi.fn());
 const hapticsError = vi.hoisted(() => vi.fn());
+// The screen names moments through the real policy table (playHaptic); only the
+// engine under it is mocked, keyed on the kind it plays.
 vi.mock("@mobile/lib/haptics", () => ({
   haptics: {
-    error: () => hapticsError(),
-    success: () => hapticsSuccess(),
+    moment: (kind: string) =>
+      kind === "success" ? hapticsSuccess() : kind === "failure" ? hapticsError() : undefined,
   },
 }));
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import type { GoLinkResolutionState } from "@mobile/features/useGoLinkResolution";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 
 /**
  * GoGoLink's result haptic (haptic language, owner 2026-10-22): success when
@@ -31,6 +31,6 @@ export function useGoLinkResultHaptic(
     }
     if (phase.current !== "resolving") return;
     phase.current = "settled";
-    void haptics.moment(status === "matched" ? "success" : "failure");
+    playHaptic(status === "matched" ? "saveLanded" : "saveFailed");
   }, [live, open, status]);
 }

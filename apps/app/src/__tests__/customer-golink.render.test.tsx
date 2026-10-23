@@ -26,9 +26,9 @@ const renderScreen = () =>
 // no async data fetch or list to refresh. KeyboardAwareScreen is skipped too — the lone TextInput lives in
 // a tall bottom sheet whose own ScrollView already handles keyboard avoidance and is not covered by the
 // keyboard at the smallest target; wrapping the whole sheet would fight the sheet/scrim layout. The
-// secondary native affordances applied here are: haptics.impact() on opening the sheet / selecting an
-// action, hitSlop on the icon-only close/dismiss buttons (<44px taps), and numberOfLines on the labels
-// that can overflow under Thai.
+// secondary native affordances applied here are: the policy table's silent `sheetOpen` moment on opening
+// the guide / terms sheets (sheets are silent; they used to buzz), hitSlop on the icon-only close/dismiss
+// buttons (<44px taps), and numberOfLines on the labels that can overflow under Thai.
 const golinkSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerGoLinkScreen.tsx"),
   "utf8"
@@ -60,9 +60,11 @@ describe("CustomerGoLinkScreen — Wave B foundations adopted (source signals)",
     expect(golinkSource).toMatch(/duration:\s*reduced\s*\?\s*0\s*:/);
   });
 
-  it("imports haptics and fires impact on opening the sheet / selecting an action", () => {
-    expect(golinkSource).toContain('from "@mobile/lib/haptics"');
-    expect(golinkSource).toContain("haptics.impact(");
+  it("opening the guide or terms sheet names the silent sheetOpen moment (sheets are silent, 2026-10-24)", () => {
+    expect(golinkSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(golinkSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(golinkSource).toMatch(/playHaptic\("sheetOpen"\);\s*setGuidelineOpen\(true\);/);
+    expect(golinkSource).toMatch(/playHaptic\("sheetOpen"\);\s*setTermsPanelOpen\(true\);/);
   });
 
   it("plays the result haptic from the resolution the result shows (success matched, failure not; useGoLinkResultHaptic)", () => {

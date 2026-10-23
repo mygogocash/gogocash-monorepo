@@ -4,10 +4,10 @@ import { HAPTIC_KINDS } from "@mobile/lib/haptics";
 import { motion } from "@mobile/theme/motion";
 
 /*
- * The haptic language (owner approved 2026-10-22) has five kinds —
- * valueChanged, press, success, failure, attention — and this table says
- * WHEN each one fires. That is the whole difference between tactile and
- * irritating.
+ * The haptic language (owner approved 2026-10-22, extended 2026-10-24) has
+ * six kinds — valueChanged, press, commit, success, failure, attention — and
+ * this table says WHEN each one fires. That is the whole difference between
+ * tactile and irritating.
  *
  * The "none" rows carry the most weight. Silence by default, feedback only
  * where something COMMITTED — a haptic on every touch is what makes an app
@@ -35,8 +35,17 @@ describe("motion.haptic policy", () => {
     expect(motion.haptic.saveFailed).toBe("failure");
   });
 
-  // Sheets opening or closing are silent in the language, like navigation.
-  it.each(["scroll", "navigate", "listPage", "sheetOpen"] as const)(
+  it("fires the harder commit knock on the tap that confirms an irreversible money step (owner, 2026-10-24)", () => {
+    expect(motion.haptic.commit).toBe("commit");
+  });
+
+  it("fires the Warning feel when an action is refused short of failure (owner, 2026-10-24)", () => {
+    expect(motion.haptic.refused).toBe("attention");
+  });
+
+  // Sheets opening or closing are silent in the language, like navigation; so
+  // is signing out (owner, 2026-10-24): leaving is not good news.
+  it.each(["scroll", "navigate", "listPage", "sheetOpen", "signedOut"] as const)(
     "stays silent on %s",
     (moment) => {
       expect(motion.haptic[moment]).toBe("none");

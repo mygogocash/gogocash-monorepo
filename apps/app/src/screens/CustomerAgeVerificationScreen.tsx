@@ -20,7 +20,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
   premiumOutlineButtonStyle,
@@ -189,7 +189,7 @@ export function CustomerAgeVerificationScreen() {
   const markVerifiedLocally = () => {
     setStatus("success");
     setMessage(pdpaAgeVerifySuccess);
-    void haptics.success();
+    playHaptic("saveLanded");
   };
 
   const persistVerification = async (isoBirthdate: string) => {
@@ -203,7 +203,7 @@ export function CustomerAgeVerificationScreen() {
       // Never leave the user staring at a dead button, and never claim a save that did not happen.
       setStatus("error");
       setMessage(pdpaAgeVerifySaveFailed);
-      void haptics.error();
+      playHaptic("saveFailed");
       return;
     }
 

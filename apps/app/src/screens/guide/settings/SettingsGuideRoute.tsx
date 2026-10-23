@@ -31,7 +31,7 @@ import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { goBackOr } from "@mobile/navigation/goBackOr";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { setHapticsEnabled, useHapticsEnabled } from "@mobile/lib/hapticsPreference";
 
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
@@ -211,7 +211,7 @@ export function SettingsGuideRoute() {
           if (!row) return;
           pressGrantRow(row, {
             ask: (grant) => {
-              void haptics.impact();
+              playHaptic("primaryPress");
               void requestOsGrant(grant).then(refreshGrants);
             },
             askPush: () => void notifications.submitPushEnable(),

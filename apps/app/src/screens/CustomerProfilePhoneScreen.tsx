@@ -42,7 +42,7 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -139,7 +139,7 @@ function PhoneNumberScreen() {
   const handleSendCode = async () => {
     if (!isPhoneLinkSupported) {
       setSendError(tc(NATIVE_PHONE_LINK_UNAVAILABLE_COPY));
-      void haptics.error();
+      playHaptic("saveFailed");
       return;
     }
 
@@ -184,11 +184,11 @@ function PhoneNumberScreen() {
         ownerIdentity,
         phoneE164,
       });
-      void haptics.success();
+      playHaptic("saveLanded");
       router.push("/profile/cf-phone");
     } catch (error) {
       setSendError(tc(sendErrorCopy[toSendErrorKind(error)]));
-      void haptics.error();
+      playHaptic("saveFailed");
     } finally {
       setSubmitting(false);
     }
@@ -391,7 +391,7 @@ function PhoneOtpScreen() {
         throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
       }
       clearProfilePhoneAttempt();
-      void haptics.success();
+      playHaptic("saveLanded");
       router.replace("/profile/info");
     } catch (error) {
       if (isOtpCodeError(error)) {
@@ -413,7 +413,7 @@ function PhoneOtpScreen() {
       } else {
         setErrorKind("system");
       }
-      void haptics.error();
+      playHaptic("saveFailed");
     } finally {
       setSubmitting(false);
     }

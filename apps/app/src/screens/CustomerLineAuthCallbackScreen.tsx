@@ -44,7 +44,7 @@ import {
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useRuntimeLegalRevision } from "@mobile/legal/useRuntimeLegalDocument";
 import {
   getRegistrationTermsEvidence,
@@ -166,7 +166,7 @@ export function CustomerLineAuthCallbackScreen() {
           return;
         }
         setState("success");
-        void haptics.success();
+        playHaptic("saveLanded");
         navigateAfterLineAuthSuccess(callbackPath, (href) => {
           replace(href as never);
         });
@@ -187,7 +187,7 @@ export function CustomerLineAuthCallbackScreen() {
             title: failureCopy.title,
           });
         }
-        void haptics.error();
+        playHaptic("saveFailed");
       },
     );
 

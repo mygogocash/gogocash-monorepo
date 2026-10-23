@@ -40,11 +40,10 @@ import {
 //    a Skeleton-built placeholder so loading shows content-shaped chrome instead of the
 //    generic spinner. The ready-state ScrollView also gets a RefreshControl wired to the
 //    resource refetch (billingResource.retry).
-//  - haptics.impact() on the navigation CTAs (the View Plans / View pricing / View
-//    membership / Change Plan links). Wired onto the EXISTING <Link asChild><Pressable>
-//    press path (a navigation/selection cue), not a duplicated handler. The per-plan
-//    "Subscribe…" and "Manage Subscription" controls are inert disabled <View>s (Stripe
-//    is off in this env) — they have no press handler, so they correctly get no haptic.
+//  - the silent `navigate` haptic moment on the navigation CTAs (the View Plans / View
+//    pricing / View membership / Change Plan links); they used to buzz, and the policy
+//    table says navigation is silent (2026-10-24). The per-plan "Subscribe…" and "Manage
+//    Subscription" controls are inert disabled <View>s (Stripe is off in this env).
 //  - Thai-truncation: numberOfLines on the status labels (No active subscription / Status
 //    line), plan names, and the muted status copy — text that grows in Thai inside fixed
 //    status chrome / plan cards and can overflow its row.
@@ -142,14 +141,10 @@ describe("CustomerSubscriptionScreen — Wave B (B5) foundations adopted (source
     expect(subscriptionSource).toContain(".retry");
   });
 
-  it("imports haptics and fires impact() on the navigation CTAs", () => {
-    // Wired onto the EXISTING <Link asChild><Pressable> press path (navigation cue),
-    // not a new handler. The disabled Subscribe/Manage <View>s are inert and get none.
-    expect(subscriptionSource).toContain('from "@mobile/lib/haptics"');
-    expect(subscriptionSource).toContain("haptics.impact(");
-    expect(subscriptionSource).toMatch(
-      /onPress=\{\(\) => haptics\.impact\(\)\}/,
-    );
+  it("the navigation CTAs name the silent navigate moment (navigation is silent, 2026-10-24)", () => {
+    expect(subscriptionSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(subscriptionSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(subscriptionSource.match(/onPress=\{\(\) => playHaptic\("navigate"\)\}/g)).toHaveLength(3);
   });
 
   it("caps the status labels and plan names with numberOfLines so they don't overflow in Thai", () => {

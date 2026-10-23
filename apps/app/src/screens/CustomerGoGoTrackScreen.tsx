@@ -17,7 +17,7 @@ import {
 } from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
@@ -325,8 +325,8 @@ function PrimaryLink({ href, label }: { href: string; label: string }) {
     <Link asChild href={href as never}>
       <MotionPressable
         onPress={() => {
-          // Fire-and-forget selection cue; navigation still flows through Link.
-          void haptics.impact();
+          // Silent: the Link only navigates (haptic language, navigate is "none").
+          playHaptic("navigate");
         }}
         pressScale={motion.scale.subtlePress}
         style={styles.primaryButton}
@@ -346,8 +346,8 @@ function SecondaryLink({ href, label }: { href: string; label: string }) {
     <Link asChild href={href as never}>
       <MotionPressable
         onPress={() => {
-          // Fire-and-forget selection cue; navigation still flows through Link.
-          void haptics.impact();
+          // Silent: the Link only navigates (haptic language, navigate is "none").
+          playHaptic("navigate");
         }}
         pressScale={motion.scale.subtlePress}
         style={styles.secondaryButton}

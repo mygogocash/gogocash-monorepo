@@ -33,7 +33,7 @@ function renderScreen() {
 
 // Wave B (B2) per-screen UX adoption for the activated-offers list. Beyond MOUNTING the
 // screen, we read the screen source to assert a behavior/source signal for each applied
-// Wave A foundation: a toast + success haptic fire on copy-to-clipboard, and the small
+// Wave A foundation: a toast + the valueCopied haptic moment fire on copy-to-clipboard, and the small
 // (34px) icon-only copy button gets a hitSlop so its tap target reaches 44px. The toast
 // REUSES the existing translated "Copied to clipboard" string (reverse-looked-up by tc()
 // to the walletTransactionsCopied catalog key → Thai), so no new copy is introduced.
@@ -98,9 +98,10 @@ describe("CustomerProfileOffersScreen — Wave B foundations adopted (source sig
     expect(offersSource).toContain('tc("Copied to clipboard")');
   });
 
-  it("imports haptics and fires success feedback on copy", () => {
-    expect(offersSource).toContain('from "@mobile/lib/haptics"');
-    expect(offersSource).toContain("haptics.success(");
+  it("ticks valueCopied on copy, not success (haptic language, 2026-10-24)", () => {
+    expect(offersSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(offersSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(offersSource).toMatch(/toast\.show\(tc\("Copied to clipboard"\)\);\s*playHaptic\("valueCopied"\);/);
   });
 
   it("gives the 34px icon-only copy button a hitSlop so the tap target reaches 44px", () => {

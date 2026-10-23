@@ -18,7 +18,7 @@ import { mobileSessionMatchesIdentity, resolveMobileSessionIdentity, type Mobile
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
@@ -55,7 +55,7 @@ export function useProfileInfoSave(session: MobileSession, profileResource: Prof
   };
   const fail = (message: string) => {
     refuse(message);
-    void haptics.error();
+    playHaptic("saveFailed");
     return false;
   };
 
@@ -83,7 +83,7 @@ export function useProfileInfoSave(session: MobileSession, profileResource: Prof
       }
       setCustomerProfileQueryData(queryClient, identity, updated);
       toast.show(tc(COPY.saved));
-      void haptics.success();
+      playHaptic("saveLanded");
       return true;
     } catch {
       if (!owns()) return false;

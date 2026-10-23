@@ -89,7 +89,7 @@ function QuestMyCard({ leader, memoryKey, mine }: { leader: QuestRankDisplayRow 
           {tc("My rank {rank}", { rank: rank ?? "—" })}
         </GText>
         <GText color={g.ink2} size={14}>
-          <GuideAnimatedNumber bold format={groupNumber} memoryKey={`${memoryKey}:points`} size={20} testID="guide-quest-my-points" value={myPoints} />{" "}
+          <GuideAnimatedNumber bold format={groupNumber} memoryKey={`${memoryKey}:points`} reward size={20} testID="guide-quest-my-points" value={myPoints} />{" "}
           {tc("/ {points} points", { points: leader?.points ?? "—" })}
         </GText>
       </View>

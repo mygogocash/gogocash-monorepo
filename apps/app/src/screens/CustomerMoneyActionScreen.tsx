@@ -148,7 +148,7 @@ export {
 } from "@mobile/withdraw/withdrawWalletGate";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   toastErrorMessages,
@@ -213,6 +213,7 @@ export type WithdrawDecision =
 
 const WITHDRAW_METHOD_REQUIRED_MESSAGE =
   "Select a payout method before confirming withdrawal.";
+const WITHDRAW_BELOW_MINIMUM_MESSAGE = "Minimum withdrawal is {min} THB.";
 
 export function evaluateWithdraw(
   input: string,
@@ -242,7 +243,7 @@ export function evaluateWithdraw(
   if (amount < min) {
     // Return a parameterized template (not a pre-interpolated string) so tc() can reverse-resolve it
     // to Thai; the render site substitutes {min} with the formatted floor AFTER translation.
-    return { ok: false, error: "Minimum withdrawal is {min} THB." };
+    return { ok: false, error: WITHDRAW_BELOW_MINIMUM_MESSAGE };
   }
   const exceedsBalance = isWithdrawAmountAboveAvailableBalance(
     amount,
@@ -1167,6 +1168,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           );
         }
         setErrors([]);
+        // A payout account saved is a committed money-path write: it answers
+        // back, as its failure below always did.
+        playHaptic("saveLanded");
 
         setPpCode("");
         setPpThaiName("");
@@ -1188,7 +1192,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           }, 1000);
         }
       } catch (error) {
-        haptics.error();
+        playHaptic("saveFailed");
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
         const isClientAccountValidation =
           error instanceof PayoutAccountValidationError;
@@ -1431,9 +1435,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         if (decision.error === WITHDRAW_METHOD_REQUIRED_MESSAGE) {
           setWithdrawMethodValidationAttempted(true);
         }
-        // No haptic: evaluateWithdraw decides this on the device before any
-        // request (invalid amount / insufficient / no method), and the message
-        // below says what to fix. Only a refusal from the server buzzes.
+        // evaluateWithdraw decides this on the device before any request, and
+        // the message below says what to fix. An amount under the minimum is
+        // refused with the Warning feel (owner, 2026-10-24); an invalid amount,
+        // an insufficient balance or a missing method stays silent. Only a
+        // refusal from the server buzzes as a failure.
+        if (decision.error === WITHDRAW_BELOW_MINIMUM_MESSAGE) {
+          playHaptic("refused");
+        }
         withdrawFormAttemptRef.current += 1;
         const telemetry = mapWithdrawFormError(decision.error);
         if (telemetry) {
@@ -1484,6 +1493,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (!isMiniPayWithdraw && !selectedMethod) {
       return;
     }
+    // The member just committed real money: the harder knock, on the tap
+    // (haptic language, 2026-10-24). `rewardLanded` follows when it is confirmed.
+    playHaptic("commit");
 
     if (env.accountDataSource === "backend") {
       setWithdrawing(true);
@@ -1587,7 +1599,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               command.key,
             );
             withdrawCommandRef.current = null;
-            haptics.success();
+            playHaptic("rewardLanded");
             setErrors([]);
             await invalidateCustomerWalletQueries(queryClient);
             // No client producer for withdraw_requested / cashback_withdraw_success:
@@ -1694,7 +1706,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             idempotencyKey,
           );
           withdrawCommandRef.current = null;
-          haptics.success();
+          playHaptic("rewardLanded");
           setErrors([]);
           await invalidateCustomerWalletQueries(queryClient);
           // withdraw_requested + cashback_withdraw_success are server-owned
@@ -1728,7 +1740,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             });
             withdrawCommandRef.current = null;
           }
-          haptics.error();
+          playHaptic("saveFailed");
           if (isPlayIntegrityRefusal(error)) {
             // Let Play offer its fix (update Play services, close a
             // screen-capturing app, …) before the copy below explains it.
@@ -1795,7 +1807,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     // backend-confirmed path above may fire Ads conversion events.
     // Client withdraw_requested is also backend-only (honest request funnel).
     if (isMiniPayWithdraw) {
-      haptics.success();
+      playHaptic("rewardLanded");
       setErrors([]);
       setFixturesWithdrawn((current) => current + decision.amount);
       setSuccessMsg(
@@ -1810,7 +1822,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (!selectedMethod) {
       return;
     }
-    haptics.success();
+    playHaptic("rewardLanded");
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
     setSuccessMsg(

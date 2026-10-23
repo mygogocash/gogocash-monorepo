@@ -8,15 +8,23 @@
 // an error to the caller. Every call also checks the member's Haptics switch
 // (lib/hapticsPreference) first, synchronously, and does nothing when it is off.
 //
-// The haptic language (owner approved 2026-10-22): one feel per KIND, on both
-// platforms.
+// The haptic language (owner approved 2026-10-22; `commit` added 2026-10-24):
+// one feel per KIND, on both platforms.
 //
 //   kind          iOS                          Android (system haptic, else the iOS call)
 //   valueChanged  selectionAsync               SEGMENT_TICK (API 34+), else CLOCK_TICK (API 1+)
 //   press         impactAsync Light            VIRTUAL_KEY (API 1+)
+//   commit        impactAsync Rigid            CONFIRM (API 30+)
 //   success       notificationAsync Success    CONFIRM (API 30+)
 //   failure       notificationAsync Error      REJECT (API 30+)
 //   attention     notificationAsync Warning    REJECT (API 30+)
+//
+// `commit` is the tap that confirms an irreversible money step: a harder, more
+// solid knock than `press`, so real money never feels like an ordinary button.
+// Rigid is in the shipped expo-haptics 58.0.5 binary on both platforms (iOS
+// `UIImpactFeedbackGenerator(style: .rigid)`; Android's RIGID vibration), so
+// it needs no native build. Android's system haptic for a confirm is CONFIRM,
+// the one `success` already uses.
 //
 // Android plays the system haptic through performAndroidHapticsAsync (the
 // view's performHapticFeedback, which follows the phone's own touch-feedback
@@ -39,10 +47,11 @@
 import { readHapticsPlatform } from "./hapticsPlatform";
 import { isHapticsEnabled } from "./hapticsPreference";
 
-/** The five feels. "none" is not a kind: silence is decided by the policy table. */
+/** The six feels. "none" is not a kind: silence is decided by the policy table. */
 export const HAPTIC_KINDS = [
   "valueChanged",
   "press",
+  "commit",
   "success",
   "failure",
   "attention",
@@ -64,7 +73,7 @@ type ExpoHapticsModule = {
   selectionAsync: () => Promise<void>;
   performAndroidHapticsAsync: (type: unknown) => Promise<void>;
   NotificationFeedbackType: { Success: unknown; Warning: unknown; Error: unknown };
-  ImpactFeedbackStyle: { Light: unknown };
+  ImpactFeedbackStyle: { Light: unknown; Rigid: unknown };
   AndroidHaptics: Record<AndroidHapticName, unknown>;
 };
 
@@ -94,6 +103,7 @@ const ANDROID_MIN_API_LEVEL: Record<AndroidHapticName, number> = {
 /** Per kind, the system haptics to try, best first. */
 const ANDROID_PREFERENCE: Record<HapticKind, readonly AndroidHapticName[]> = {
   attention: ["Reject"],
+  commit: ["Confirm"],
   failure: ["Reject"],
   press: ["Virtual_Key"],
   success: ["Confirm"],
@@ -123,6 +133,8 @@ function playDefault(mod: ExpoHapticsModule, kind: HapticKind): Promise<void> {
       return mod.selectionAsync();
     case "press":
       return mod.impactAsync(mod.ImpactFeedbackStyle.Light);
+    case "commit":
+      return mod.impactAsync(mod.ImpactFeedbackStyle.Rigid);
     case "success":
       return mod.notificationAsync(mod.NotificationFeedbackType.Success);
     case "failure":

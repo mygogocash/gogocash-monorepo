@@ -153,7 +153,6 @@ import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceReche
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
@@ -255,7 +254,7 @@ export function CustomerShopDetailScreen({
   // fail-closed wall appears (mint refused, open refused, or the account
   // changed mid-redirect). Try again clears it, so a second failure buzzes again.
   useEffect(() => {
-    if (redirectFailed) void haptics.moment("failure");
+    if (redirectFailed) playHaptic("saveFailed");
   }, [redirectFailed]);
   // The exact click-out to re-run on "Try again". Each begin* path stores its
   // own re-invocation here so a retry reproduces that path (shop mint / coupon

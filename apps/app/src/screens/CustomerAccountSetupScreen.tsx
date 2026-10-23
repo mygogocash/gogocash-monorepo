@@ -23,7 +23,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webAccountSetupFlow } from "@mobile/design/webDesignParity";
 import {
@@ -85,7 +85,7 @@ export function CustomerAccountSetupScreen() {
     setSavedMethod(method);
     setStatusMessage(tc(webAccountSetupFlow.status.submitSuccess));
     // Fire-and-forget success cue on the save funnel (covers all three terminal paths).
-    void haptics.success();
+    playHaptic("saveLanded");
     router.replace("/");
   };
 

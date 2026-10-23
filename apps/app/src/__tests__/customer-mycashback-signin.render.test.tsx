@@ -23,8 +23,8 @@ import { CustomerMyCashbackSignInScreen } from "@mobile/screens/CustomerMyCashba
 // react-native-web, happy-dom) and asserts the Wave A foundations were adopted:
 //  - KeyboardAwareScreen wraps the credential/OTP inputs so the soft keyboard
 //    never covers the focused field (the main fix for this screen).
-//  - haptics.success() fires on a correct OTP (link succeeds), haptics.error()
-//    on a wrong OTP — verified via a source assertion (the haptics module is a
+//  - the saveLanded haptic moment fires on a correct OTP (link succeeds),
+//    saveFailed on a wrong OTP — verified via a source assertion (haptics are a
 //    fire-and-forget side effect with no rendered output to query).
 // Skeleton / RefreshControl are intentionally NOT applied: this is a form, not a
 // data-backed list.
@@ -70,10 +70,11 @@ describe("CustomerMyCashbackSignInScreen — Wave A adoption (source)", () => {
     expect(src).toContain('from "@mobile/components/KeyboardAwareScreen"');
   });
 
-  it("fires haptics.success() on a successful link and haptics.error() on a failed code", () => {
-    expect(src).toContain('from "@mobile/lib/haptics"');
-    expect(src).toContain("haptics.success(");
-    expect(src).toContain("haptics.error(");
+  it("plays saveLanded on a successful link and saveFailed on a failed code, through the policy table", () => {
+    expect(src).toContain('from "@mobile/lib/hapticMoment"');
+    expect(src).not.toContain('from "@mobile/lib/haptics"');
+    expect(src).toContain('playHaptic("saveLanded")');
+    expect(src).toContain('playHaptic("saveFailed")');
   });
 
   it("themes the linking form for dark mode (field surfaces, faded placeholders, themed hero band)", () => {

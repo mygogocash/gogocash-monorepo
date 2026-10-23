@@ -24,7 +24,7 @@ type HapticsModule = {
   selectionAsync: ReturnType<typeof vi.fn>;
   performAndroidHapticsAsync: ReturnType<typeof vi.fn>;
   NotificationFeedbackType: { Success: unknown; Warning: unknown; Error: unknown };
-  ImpactFeedbackStyle: { Light: unknown; Medium: unknown };
+  ImpactFeedbackStyle: { Light: unknown; Medium: unknown; Rigid: unknown };
   AndroidHaptics: Record<"Clock_Tick" | "Confirm" | "Reject" | "Segment_Tick" | "Virtual_Key", unknown>;
 };
 
@@ -35,7 +35,8 @@ function makeModule(overrides: Partial<HapticsModule> = {}): HapticsModule {
     selectionAsync: vi.fn(async () => {}),
     performAndroidHapticsAsync: vi.fn(async () => {}),
     NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
-    ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+    // The enum's real string values (expo-haptics 58 Haptics.types ImpactFeedbackStyle).
+    ImpactFeedbackStyle: { Light: "light", Medium: "medium", Rigid: "rigid" },
     // The enum's real string values (expo-haptics 58 Haptics.types).
     AndroidHaptics: {
       Clock_Tick: "clock-tick",
@@ -138,6 +139,8 @@ describe("haptics.moment > the haptic language", () => {
   it.each([
     ["valueChanged", "selectionAsync()"],
     ["press", "impactAsync(light)"],
+    // The tap that confirms real money: a Rigid impact, harder than the light press.
+    ["commit", "impactAsync(rigid)"],
     ["success", "notificationAsync(success)"],
     ["failure", "notificationAsync(error)"],
     ["attention", "notificationAsync(warning)"],
@@ -149,17 +152,21 @@ describe("haptics.moment > the haptic language", () => {
     // API 34+: every kind has its system haptic.
     ["valueChanged", 34, "performAndroidHapticsAsync(segment-tick)"],
     ["press", 34, "performAndroidHapticsAsync(virtual-key)"],
+    ["commit", 34, "performAndroidHapticsAsync(confirm)"],
     ["success", 34, "performAndroidHapticsAsync(confirm)"],
     ["failure", 34, "performAndroidHapticsAsync(reject)"],
     ["attention", 34, "performAndroidHapticsAsync(reject)"],
     // API 30-33: no segment tick yet, so the clock tick; confirm/reject exist.
     ["valueChanged", 33, "performAndroidHapticsAsync(clock-tick)"],
+    ["commit", 30, "performAndroidHapticsAsync(confirm)"],
     ["success", 30, "performAndroidHapticsAsync(confirm)"],
     ["failure", 30, "performAndroidHapticsAsync(reject)"],
     ["attention", 30, "performAndroidHapticsAsync(reject)"],
     // API 29 and below: confirm/reject are missing, so today's Vibrator calls.
     ["valueChanged", 29, "performAndroidHapticsAsync(clock-tick)"],
     ["press", 24, "performAndroidHapticsAsync(virtual-key)"],
+    // Below CONFIRM's level, the Rigid impact iOS plays (Android's RIGID vibration).
+    ["commit", 29, "impactAsync(rigid)"],
     ["success", 29, "notificationAsync(success)"],
     ["failure", 29, "notificationAsync(error)"],
     ["attention", 29, "notificationAsync(warning)"],
@@ -192,6 +199,8 @@ describe("haptics.moment > the haptic language", () => {
     expect(androidHapticFor("failure", 29)).toBeNull();
     expect(androidHapticFor("attention", 29)).toBeNull();
     expect(androidHapticFor("press", 21)).toBe("Virtual_Key");
+    expect(androidHapticFor("commit", 29)).toBeNull();
+    expect(androidHapticFor("commit", 30)).toBe("Confirm");
     expect(androidHapticFor("press", null)).toBeNull();
   });
 });
@@ -229,6 +238,13 @@ describe("haptics > the member's Haptics switch", () => {
     await haptics.error({ platformOS: "ios", loadModule });
 
     expect(loadModule).not.toHaveBeenCalled();
+  });
+
+  it("switched off > the commit knock is silent too (it is a kind like any other)", async () => {
+    await setHapticsEnabled(false);
+
+    expect(await play("commit", { platformOS: "ios" })).toEqual([]);
+    expect(await play("commit", { androidApiLevel: 35, platformOS: "android" })).toEqual([]);
   });
 
   it("switched back on > haptics play again", async () => {

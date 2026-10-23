@@ -133,8 +133,8 @@ const setProfilePhoneAttempt = (
 // behavior/source signal for each applied Wave A foundation:
 //   - KeyboardAwareScreen wraps the inputs so the soft keyboard never covers the
 //     focused field (the main fix for a form screen),
-//   - haptics fire on the verify/submit path (success when the input is complete,
-//     error on an invalid number / incomplete code),
+//   - haptic moments fire on the verify/submit path (saveLanded when the server
+//     sends/confirms the code, saveFailed when it refuses),
 //   - hitSlop expands the small text-only Back buttons + the chevron link toward
 //     the 44px tap target.
 // Skeleton / RefreshControl are intentionally NOT adopted here — this is a form,
@@ -609,13 +609,14 @@ describe("CustomerProfilePhoneScreen — Wave B foundations adopted (source sign
     expect(phoneSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a sent/confirmed code + error on a failed one; an invalid number/code is silent", () => {
-    expect(phoneSource).toContain('from "@mobile/lib/haptics"');
-    expect(phoneSource).toContain("haptics.success(");
-    expect(phoneSource).toContain("haptics.error(");
+  it("plays saveLanded on a sent/confirmed code + saveFailed on a failed one; an invalid number/code is silent", () => {
+    expect(phoneSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(phoneSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(phoneSource).toContain('playHaptic("saveLanded")');
+    expect(phoneSource).toContain('playHaptic("saveFailed")');
     // Checked on the device before any request (haptic language, 2026-10-22).
-    expect(phoneSource).not.toMatch(/if \(!isValid\) void haptics\./);
-    expect(phoneSource).not.toMatch(/if \(!canSubmit\) void haptics\./);
+    expect(phoneSource).not.toMatch(/if \(!isValid\) playHaptic\(/);
+    expect(phoneSource).not.toMatch(/if \(!canSubmit\) playHaptic\(/);
   });
 
   it("gives the small icon/text-only buttons a hitSlop so the tap target reaches ~44px", () => {

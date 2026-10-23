@@ -79,21 +79,18 @@ describe("CustomerAgeVerificationScreen (Wave B UX adoption)", () => {
   });
 
   it("fires a success haptic when a valid over-20 birth date is verified", () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    // playHaptic("saveLanded") reaches the engine as the success kind, once.
+    const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     render(createElement(CustomerAgeVerificationScreen));
 
     const input = screen.getByLabelText("Birth date");
     fireEvent.change(input, { target: { value: "1990-01-01" } });
     fireEvent.click(screen.getByText("Verify"));
 
-    expect(successSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy).not.toHaveBeenCalled();
+    expect(momentSpy.mock.calls).toEqual([["success"]]);
   });
 
   it("an under-20 birth date is refused on the device, silently", () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     render(createElement(CustomerAgeVerificationScreen));
 
@@ -101,21 +98,15 @@ describe("CustomerAgeVerificationScreen (Wave B UX adoption)", () => {
     fireEvent.change(input, { target: { value: "2015-01-01" } });
     fireEvent.click(screen.getByText("Verify"));
 
-    expect(errorSpy).not.toHaveBeenCalled();
     expect(momentSpy).not.toHaveBeenCalled();
-    expect(successSpy).not.toHaveBeenCalled();
   });
 
   it("Verify with no birth date is refused on the device, silently", () => {
-    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
-    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     const momentSpy = vi.spyOn(haptics, "moment").mockResolvedValue();
     render(createElement(CustomerAgeVerificationScreen));
 
     fireEvent.click(screen.getByText("Verify"));
 
-    expect(errorSpy).not.toHaveBeenCalled();
     expect(momentSpy).not.toHaveBeenCalled();
-    expect(successSpy).not.toHaveBeenCalled();
   });
 });

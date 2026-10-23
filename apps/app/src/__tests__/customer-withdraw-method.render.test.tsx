@@ -19,8 +19,8 @@ import { CustomerWithdrawMethodScreen } from "@mobile/screens/CustomerWithdrawMe
 // Wave B (cluster B3) per-screen UX adoption for the payout-method PICKER. This screen
 // lists the saved methods (a static fixture const) + an "Add Methods" link + a back
 // chevron; the add/edit FORM lives on /method/create (a different screen). So the
-// foundations that fit are: a medium-impact haptic when a method option is selected
-// (the card tap), and a hitSlop on the icon-only back chevron (<44px) so its tap target
+// foundations that fit are: the silent `navigate` haptic moment on the card tap (it only
+// opens the edit page; it used to buzz), and a hitSlop on the icon-only back chevron (<44px) so its tap target
 // reaches 44px. The remaining describe block reads the screen source to assert a
 // behavior/source signal for each. KeyboardAwareScreen (no inputs here), success/error
 // haptics (no save/validation here), Toast (no save confirmation here), and
@@ -122,9 +122,10 @@ describe("CustomerWithdrawMethodScreen — dark mode method card surfaces (sourc
 });
 
 describe("CustomerWithdrawMethodScreen — Wave B foundations adopted (source signals)", () => {
-  it("imports haptics and fires a medium-impact cue when a method option is selected", () => {
-    expect(withdrawMethodSource).toContain('from "@mobile/lib/haptics"');
-    expect(withdrawMethodSource).toContain("haptics.impact(");
+  it("opening a saved method names the silent navigate moment (navigation is silent, 2026-10-24)", () => {
+    expect(withdrawMethodSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(withdrawMethodSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(withdrawMethodSource.match(/playHaptic\("navigate"\)/g)).toHaveLength(2);
   });
 
   it("gives the icon-only back chevron (<44px) a hitSlop so the tap target reaches 44px", () => {

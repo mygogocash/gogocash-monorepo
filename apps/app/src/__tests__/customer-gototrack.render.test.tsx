@@ -205,10 +205,11 @@ describe("CustomerGoGoTrackScreen — Wave B (B5) foundations adopted (source si
     expect(gogoSenseSource).not.toContain("CustomerDesktopFooterSlot");
   });
 
-  it("fires haptics.impact() on the navigation CTAs", () => {
-    // Wired onto the EXISTING Link-button press (selection cue), not a new navigation path.
-    expect(gogoSenseSource).toContain('from "@mobile/lib/haptics"');
-    expect(gogoSenseSource).toContain("haptics.impact(");
+  it("the navigation CTAs name the silent navigate moment (navigation is silent, 2026-10-24)", () => {
+    // The Link buttons used to buzz; the policy table says navigation is silent.
+    expect(gogoSenseSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(gogoSenseSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(gogoSenseSource.match(/playHaptic\("navigate"\)/g)).toHaveLength(2);
   });
 
   it("caps the single-line labels with numberOfLines so they don't overflow in Thai", () => {

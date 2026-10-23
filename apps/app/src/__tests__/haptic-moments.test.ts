@@ -22,8 +22,10 @@ describe("playHaptic", () => {
   it.each([
     ["segmentChange", "valueChanged"],
     ["primaryPress", "press"],
+    ["commit", "commit"],
     ["saveLanded", "success"],
     ["saveFailed", "failure"],
+    ["refused", "attention"],
     ["valueCopied", "valueChanged"],
     ["toggle", "valueChanged"],
     ["rewardLanded", "success"],
@@ -37,7 +39,7 @@ describe("playHaptic", () => {
     expect(engine.moment.mock.calls).toEqual([[kind]]);
   });
 
-  it.each(["scroll", "navigate", "listPage", "sheetOpen"] as const)(
+  it.each(["scroll", "navigate", "listPage", "sheetOpen", "signedOut"] as const)(
     "stays silent on %s",
     (moment) => {
       const engine = fakeEngine();
@@ -54,8 +56,10 @@ describe("playHaptic", () => {
     const pinned = new Set([
       "segmentChange",
       "primaryPress",
+      "commit",
       "saveLanded",
       "saveFailed",
+      "refused",
       "valueCopied",
       "toggle",
       "rewardLanded",
@@ -65,6 +69,7 @@ describe("playHaptic", () => {
       "navigate",
       "listPage",
       "sheetOpen",
+      "signedOut",
     ]);
     const engine = fakeEngine();
     for (const moment of Object.keys(motion.haptic) as Array<

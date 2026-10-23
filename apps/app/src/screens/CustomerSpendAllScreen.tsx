@@ -322,6 +322,7 @@ export function CustomerSpendAllScreen() {
   const onCopyRef = useCallback(async (rowId: string, ref: string) => {
     const ok = await copyToClipboard(ref);
     if (!ok) return;
+    playHaptic("valueCopied");
     setCopiedId(rowId);
   }, []);
 

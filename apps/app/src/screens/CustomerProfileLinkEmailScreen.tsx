@@ -27,7 +27,7 @@ import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useDeadlineCountdown } from "@mobile/auth/useDeadlineCountdown";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -92,7 +92,7 @@ export function CustomerProfileLinkEmailScreen() {
       });
       setCodeSent(true);
       setResendUnlocksAt(Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000);
-      void haptics.success();
+      playHaptic("saveLanded");
     } catch (thrown) {
       // A cooldown is not a failure. Saying "could not send" when the truth is
       // "you already have one, wait a moment" names no way forward for the
@@ -110,7 +110,7 @@ export function CustomerProfileLinkEmailScreen() {
         setError(null);
       } else {
         setError(tc("Could not send the email code. Please try again."));
-        void haptics.error();
+        playHaptic("saveFailed");
       }
     } finally {
       setPending(false);
@@ -194,10 +194,10 @@ export function CustomerProfileLinkEmailScreen() {
       if (!updated) {
         throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
       }
-      void haptics.success();
+      playHaptic("saveLanded");
       router.replace("/");
     } catch (caught) {
-      void haptics.error();
+      playHaptic("saveFailed");
       if (caught instanceof EmailLinkError) {
         setError(tc(caught.message));
         return;
