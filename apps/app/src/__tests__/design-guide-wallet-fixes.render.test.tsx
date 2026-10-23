@@ -80,7 +80,18 @@ function renderAllTransactions() {
   return render(createElement(WalletGuideAllTransactions, { initial: {} }));
 }
 
-const MONEY = { amount: "฿0.00", currency: "THB", myCashback: null, pending: "฿0.00", rejected: "฿0.00", total: "฿0.00", withdrawn: "฿0.00" };
+const MONEY = {
+  adjustments: null,
+  amount: "฿0.00",
+  currency: "THB",
+  fees: "฿0.00",
+  inProgress: null,
+  myCashback: null,
+  pending: "฿0.00",
+  rejected: "฿0.00",
+  total: "฿0.00",
+  withdrawn: "฿0.00",
+};
 
 function renderWalletPage() {
   phoneWidth();

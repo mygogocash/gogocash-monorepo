@@ -20,7 +20,12 @@ export type WalletMetricId =
   | "pending"
   | "rejected"
   | "totalEarned"
-  | "totalWithdrawn";
+  | "totalWithdrawn"
+  // The rest of the withdrawable balance (2026-10-24): Total earned −
+  // withdrawn − fees − in progress + adjustments = withdrawable.
+  | "withdrawalFees"
+  | "withdrawalsInProgress"
+  | "walletAdjustments";
 
 export type WalletMetricView = {
   amount: string;
@@ -29,6 +34,9 @@ export type WalletMetricView = {
    * decide on a number, never on the display string: `amount` is locale
    * formatted (grouping separators, Thai digits), so `amount !== "0.00"` is not
    * a balance test. Absent on the fixture literals, which carry no live money.
+   *
+   * Signed for `walletAdjustments` only (a net debit is negative); its `amount`
+   * is the magnitude, and the screen draws the sign.
    */
   amountTHB?: number;
   currency: string;
@@ -61,6 +69,16 @@ export type WalletMetricExtras = {
   withdrawnAmountTHB?: number;
   /** #1158 — linked MyCashback withdrawable THB (POST /withdraw/check-my-cashback). */
   myCashbackWithdrawableTHB?: number;
+  /**
+   * Fees on settled GoGoCash withdrawals in THB (list-check
+   * `withdrawFeeSumThbApproved`). "Withdrawn" is net of them, the balance is
+   * not: without this row the fee came off the balance and showed nowhere.
+   */
+  withdrawalFeesAmountTHB?: number;
+  /** Withdrawals requested and not yet sent, at gross (list-check `withdrawSumThbInProgress`). */
+  withdrawalsInProgressAmountTHB?: number;
+  /** Net admin credits minus debits in THB, signed (list-check `walletAdjustmentSumThb`). */
+  walletAdjustmentAmountTHB?: number;
 };
 
 /** #3106: money is shown cut to 2 decimals, never rounded up. */
@@ -79,6 +97,19 @@ function num(value: unknown): number {
     return Number.isFinite(parsed) ? parsed : 0;
   }
   return 0;
+}
+
+/**
+ * One amount from a list-check summary object (`{ netAmount, count }` and
+ * friends). A summary an older API does not send, or anything that is not a
+ * plain object, reads 0.
+ */
+function summaryAmount(summary: unknown, key: string): number {
+  return summary != null &&
+    typeof summary === "object" &&
+    !Array.isArray(summary)
+    ? num((summary as Record<string, unknown>)[key])
+    : 0;
 }
 
 /**
@@ -169,11 +200,24 @@ export function resolveWalletListCheckMetricExtras(
 
   // Always publish approvedAmountTHB once list-check is present — including 0
   // when there are no status rows. Omitting the key used to trigger a
-  // Total Accumulated → netAmountTHB fallback (#1196 flicker).
+  // Total Accumulated → netAmountTHB fallback (#1196 flicker). The three
+  // balance figures follow the same rule: an older API without them reads 0.
   return {
     approvedAmountTHB,
     pendingAmountTHB,
     rejectedAmountTHB,
+    walletAdjustmentAmountTHB: summaryAmount(
+      payload.walletAdjustmentSumThb,
+      "netAmount",
+    ),
+    withdrawalFeesAmountTHB: summaryAmount(
+      payload.withdrawFeeSumThbApproved,
+      "feeAmount",
+    ),
+    withdrawalsInProgressAmountTHB: summaryAmount(
+      payload.withdrawSumThbInProgress,
+      "grossAmount",
+    ),
     withdrawnAmountTHB,
   };
 }
@@ -188,6 +232,9 @@ export function resolveWalletListCheckMetricExtras(
  * 2. Withdrawable — GoGoCash → `/withdraw/check` `netAmountTHB`
  * 3. Withdrawable — MyCashback → extras.myCashbackWithdrawableTHB
  * 4. Already Withdrawn → list-check `withdrawSumThbApproved.netAmount`
+ * 5. Withdrawal fees / in progress / adjustments → list-check
+ *    `withdrawFeeSumThbApproved`, `withdrawSumThbInProgress`,
+ *    `walletAdjustmentSumThb` (0 until list-check extras are supplied)
  *
  * Callers in backend mode must hold the summary shell until list-check is
  * ready (see `isWalletSummaryShellBlocking`) so users never see a flicker
@@ -219,13 +266,20 @@ export function mapCheckWithdrawToWalletMetrics(
     rejected: extras.rejectedAmountTHB ?? 0,
     totalEarned: totalAccumulated,
     totalWithdrawn: withdrawn,
+    walletAdjustments: extras.walletAdjustmentAmountTHB ?? 0,
+    withdrawalFees: extras.withdrawalFeesAmountTHB ?? 0,
+    withdrawalsInProgress: extras.withdrawalsInProgressAmountTHB ?? 0,
   };
 
   return fixtureMetrics.map((metric) => {
     const amountTHB = metric.metricId ? byId[metric.metricId] : 0;
 
     return {
-      amount: formatThb(amountTHB),
+      // An adjustment can be a net debit: show its size, and let `amountTHB`
+      // carry the sign. Every other row is never negative on screen.
+      amount: formatThb(
+        metric.metricId === "walletAdjustments" ? Math.abs(amountTHB) : amountTHB,
+      ),
       amountTHB,
       currency: metric.currency,
       hint: metric.hint,

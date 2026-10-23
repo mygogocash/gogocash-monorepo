@@ -195,5 +195,8 @@ export function storedListCheck() {
     withdrawSumUsdApproved: { netAmount: 12.25, count: 1 },
     withdrawSumThbPending: { netAmount: 499.99, count: 1 },
     withdrawSumUsdPending: { netAmount: 14.12, count: 1 },
+    withdrawFeeSumThbApproved: { feeAmount: 8.96, count: 1 },
+    withdrawSumThbInProgress: { grossAmount: 1729.99, count: 2 },
+    walletAdjustmentSumThb: { netAmount: -6.36, count: 1 },
   };
 }

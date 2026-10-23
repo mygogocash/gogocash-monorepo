@@ -1,6 +1,10 @@
 import { Link, useRouter } from "expo-router";
 import { isDesignMixOn } from "@mobile/design/designMix";
-import { guideWalletSampleRows } from "@mobile/screens/guide/wallet/walletGuideModel";
+import {
+  guideWalletSampleRows,
+  WALLET_GUIDE_LEDGER_METRICS,
+  walletGuideLedgerMoney,
+} from "@mobile/screens/guide/wallet/walletGuideModel";
 import { WalletGuidePage, type WalletGuideMoney } from "@mobile/screens/guide/wallet/WalletGuide";
 import {
   BadgeCheck as BadgeCheckIcon,
@@ -170,16 +174,22 @@ export function CustomerWalletScreen() {
       ? { myCashbackWithdrawableTHB: linkedMyCashbackTHB }
       : {}),
   };
+  // The guide page also maps the rows that make it add up (fees, in progress,
+  // adjustments); the older summary keeps its six rows.
+  const summaryMetricFixtures =
+    !isDesktop && isDesignMixOn("guideWallet")
+      ? [...webWalletCashbackSummary.metrics, ...WALLET_GUIDE_LEDGER_METRICS]
+      : webWalletCashbackSummary.metrics;
   const liveMetrics = isCheckWithdrawResponse(walletResource.data)
     ? mapCheckWithdrawToWalletMetrics(
         walletResource.data,
-        webWalletCashbackSummary.metrics,
+        summaryMetricFixtures,
         metricExtras,
       )
     : walletResource.status === "empty"
       ? mapCheckWithdrawToWalletMetrics(
           { netAmount: 0, netAmountTHB: 0, totalPayoutTHB: 0, totalPayoutUSD: 0 },
-          webWalletCashbackSummary.metrics,
+          summaryMetricFixtures,
           metricExtras,
         )
       : null;
@@ -297,6 +307,7 @@ export function CustomerWalletScreen() {
     const money = (metric: { amount: string; currency: string } | undefined) =>
       metric ? (metric.currency === "THB" ? `\u0E3F${metric.amount}` : `${metric.amount} ${metric.currency}`) : "\u0E3F0.00";
     const guideMoney: WalletGuideMoney = {
+      ...walletGuideLedgerMoney(metricsAll),
       amount: walletHeroMoney.amount,
       currency: walletHeroMoney.currency,
       myCashback: myCashbackLinkedForGuide === true ? money(pick("myCashback")) : null,

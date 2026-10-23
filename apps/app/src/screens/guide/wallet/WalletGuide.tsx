@@ -83,6 +83,7 @@ import {
   WALLET_GUIDE_PREVIEW_ROWS,
   WALLET_STATUS_WORD,
   type WalletGuideFilter,
+  type WalletGuideLedgerMoney,
   type WalletGuideTab,
   type WalletRowKind,
 } from "./walletGuideModel";
@@ -570,7 +571,7 @@ export function WalletGuideRowList({ rows }: { rows: readonly WalletTxRow[] }) {
   );
 }
 
-export type WalletGuideMoney = {
+export type WalletGuideMoney = WalletGuideLedgerMoney & {
   amount: string;
   currency: string;
   myCashback: string | null;
@@ -583,11 +584,13 @@ export type WalletGuideMoney = {
 function StatusTile({
   color,
   label,
+  testID,
   value,
   wide = false,
 }: {
   color: string;
   label: string;
+  testID?: string;
   value: string;
   wide?: boolean;
 }) {
@@ -602,6 +605,7 @@ function StatusTile({
         width: wide ? "100%" : "48.8%",
         flexGrow: 1,
       }}
+      testID={testID}
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
         <View
@@ -641,6 +645,25 @@ export function WalletGuidePage({
   const showMissingOrder =
     filterHiddenProfileMenuItems([{ href: "/missing-orders" }], chrome.features)
       .length > 0;
+  // Status grid, two columns. The fee tile always shows, so Total earned −
+  // Total withdrawn − Withdrawal fees − in progress ± adjustments reads as
+  // Withdrawable; in progress and adjustments only when there are any. An odd
+  // count lets the last tile take the full row, so the grid never ends ragged.
+  const tiles: Array<{ color: string; key: string; label: string; value: string }> = [
+    { color: g.gold, key: "pending", label: tc("Pending"), value: money.pending },
+    { color: g.red, key: "rejected", label: tc("Rejected"), value: money.rejected },
+    { color: g.ink3, key: "withdrawn", label: tc("Total withdrawn"), value: money.withdrawn },
+    { color: g.silver, key: "fees", label: tc("Withdrawal fees"), value: money.fees },
+  ];
+  if (money.inProgress != null) {
+    tiles.push({ color: g.amber, key: "in-progress", label: tc("Withdrawals in progress"), value: money.inProgress });
+  }
+  if (money.adjustments != null) {
+    tiles.push({ color: g.ink, key: "adjustments", label: tc("Balance adjustments"), value: money.adjustments });
+  }
+  if (money.myCashback != null) {
+    tiles.push({ color: g.green, key: "mycashback", label: tc("MyCashback total"), value: money.myCashback });
+  }
   return (
     <View
       style={{
@@ -692,29 +715,16 @@ export function WalletGuidePage({
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
         <GuideSection title={tc("Cashback status")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <StatusTile
-              color={g.gold}
-              label={tc("Pending")}
-              value={money.pending}
-            />
-            <StatusTile
-              color={g.red}
-              label={tc("Rejected")}
-              value={money.rejected}
-            />
-            <StatusTile
-              color={g.ink3}
-              label={tc("Total withdrawn")}
-              value={money.withdrawn}
-              wide={money.myCashback == null}
-            />
-            {money.myCashback != null ? (
+            {tiles.map((tile, index) => (
               <StatusTile
-                color={g.green}
-                label={tc("MyCashback total")}
-                value={money.myCashback}
+                color={tile.color}
+                key={tile.key}
+                label={tile.label}
+                testID={`guide-wallet-tile-${tile.key}`}
+                value={tile.value}
+                wide={tiles.length % 2 === 1 && index === tiles.length - 1}
               />
-            ) : null}
+            ))}
           </View>
           <MotionPressable
             hoverLift={false}

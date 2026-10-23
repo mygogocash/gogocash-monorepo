@@ -86,6 +86,11 @@ import {
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
 import {
+  type WithdrawLedgerSums,
+  groupWithdrawLedgerByCurrency,
+  signedWalletAdjustment,
+} from './withdraw-wallet-ledger';
+import {
   type PayoutAccountRef,
   isPlainPayoutAccountNumber,
   isSamePayoutAccount,
@@ -1967,16 +1972,9 @@ export class WithdrawService {
 
     // Administrative credits/debits are a real ledger, not display-only
     // annotations. Convert each signed entry into both authoritative balance
-    // currencies so every withdrawal gate observes the same result.
-    const adjustmentAmounts = walletAdjustments.map((adjustment) => {
-      const amount = Number(adjustment.amount ?? 0);
-      const sign =
-        adjustment.type === 'credit' ? 1 : adjustment.type === 'debit' ? -1 : 0;
-      return {
-        amount: Number.isFinite(amount) && amount > 0 ? sign * amount : 0,
-        currency: String(adjustment.currency || 'USD').toUpperCase(),
-      };
-    });
+    // currencies so every withdrawal gate observes the same result. The sign
+    // rule is shared with the wallet summary (listCheckWithdrawNew).
+    const adjustmentAmounts = walletAdjustments.map(signedWalletAdjustment);
 
     // #3928 — every conversion, and the MyCashback balance, in one round. Each
     // group used to wait for the one before it, so a cold or slow FX site cost
@@ -2278,6 +2276,9 @@ export class WithdrawService {
       withdrawSumUsdApproved: { netAmount: 0, count: 0 },
       withdrawSumThbPending: { netAmount: 0, count: 0 },
       withdrawSumUsdPending: { netAmount: 0, count: 0 },
+      withdrawFeeSumThbApproved: { feeAmount: 0, count: 0 },
+      withdrawSumThbInProgress: { grossAmount: 0, count: 0 },
+      walletAdjustmentSumThb: { netAmount: 0, count: 0 },
       myCashbackOnly: true,
     };
   }
@@ -2341,12 +2342,19 @@ export class WithdrawService {
       process.env.MAX_CAP_ENFORCE_FROM,
     );
 
-    const withdrawList = await this.withdrawModel
-      .find({
-        user_id: user._id, // user._id.toString(),
-      })
-      .sort({ createdAt: -1 })
-      .lean();
+    // Wallet adjustments ride along: the balance gate applies every one, so the
+    // summary reports their net (walletAdjustmentSumThb below).
+    const [withdrawList, walletAdjustments] = await Promise.all([
+      this.withdrawModel
+        .find({
+          user_id: user._id, // user._id.toString(),
+        })
+        .sort({ createdAt: -1 })
+        .lean(),
+      this.walletAdjustmentModel
+        .find({ user_id: new Types.ObjectId(user._id) })
+        .lean(),
+    ]);
     // Saved payout methods (distinct from withdrawList, which is past withdraw
     // REQUESTS). Support triages a member's bank details from these; a member who
     // saved a method but never withdrew has an empty withdrawList yet real methods
@@ -2581,15 +2589,25 @@ export class WithdrawService {
         {} as Record<string, { netAmount: number; count: number }>,
       );
 
-    // #3928 — the status totals and the four withdrawal sums in one round,
-    // for the reason checkWithdraw gives: each used to wait for the one before
-    // it whenever a rate table had to be fetched.
+    // What the withdrawable balance deducts but the sums above do not show:
+    // the fee on each settled withdrawal and the gross of those still in
+    // progress, over the GoGoCash rows checkWithdraw deducts (see
+    // withdraw-wallet-ledger.ts), plus every wallet adjustment.
+    const withdrawLedger = groupWithdrawLedgerByCurrency(withdrawList);
+    const adjustmentAmounts = walletAdjustments.map(signedWalletAdjustment);
+
+    // #3928 — the status totals and the withdrawal sums in one round, for the
+    // reason checkWithdraw gives: each used to wait for the one before it
+    // whenever a rate table had to be fetched.
     const [
       totalsByStatusAndCurrency,
       withdrawSumThbApproved,
       withdrawSumUsdApproved,
       withdrawSumThbPending,
       withdrawSumUsdPending,
+      withdrawFeeThbApproved,
+      withdrawThbInProgress,
+      adjustmentInTHB,
     ] = await Promise.all([
       Promise.all(
         Object.entries(groupedByStatus).map(async ([status, statusData]) => {
@@ -2778,6 +2796,18 @@ export class WithdrawService {
         },
         Promise.resolve({ netAmount: 0, count: 0 }),
       ),
+      this.withdrawLedgerSumToThb(withdrawLedger.feesSettled, fx),
+      this.withdrawLedgerSumToThb(withdrawLedger.inProgress, fx),
+      // Converted entry by entry exactly as checkWithdraw does, so the two
+      // reads report the same adjustment total.
+      Promise.all(
+        adjustmentAmounts.map(async ({ amount, currency }) => {
+          if (currency === 'THB') return amount;
+          return (
+            (await this.convertCurrencyThb(currency, amount, fx)).amount || 0
+          );
+        }),
+      ),
     ]);
     return {
       totalsByStatusAndCurrency,
@@ -2799,8 +2829,69 @@ export class WithdrawService {
       withdrawSumUsdApproved,
       withdrawSumThbPending,
       withdrawSumUsdPending,
+      // The rest of the withdrawable balance, in THB, so the wallet can show
+      // every figure it is made of: approved − withdrawSumThbApproved −
+      // withdrawFeeSumThbApproved − withdrawSumThbInProgress +
+      // walletAdjustmentSumThb = checkWithdraw's netAmountTHB before its
+      // clamp at 0 (withdraw.wallet-ledger.spec.ts).
+      withdrawFeeSumThbApproved: {
+        feeAmount: withdrawFeeThbApproved.amount,
+        count: withdrawFeeThbApproved.count,
+      },
+      withdrawSumThbInProgress: {
+        grossAmount: withdrawThbInProgress.amount,
+        count: withdrawThbInProgress.count,
+      },
+      walletAdjustmentSumThb: {
+        netAmount: adjustmentInTHB.reduce((sum, amount) => sum + amount, 0),
+        count: adjustmentAmounts.filter(({ amount }) => amount !== 0).length,
+      },
     };
   }
+
+  /**
+   * THB total of per-currency withdrawal sums, by the rule the neighbouring
+   * `withdrawSumThbApproved` uses: THB as it is; USD, the USD-pegged
+   * stablecoins and CNY through `convertCurrencyThb`; any other currency is
+   * left out, as it is from every list-check withdrawal sum. Converted in one
+   * round and added in key order, so the total is the one a sequential pass
+   * would reach.
+   */
+  private async withdrawLedgerSumToThb(
+    byCurrency: WithdrawLedgerSums,
+    fx: FxReadOptions,
+  ): Promise<{ amount: number; count: number }> {
+    const converted = await Promise.all(
+      Object.entries(byCurrency).map(async ([currency, item]) => {
+        if (currency === 'THB') {
+          return { amount: item.amount || 0, count: item.count || 0 };
+        }
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD' ||
+          currency === 'CNY'
+        ) {
+          const toThb = await this.convertCurrencyThb(
+            currency,
+            item.amount,
+            fx,
+          );
+          return { amount: toThb.amount || 0, count: item.count || 0 };
+        }
+        return { amount: 0, count: 0 };
+      }),
+    );
+    return converted.reduce(
+      (acc, item) => ({
+        amount: acc.amount + item.amount,
+        count: acc.count + item.count,
+      }),
+      { amount: 0, count: 0 },
+    );
+  }
+
   async detailWithdraw(id: string, requesterId?: string) {
     return await this.withdrawModel
       .findOne({

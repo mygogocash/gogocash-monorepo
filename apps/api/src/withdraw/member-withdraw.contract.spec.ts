@@ -206,6 +206,10 @@ describe('member withdraw > the app shows identical numbers after projection', (
       'withdrawSumUsdApproved',
       'withdrawSumUsdPending',
       'withdrawSumByCurrency',
+      // The figures that make the wallet add up reach the member unchanged.
+      'withdrawFeeSumThbApproved',
+      'withdrawSumThbInProgress',
+      'walletAdjustmentSumThb',
     ];
     const beforeRecord = before as Record<string, unknown>;
     const afterRecord = after as Record<string, unknown>;

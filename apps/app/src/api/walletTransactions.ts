@@ -92,6 +92,18 @@ export type ListCheckResponse = {
   /** Approved withdrawals already converted to THB. */
   withdrawSumThbApproved?: { netAmount?: unknown; count?: unknown };
   withdrawSumThbPending?: { netAmount?: unknown; count?: unknown };
+  /**
+   * The rest of the withdrawable balance, THB, so the wallet adds up: Total
+   * earned − withdrawn − these fees − in progress + adjustments = netAmountTHB.
+   * Absent from an older API; readers treat a missing figure as 0.
+   *
+   * Fees taken on settled GoGoCash withdrawals (`amount_total − amount_net`).
+   */
+  withdrawFeeSumThbApproved?: { feeAmount?: unknown; count?: unknown };
+  /** GoGoCash withdrawals requested and not yet sent, at their gross amount. */
+  withdrawSumThbInProgress?: { grossAmount?: unknown; count?: unknown };
+  /** Admin wallet credits minus debits; negative when debits are larger. */
+  walletAdjustmentSumThb?: { netAmount?: unknown; count?: unknown };
 };
 
 /** True when the payload looks like a /withdraw/list-check response. */

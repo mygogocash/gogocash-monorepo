@@ -45,7 +45,12 @@ function makeService(conversions: Record<string, unknown>[]) {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
+    // walletAdjustmentModel: list-check reports the adjustment net.
+    {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    } as never,
     {} as never,
     {} as never,
     {} as never,
