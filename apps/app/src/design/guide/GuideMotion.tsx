@@ -130,6 +130,7 @@ export function GuideSelectedFill({
   outset = 0,
   radius,
   selected,
+  style,
   testID,
 }: {
   borderColor?: string;
@@ -140,6 +141,8 @@ export function GuideSelectedFill({
   outset?: number;
   radius: number;
   selected: boolean;
+  /** Extra look that belongs to the chosen state (a raised pill's shadow); it fades with the fill. */
+  style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
   const reducedMotion = useReducedMotion();
@@ -155,6 +158,7 @@ export function GuideSelectedFill({
         { bottom: -outset, left: -outset, position: "absolute", right: -outset, top: -outset },
         { backgroundColor: color, borderRadius: radius, pointerEvents: "none" },
         borderColor ? { borderColor, borderWidth: edgeWidth } : null,
+        style,
         animated,
       ]}
       testID={testID}

@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, guideButtonWords, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -56,17 +57,19 @@ function TodoItem({ last, onGo, row }: { last: boolean; onGo: (href: RatingRowHr
           </View>
         ) : null}
       </View>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={action}
         accessibilityRole="link"
         hitSlop={{ bottom: 6, top: 6 }}
         onPress={() => onGo(row.href)}
-        style={({ pressed }) => [styles.go, pressed ? styles.goPressed : null]}
+        pressedTint={g.greenPressed}
+        style={styles.go}
       >
         <GText bold color={g.white} size={14} style={guideButtonWords()}>
           {action}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -134,7 +137,6 @@ const createStyles = (g: GuidePalette) =>
     discTint: { backgroundColor: g.tint },
     fill: { backgroundColor: g.green, borderRadius: GUIDE_ROUND, height: 4 },
     go: { alignItems: "center", backgroundColor: g.button, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 32, justifyContent: "center", paddingHorizontal: 16 },
-    goPressed: { backgroundColor: g.greenPressed },
     got: { alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 },
     list: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
     middle: { flex: 1, gap: 4, minWidth: 0 },

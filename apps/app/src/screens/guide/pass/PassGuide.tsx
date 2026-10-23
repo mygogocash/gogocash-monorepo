@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import type { GoGoPassBrandedCheckoutProps } from "@mobile/billing/GoGoPassBrandedCheckout.types";
 import { GoGoPassMark } from "@mobile/components/GoGoPassMark";
 import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
 import { GuideCollapse } from "@mobile/design/guide/GuideCollapse";
-import { GuideSpinIn } from "@mobile/design/guide/GuideMotion";
+import { GuideSelectedFill, GuideSpinIn } from "@mobile/design/guide/GuideMotion";
 import { GuideButton, GuideIconDisc, GuideRoundButton, GuideSection, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -64,7 +66,9 @@ function PlanCard({
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       accessibilityLabel={`${label}, ${price}`}
       accessibilityRole="radio"
       accessibilityState={{ checked: picked, disabled }}
@@ -72,8 +76,10 @@ function PlanCard({
       aria-checked={picked}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.plan, picked ? styles.planPicked : null]}
+      style={styles.plan}
     >
+      {/* The chosen plan's tint and 2 point green edge fade in (founder option B, 2026-10-23). */}
+      <GuideSelectedFill borderColor={g.green} color={g.tint} edgeWidth={2} outset={1} radius={16} selected={picked} />
       <View style={styles.planHead}>
         {badge ? (
           <View style={styles.badge}>
@@ -101,7 +107,7 @@ function PlanCard({
       <GText color={g.ink2} numberOfLines={3} size={12}>
         {hint}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -133,7 +139,9 @@ function FaqRow({ answer, last, onPress, open, question }: { answer: string; las
   const [tapped, setTapped] = useState(false);
   return (
     <View style={[styles.faq, last ? null : styles.perkRule]}>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
+        pressScale={motion.scale.subtlePress}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
@@ -149,7 +157,7 @@ function FaqRow({ answer, last, onPress, open, question }: { answer: string; las
         <GuideSpinIn key={open ? "open" : "closed"} spin={tapped}>
           <Icon color={g.green} size={20} />
         </GuideSpinIn>
-      </Pressable>
+      </MotionPressable>
       <GuideCollapse open={open}>
         <GText color={g.ink2} size={14}>
           {answer}
@@ -417,7 +425,6 @@ const createStyles = (g: GuidePalette) =>
     perkRule: { borderBottomColor: g.line, borderBottomWidth: 1 },
     plan: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, flex: 1, gap: 4, minWidth: 0, padding: 14 },
     planHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 4, minHeight: 20 },
-    planPicked: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2, padding: 13 },
     plans: { flexDirection: "row", gap: 12 },
     saveRow: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
     saveTotal: { backgroundColor: g.tint },

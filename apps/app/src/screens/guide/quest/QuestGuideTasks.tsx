@@ -1,7 +1,9 @@
 import { useRouter } from "expo-router";
-import { Image, Pressable, Share, View } from "react-native";
+import { Image, Share, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { countReferralInvites } from "@mobile/api/referralMapper";
 import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -175,24 +177,26 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           </GText>
         </View>
       ) : (
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="link"
           hitSlop={{ bottom: 6, top: 6 }}
           onPress={() => onGo(task)}
-          style={({ pressed }) => ({
+          pressedTint={g.greenPressed}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.greenPressed : g.button,
+            backgroundColor: g.button,
             borderRadius: GUIDE_ROUND,
             flexShrink: 0,
             height: 32,
             justifyContent: "center",
             paddingHorizontal: 16,
-          })}
+          }}
         >
           <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {goLabel}
           </GText>
-        </Pressable>
+        </MotionPressable>
       )}
     </View>
   );
@@ -203,7 +207,9 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
   const g = useGuide();
   const tc = useCopy();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       accessibilityLabel={tc("Watch ads, get points")}
       accessibilityRole="link"
       onPress={onPress}
@@ -253,7 +259,7 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
           {adsThisMonth === null ? tc("No limit") : tc("Unlimited · {count} this month", { count: adsThisMonth })}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -325,23 +331,25 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
         {sampleFaces ? <AvatarStack letters={["A", "M", "+"]} /> : null}
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
           onPress={() => {
             if (onShare) return onShare();
             withInviteLink((url) => void Share.share({ message: url }).catch(() => undefined));
           }}
-          style={({ pressed }) => ({
+          pressedTint={g.greenPressed}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.greenPressed : g.button,
+            backgroundColor: g.button,
             borderRadius: GUIDE_ROUND,
             flex: 1,
             flexDirection: "row",
             gap: 8,
             height: 40,
             justifyContent: "center",
-          })}
+          }}
         >
           <View style={guideButtonIcon()}>
             <Export color={g.white} size={20} />
@@ -349,8 +357,9 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
           <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {tc("Share link")}
           </GText>
-        </Pressable>
-        <Pressable
+        </MotionPressable>
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={copied ? tc("Copied") : tc("Copy")}
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
@@ -363,21 +372,22 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
               });
             });
           }}
-          style={({ pressed }) => ({
+          pressedTint={g.surface}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.surface : g.card,
+            backgroundColor: g.card,
             borderRadius: GUIDE_ROUND,
             flexDirection: "row",
             gap: 4,
             height: 40,
             paddingHorizontal: 14,
-          })}
+          }}
         >
           <CopyIcon color={g.greenText} size={16} />
           <GText bold color={g.greenText} size={14}>
             {copied ? tc("Copied") : tc("Copy")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </View>
     </View>
   );

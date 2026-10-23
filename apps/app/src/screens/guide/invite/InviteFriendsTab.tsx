@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ListPagination } from "@mobile/components/ListPagination";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -18,12 +20,12 @@ import { INVITE_FRIEND_CHIPS, inviteFriendRows, type InviteFriendChip } from "./
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
   const g = useGuide();
   return (
-    <Pressable accessibilityRole="button" aria-pressed={on} onPress={onPress} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
+    <MotionPressable hoverLift={false} accessibilityRole="button" aria-pressed={on} onPress={onPress} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
       <View
         style={{
           alignItems: "center",
-          backgroundColor: on ? g.tint : g.card,
-          borderColor: on ? g.tint : g.line,
+          backgroundColor: g.card,
+          borderColor: g.line,
           borderRadius: GUIDE_ROUND,
           borderWidth: 1,
           flexDirection: "row",
@@ -31,11 +33,12 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): v
           paddingHorizontal: 14,
         }}
       >
+        <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={on} />
         <GText bold={on} color={on ? g.green : g.ink} size={14}>
           {label}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

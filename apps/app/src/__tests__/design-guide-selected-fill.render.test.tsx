@@ -37,6 +37,11 @@ describe("GuideSelectedFill", () => {
     expect(style.borderTopWidth || style.borderWidth).toBe("2px");
   });
 
+  it("style > given a raised pill's shadow > then the shadow fades in with the fill", () => {
+    render(createElement(GuideSelectedFill, { color: "#ffffff", radius: 18, selected: true, style: { boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.12)" }, testID: "fill" }));
+    expect(getComputedStyle(screen.getByTestId("fill")).boxShadow).toContain("0px 1px 3px");
+  });
+
   it("border > given a selected border colour > then the fill draws a 1 point edge in it", () => {
     render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", radius: 18, selected: true, testID: "fill" }));
     const style = getComputedStyle(screen.getByTestId("fill"));

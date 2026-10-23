@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
@@ -125,21 +128,20 @@ function Tabs({ onChange, value }: { onChange(tab: Tab): void; value: Tab }) {
       {tabs.map((tab) => {
         const on = tab.id === value;
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             aria-selected={on}
             key={tab.id}
             onPress={() => onChange(tab.id)}
-            style={[
-              { alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 40, justifyContent: "center" },
-              on ? { backgroundColor: g.raised, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.12)" } : null,
-            ]}
+            style={{ alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 40, justifyContent: "center" }}
           >
+            <GuideSelectedFill color={g.raised} radius={GUIDE_ROUND} selected={on} style={{ boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.12)" }} />
             <GText bold={on} color={on ? g.ink : g.ink2} size={14}>
               {tab.label}
             </GText>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </View>
@@ -177,13 +179,16 @@ function BonusRow({ limit, line, percent }: { limit: number; line: string | null
 function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: IconComponent; last?: boolean; line?: string; onPress(): void; title: string }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={line ? `${title}, ${line}` : title}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? g.surface : g.card,
+        backgroundColor: g.card,
         borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
@@ -191,7 +196,7 @@ function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: Ico
         minHeight: 56,
         paddingHorizontal: 16,
         paddingVertical: 8,
-      })}
+      }}
     >
       <Icon color={g.ink} size={20} />
       <View style={{ flex: 1, gap: 2 }}>
@@ -203,7 +208,7 @@ function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: Ico
         ) : null}
       </View>
       <ChevronRight color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 

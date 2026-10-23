@@ -1,8 +1,10 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getMobileEnv } from "@mobile/config/env";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
@@ -42,19 +44,21 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
       {chips.map((chip) => {
         const on = chip.id === picked;
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityLabel={chip.label}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             hitSlop={{ bottom: 4, top: 4 }}
             key={chip.id}
             onPress={() => onPick(chip.id)}
-            style={{ alignItems: "center", backgroundColor: on ? GUIDE_ON_BAND.white : g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
+            style={{ alignItems: "center", backgroundColor: g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
           >
+            <GuideSelectedFill color={GUIDE_ON_BAND.white} radius={GUIDE_ROUND} selected={on} />
             <GText bold={on} color={on ? GUIDE_ON_BAND.greenText : g.white} size={14}>
               {chip.label}
             </GText>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </ScrollView>

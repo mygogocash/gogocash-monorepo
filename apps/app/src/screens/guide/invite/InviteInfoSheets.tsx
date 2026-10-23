@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
@@ -82,7 +84,9 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<Custom
                 key={item.question}
                 style={{ borderBottomColor: g.line, borderBottomWidth: index === items.length - 1 ? 0 : 1, paddingHorizontal: 16, paddingVertical: 12 }}
               >
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc(item.question)}
                   accessibilityRole="button"
                   accessibilityState={{ expanded }}
@@ -95,7 +99,7 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<Custom
                     {tc(item.question)}
                   </GText>
                   <GuideChevron color={g.ink2} open={expanded} size={16} />
-                </Pressable>
+                </MotionPressable>
                 {/* One answer open at a time: the old one folds away as the new one opens. */}
                 <GuideCollapse open={expanded}>
                   <GText color={g.ink2} size={14} style={{ paddingLeft: 32, paddingTop: 8 }}>

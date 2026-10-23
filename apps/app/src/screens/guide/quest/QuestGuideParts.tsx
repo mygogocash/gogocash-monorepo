@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { guideGradientTopEdge } from "@mobile/design/guide/guideGradientEdge";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
@@ -156,14 +158,17 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
   const tc = useCopy();
   const height = kind === "board" ? 41 : 45;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={tc("See all ranks")}
       accessibilityRole="button"
       hitSlop={{ bottom: Math.max(0, (44 - height) / 2), top: Math.max(0, (44 - height) / 2) }}
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? g.surface : "transparent",
+        backgroundColor: "transparent",
         borderTopColor: g.line,
         borderTopWidth: 1,
         flexDirection: "row",
@@ -171,7 +176,7 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
         height,
         justifyContent: "center",
         marginTop: kind === "board" ? 4 : 0,
-      })}
+      }}
     >
       <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", paddingHorizontal: 12 }}>
         <GText bold color={g.ink2} size={14}>
@@ -181,7 +186,7 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
       <GText bold color={g.greenText} size={14}>
         {tc("See all ranks")}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
