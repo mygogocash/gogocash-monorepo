@@ -1,0 +1,30 @@
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it } from "vitest";
+
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
+
+// A selected chip, tab or row fades its fill in instead of snapping (founder
+// option B, 2026-10-23). Tests see the end state: the stub settles at once.
+describe("GuideSelectedFill", () => {
+  it("selected > given the option is chosen > then its fill shows at full strength with the element's corners", () => {
+    render(createElement(GuideSelectedFill, { color: "#e8f8f1", radius: 18, selected: true, testID: "fill" }));
+    const style = getComputedStyle(screen.getByTestId("fill"));
+    expect(style.opacity).toBe("1");
+    // react-native-web writes colours as rgba(…, 1.00).
+    expect(style.backgroundColor).toMatch(/^rgba?\(232, 248, 241(, 1(\.0+)?)?\)$/);
+    expect(style.borderTopLeftRadius || style.borderRadius).toBe("18px");
+    expect(style.pointerEvents).toBe("none");
+  });
+
+  it("selected > given the option is not chosen > then its fill is hidden", () => {
+    render(createElement(GuideSelectedFill, { color: "#e8f8f1", radius: 18, selected: false, testID: "fill" }));
+    expect(getComputedStyle(screen.getByTestId("fill")).opacity).toBe("0");
+  });
+
+  it("border > given a selected border colour > then the fill draws a 1 point edge in it", () => {
+    render(createElement(GuideSelectedFill, { borderColor: "#2fbf86", color: "#e8f8f1", radius: 18, selected: true, testID: "fill" }));
+    const style = getComputedStyle(screen.getByTestId("fill"));
+    expect(style.borderTopWidth || style.borderWidth).toBe("1px");
+  });
+});

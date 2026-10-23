@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Linking, Platform, Pressable, Share, View } from "react-native";
+import { Linking, Platform, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { playHaptic } from "@mobile/lib/hapticMoment";
@@ -30,12 +32,12 @@ function readableLink(url: string): string {
 /** One channel: a 56 tile and its 12 name under it; the whole column is the touch. */
 export function GuideShareTile({ label, name, onPress, tile }: { label: string; name: string; onPress(): void; tile: ReactNode }) {
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8, minWidth: 0 }}>
+    <MotionPressable accessibilityLabel={label} accessibilityRole="button" hoverLift={false} onPress={onPress} pressScale={motion.scale.tilePress} style={{ alignItems: "center", flex: 1, gap: 8, minWidth: 0 }}>
       {tile}
       <GText numberOfLines={1} size={12} style={{ textAlign: "center" }}>
         {name}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

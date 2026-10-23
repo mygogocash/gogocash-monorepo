@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
+import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -113,5 +113,45 @@ export function GuideSpinIn({ children, spin, testID }: { children: ReactNode; s
     <Animated.View style={animated} testID={testID}>
       {children}
     </Animated.View>
+  );
+}
+
+/**
+ * A selected option's fill (founder option B, 2026-10-23): a chip, tab or row
+ * that becomes the chosen one fades its fill (and edge) in over the base
+ * duration instead of snapping. Put it first inside the option so the words
+ * sit above it. Reduce Motion swaps it at once. The words' own colour still
+ * switches instantly.
+ */
+export function GuideSelectedFill({
+  borderColor,
+  color,
+  radius,
+  selected,
+  testID,
+}: {
+  borderColor?: string;
+  color: string;
+  radius: number;
+  selected: boolean;
+  testID?: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  const shown = useSharedValue(selected ? 1 : 0);
+  useEffect(() => {
+    const target = selected ? 1 : 0;
+    shown.value = reducedMotion ? target : withTiming(target, timingConfig(motion.duration.base, "out"));
+  }, [reducedMotion, selected, shown]);
+  const animated = useAnimatedStyle(() => ({ opacity: shown.value }));
+  return (
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        { backgroundColor: color, borderRadius: radius, pointerEvents: "none" },
+        borderColor ? { borderColor, borderWidth: 1 } : null,
+        animated,
+      ]}
+      testID={testID}
+    />
   );
 }
