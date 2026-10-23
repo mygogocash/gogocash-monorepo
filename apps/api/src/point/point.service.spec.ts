@@ -4228,11 +4228,14 @@ describe('PointService', () => {
 
       expect(result).toEqual([
         expect.objectContaining({
-          username: 'v2-leader',
+          username: 'v2-...der',
           point: 90,
         }),
       ]);
       expect(result[0]).not.toHaveProperty('email');
+      // The route is unauthenticated: the full display name never leaves the
+      // server, only the masked form the customer app shows.
+      expect(JSON.stringify(result)).not.toContain('v2-leader');
     });
 
     it('getQuestAdminLeaderboard > given task_v2 quest > then uses quest ledger and skips latest_available fallback', async () => {
@@ -4307,9 +4310,10 @@ describe('PointService', () => {
       )) as Array<Record<string, unknown>>;
 
       expect(rows).toEqual([
-        expect.objectContaining({ username: 'sponsor-leader', point: 42 }),
+        expect.objectContaining({ username: 'sponso...leader', point: 42 }),
       ]);
       expect(rows[0]).not.toHaveProperty('email');
+      expect(JSON.stringify(rows)).not.toContain('sponsor-leader');
       // The ledger prefix carries the quest id, which is what makes this board
       // that quest's own rather than everyone's points over the same dates.
       const calls = pointModel.aggregate.mock.calls as any[][];
@@ -4442,7 +4446,8 @@ describe('PointService', () => {
       expect(row).not.toHaveProperty('unique_merchants');
       expect(row).not.toHaveProperty('conversion');
       // Leaderboard/rank fields the customer mappers need must survive.
-      expect(row.username).toBe('leader');
+      // Masked as the customer app shows it; the full name stays server-side.
+      expect(row.username).toBe('lea...der');
       expect(row.point).toBe(420);
       expect(row.extra_point_received).toBe(10);
       expect(row.bonus_over_300_received).toBe(50);

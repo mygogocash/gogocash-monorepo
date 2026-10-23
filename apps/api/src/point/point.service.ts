@@ -149,6 +149,7 @@ import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/qu
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
+import { maskPublicDisplayName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
@@ -1880,7 +1881,7 @@ export class PointService {
     return {
       _id: row._id,
       user_id: row.user_id,
-      username: row.username ?? '',
+      username: maskPublicDisplayName(row.username),
       point: row.point ?? 0,
       extra_point_received: row.extra_point_received ?? 0,
       extra_point_referral: row.extra_point_referral ?? 0,
