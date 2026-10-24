@@ -1,5 +1,6 @@
 import {
   RewardedAdError,
+  type RewardedAdOutcome,
   type RewardedAdPlatformClient,
 } from "./rewardedAdClient.types";
 import {
@@ -40,6 +41,9 @@ export async function playRewardedAd(input: {
   adUnitId: string;
   placementId?: string;
   nonPersonalised?: boolean;
+  /** Funnel hooks (#4005): the SDK loaded the ad, and the ad closed. */
+  onAdLoaded?: () => void;
+  onAdFinished?: (outcome: RewardedAdOutcome["outcome"]) => void;
 }): Promise<RewardedAdPlayResult> {
   if (!input.client.supportsRewardedAd) {
     throw new RewardedAdError(
@@ -64,11 +68,13 @@ export async function playRewardedAd(input: {
     userId,
   });
   await input.client.load({ permitId: permit.permitId });
+  input.onAdLoaded?.();
   const outcome = await input.client.show({
     expectedUserId: userId,
     placementId,
     permitId: permit.permitId,
   });
+  input.onAdFinished?.(outcome.outcome);
   const status = await input.api.getStatus();
   if (grantLooksNew(status, startedAtMs)) {
     return {

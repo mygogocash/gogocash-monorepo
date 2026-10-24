@@ -23,7 +23,7 @@ export function DailyBonusSection({
 }
 
 function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
-  const ad = useRewardedAdPlay(client);
+  const ad = useRewardedAdPlay(client, { sourceSection: "home" });
   return (
     <DailyBonusCard
       dailyCap={ad.dailyCap}

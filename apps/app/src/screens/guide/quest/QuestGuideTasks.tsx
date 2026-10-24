@@ -228,7 +228,7 @@ function QuestWatchAdsCard() {
 
 function QuestWatchAdsHost({ client }: { client: RewardedAdPlatformClient }) {
   // Hidden until the status arrives, so a failed load has nothing to report.
-  const ad = useRewardedAdPlay(client, { toastStatusErrors: false });
+  const ad = useRewardedAdPlay(client, { sourceSection: "quest_tasks", toastStatusErrors: false });
   if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
   return <WatchAdsCard onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
 }

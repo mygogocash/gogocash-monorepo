@@ -20,9 +20,23 @@ import { playRewardedAd } from "./playRewardedAd";
 import { RewardedAdError } from "./rewardedAdClient.types";
 import type { RewardedAdPlatformClient } from "./rewardedAdClient.types";
 import { resolvePlatformRewardedAdUnitId } from "./rewardedAdConfig";
-import { createRewardedAdsApi } from "./rewardedAdsApi";
+import {
+  createRewardedAdsApi,
+  REWARDED_ADS_DAILY_BONUS_PLACEMENT,
+} from "./rewardedAdsApi";
+import {
+  rewardedAdOutcomeForPlay,
+  trackRewardedAdCardShown,
+  trackRewardedAdFinished,
+  trackRewardedAdLoaded,
+  trackRewardedAdOutcome,
+  trackRewardedAdTapped,
+  type RewardedAdFunnelContext,
+} from "./rewardedAdTelemetry";
 
 export type RewardedAdPlayOptions = {
+  /** The surface the funnel events name (#4005): Home's Daily Bonus or the Quest tab's card. */
+  sourceSection: RewardedAdFunnelContext["sourceSection"];
   /**
    * Toast when the background status load fails for a reason other than a
    * 404. Home's Daily Bonus card stays on screen, so it says so. A surface that
@@ -57,10 +71,15 @@ function isAdsOffError(error: unknown): boolean {
  * `playRewardedAd`, with the toasts for a cap, no fill and an error. Both
  * surfaces use the server's one `daily_bonus` placement, so they share one
  * daily allowance. Mount it only inside `RewardedAdsSurface`.
+ *
+ * It also sends the rewarded-ad funnel (#4005) for both surfaces: card shown
+ * (once per mount, when the member can act on it), tap, loaded, finished and
+ * one outcome per tap. Nothing is sent after the signed-in account changes
+ * mid-play, so a step is never credited to the next account.
  */
 export function useRewardedAdPlay(
   client: RewardedAdPlatformClient,
-  { toastStatusErrors = true }: RewardedAdPlayOptions = {},
+  { sourceSection, toastStatusErrors = true }: RewardedAdPlayOptions,
 ): RewardedAdPlayState {
   const tc = useCopy();
   const { show } = useToast();
@@ -79,6 +98,11 @@ export function useRewardedAdPlay(
   const [unavailable, setUnavailable] = useState(false);
   const [playing, setPlaying] = useState(false);
   const inFlight = useRef(false);
+  const funnel = useMemo<RewardedAdFunnelContext>(
+    () => ({ placement: REWARDED_ADS_DAILY_BONUS_PLACEMENT, sourceSection }),
+    [sourceSection],
+  );
+  const shownSent = useRef(false);
 
   const loadStatus = useCallback(
     async (requestIdentity: MobileSessionIdentity, gen: number) => {
@@ -118,8 +142,18 @@ export function useRewardedAdPlay(
     void loadStatus(identity, gen);
   }, [identity, loadStatus, playable]);
 
+  // Card shown: once per mount, the first time the member can act on the card
+  // (signed in, ads on, today's allowance known; 0 left still counts).
+  useEffect(() => {
+    if (shownSent.current) return;
+    if (!playable || unavailable || remainingToday === null) return;
+    shownSent.current = true;
+    trackRewardedAdCardShown(funnel, { remainingToday, dailyCap });
+  }, [dailyCap, funnel, playable, remainingToday, unavailable]);
+
   const onWatch = useCallback(async () => {
     if (inFlight.current || !playable) return;
+    trackRewardedAdTapped(funnel);
     const started = identity;
     const env = getMobileEnv();
     const adUnitId = resolvePlatformRewardedAdUnitId({
@@ -130,6 +164,7 @@ export function useRewardedAdPlay(
       platformOS: Platform.OS,
     });
     if (!adUnitId) {
+      trackRewardedAdOutcome(funnel, "error");
       show(tc(DAILY_BONUS_COPY.unavailable), { variant: "error" });
       return;
     }
@@ -140,7 +175,10 @@ export function useRewardedAdPlay(
     try {
       const apiClient = await getSharedMobileApiClient(env.apiUrl);
       if (!apiClient) {
-        if (stillOwner()) show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+        if (stillOwner()) {
+          trackRewardedAdOutcome(funnel, "error");
+          show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+        }
         return;
       }
       const result = await playRewardedAd({
@@ -148,8 +186,15 @@ export function useRewardedAdPlay(
         adUnitId,
         client,
         userId,
+        onAdLoaded: () => {
+          if (stillOwner()) trackRewardedAdLoaded(funnel);
+        },
+        onAdFinished: (outcome) => {
+          if (stillOwner()) trackRewardedAdFinished(funnel, outcome);
+        },
       });
       if (!stillOwner()) return;
+      trackRewardedAdOutcome(funnel, rewardedAdOutcomeForPlay(result));
       await loadStatus(started, loadGen.current);
       if (!stillOwner()) return;
       show(tc(dailyBonusToastForPlay(result)), {
@@ -158,22 +203,26 @@ export function useRewardedAdPlay(
     } catch (error) {
       if (!stillOwner()) return;
       if (isAdsOffError(error)) {
+        trackRewardedAdOutcome(funnel, "ads_off");
         setUnavailable(true);
         return;
       }
       if (error instanceof ApiError && error.code === "REWARDED_ADS_DAILY_CAP") {
+        trackRewardedAdOutcome(funnel, "daily_cap");
         await loadStatus(started, loadGen.current);
         if (stillOwner()) show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
       } else if (error instanceof RewardedAdError && error.code === "no_fill") {
+        trackRewardedAdOutcome(funnel, "no_fill");
         show(tc(DAILY_BONUS_COPY.noFill), { variant: "info" });
       } else {
+        trackRewardedAdOutcome(funnel, "error");
         show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
       }
     } finally {
       inFlight.current = false;
       if (stillOwner()) setPlaying(false);
     }
-  }, [client, identity, loadStatus, playable, show, tc, userId]);
+  }, [client, funnel, identity, loadStatus, playable, show, tc, userId]);
 
   const watch = useCallback(() => {
     void onWatch();

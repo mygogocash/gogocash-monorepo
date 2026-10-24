@@ -316,6 +316,11 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   floating_widget_viewed: ["widget_id"],
   floating_widget_clicked: ["widget_id", "destination_kind"],
   floating_widget_dismissed: ["widget_id"],
+  rewarded_ad_card_shown: ["placement", "source_section", "remaining_today", "daily_cap"],
+  rewarded_ad_tapped: ["placement", "source_section"],
+  rewarded_ad_loaded: ["placement", "source_section"],
+  rewarded_ad_finished: ["placement", "source_section", "show_outcome"],
+  rewarded_ad_outcome: ["placement", "source_section", "outcome"],
 };
 
 function truncateValue(value: unknown): unknown {
