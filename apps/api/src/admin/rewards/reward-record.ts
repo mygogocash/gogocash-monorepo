@@ -23,7 +23,7 @@ export type RewardKind = (typeof REWARD_KINDS)[number];
 export const REWARD_REASON_MAX = 500;
 export const REWARD_REFERENCE_MAX = 200;
 /** Create Reward money rule, kept for the new record: at most 2 decimals. */
-export const REWARD_AMOUNT_DECIMAL_PLACES = 2;
+const REWARD_AMOUNT_DECIMAL_PLACES = 2;
 
 export const REWARD_CONVERSION_OFFER_NAME = 'reward_conversion_quest';
 

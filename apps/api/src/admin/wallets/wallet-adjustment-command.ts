@@ -35,7 +35,7 @@ export type WalletAdjustmentEffect = {
  * older admin build still matches its first write. The admin computes the
  * same string (walletAdjustmentCommandStorage.ts); keep the key order.
  */
-export function walletAdjustmentEffectHash(
+function walletAdjustmentEffectHash(
   effect: WalletAdjustmentEffect,
 ): string {
   const canonical = effect.reward_kind
