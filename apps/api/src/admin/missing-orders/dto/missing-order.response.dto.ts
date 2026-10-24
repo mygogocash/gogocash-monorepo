@@ -88,6 +88,7 @@ export function toMissingOrderClaim(row: UnknownRecord): MissingOrderClaimDto {
       ? String(row.partner_submitted_to)
       : null,
     partnerRecord: partnerRecordOf(row),
+    partnerSettlement: null,
     resolvedBy: row.resolved_by ? String(row.resolved_by) : null,
   };
 }

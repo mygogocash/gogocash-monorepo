@@ -18,19 +18,33 @@ import {
 import type { MissingOrderTrackedConversion } from '@gogocash/contracts';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import {
+  isPartnerPaid,
+  settleConversions,
+  type CashbackOffer,
+  type SettlementPricing,
+} from './missing-order-partner-settlement';
+import {
   TRACKED_ORDER_PROJECTION,
   normalizeClaimOrderNumber,
   trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import {
+  MISSION_ORDER_STATUSES,
+  MissionOrder,
+  type MissionOrderStatus,
+} from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   assertInScope,
+  isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
   type AdminGeoAccess,
@@ -50,6 +64,63 @@ import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.servic
 const TRACKED_CONVERSIONS_READ_LIMIT = 20;
 /** Enough to show admin every order line of one order. */
 const TRACKED_CONVERSIONS_LIMIT = 10;
+/**
+ * #3502 — approved claims read to split Paid from Approved. Claim volume is
+ * small; past this the counts say they are incomplete instead of scanning
+ * the collection.
+ */
+const PARTNER_PAID_SCAN_CAP = 200;
+
+const SETTLEMENT_PROJECTION = [
+  TRACKED_ORDER_PROJECTION,
+  'payout',
+  'currency',
+  'terms_fee_percent',
+  'terms_max_cap',
+  'createdAt',
+  'updatedAt',
+  'lifecycle_occurred_at',
+  'flagged',
+  'ingest_fx_pending',
+  'quest_synthetic_reward',
+  'catalog_max_cap',
+  'catalog_offer_source',
+  'catalog_offer_id',
+  'attribution_source',
+  'upsize_window_matched',
+  'upsize_max_cap_snapshot',
+  'source',
+  'raw.status',
+  'raw.conversion_status',
+  'raw.partner_payment_status',
+].join(' ');
+
+/** Networks stored on `offer_snapshot.source`. */
+const CLAIM_PARTNERS = [
+  'involve',
+  'optimise',
+  'manual',
+  'accesstrade',
+  'impact',
+] as const;
+
+const CLAIM_STAGES = [
+  'to_send',
+  'submitted',
+  'approved',
+  'paid',
+  'rejected',
+] as const;
+
+type ClaimStage = (typeof CLAIM_STAGES)[number];
+
+const STAGE_STORED_STATUS = {
+  to_send: 'pending',
+  submitted: 'under_review',
+  approved: 'approved',
+  paid: 'approved',
+  rejected: 'rejected',
+} as const satisfies Record<ClaimStage, MissionOrderStatus>;
 
 @Injectable()
 export class MissingOrdersService {
@@ -71,6 +142,9 @@ export class MissingOrdersService {
     // closed instead of writing an unrecorded hand-off.
     @Optional()
     private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   /**
@@ -111,6 +185,24 @@ export class MissingOrdersService {
       .exec();
     const market = (user as { market?: unknown } | null)?.market;
     return typeof market === 'string' && market.trim() ? market : null;
+  }
+
+  /** Whether a country admin's markets include this member (HQ: always). */
+  private async memberInScope(
+    memberId: Types.ObjectId,
+    access: AdminGeoAccess,
+  ): Promise<boolean> {
+    if (isHqCountrySet(access.countrySet)) return true;
+    // No markets assigned sees no member, never every member.
+    if (isEmptyCountryAssignment(access.countrySet) || !this.userModel) {
+      return false;
+    }
+    const member = await this.userModel
+      .findOne(mergeMarketScope({ _id: memberId }, access.countrySet))
+      .select('_id')
+      .lean()
+      .exec();
+    return Boolean(member);
   }
 
   private async userIdsInScope(
@@ -167,6 +259,8 @@ export class MissingOrdersService {
       rejectedWeek: 0,
       avgResolutionHours: null as number | null,
       oldestPendingAt: null as string | null,
+      byStage: { toSend: 0, submitted: 0, approved: 0, paid: 0, rejected: 0 },
+      stageCountCapped: false,
     };
   }
 
@@ -289,6 +383,9 @@ export class MissingOrdersService {
 
     const totalOpen =
       (byStatus['pending'] ?? 0) + (byStatus['under_review'] ?? 0);
+    const paidScan = await this.countPartnerPaid(userMatch);
+    const approved = byStatus['approved'] ?? 0;
+    const paid = Math.min(paidScan.paid, approved);
 
     return {
       byStatus,
@@ -298,6 +395,14 @@ export class MissingOrdersService {
       rejectedWeek,
       avgResolutionHours: avgResolution[0]?.avgHours ?? null,
       oldestPendingAt: oldestPending?.toISOString() ?? null,
+      byStage: {
+        toSend: byStatus['pending'] ?? 0,
+        submitted: byStatus['under_review'] ?? 0,
+        approved: approved - paid,
+        paid,
+        rejected: byStatus['rejected'] ?? 0,
+      },
+      stageCountCapped: paidScan.capped,
     };
   }
 
@@ -310,45 +415,74 @@ export class MissingOrdersService {
       from?: string;
       to?: string;
       offerId?: string;
+      userId?: string;
+      /** Network key: involve, optimise, manual, accesstrade, impact (#3502). */
+      partner?: string;
+      /** Frame: to_send, submitted, approved, paid, rejected (#3502). */
+      stage?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
-    const userIds = await this.userIdsInScope(access);
-    if (userIds && userIds.length === 0) {
-      return {
-        data: [],
-        meta: { total: 0, page, limit, totalPages: 0 },
-      };
-    }
+    const emptyPage = {
+      data: [],
+      meta: { total: 0, page, limit, totalPages: 0 },
+    };
+    // #3481: one member's claims. Validated before any scope read, so a bad id
+    // is a 400 for every admin.
+    const memberId = query.userId
+      ? requireObjectId(query.userId, 'userId')
+      : null;
 
     const filter: Record<string, any> = {};
-    if (userIds) {
-      filter.user_id = { $in: userIds };
+    if (memberId) {
+      // A member outside a country admin's markets reads as an empty page,
+      // the same as the unfiltered list, which never shows their claims.
+      if (!(await this.memberInScope(memberId, access))) return emptyPage;
+      filter.user_id = memberId;
+    } else {
+      const userIds = await this.userIdsInScope(access);
+      if (userIds && userIds.length === 0) return emptyPage;
+      if (userIds) {
+        filter.user_id = { $in: userIds };
+      }
     }
     if (query.offerId) {
       filter.offer_id = requireObjectId(query.offerId, 'offerId');
     }
-    if (query.status) {
-      filter.status = requireOneOf(
-        query.status,
-        ['pending', 'under_review', 'approved', 'rejected'] as const,
-        'status',
+    if (query.partner) {
+      filter['offer_snapshot.source'] = requireOneOf(
+        query.partner,
+        CLAIM_PARTNERS,
+        'partner',
       );
     }
+    const stage = query.stage ? parseClaimStage(query.stage) : null;
+    const statusValues = intersectStatus(query.status, stage);
+    if (statusValues === 'empty') return emptyPage;
+    if (statusValues) {
+      filter.status =
+        statusValues.length === 1 ? statusValues[0] : { $in: statusValues };
+    }
     if (query.search?.trim()) {
-      if (query.search.trim().length > 120) {
+      const term = query.search.trim();
+      if (term.length > 120) {
         throw new BadRequestException('The search you provided is not valid.');
       }
-      const pattern = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [
+      const pattern = mongoCaseInsensitiveRegex(term);
+      const matches: Record<string, unknown>[] = [
         { order_id: pattern },
         { 'customer_snapshot.name': pattern },
         { 'customer_snapshot.email': pattern },
         { 'offer_snapshot.name': pattern },
       ];
+      // A member id is not a name. Match it exactly so "Ann" cannot.
+      if (/^[0-9a-f]{24}$/i.test(term)) {
+        matches.push({ user_id: new Types.ObjectId(term) });
+      }
+      filter.$or = matches;
     }
     if (query.from || query.to) {
       const submittedAt: Record<string, Date> = {};
@@ -375,6 +509,11 @@ export class MissingOrdersService {
       filter.createdAt = submittedAt;
     }
 
+    const classifying = stage === 'paid' || stage === 'approved';
+    if (classifying) {
+      return this.findClassifiedStage(filter, stage, page, limit, skip);
+    }
+
     const [data, total] = await Promise.all([
       this.missingOrderModel
         .find(mongoFilter(filter))
@@ -386,17 +525,51 @@ export class MissingOrdersService {
       this.missingOrderModel.countDocuments(mongoFilter(filter)).exec(),
     ]);
 
-    const claims = data.map((row) =>
-      toMissingOrderClaim(row as unknown as Record<string, unknown>),
-    );
-    const named = await this.enrichMerchantNames(claims);
     return {
-      data: await this.attachPartnerTracking(named, data),
+      data: await this.presentClaims(data, false),
       meta: {
         total,
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  /**
+   * Paid and Approved share the stored status `approved`. Read a bounded set,
+   * newest first, and keep the rows whose partner conversion matches the frame.
+   */
+  private async findClassifiedStage(
+    filter: Record<string, unknown>,
+    stage: 'paid' | 'approved',
+    page: number,
+    limit: number,
+    skip: number,
+  ) {
+    const totalApproved = await this.missingOrderModel
+      .countDocuments(mongoFilter(filter))
+      .exec();
+    const candidates = await this.missingOrderModel
+      .find(mongoFilter(filter))
+      .sort({ createdAt: -1 })
+      .limit(PARTNER_PAID_SCAN_CAP)
+      .lean()
+      .exec();
+    const presented = await this.presentClaims(candidates, false);
+    const wantPaid = stage === 'paid';
+    const matched = presented.filter(
+      (claim) => isPartnerPaid(claim.partnerSettlement) === wantPaid,
+    );
+    const pageRows = matched.slice(skip, skip + limit);
+    return {
+      data: pageRows,
+      meta: {
+        total: matched.length,
+        page,
+        limit,
+        totalPages: Math.ceil(matched.length / limit),
+        ...(totalApproved > PARTNER_PAID_SCAN_CAP ? { stageCapped: true } : {}),
       },
     };
   }
@@ -413,14 +586,11 @@ export class MissingOrdersService {
       access,
     );
 
-    const named = await this.enrichMerchantNames([
-      toMissingOrderClaim(order as unknown as Record<string, unknown>),
-    ]);
-    const [claim] = await this.attachPartnerTracking(named, [order]);
-    const trackedConversions = await this.trackedConversionsFor(order);
-    return trackedConversions === null
-      ? claim
-      : { ...claim, trackedConversions };
+    const [claim] = await this.presentClaims([order], true);
+    if (!claim) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    return claim;
   }
 
   /**
@@ -434,6 +604,14 @@ export class MissingOrdersService {
   private async trackedConversionsFor(
     row: unknown,
   ): Promise<MissingOrderTrackedConversion[] | null> {
+    const rows = await this.trackedConversionRows(row);
+    return rows === null ? null : rows.map(toTrackedConversion);
+  }
+
+  /** The order's own conversion rows, or null when there is no store. */
+  private async trackedConversionRows(
+    row: unknown,
+  ): Promise<Record<string, unknown>[] | null> {
     if (!this.conversionModel) return null;
     const claim = row as {
       user_id?: unknown;
@@ -454,28 +632,151 @@ export class MissingOrdersService {
           orderNumber,
         ) as never,
       )
-      .select(TRACKED_ORDER_PROJECTION)
+      .select(SETTLEMENT_PROJECTION)
       .sort({ datetime_conversion: -1 })
       .limit(TRACKED_CONVERSIONS_READ_LIMIT)
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
     return candidates
       .filter((conversion) => trackedOrderIdentity(conversion, orderNumber))
-      .slice(0, TRACKED_CONVERSIONS_LIMIT)
-      .map((conversion) => {
-        const raw = conversion.datetime_conversion;
-        const convertedAt =
-          raw instanceof Date ? raw : raw ? new Date(String(raw)) : null;
-        return {
-          conversionId: String(conversion.conversion_id ?? ''),
-          status: canonicalConversionStatus(conversion.conversion_status),
-          offerName: String(conversion.offer_name ?? ''),
-          convertedAt:
-            convertedAt && !Number.isNaN(convertedAt.getTime())
-              ? convertedAt.toISOString()
-              : null,
-        };
+      .slice(0, TRACKED_CONVERSIONS_LIMIT);
+  }
+
+  /**
+   * Detail carries `trackedConversions`, which the shipped claim page already
+   * reads. The list does not: putting them on a row would show Tracking
+   * before the Page 5 follow-up. `partnerSettlement` is on both, and that
+   * page does not read it yet.
+   */
+  private async presentClaims(
+    rows: readonly unknown[],
+    withTrackedConversions: boolean,
+  ): Promise<MissingOrderClaimDto[]> {
+    const claims = rows.map((row) =>
+      toMissingOrderClaim(row as Record<string, unknown>),
+    );
+    const named = await this.enrichMerchantNames(claims);
+    const tracked = await this.attachPartnerTracking(named, rows);
+    if (!this.conversionModel) return tracked;
+    const raws = await Promise.all(
+      rows.map((row) => this.trackedConversionRows(row)),
+    );
+    const pricing = await this.settlementPricing(
+      raws.flatMap((raw) => raw ?? []),
+    );
+    return tracked.map((claim, index) => {
+      const raw = raws[index] ?? [];
+      const settlement = settleConversions(raw, pricing);
+      return {
+        ...claim,
+        ...(withTrackedConversions
+          ? { trackedConversions: raw.map(toTrackedConversion) }
+          : {}),
+        partnerSettlement: settlement,
+        expectedCashback: settlement?.cashback ?? null,
+      };
+    });
+  }
+
+  private async countPartnerPaid(
+    userMatch: Record<string, unknown>,
+  ): Promise<{ paid: number; capped: boolean }> {
+    if (!this.conversionModel) return { paid: 0, capped: false };
+    const approved: Record<string, any> = { ...userMatch, status: 'approved' };
+    const total = await this.missingOrderModel
+      .countDocuments(mongoFilter(approved))
+      .exec();
+    const claims = await this.missingOrderModel
+      .find(mongoFilter(approved))
+      .sort({ createdAt: -1 })
+      .limit(PARTNER_PAID_SCAN_CAP)
+      .lean()
+      .exec();
+    const raws = await Promise.all(
+      claims.map((claim) => this.trackedConversionRows(claim)),
+    );
+    const pricing = await this.settlementPricing(
+      raws.flatMap((raw) => raw ?? []),
+    );
+    let paid = 0;
+    for (const raw of raws) {
+      if (isPartnerPaid(settleConversions(raw ?? [], pricing))) paid += 1;
+    }
+    return { paid, capped: total > PARTNER_PAID_SCAN_CAP };
+  }
+
+  private async settlementPricing(
+    rows: readonly Record<string, unknown>[],
+  ): Promise<SettlementPricing> {
+    const offers = await this.cashbackOffers(rows);
+    const fee = await this.liveFee();
+    return {
+      live: fee
+        ? {
+            feeSystemPercent: fee.system,
+            feeMaxCap: fee.max_cap,
+            cutoff: resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+            upsizeEnforceFrom: upsizeMaxCapEnforceFromEnv(),
+          }
+        : null,
+      offerFor: (row) => offers.get(offerKey(row)) ?? null,
+    };
+  }
+
+  private async liveFee(): Promise<{ system: number; max_cap: number } | null> {
+    if (!this.feeRateModel) return null;
+    const fee = (await this.feeRateModel
+      .findOne()
+      .select('system max_cap')
+      .lean()
+      .exec()) as { system?: unknown; max_cap?: unknown } | null;
+    if (
+      typeof fee?.system !== 'number' ||
+      typeof fee.max_cap !== 'number' ||
+      !Number.isFinite(fee.system) ||
+      !Number.isFinite(fee.max_cap)
+    ) {
+      return null;
+    }
+    return { system: fee.system, max_cap: fee.max_cap };
+  }
+
+  private async cashbackOffers(
+    rows: readonly Record<string, unknown>[],
+  ): Promise<Map<string, CashbackOffer>> {
+    const pairs = new Map<string, { source: string; offer_id: number }>();
+    for (const row of rows) {
+      const key = offerKey(row);
+      const offerId = Number(row.catalog_offer_id ?? row.offer_id);
+      if (!key || !Number.isFinite(offerId)) continue;
+      pairs.set(key, {
+        source: key.slice(0, key.lastIndexOf(':')),
+        offer_id: offerId,
       });
+    }
+    const found = new Map<string, CashbackOffer>();
+    if (pairs.size === 0) return found;
+    const offers = (await this.offerModel
+      .find({
+        $or: [...pairs.values()].map((pair) => ({
+          source: pair.source,
+          offer_id: pair.offer_id,
+        })),
+      } as Record<string, unknown>)
+      .select(
+        'source offer_id max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
+      )
+      .lean()
+      .exec()) as unknown as Array<
+      CashbackOffer & { source?: unknown; offer_id?: unknown }
+    >;
+    for (const offer of offers) {
+      const source = String(offer.source ?? '');
+      const offerId = Number(offer.offer_id);
+      if (!source || !Number.isFinite(offerId)) continue;
+      found.set(`${source}:${offerId}`, offer);
+    }
+    return found;
   }
 
   /** Rows are the raw claims `claims` were mapped from, in the same order. */
@@ -637,8 +938,86 @@ export class MissingOrdersService {
   }
 }
 
+/**
+ * #3481 — the stored statuses an admin status filter matches. A legacy stored
+ * `investigating` claim reads as Submitted (`normalizeMissionOrderStatus`), so
+ * the Submitted filter finds it too.
+ */
+const STORED_STATUSES_BY_FILTER = {
+  pending: ['pending'],
+  under_review: ['under_review', 'investigating'],
+  approved: ['approved'],
+  rejected: ['rejected'],
+} as const satisfies Record<MissionOrderStatus, readonly string[]>;
+
+/**
+ * One status or a comma list (`pending,under_review`). Every value must be a
+ * known status, or the whole filter is a 400; nothing is silently dropped.
+ */
+function storedStatusFilter(raw: string): string | { $in: string[] } {
+  const stored = new Set<string>();
+  for (const part of raw.split(',')) {
+    const status = requireOneOf(part, MISSION_ORDER_STATUSES, 'status');
+    for (const value of STORED_STATUSES_BY_FILTER[status]) stored.add(value);
+  }
+  const values = [...stored];
+  return values.length === 1 ? values[0] : { $in: values };
+}
+
 /** The merchant order number as the claim shows it (canonical or legacy). */
 function claimOrderId(row: unknown): string {
   const claim = row as { order_id?: unknown; orderId?: unknown };
   return String(claim.order_id ?? claim.orderId ?? '');
+}
+
+function parseClaimStage(raw: string): ClaimStage {
+  return requireOneOf(raw, CLAIM_STAGES, 'stage');
+}
+
+function statusList(filter: string | { $in: string[] }): string[] {
+  return typeof filter === 'string' ? [filter] : [...filter.$in];
+}
+
+/**
+ * The stored statuses a list may return. A frame and a status query both
+ * apply; no overlap is an empty page, not a wider one.
+ */
+function intersectStatus(
+  status: string | undefined,
+  stage: ClaimStage | null,
+): string[] | null | 'empty' {
+  const requested = status ? statusList(storedStatusFilter(status)) : null;
+  const framed = stage
+    ? statusList(storedStatusFilter(STAGE_STORED_STATUS[stage]))
+    : null;
+  if (!requested && !framed) return null;
+  const values =
+    requested && framed
+      ? requested.filter((value) => framed.includes(value))
+      : (requested ?? framed ?? []);
+  return values.length === 0 ? 'empty' : values;
+}
+
+function toTrackedConversion(
+  conversion: Record<string, unknown>,
+): MissingOrderTrackedConversion {
+  const raw = conversion.datetime_conversion;
+  const convertedAt =
+    raw instanceof Date ? raw : raw ? new Date(String(raw)) : null;
+  return {
+    conversionId: String(conversion.conversion_id ?? ''),
+    status: canonicalConversionStatus(conversion.conversion_status),
+    offerName: String(conversion.offer_name ?? ''),
+    convertedAt:
+      convertedAt && !Number.isNaN(convertedAt.getTime())
+        ? convertedAt.toISOString()
+        : null,
+  };
+}
+
+function offerKey(row: Record<string, unknown>): string {
+  const offerId = Number(row.catalog_offer_id ?? row.offer_id);
+  if (!Number.isFinite(offerId)) return '';
+  const source = String(row.catalog_offer_source ?? row.source ?? 'involve');
+  return `${source}:${offerId}`;
 }
