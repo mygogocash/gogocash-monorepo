@@ -187,7 +187,7 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
-import { buildFeeRateUpdate } from './fee-rate-update';
+import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
 import {
   FEE_RATE_ENTITY_TYPE,
   FEE_RATE_HISTORY_DEFAULT_LIMIT,
@@ -2556,6 +2556,10 @@ export class AdminService {
           .session(session)
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
+        // Refuse inside the transaction, before the write, so a rejected
+        // change is never recorded and an untouched legacy field can be
+        // compared with this request.
+        assertFeeRateUpdate(update, before);
         let feeRateId: string;
         if (before) {
           saved = await this.feeRateModel
