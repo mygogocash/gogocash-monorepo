@@ -73,6 +73,8 @@ import {
   ResponseConversion,
   ResponseFee,
   FeeSettingsForm,
+  FeeRatePatch,
+  FeeRateHistoryResponse,
 } from "@/types/api";
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
@@ -2707,6 +2709,36 @@ class ApiClient {
       headers,
       body: JSON.stringify(dt),
     });
+  }
+
+  /**
+   * One section of the Fee structure, saved on its own: only the fields in
+   * `patch` are sent, through the same validated endpoint as `updateFee`.
+   */
+  async patchFee(id: string, patch: FeeRatePatch): Promise<ResponseFee> {
+    return this.request<ResponseFee>(
+      `/admin/update-fee-rate/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
+  /** #3962: saved fee changes, newest first (`viewer` and up, like `getFee`). */
+  async getFeeRateHistory(
+    query: { page?: number; limit?: number } = {},
+  ): Promise<FeeRateHistoryResponse> {
+    const params = new URLSearchParams();
+    if (query.page) params.set("page", String(query.page));
+    if (query.limit) params.set("limit", String(query.limit));
+    const queryString = params.toString();
+    return this.request<FeeRateHistoryResponse>(
+      queryString
+        ? `/admin/fee-rate-history?${queryString}`
+        : "/admin/fee-rate-history",
+      { method: "GET" },
+    );
   }
 
   async getOffer(offerId: string): Promise<Offer> {

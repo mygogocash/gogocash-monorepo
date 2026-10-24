@@ -24,6 +24,11 @@ type FieldProps = {
   label: string;
   /** Adds "(optional)". Required fields carry no marker. */
   optional?: boolean;
+  /**
+   * Keeps the label for screen readers only, for a control in a table cell
+   * whose column header already names it on screen ("Withdrawal fee").
+   */
+  hideLabel?: boolean;
   /** The helper line: what is allowed, or the Member ID check result. */
   help?: ReactNode;
   /** A pill before the helper text, e.g. `<StatusPill status="Freeze" />`. */
@@ -60,6 +65,7 @@ export type FormFieldProps = FieldProps &
 const FIELD_KEYS = [
   "label",
   "optional",
+  "hideLabel",
   "help",
   "helpPill",
   "helpTone",
@@ -119,6 +125,7 @@ export default function FormField(props: FormFieldProps) {
   const {
     label,
     optional = false,
+    hideLabel = false,
     help,
     helpPill,
     helpTone = "muted",
@@ -214,7 +221,7 @@ export default function FormField(props: FormFieldProps) {
     >
       <label
         htmlFor={id}
-        className="font-ggc text-ggc-body text-ggc-ink font-medium"
+        className={`font-ggc text-ggc-body text-ggc-ink font-medium ${hideLabel ? "sr-only" : ""}`}
       >
         {optional ? `${label} (optional)` : label}
       </label>

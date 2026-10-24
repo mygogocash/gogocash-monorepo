@@ -24,6 +24,21 @@ describe("FormField", () => {
     expect(screen.queryByText(/required/i)).toBeNull();
   });
 
+  it("hideLabel keeps the name for screen readers only, for a table cell whose header names it", () => {
+    render(<FormField label="Withdrawal fee for Thailand" hideLabel />);
+
+    const input = screen.getByRole("textbox", {
+      name: "Withdrawal fee for Thailand",
+    });
+    expect(input).toBeTruthy();
+    // A class token, not a substring: "font-mediumsr-only" must not pass.
+    expect(
+      screen
+        .getByText("Withdrawal fee for Thailand")
+        .classList.contains("sr-only"),
+    ).toBe(true);
+  });
+
   it("an optional field says so in its label, and the placeholder stays a hint", () => {
     render(
       <FormField

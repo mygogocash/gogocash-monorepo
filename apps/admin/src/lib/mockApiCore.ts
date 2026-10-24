@@ -10,6 +10,7 @@ import {
   mockWithdraws,
   mockConversions,
   mockFee,
+  mockFeeHistory,
   mockBanner,
   mockBannerHomeSmall,
   mockBannerAllBrandPage,
@@ -2292,6 +2293,23 @@ function handleMockGET(
 
   if (joined === "admin/get-fee-rate") {
     return ok(mockFee);
+  }
+
+  // #3962: the fee change history, newest first. Sample rows only; the mock
+  // does not re-derive changes from its own saves (the server owns that).
+  if (joined === "admin/fee-rate-history") {
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, Number(searchParams.get("limit")) || 10),
+    );
+    const start = (page - 1) * limit;
+    return ok({
+      data: mockFeeHistory.slice(start, start + limit),
+      total: mockFeeHistory.length,
+      page,
+      limit,
+    });
   }
 
   /*
