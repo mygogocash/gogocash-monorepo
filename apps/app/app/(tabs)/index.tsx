@@ -5,6 +5,10 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { useOnboardingGate } from "@mobile/onboarding/useOnboardingGate";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
+import { RouteHead } from "@mobile/web/RouteHead";
+import { pageMetadata } from "@mobile/web/staticMetadata";
+
+export const generateMetadata = () => pageMetadata("/");
 
 export default function HomeRoute() {
   const router = useRouter();
@@ -29,5 +33,14 @@ export default function HomeRoute() {
     );
   }
 
-  return <CustomerHomeScreen />;
+  return (
+    <>
+      <RouteHead
+        webPath="/"
+        title="GoGoCash — Earn Cashback on Every Spend"
+        description="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA."
+      />
+      <CustomerHomeScreen />
+    </>
+  );
 }

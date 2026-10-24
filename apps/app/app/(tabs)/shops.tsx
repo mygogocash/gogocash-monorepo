@@ -1,6 +1,9 @@
 import { ObserveInteractiveMarker } from "expo-observe";
 
 import { CustomerDiscoveryScreen } from "@mobile/screens/CustomerDiscoveryScreen";
+import { pageMetadata } from "@mobile/web/staticMetadata";
+
+export const generateMetadata = () => pageMetadata("/shops");
 
 export default function ShopsRoute() {
   return (

@@ -68,8 +68,11 @@ function readDocumentLang(): string | null {
     return null;
   }
   try {
+    // SPIKE (static rendering): the Node render has no document; use the
+    // `<html lang>` that app/+html.tsx writes, so the exported HTML and a
+    // guest's first client render pick the same locale.
     return typeof document === "undefined"
-      ? null
+      ? "th"
       : document.documentElement.lang;
   } catch {
     return null;

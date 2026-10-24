@@ -482,6 +482,7 @@ const mobileExpoConfig = ({ config }) => ({
   },
   web: {
     bundler: "metro",
+    output: "static",
     // Fallback only: Expo skips generating a favicon when public/favicon.ico
     // exists (that committed file is the canonical tab icon for every device).
     favicon: "./assets/nav/logo.png",
@@ -564,7 +565,7 @@ const mobileExpoConfig = ({ config }) => ({
     // native module; the plugin is what writes iOS remote-notification support
     // into the IPA. Background silent pushes stay off (default).
     "expo-notifications",
-    "expo-router",
+    ["expo-router", { sitemap: false }],
     // iOS Live Activity (click-out session card) and the GoGoCash Wallet
     // home-screen widget. Generates the ExpoWidgetsTarget app-extension at
     // prebuild; a Live Activity's UI cannot live in an Expo local module, which
