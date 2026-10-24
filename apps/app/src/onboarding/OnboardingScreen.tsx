@@ -199,12 +199,19 @@ function PayoutPill({
       ]}
       testID={`onboarding-logo-${logo.id}`}
     >
-      <Image
-        contentFit="contain"
-        source={logo.source}
-        style={styles.pillImage}
-        transition={0}
-      />
+      {logo.wordmark ? (
+        // A brand name, kept as written in every language.
+        <Text numberOfLines={1} style={[styles.pillWordmark, { color: colors.ink }]}>
+          {logo.wordmark}
+        </Text>
+      ) : (
+        <Image
+          contentFit="contain"
+          source={logo.source}
+          style={styles.pillImage}
+          transition={0}
+        />
+      )}
     </Animated.View>
   );
 }
@@ -602,6 +609,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   pillImage: { height: "58%", width: "100%" },
+  pillWordmark: { fontSize: 24, fontWeight: "800", letterSpacing: -0.3 },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
   secondary: {
     alignItems: "center",
