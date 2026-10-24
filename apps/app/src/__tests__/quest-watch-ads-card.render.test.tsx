@@ -1,0 +1,256 @@
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { router } from "expo-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * #4000: on the Quest tab the dark "Watch ads, get points" card went back to
+ * Home. It now plays the same rewarded ad as Home's Daily Bonus, and shows only
+ * when an ad can really run. Home's Daily Bonus is pinned here too, so the
+ * shared play flow is proven on both surfaces.
+ */
+
+const ads = vi.hoisted(() => ({
+  client: {
+    supportsRewardedAd: true,
+    configure: vi.fn(async () => undefined),
+    load: vi.fn(async () => undefined),
+    show: vi.fn(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" })),
+  },
+}));
+
+const api = vi.hoisted(() => ({
+  status: { remainingToday: 3, dailyCap: 5, lastGrantAt: null as string | null },
+  statusError: null as unknown,
+  permitError: null as unknown,
+  get: vi.fn(),
+  post: vi.fn(),
+}));
+
+const auth = vi.hoisted(() => ({
+  session: { _id: "member-1", access_token: "test-token" } as Record<string, unknown> | null,
+}));
+
+vi.mock("@mobile/ads/rewardedAdClient", () => ({
+  createRewardedAdPlatformClient: () => ads.client,
+  rewardedAdPlatformClient: ads.client,
+}));
+
+vi.mock("@mobile/api/sharedClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/api/sharedClient")>()),
+  getSharedMobileApiClient: vi.fn(async () => ({ get: api.get, post: api.post })),
+}));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/auth/useMobileSessionSnapshot")>()),
+  useMobileSessionSnapshot: () => auth.session,
+}));
+
+import { ApiError } from "@mobile/api/client";
+import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
+import { ToastProvider } from "@mobile/components/Toast";
+import { translateCopy } from "@mobile/i18n/messages";
+import { QuestTasksSheet } from "@mobile/screens/guide/quest/QuestGuideTasks";
+
+const STATUS_PATH = "/ads/rewarded/status";
+const PERMIT_PATH = "/ads/rewarded/permit";
+const CARD = /^Watch ads, get points/;
+
+function withProviders(child: ReturnType<typeof createElement>) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(createElement(QueryClientProvider, { client: queryClient }, createElement(ToastProvider, {}, child)));
+}
+
+function renderQuestTasks() {
+  return withProviders(createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] }));
+}
+
+/** Let the status load (and anything it schedules) finish. */
+async function settle() {
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith(STATUS_PATH, expect.anything()));
+  await act(async () => {});
+}
+
+let push: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
+  ads.client.supportsRewardedAd = true;
+  ads.client.configure.mockClear();
+  ads.client.load.mockClear();
+  ads.client.show.mockReset();
+  ads.client.show.mockImplementation(async () => {
+    // The server's SSV callback mints during the ad; the next status sees it.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: api.status.remainingToday - 1 };
+    return { outcome: "rewarded" as const, grantId: "grant-1" };
+  });
+  api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null };
+  api.statusError = null;
+  api.permitError = null;
+  api.get.mockReset();
+  api.get.mockImplementation(async (path: string) => {
+    if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+    if (api.statusError) throw api.statusError;
+    return api.status;
+  });
+  api.post.mockReset();
+  api.post.mockImplementation(async (path: string) => {
+    if (path !== PERMIT_PATH) throw new Error(`unexpected POST ${path}`);
+    if (api.permitError) throw api.permitError;
+    return { permitId: "permit-1", remainingToday: api.status.remainingToday, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  });
+  auth.session = { _id: "member-1", access_token: "test-token" };
+  push = vi.spyOn(router, "push");
+});
+
+afterEach(() => {
+  push.mockRestore();
+  delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
+});
+
+describe("Quest tab > Watch ads card (#4000)", () => {
+  it("given ads can run > when the member presses the card > then the rewarded ad plays and nothing routes Home", async () => {
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(1));
+    expect(api.post).toHaveBeenCalledWith(PERMIT_PATH, { placementId: "daily_bonus" }, undefined, expect.anything());
+    expect(push).not.toHaveBeenCalled();
+    // Same toast as Home's Daily Bonus, and the count follows the server.
+    expect(await screen.findByText("You earned bonus coins.")).toBeTruthy();
+    expect(await screen.findByText("2 left today")).toBeTruthy();
+  });
+
+  it("given today's allowance > then the subtitle says how many are left and the pill carries no invented number", async () => {
+    renderQuestTasks();
+    expect(await screen.findByText("3 left today")).toBeTruthy();
+    const card = screen.getByLabelText(CARD);
+    expect(card.textContent).toContain("Daily bonus");
+    expect(card.textContent).not.toMatch(/\+\d/);
+    expect(card.textContent).not.toMatch(/this month|No limit|Unlimited/);
+  });
+
+  it("given none left today > then it says come back tomorrow, is disabled and a press plays nothing", async () => {
+    api.status = { remainingToday: 0, dailyCap: 5, lastGrantAt: null };
+    renderQuestTasks();
+    expect(await screen.findByText("Come back tomorrow")).toBeTruthy();
+    const card = screen.getByLabelText(CARD);
+    expect(card.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {});
+    fireEvent.click(card);
+    await act(async () => {});
+    expect(api.post).not.toHaveBeenCalled();
+    expect(ads.client.show).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("given the build pins rewarded ads off > then there is no card and no status call", async () => {
+    process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS = "0";
+    renderQuestTasks();
+    expect(await screen.findByText("Invite 1 friend = 50 points")).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("given a platform with no rewarded ads (web) > then there is no card and no status call", async () => {
+    ads.client.supportsRewardedAd = false;
+    renderQuestTasks();
+    expect(await screen.findByText("Invite 1 friend = 50 points")).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("given a signed-out guest > then there is no card", async () => {
+    auth.session = null;
+    renderQuestTasks();
+    expect(await screen.findByText("Invite 1 friend = 50 points")).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("given the server answers 404 (ads off) > then there is no card", async () => {
+    api.statusError = new ApiError("Not found", 404);
+    renderQuestTasks();
+    await settle();
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    expect(screen.queryByText("Bonus ads are not available on this build.")).toBeNull();
+  });
+
+  it("given the server switches ads off mid-session (404 on press) > then the card goes away", async () => {
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    api.permitError = new ApiError("Not found", 404);
+    await act(async () => {});
+    fireEvent.click(card);
+    await waitFor(() => expect(screen.queryByLabelText(CARD)).toBeNull());
+    expect(ads.client.show).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("given the allowance is still loading > then there is no card yet, and it appears once the server answers", async () => {
+    let answer: (value: typeof api.status) => void = () => undefined;
+    api.get.mockImplementation(
+      (path: string) =>
+        new Promise((resolve, reject) => {
+          if (path !== STATUS_PATH) return reject(new Error(`unexpected GET ${path}`));
+          answer = resolve;
+        }),
+    );
+    renderQuestTasks();
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    await act(async () => answer({ remainingToday: 4, dailyCap: 5, lastGrantAt: null }));
+    expect(await screen.findByText("4 left today")).toBeTruthy();
+  });
+
+  it("given the status cannot load (not a 404) > then there is no card and no toast about an ad nobody saw", async () => {
+    api.statusError = new Error("network down");
+    renderQuestTasks();
+    await settle();
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+    expect(screen.queryByText("Could not play the ad. Please try again.")).toBeNull();
+  });
+
+  it("copy > the card's words resolve in Thai and Vietnamese", () => {
+    expect(translateCopy("Daily bonus", "th")).toBe("โบนัสรายวัน");
+    expect(translateCopy("Daily bonus", "vi")).toBe("Thưởng mỗi ngày");
+    expect(translateCopy("Watch ads, get points", "th")).toBe("ดูโฆษณา รับคะแนน");
+    expect(translateCopy("Watch ads, get points", "vi")).toBe("Xem quảng cáo, nhận điểm");
+    expect(translateCopy("{remaining} left today", "th")).toBe("วันนี้เหลืออีก {remaining} ครั้ง");
+    expect(translateCopy("{remaining} left today", "vi")).toBe("Hôm nay còn {remaining} lượt");
+    expect(translateCopy("Come back tomorrow", "th")).toBe("กลับมาใหม่พรุ่งนี้");
+    expect(translateCopy("Come back tomorrow", "vi")).toBe("Quay lại vào ngày mai");
+    expect(translateCopy("Loading ad…", "th")).toBe("กำลังโหลดโฆษณา…");
+    expect(translateCopy("Loading ad…", "vi")).toBe("Đang tải quảng cáo…");
+  });
+});
+
+describe("Home > Daily Bonus still plays through the shared flow", () => {
+  it("given a signed-in member > when Watch now is pressed > then the ad plays, coins are confirmed and the count drops", async () => {
+    withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
+    expect(await screen.findByText("3 left today")).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("You earned bonus coins.")).toBeTruthy();
+    expect(await screen.findByText("2 left today")).toBeTruthy();
+  });
+
+  it("given the status cannot load > then Home still says so in a toast", async () => {
+    api.statusError = new Error("network down");
+    withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
+    expect(await screen.findByText("Could not play the ad. Please try again.")).toBeTruthy();
+  });
+
+  it("given the server answers 404 > then Home keeps its card and says ads are not available", async () => {
+    api.statusError = new ApiError("Not found", 404);
+    withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
+    expect(await screen.findByText("Bonus ads are not available on this build.")).toBeTruthy();
+    expect(screen.getByText("Daily Bonus")).toBeTruthy();
+  });
+});
