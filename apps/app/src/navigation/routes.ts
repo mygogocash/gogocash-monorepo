@@ -58,6 +58,7 @@ export type MobileRouteId =
   | "gototrackOnboarding"
   | "onboarding"
   | "welcome"
+  | "howItWorks"
   | "gototrackPermissions"
   | "gototrackSettings"
   | "gototrackMerchant";
@@ -574,6 +575,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/welcome",
     title: "Set up your profile",
     featureGroup: "auth",
+    requiresAuth: false,
+  },
+  {
+    // Design C1 (owner, 2026-10-24): the three steps, any time. Public: it is
+    // opened from the first-launch intro and the public store page, before any
+    // sign-in. Its entry points sit behind the `how-it-works-v1` UI flag.
+    id: "howItWorks",
+    webPath: "/how-it-works",
+    nativePath: "/how-it-works",
+    title: "How GoGoCash works",
+    featureGroup: "cashback",
     requiresAuth: false,
   },
   {

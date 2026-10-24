@@ -100,8 +100,10 @@ paragraph into Review Notes for 0.7.0 (20) — that binary cannot honour it.
 ### Active: 1.0.8 (AdMob + ATT)
 
 Use this block for the 1.0.8 IPA and anything after it. Native AdMob + ATT
-ship in this runtime. The Daily Bonus card stays hidden while
-`EXPO_PUBLIC_ENABLE_REWARDED_ADS=0`.
+ship in this runtime. Builds from the store profiles carry
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS=1` since 24 Oct 2026, so the Daily Bonus and
+Quest "Watch ads" cards show whenever the API has ads on; with the flag at `0`
+they stay hidden.
 
 **Paste the whole block. Do not reuse the 1.0.7 notes** — those said ATT does
 not apply.

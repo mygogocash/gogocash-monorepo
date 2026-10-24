@@ -34,6 +34,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   golink: "app/golink.tsx",
   sponsorGo: "app/go/[code].tsx",
   home: "app/(tabs)/index.tsx",
+  howItWorks: "app/how-it-works.tsx",
   language: "app/language.tsx",
   legalDocument: "app/legal/[slug].tsx",
   legalIndex: "app/legal/index.tsx",

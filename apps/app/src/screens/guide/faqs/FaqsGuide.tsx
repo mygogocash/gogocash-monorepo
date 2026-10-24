@@ -16,6 +16,7 @@ import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   ArrowLeft,
+  BookOpen,
   ChevronRight,
   Coins,
   ExternalLink,
@@ -47,6 +48,8 @@ export type FaqsGuideProps = {
   onBack(): void;
   onChat(): void;
   onLink(id: FaqsGuideLinkId): void;
+  /** "How GoGoCash works" as the first row (design C1); absent while its flag is off. */
+  onHowItWorks?: () => void;
 };
 
 /** Today's picture cards, as the drawn rows (same destinations). */
@@ -109,6 +112,25 @@ export function FaqsGuide(props: FaqsGuideProps) {
           </GText>
           <View style={styles.side} />
         </View>
+        {props.onHowItWorks ? (
+          <View style={[styles.card, styles.howItWorks]} testID="how-it-works-entry-faqs">
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
+              accessibilityLabel={tc("How GoGoCash works")}
+              accessibilityRole="button"
+              onPress={props.onHowItWorks}
+              pressedTint={g.surface}
+              style={styles.linkRow}
+            >
+              <GuideIconDisc icon={BookOpen} />
+              <GText size={16} style={styles.grow}>
+                {tc("How GoGoCash works")}
+              </GText>
+              <ChevronRight color={g.ink3} size={16} />
+            </MotionPressable>
+          </View>
+        ) : null}
         <View style={styles.search}>
           <GuideSearch onChange={setQuery} placeholder={tc("Search questions")} value={query} />
         </View>
@@ -285,6 +307,7 @@ const createStyles = (g: GuidePalette) =>
     group: { gap: 4, marginTop: 24 },
     grow: { flex: 1, minWidth: 0 },
     help: { marginTop: 32 },
+    howItWorks: { marginTop: 24 },
     /** Under the words only, past the 40 disc and its 12 gap (as drawn). */
     linkDivider: { backgroundColor: g.line, height: 1, marginLeft: 52 },
     linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64 },

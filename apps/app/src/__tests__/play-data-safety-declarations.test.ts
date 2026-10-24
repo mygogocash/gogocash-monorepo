@@ -41,7 +41,7 @@ describe("Play Data safety declarations kit (#1124)", () => {
       STORE_GOTOTRACK_FLAG,
     );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("1");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 
     // Derived from STORE_GOTOTRACK_FLAG, so flipping the flag inverts what this

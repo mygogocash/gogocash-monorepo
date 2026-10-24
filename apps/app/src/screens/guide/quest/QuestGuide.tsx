@@ -81,7 +81,7 @@ function QuestTasksLive({ onInviteShare, questId, sample }: { onInviteShare?: ()
     if (task.action === "invite") return router.push("/referral");
     return router.push(HOME_TOP_BRANDS_HREF as never);
   };
-  return <QuestTasksSheet adsThisMonth={sample ? 3 : null} onGo={go} onInviteShare={onInviteShare} sample={sample} tasks={tasks} />;
+  return <QuestTasksSheet onGo={go} onInviteShare={onInviteShare} sample={sample} tasks={tasks} />;
 }
 
 /** The Quest page from the design guide (drawings "Quest board", "Quest tasks", "Quest how-to"). */

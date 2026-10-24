@@ -27,7 +27,18 @@ const LINK_ROUTES: Readonly<Record<Exclude<FaqsGuideLinkId, "cashback">, string>
  * legacy shell, where that rule is always off, and production has no in-app
  * chat, so the chat card always opens LINE OA, as today's page does.
  */
-export function FaqsGuideRoute({ groups, onBack, section }: { groups: readonly CustomerFaqGroup[]; onBack(): void; section: string | null }) {
+export function FaqsGuideRoute({
+  groups,
+  onBack,
+  onHowItWorks,
+  section,
+}: {
+  groups: readonly CustomerFaqGroup[];
+  onBack(): void;
+  /** The "How GoGoCash works" row (design C1), only while its flag is on. */
+  onHowItWorks?: () => void;
+  section: string | null;
+}) {
   const router = useRouter();
   const [guideUrl, setGuideUrl] = useState<string | null>(null);
 
@@ -39,6 +50,7 @@ export function FaqsGuideRoute({ groups, onBack, section }: { groups: readonly C
         initialFilter={faqsGuideFilterFor(section, groups)}
         onBack={onBack}
         onChat={() => openExternalUrl(webLineOfficialFab.href)}
+        onHowItWorks={onHowItWorks}
         onLink={(id) => {
           if (id === "cashback") {
             setGuideUrl(learnCenterGuideLinks.shopping);
