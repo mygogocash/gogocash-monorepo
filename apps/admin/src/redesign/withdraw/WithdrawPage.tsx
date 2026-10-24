@@ -19,6 +19,7 @@ import { formatDateTimeLine, formatMoney } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
@@ -589,23 +590,20 @@ export default function WithdrawPage() {
       </section>
 
       {openRow ? (
-        <div className="absolute inset-y-0 right-0 z-10 w-[460px] max-w-full">
-          {/* Sticks under the frame's sticky top bar (12px + 36px controls + 12px + 1px line), so the panel header stays in view while the list scrolls. */}
-          <div className="sticky top-[61px] h-[calc(100dvh-61px)]">
-            <WithdrawPanel
-              key={openRow._id}
-              row={openRow}
-              canDecide={canDecide}
-              canMarkPaid={canMarkPaid}
-              onClose={() => setSelected(null)}
-              onDone={(text) => {
-                setSelected(null);
-                setDone({ text, on: viewHref });
-                void refresh();
-              }}
-            />
-          </div>
-        </div>
+        <DetailPanelDock>
+          <WithdrawPanel
+            key={openRow._id}
+            row={openRow}
+            canDecide={canDecide}
+            canMarkPaid={canMarkPaid}
+            onClose={() => setSelected(null)}
+            onDone={(text) => {
+              setSelected(null);
+              setDone({ text, on: viewHref });
+              void refresh();
+            }}
+          />
+        </DetailPanelDock>
       ) : null}
     </div>
   );

@@ -327,6 +327,7 @@ describe("WithdrawPage: the side panel", () => {
       }),
     );
     const panel = screen.getByRole("dialog", { name: "Review withdrawal" });
+    expect(screen.getByTestId("detail-panel-dock")).toBeTruthy();
     expect(within(panel).getByRole("radio", { name: /^Approve/ }));
     expect(
       within(panel).getByRole("button", { name: "Approve withdrawal" }),
@@ -375,5 +376,6 @@ describe("WithdrawPage: the side panel", () => {
       await screen.findByText("Rejected the request from somchai.p."),
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("detail-panel-dock")).toBeNull();
   });
 });
