@@ -11,7 +11,13 @@ import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
-import { ResolveCashbackRequestDto, WalletAdjustDto } from './dto/wallet.dto';
+import {
+  ResolveCashbackRequestDto,
+  WALLET_FREEZE_REASON_MAX,
+  WALLET_FREEZE_REASON_MIN,
+  WalletAdjustDto,
+  WalletFreezeDto,
+} from './dto/wallet.dto';
 import {
   CASHBACK_REQUEST_PENDING_STATUS,
   EXTRA_CASHBACK_OFFER_NAME,
@@ -29,12 +35,28 @@ import { cutMoney2 } from 'src/withdraw/cut-money';
 import { requireTrimmedString } from 'src/common/mongo-query';
 import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+
+const WALLET_FREEZE_ACTIONS = ['wallet.frozen', 'wallet.unfrozen'] as const;
+
+function requireWalletFreezeReason(raw: unknown): string {
+  const reason = typeof raw === 'string' ? raw.trim() : '';
+  if (
+    reason.length < WALLET_FREEZE_REASON_MIN ||
+    reason.length > WALLET_FREEZE_REASON_MAX
+  ) {
+    throw new BadRequestException(
+      `reason must be between ${WALLET_FREEZE_REASON_MIN} and ${WALLET_FREEZE_REASON_MAX} characters`,
+    );
+  }
+  return reason;
+}
 
 @Injectable()
 export class WalletsService {
@@ -161,6 +183,9 @@ export class WalletsService {
         country: user.country,
         wallet_frozen: user.wallet_frozen ?? false,
         wallet_frozen_at: (user as any).wallet_frozen_at,
+        // #3479: the admin id of the latest freeze. The reason is not here; it
+        // lives in the freeze log (`GET :userId/freeze-log`).
+        wallet_frozen_by: (user as any).wallet_frozen_by,
         createdAt: (user as any).createdAt,
       },
       conversions,
@@ -189,58 +214,47 @@ export class WalletsService {
 
   async freeze(
     userId: string,
+    dto: WalletFreezeDto,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
-    const existing = await this.userModel.findById(userId).lean().exec();
-    if (!existing) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-    assertInScope(marketCodesOf(existing), access.countrySet);
-
-    const user = await this.userModel
-      .findByIdAndUpdate(
-        userId,
-        {
-          wallet_frozen: true,
-          wallet_frozen_at: new Date(),
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'wallet.frozen',
-      entity_type: 'user',
-      entity_id: userId,
-      summary: 'Froze customer wallet',
-      metadata: {},
-    });
-
-    return {
-      _id: user._id?.toString(),
-      wallet_frozen: user.wallet_frozen,
-      wallet_frozen_at: (user as any).wallet_frozen_at,
-    };
+    return this.changeFreezeState(userId, dto, actor, access, true);
   }
 
   async unfreeze(
     userId: string,
+    dto: WalletFreezeDto,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    return this.changeFreezeState(userId, dto, actor, access, false);
+  }
+
+  /**
+   * #3479: freeze or unfreeze with a required reason, as one conditional
+   * transition plus its audit row, in one transaction.
+   *
+   *  - The reason is re-validated here (5-500 characters after trimming), so a
+   *    bypassed validation pipe still writes nothing.
+   *  - The update predicate names the current state (`wallet_frozen != true`
+   *    to freeze, `== true` to unfreeze). Freezing a frozen wallet therefore
+   *    matches nothing: 409, no re-stamp of `wallet_frozen_at`, no second log
+   *    row. Two admins racing on one wallet get exactly one transition.
+   *  - The activity row is written with `appendRequired` on the same session,
+   *    so a lost audit write aborts the freeze instead of committing a silent
+   *    compliance action.
+   *  - The reason lives only in the activity row (`metadata.reason`), next to
+   *    the admin's role and the member's market, which makes the row visible
+   *    to market-scoped admins in Platform Activity. No new user column.
+   */
+  private async changeFreezeState(
+    userId: string,
+    dto: WalletFreezeDto | undefined,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+    freeze: boolean,
+  ) {
+    const reason = requireWalletFreezeReason(dto?.reason);
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -251,35 +265,133 @@ export class WalletsService {
     }
     assertInScope(marketCodesOf(existing), access.countrySet);
 
-    const user = await this.userModel
-      .findByIdAndUpdate(
-        userId,
-        {
-          wallet_frozen: false,
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const now = new Date();
+    const session = await this.connection.startSession();
+    let committed: Record<string, unknown> | null = null;
+    try {
+      await session.withTransaction(async () => {
+        // A retried transaction body starts clean.
+        committed = null;
+        const updated = (await this.userModel
+          .findOneAndUpdate(
+            freeze
+              ? {
+                  _id: new Types.ObjectId(userId),
+                  wallet_frozen: { $ne: true },
+                }
+              : { _id: new Types.ObjectId(userId), wallet_frozen: true },
+            freeze
+              ? {
+                  $set: {
+                    wallet_frozen: true,
+                    wallet_frozen_at: now,
+                    wallet_frozen_by: actor.id,
+                  },
+                }
+              : { $set: { wallet_frozen: false } },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        if (!updated) {
+          throw new ConflictException(
+            freeze
+              ? 'This wallet is already frozen. Nothing was changed.'
+              : 'This wallet is not frozen. Nothing was changed.',
+          );
+        }
 
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: freeze ? 'wallet.frozen' : 'wallet.unfrozen',
+            entity_type: 'user',
+            entity_id: userId,
+            summary: freeze
+              ? 'Froze customer wallet'
+              : 'Unfroze customer wallet',
+            metadata: {
+              reason,
+              actor_role: actor.role ?? null,
+              ...activityGeoMetadata(
+                marketCodesOf(updated as { market?: unknown }),
+                access,
+              ),
+            },
+          },
+          session,
+        );
+        committed = updated;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const user = committed as Record<string, unknown> | null;
+    if (!user) {
+      throw new ConflictException('The wallet change was not committed.');
+    }
+    return freeze
+      ? {
+          _id: String(user._id),
+          wallet_frozen: user.wallet_frozen,
+          wallet_frozen_at: user.wallet_frozen_at,
+          wallet_frozen_by: user.wallet_frozen_by,
+        }
+      : {
+          _id: String(user._id),
+          wallet_frozen: user.wallet_frozen,
+        };
+  }
+
+  /**
+   * #3479: one member's freeze and unfreeze history, newest first.
+   * Rows written before the reason was recorded return `reason: null` and
+   * `actor_role: null`; the admin shows them as "Not recorded".
+   */
+  async getFreezeLog(
+    userId: string,
+    query: { page?: string | number; limit?: string | number },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    const user = await this.userModel.findById(userId).lean().exec();
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'wallet.unfrozen',
+    const history = await this.adminActivity.listEntityHistory({
       entity_type: 'user',
       entity_id: userId,
-      summary: 'Unfroze customer wallet',
-      metadata: {},
+      actions: WALLET_FREEZE_ACTIONS,
+      page: query?.page,
+      limit: query?.limit,
     });
 
+    const textOrNull = (value: unknown) =>
+      typeof value === 'string' && value.trim() ? value : null;
     return {
-      _id: user._id?.toString(),
-      wallet_frozen: user.wallet_frozen,
+      data: history.rows.map((row) => {
+        const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+        return {
+          occurred_at: row.occurred_at,
+          action: row.action,
+          reason: textOrNull(metadata.reason),
+          actor_label: row.actor_label ?? null,
+          actor_role: textOrNull(metadata.actor_role),
+        };
+      }),
+      meta: {
+        total: history.total,
+        page: history.page,
+        limit: history.limit,
+        totalPages: Math.ceil(history.total / history.limit),
+      },
     };
   }
 

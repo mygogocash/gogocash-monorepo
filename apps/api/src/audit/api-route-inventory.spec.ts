@@ -728,12 +728,15 @@ describe('API route inventory', () => {
       // (#3130 slice D): ProgrammeRulesController, described above.
       // +1 controller / +3 paths / +3 total / +3 role_gated 2026-10-21
       // (#3112 accept this list): PartnerListsController, described above.
-      total: 640,
+      // +1 path / +1 total / +1 role_gated 2026-10-24 (#3479): GET
+      // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
+      // other wallet reads. Read only: one member's freeze and unfreeze rows.
+      total: 641,
       controllers: 105,
-      paths: 553,
+      paths: 554,
       public: 100,
       authenticated: 145,
-      role_gated: 388,
+      role_gated: 389,
       partner_scoped: 1,
       internal: 6,
     });

@@ -2427,7 +2427,9 @@ describe('UserService account deletion', () => {
       // still be disputed after the account is gone.
       wallet_frozen: 'financial/compliance state',
       wallet_frozen_at: 'financial/compliance state',
-      wallet_frozen_by: 'names an operation, not a person',
+      // #3479: holds the id of the admin who froze the wallet (staff, not
+      // the member). The freeze reason is kept only in the admin log.
+      wallet_frozen_by: 'admin id of the freeze, not member personal data',
       withdraw_lock_seq: 'concurrency counter',
       quest_task_award_lock_seq: 'concurrency counter',
       session_version: 'session invalidation counter',
