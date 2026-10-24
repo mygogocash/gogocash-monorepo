@@ -679,6 +679,10 @@ describe('API route inventory', () => {
     //   POST /admin/partner-lists/{source}/accept (both `superadmin`, no
     //   permission below it, HQ-only, audited) (+3 paths, +3 total, +3
     //   role_gated).
+    // 2026-10-24 (#3503): PUT /admin/missing-orders/{id}/unsubmit and PUT
+    //   .../{id}/assign are deleted (-2 paths, -2 total, -2 role_gated).
+    //   Owner decision 15 Oct 2026: Submit is one-way and recorded in admin
+    //   activity, and nobody is assigned a claim.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -728,15 +732,17 @@ describe('API route inventory', () => {
       // (#3130 slice D): ProgrammeRulesController, described above.
       // +1 controller / +3 paths / +3 total / +3 role_gated 2026-10-21
       // (#3112 accept this list): PartnerListsController, described above.
+      // -2 paths / -2 total / -2 role_gated 2026-10-24 (#3503): the
+      // missing-order unsubmit and assign routes, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-24 (#3479): GET
       // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
       // other wallet reads. Read only: one member's freeze and unfreeze rows.
-      total: 641,
+      total: 639,
       controllers: 105,
-      paths: 554,
+      paths: 552,
       public: 100,
       authenticated: 145,
-      role_gated: 389,
+      role_gated: 387,
       partner_scoped: 1,
       internal: 6,
     });

@@ -1120,21 +1120,15 @@ export async function getMissingOrderDetail(id: string) {
 
 // #3115: there is no approve or reject call. Only the partner's own record
 // decides a claim (the API's partner-record sync).
+// #3503: there is no undo or assign call. Submit is one-way, and nobody is
+// assigned a claim.
 
-export async function putMissingOrderAssign(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/assign`, {});
-  return data;
-}
-
-/** New → Sent to partner: an admin sent this claim to the partner's claim tool. */
+/**
+ * New → Sent to partner: an admin sent this claim to the partner's claim tool.
+ * One-way (#3503): the API records who and when, and nothing undoes it.
+ */
 export async function putMissingOrderSubmit(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/submit`, {});
-  return data;
-}
-
-/** Sent to partner → New: undo a send recorded by mistake. */
-export async function putMissingOrderUnsubmit(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/unsubmit`, {});
   return data;
 }
 

@@ -9,12 +9,35 @@ export type PageHeaderTab = {
   current?: boolean;
 };
 
+/**
+ * The icon tile's soft fill and its own ink, one family each: Missing
+ * conversions is `warning`, Rewards and compensation is `plus`.
+ */
+export type PageHeaderTile =
+  "accent" | "info" | "warning" | "danger" | "gold" | "violet" | "plus";
+
+const TILE_CLASSES: Record<PageHeaderTile, string> = {
+  accent: "bg-ggc-accent-soft text-ggc-accent",
+  info: "bg-ggc-info-soft text-ggc-info",
+  warning: "bg-ggc-warning-soft text-ggc-warning",
+  danger: "bg-ggc-danger-soft text-ggc-danger",
+  gold: "bg-ggc-gold-soft text-ggc-gold",
+  violet: "bg-ggc-violet-soft text-ggc-violet",
+  plus: "bg-ggc-plus-soft text-ggc-plus",
+};
+
 type Props = {
   title: string;
   icon: FrameIconName;
-  /** A small grey pill after the title, e.g. "Sample data". */
+  /** The tile's colour family. */
+  tile?: PageHeaderTile;
+  /** One or two lines in `ink-muted` that state the page's rule. */
+  subtitle?: ReactNode;
+  /** Adds the dashed "Sample data" chip; every mocked page sets it. */
+  sample?: boolean;
+  /** The chip with other words; overrides `sample`. */
   badge?: string;
-  /** Buttons on the right of the title row. */
+  /** Buttons on the right of the header. The card keeps the header to tile, title, chip and subtitle; use sparingly. */
   actions?: ReactNode;
   /** The page's view tabs; omit for a page without views. */
   tabs?: readonly PageHeaderTab[];
@@ -22,39 +45,61 @@ type Props = {
 };
 
 /**
- * The redesign's page header (incident.io anatomy, owner 14 Oct 2026): an icon
- * tile, the one H1, then the page's tab row. A redesigned page renders this as
- * its first block inside the frame.
+ * The PageHeader card: a 40px tinted icon tile, the one H1, the dashed Sample
+ * data chip and a one-line subtitle, closed by a `line` hairline. With view
+ * tabs, the tab row's own line closes the header instead, so there is one
+ * hairline, not two. A redesigned page renders this as its first block inside
+ * the frame.
  */
 export default function PageHeader({
   title,
   icon,
+  tile = "accent",
+  subtitle,
+  sample = false,
   badge,
   actions,
   tabs,
   tabsLabel,
 }: Props) {
+  const chip = badge ?? (sample ? "Sample data" : undefined);
+  const hasTabs = Boolean(tabs && tabs.length > 0);
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="rounded-ggc-xl bg-ggc-accent-soft text-ggc-accent flex h-11 w-11 shrink-0 items-center justify-center">
-          <FrameIcon name={icon} size={22} />
+    <div className="flex flex-col">
+      <div
+        className={`flex flex-wrap items-start gap-3 pb-4 ${
+          hasTabs ? "" : "border-ggc-line border-b"
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className={`rounded-ggc-lg flex h-10 w-10 flex-[0_0_40px] items-center justify-center ${TILE_CLASSES[tile]}`}
+        >
+          <FrameIcon name={icon} size={20} />
+        </span>
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
+              {title}
+            </h1>
+            {chip ? (
+              <span className="rounded-ggc-pill border-ggc-line-strong text-ggc-caption text-ggc-ink-muted border border-dashed px-2.5 py-0.5">
+                {chip}
+              </span>
+            ) : null}
+          </div>
+          {subtitle ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
+          ) : null}
         </div>
-        <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
-          {title}
-        </h1>
-        {badge ? (
-          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2.5 py-0.5">
-            {badge}
-          </span>
-        ) : null}
         {actions ? (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {actions}
           </div>
         ) : null}
       </div>
-      {tabs && tabs.length > 0 ? (
+      {hasTabs && tabs ? (
         <nav
           aria-label={tabsLabel ?? `${title} views`}
           className="border-ggc-line flex flex-wrap gap-6 border-b"
@@ -64,7 +109,7 @@ export default function PageHeader({
               key={tab.href}
               href={tab.href}
               aria-current={tab.current ? "page" : undefined}
-              className={`text-ggc-body -mb-px pb-2.5 ${
+              className={`text-ggc-body focus-visible:outline-ggc-focus -mb-px pb-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 tab.current
                   ? "border-ggc-ink text-ggc-ink border-b-2 font-bold"
                   : "text-ggc-ink-muted hover:text-ggc-ink"
