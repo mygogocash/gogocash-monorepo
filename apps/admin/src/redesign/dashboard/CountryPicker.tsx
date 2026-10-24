@@ -121,7 +121,7 @@ export default function CountryPicker({
           role="listbox"
           aria-label="Country"
           onKeyDown={onListKeyDown}
-          className="rounded-ggc-lg border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-10 left-0 z-10 flex w-58 flex-col gap-0.5 border p-1"
+          className="rounded-ggc-lg border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-10 right-0 z-10 flex w-58 flex-col gap-0.5 border p-1"
         >
           {options.map((option, index) => {
             const on = index === selectedIndex;

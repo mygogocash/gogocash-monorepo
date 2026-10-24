@@ -1071,8 +1071,6 @@ export async function getMissingOrderStats() {
   const { data } = await client.get<{
     /** Claim counts per status; `pending` is New (not sent to the partner). */
     byStatus?: Record<string, number>;
-    /** #3676: when the oldest claim still to send was filed (ISO), or null. */
-    oldestPendingAt?: string | null;
     pendingReview: number;
     approvedWeek: number;
     rejectedWeek: number;

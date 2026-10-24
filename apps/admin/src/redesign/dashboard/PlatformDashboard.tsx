@@ -42,6 +42,12 @@ import {
 
 const QUERY_KEY = ["redesign-dashboard"] as const;
 const STALE_MS = 60_000;
+/**
+ * Task withdrawal counts come from insights, and that block ignores `range`.
+ * Pinning it keeps "Needs you today" still while the range toggle reloads the
+ * numbers, and it is the same request as the default 30D view.
+ */
+const TASK_INSIGHT_RANGE = "30d" as const;
 /** More waiting requests than this and their THB total is left out, not guessed. */
 const AWAITING_PAGE = 100;
 const VIEW_ALL_HREF = "/conversion";
@@ -52,9 +58,9 @@ const VIEW_ALL_HREF = "/conversion";
  * The numbers come from the current dashboard's API (`GET
  * /admin/dashboard/insights`), with the Country picker sent as `market`
  * (#3678). "Needs you today" always reads every country the admin sees: the
- * picker narrows "How the platform did" only. Each task source is its own
- * request, read only when the admin may open its page, so one that fails says
- * so on its own line and the rest of the page still works.
+ * picker and the range toggle narrow "How the platform did" only. Each task
+ * source is its own request, read only when the admin may open its page, so
+ * one that fails says so on its own line and the rest of the page still works.
  */
 export default function PlatformDashboard() {
   const [range, setRange] = useState<DashboardRangeLabel>("30D");
@@ -73,9 +79,9 @@ export default function PlatformDashboard() {
   const canFetch = canFetchForCountrySet(countrySet);
   const insightRange = toInsightRange(range);
 
-  // With no country picked the two are one query and one request.
+  // With 30D and no country picked the two are one query and one request.
   const everyCountry = useQuery(
-    dashboardInsightsQueryOptions(insightRange, countrySet),
+    dashboardInsightsQueryOptions(TASK_INSIGHT_RANGE, countrySet),
   );
   const view = useQuery(
     dashboardInsightsQueryOptions(insightRange, countrySet, market),
@@ -216,7 +222,7 @@ export default function PlatformDashboard() {
   }
 
   return (
-    <div className="flex w-full max-w-260 flex-col gap-6">
+    <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
         title="Platform dashboard"
         icon="chart"

@@ -130,6 +130,16 @@ describe("buildKpiFrames", () => {
       ["New members", "1", "member"],
     ]);
     expect(frames[3].delta?.text).toBe("Down 50.0%");
+    expect(
+      buildKpiFrames(
+        {
+          ...kpis,
+          current: { ...kpis.current, conversionCount: 1 },
+        },
+        "30D",
+        COUNTED,
+      )[0].unit,
+    ).toBe("conversion");
   });
 
   it("drops money and its change when it is not counted, and every change for All", () => {

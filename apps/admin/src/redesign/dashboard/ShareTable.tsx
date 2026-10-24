@@ -110,10 +110,10 @@ export default function ShareTable({
     {
       key: "payout",
       header: "Total payout",
-      width: "116px",
+      width: "minmax(116px, max-content)",
       cell: (row) => (
         <span
-          className={`text-ggc-body tabular-nums ${
+          className={`text-ggc-body whitespace-nowrap tabular-nums ${
             row.payout === null ? "text-ggc-ink-faint" : "text-ggc-ink"
           }`}
         >

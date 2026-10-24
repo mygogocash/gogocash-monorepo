@@ -383,7 +383,7 @@ export function buildKpiFrames(
       key: "conversions",
       label: "Conversions",
       value: formatCount(current.conversionCount),
-      unit: "conversions",
+      unit: current.conversionCount === 1 ? "conversion" : "conversions",
       delta: deltaLabel(current.conversionCount, prior?.conversionCount),
     },
     {
@@ -640,7 +640,8 @@ function safeLogoUrl(url: string | null | undefined): string | null {
   }
 }
 
-export const TABLE_ROWS = 5;
+/** Each table shows the top five rows, as drawn; "View all" opens the rest. */
+const TABLE_ROWS = 5;
 
 export function buildShareRows(
   rows: readonly {
