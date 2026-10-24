@@ -40,6 +40,21 @@ export class RewardedAdPermit {
   @Prop({ type: String, required: false })
   point_idempotency_key?: string;
 
+  /**
+   * Double reward only (`placement_id: 'double_reward'`): the allowlisted
+   * source (`daily_checkin` | `quest_task`) and the grant identity being
+   * doubled (`rewarded-ads-double.ts`), fixed when the permit is issued.
+   */
+  @Prop({ type: String, required: false })
+  grant_source?: string;
+
+  @Prop({ type: String, required: false })
+  grant_key?: string;
+
+  /** Points the double pays; re-resolved and fixed when the SSV consumes it. */
+  @Prop({ type: Number, required: false })
+  reward_points?: number;
+
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -73,3 +88,21 @@ RewardedAdPermitSchema.index(
 );
 
 RewardedAdPermitSchema.index({ user_id: 1, day_key: 1, status: 1 });
+
+/**
+ * One consumed permit per doubled grant: the fence that stops two permits for
+ * the same grant from both minting, even if their SSV callbacks race. Partial
+ * on `consumed`, so issued and expired permits for the grant never collide,
+ * and on a non-empty string, so daily-bonus permits (no grant) never enter it.
+ */
+RewardedAdPermitSchema.index(
+  { grant_key: 1 },
+  {
+    name: 'uniq_rewarded_ad_consumed_grant',
+    unique: true,
+    partialFilterExpression: {
+      status: 'consumed',
+      grant_key: { $type: 'string', $gt: '' },
+    },
+  },
+);

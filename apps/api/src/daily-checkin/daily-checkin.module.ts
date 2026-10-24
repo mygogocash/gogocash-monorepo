@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { RewardedAdsDoubleModule } from 'src/ads/rewarded-ads-double.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -20,14 +21,16 @@ import {
  * Production port (design mix): v2's module also provides the Day-7 coupon
  * issuer (`DailyCheckinCouponIssuer`, writes withdraw-fee coupons), its D8
  * budget alert and a read-only `RewardedAdPermit` model for the ad boost.
- * None of those are ported, so the module registers only the check-in rows,
- * the points ledger it writes in the claim's transaction, and the users it
- * reads to refuse a deleted member. The PDPA side lives in
- * `DailyCheckinDataModule`, so PdpaModule and UserModule never mount the
- * routes.
+ * The coupon issuer and alert are not ported; the boost is read through
+ * `RewardedAdsDoubleModule` (the rewarded-ad double, read side only). Beside
+ * it the module registers only the check-in rows, the points ledger it writes
+ * in the claim's transaction, and the users it reads to refuse a deleted
+ * member. The PDPA side lives in `DailyCheckinDataModule`, so PdpaModule and
+ * UserModule never mount the routes.
  */
 @Module({
   imports: [
+    RewardedAdsDoubleModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DailyCheckin.name, schema: DailyCheckinSchema },

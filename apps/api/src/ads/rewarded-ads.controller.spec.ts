@@ -76,6 +76,66 @@ describe('RewardedAdsController', () => {
     expect(issuePermit).toHaveBeenCalledWith(
       'user-1',
       AD_REWARD_PLACEMENT_DAILY_BONUS,
+      expect.any(Date),
+      undefined,
     );
+  });
+
+  describe('double reward', () => {
+    afterEach(() => {
+      delete process.env.REWARDED_ADS_DOUBLE_ENABLED;
+    });
+
+    it.each(['double_reward', 'daily_checkin_boost'])(
+      'answers a %s permit with 404 while REWARDED_ADS_DOUBLE_ENABLED is not the literal 1',
+      async (placementId) => {
+        process.env.REWARDED_ADS_ENABLED = '1';
+        for (const value of [undefined, '0', 'true']) {
+          if (value === undefined)
+            delete process.env.REWARDED_ADS_DOUBLE_ENABLED;
+          else process.env.REWARDED_ADS_DOUBLE_ENABLED = value;
+          await expect(
+            controller.issuePermit(
+              { user: { sub: 'user-1' } },
+              { placementId, grant: { source: 'daily_checkin' } },
+            ),
+          ).rejects.toBeInstanceOf(NotFoundException);
+        }
+        expect(issuePermit).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still issues a daily_bonus permit while the double switch is off', async () => {
+      process.env.REWARDED_ADS_ENABLED = '1';
+      issuePermit.mockResolvedValue({ permitId: 'p1' });
+      await controller.issuePermit(
+        { user: { sub: 'user-1' } },
+        { placementId: AD_REWARD_PLACEMENT_DAILY_BONUS },
+      );
+      expect(issuePermit).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands the grant reference to the service when both switches are on', async () => {
+      process.env.REWARDED_ADS_ENABLED = '1';
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      issuePermit.mockResolvedValue({ permitId: 'p1', rewardPoints: 20 });
+      const grant = {
+        source: 'quest_task',
+        questId: '65c000000000000000000003',
+        taskKey: 'task_alpha',
+      };
+      await expect(
+        controller.issuePermit(
+          { user: { sub: 'user-1' } },
+          { placementId: 'double_reward', grant },
+        ),
+      ).resolves.toEqual({ permitId: 'p1', rewardPoints: 20 });
+      expect(issuePermit).toHaveBeenCalledWith(
+        'user-1',
+        'double_reward',
+        expect.any(Date),
+        grant,
+      );
+    });
   });
 });

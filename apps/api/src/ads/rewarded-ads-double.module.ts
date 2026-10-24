@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import { Point, PointSchema } from 'src/point/schemas/point.schema';
+
+import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
+import {
+  RewardedAdPermit,
+  RewardedAdPermitSchema,
+} from './schemas/rewarded-ad-permit.schema';
+
+/**
+ * The read side of "watch an ad to double your reward": which grants a member
+ * may double and what each pays. RewardedAdsModule (permit + SSV mint) and
+ * DailyCheckinModule (the status `boost`) both import it. It imports nothing
+ * but two schemas, so it adds no module cycle and mounts no routes.
+ */
+@Module({
+  imports: [
+    MongooseModule.forFeature([
+      { name: Point.name, schema: PointSchema },
+      { name: RewardedAdPermit.name, schema: RewardedAdPermitSchema },
+    ]),
+  ],
+  providers: [RewardedAdsDoubleService],
+  exports: [RewardedAdsDoubleService],
+})
+export class RewardedAdsDoubleModule {}

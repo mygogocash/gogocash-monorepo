@@ -14,6 +14,7 @@ import {
   DAILY_CHECKIN_TIMEZONE,
   isDailyCheckinDayKey,
   nextCheckinState,
+  type DailyCheckinBoost,
   type DailyCheckinClaimReason,
   type DailyCheckinClaimResponse,
   type DailyCheckinCoupon,
@@ -28,6 +29,7 @@ import {
 } from '@gogocash/contracts';
 import { Model, Types, type ClientSession } from 'mongoose';
 
+import { RewardedAdsDoubleService } from 'src/ads/rewarded-ads-double.service';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
@@ -54,14 +56,16 @@ import {
  *
  * ## Production port (design mix)
  *
- * Ported from gogocash-v2 without two parts that touch other money paths:
- * - the Day-7 free-withdrawal coupon (v2's `DailyCheckinCouponIssuer` writes
- *   withdraw-fee coupons), so Day 7 pays points only and `coupon` always
- *   reads `{ status: 'none', eligible: false }`, exactly v2's answer with its
- *   coupon brake off;
- * - the optional rewarded-ad boost (it changes the rewarded-ads SSV mint), so
- *   `boost` is always `null`, v2's answer while rewarded ads are off.
- * The claim's ledger write below is v2's, unchanged.
+ * Ported from gogocash-v2 without the Day-7 free-withdrawal coupon (v2's
+ * `DailyCheckinCouponIssuer` writes withdraw-fee coupons), so Day 7 pays
+ * points only and `coupon` always reads `{ status: 'none', eligible: false }`,
+ * exactly v2's answer with its coupon brake off.
+ *
+ * The optional rewarded-ad boost (D4) is the rewarded-ad double
+ * (`src/ads/rewarded-ads-double.ts`, owner 2026-10-24): `boost` is that
+ * module's answer, `null` while `REWARDED_ADS_ENABLED` or
+ * `REWARDED_ADS_DOUBLE_ENABLED` is off. Its mint happens only in the SSV
+ * callback, never here. The claim's ledger write below is v2's, unchanged.
  *
  * ## Authority
  *
@@ -229,6 +233,7 @@ export class DailyCheckinService implements OnModuleInit {
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly analytics: AnalyticsService,
+    private readonly doubleRewards: RewardedAdsDoubleService,
   ) {}
 
   /**
@@ -558,10 +563,38 @@ export class DailyCheckinService implements OnModuleInit {
       daily_point_cap: DAILY_CHECKIN_DAILY_POINT_CAP,
       schedule_version: config.scheduleVersion,
       cycle,
-      // The ad boost is not ported: v2's answer while rewarded ads are off.
-      boost: null,
+      boost: await this.boostFor(userOid, dayKey, config, state),
       coupon: { ...NO_COUPON },
     };
+  }
+
+  /**
+   * The optional ad boost (D4), from the rewarded-ad double that pays it:
+   * `null` while its switches are off. Today's base is the granted points once
+   * claimed, else the schedule's points for today's cycle day. It can never
+   * fail a status or a claim (the claim has already committed by now).
+   */
+  private async boostFor(
+    userOid: Types.ObjectId,
+    dayKey: string,
+    config: DailyCheckinConfig,
+    state: MemberState,
+  ): Promise<DailyCheckinBoost | null> {
+    const claimedToday = state.next.status === 'claimed' && state.last !== null;
+    const basePoints = claimedToday
+      ? (state.last as CheckinRow).points
+      : config.schedule[state.next.cycleDay - 1];
+    try {
+      return await this.doubleRewards.dailyCheckinBoost({
+        userId: userOid,
+        dayKey,
+        claimedToday,
+        basePoints,
+      });
+    } catch {
+      this.logger.warn('daily_checkin_boost_unavailable');
+      return null;
+    }
   }
 
   private buildCycle(
