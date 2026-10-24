@@ -23,7 +23,11 @@ import {
   trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import {
+  MISSION_ORDER_STATUSES,
+  MissionOrder,
+  type MissionOrderStatus,
+} from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -31,6 +35,7 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   assertInScope,
+  isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
   type AdminGeoAccess,
@@ -111,6 +116,24 @@ export class MissingOrdersService {
       .exec();
     const market = (user as { market?: unknown } | null)?.market;
     return typeof market === 'string' && market.trim() ? market : null;
+  }
+
+  /** Whether a country admin's markets include this member (HQ: always). */
+  private async memberInScope(
+    memberId: Types.ObjectId,
+    access: AdminGeoAccess,
+  ): Promise<boolean> {
+    if (isHqCountrySet(access.countrySet)) return true;
+    // No markets assigned sees no member, never every member.
+    if (isEmptyCountryAssignment(access.countrySet) || !this.userModel) {
+      return false;
+    }
+    const member = await this.userModel
+      .findOne(mergeMarketScope({ _id: memberId }, access.countrySet))
+      .select('_id')
+      .lean()
+      .exec();
+    return Boolean(member);
   }
 
   private async userIdsInScope(
@@ -310,33 +333,41 @@ export class MissingOrdersService {
       from?: string;
       to?: string;
       offerId?: string;
+      userId?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
-    const userIds = await this.userIdsInScope(access);
-    if (userIds && userIds.length === 0) {
-      return {
-        data: [],
-        meta: { total: 0, page, limit, totalPages: 0 },
-      };
-    }
+    const emptyPage = {
+      data: [],
+      meta: { total: 0, page, limit, totalPages: 0 },
+    };
+    // #3481: one member's claims. Validated before any scope read, so a bad id
+    // is a 400 for every admin.
+    const memberId = query.userId
+      ? requireObjectId(query.userId, 'userId')
+      : null;
 
     const filter: Record<string, any> = {};
-    if (userIds) {
-      filter.user_id = { $in: userIds };
+    if (memberId) {
+      // A member outside a country admin's markets reads as an empty page,
+      // the same as the unfiltered list, which never shows their claims.
+      if (!(await this.memberInScope(memberId, access))) return emptyPage;
+      filter.user_id = memberId;
+    } else {
+      const userIds = await this.userIdsInScope(access);
+      if (userIds && userIds.length === 0) return emptyPage;
+      if (userIds) {
+        filter.user_id = { $in: userIds };
+      }
     }
     if (query.offerId) {
       filter.offer_id = requireObjectId(query.offerId, 'offerId');
     }
     if (query.status) {
-      filter.status = requireOneOf(
-        query.status,
-        ['pending', 'under_review', 'approved', 'rejected'] as const,
-        'status',
-      );
+      filter.status = storedStatusFilter(query.status);
     }
     if (query.search?.trim()) {
       if (query.search.trim().length > 120) {
@@ -635,6 +666,32 @@ export class MissingOrdersService {
 
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
+}
+
+/**
+ * #3481 — the stored statuses an admin status filter matches. A legacy stored
+ * `investigating` claim reads as Submitted (`normalizeMissionOrderStatus`), so
+ * the Submitted filter finds it too.
+ */
+const STORED_STATUSES_BY_FILTER = {
+  pending: ['pending'],
+  under_review: ['under_review', 'investigating'],
+  approved: ['approved'],
+  rejected: ['rejected'],
+} as const satisfies Record<MissionOrderStatus, readonly string[]>;
+
+/**
+ * One status or a comma list (`pending,under_review`). Every value must be a
+ * known status, or the whole filter is a 400; nothing is silently dropped.
+ */
+function storedStatusFilter(raw: string): string | { $in: string[] } {
+  const stored = new Set<string>();
+  for (const part of raw.split(',')) {
+    const status = requireOneOf(part, MISSION_ORDER_STATUSES, 'status');
+    for (const value of STORED_STATUSES_BY_FILTER[status]) stored.add(value);
+  }
+  const values = [...stored];
+  return values.length === 1 ? values[0] : { $in: values };
 }
 
 /** The merchant order number as the claim shows it (canonical or legacy). */

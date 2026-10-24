@@ -1085,10 +1085,13 @@ export async function getMissingOrders(params: {
   page?: number;
   limit?: number;
   search?: string;
+  /** One status, or a comma list such as `pending,under_review` (#3481). */
   status?: string;
   from?: string;
   to?: string;
   offerId?: string;
+  /** Only this member's claims (#3481). */
+  userId?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(
     "/admin/missing-orders",

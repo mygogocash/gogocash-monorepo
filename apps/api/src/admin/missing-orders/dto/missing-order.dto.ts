@@ -1,12 +1,17 @@
 import {
   IsDateString,
-  IsIn,
+  IsMongoId,
   IsNumberString,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+/** One status, or a comma list of them, with no blanks or other values. */
+const MISSING_ORDER_STATUS_LIST_PATTERN =
+  /^(pending|under_review|approved|rejected)(,(pending|under_review|approved|rejected))*$/;
 
 export class MissingOrderQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
@@ -20,11 +25,23 @@ export class MissingOrderQueryDto {
   limit?: string;
 
   @ApiPropertyOptional({
-    description: 'Filter by status (pending, under_review, approved, rejected)',
+    description:
+      'Filter by status: one of pending, under_review, approved, rejected, or a comma list of them (#3481), e.g. pending,under_review. under_review also matches a legacy stored investigating claim.',
   })
   @IsOptional()
-  @IsIn(['pending', 'under_review', 'approved', 'rejected'])
+  @Matches(MISSING_ORDER_STATUS_LIST_PATTERN, {
+    message:
+      'status must be pending, under_review, approved or rejected, or a comma list of them',
+  })
   status?: string;
+
+  @ApiPropertyOptional({
+    description:
+      "Only this member's claims (#3481). A member outside the admin's markets gives an empty page.",
+  })
+  @IsOptional()
+  @IsMongoId()
+  userId?: string;
 
   @ApiPropertyOptional({ description: 'Search claim, customer, or merchant' })
   @IsOptional()

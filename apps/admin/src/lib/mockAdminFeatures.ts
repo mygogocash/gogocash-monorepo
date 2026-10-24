@@ -476,6 +476,8 @@ type MissingClaim = {
     timestamp: string;
   }[];
   rejectionReason: string | null;
+  partnerSubmittedAt?: string | null;
+  partnerSubmittedByName?: string | null;
 };
 
 let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
@@ -1442,8 +1444,14 @@ export function tryMockAdminFeaturesRequest(
             r.id.toLowerCase().includes(s),
         );
       }
+      // #3481: one member's claims, and a comma list of statuses.
+      const userId = searchParams.get("userId");
+      if (userId) rows = rows.filter((r) => r.userId === userId);
       const st = searchParams.get("status");
-      if (st) rows = rows.filter((r) => r.status === st);
+      if (st) {
+        const wanted = new Set(st.split(","));
+        rows = rows.filter((r) => wanted.has(r.status));
+      }
       // Date-range filter on the claim's submitted date (yyyy-mm-dd compare).
       const from = searchParams.get("from");
       const to = searchParams.get("to");
@@ -1454,6 +1462,24 @@ export function tryMockAdminFeaturesRequest(
     if (m === "GET" && path[2] && path.length === 3) {
       const c = missingClaims.find((x) => x.id === path[2]);
       return c ? ok(c) : jsonErr(404, { message: "Not found" });
+    }
+    // One-way, like the API (#3503): only a New claim can be submitted.
+    if (m === "PUT" && path[2] && path[3] === "submit") {
+      const current = missingClaims.find((c) => c.id === path[2]);
+      if (!current) return jsonErr(404, { message: "Not found" });
+      if (current.status !== "pending") {
+        return jsonErr(409, { message: "Only a New claim can be submitted." });
+      }
+      const submitted: MissingClaim = {
+        ...current,
+        status: "under_review",
+        partnerSubmittedAt: new Date().toISOString(),
+        partnerSubmittedByName: "Admin",
+      };
+      missingClaims = missingClaims.map((c) =>
+        c.id === path[2] ? submitted : c,
+      );
+      return ok(submitted);
     }
     if (m === "POST" && path[2] && path[3] === "notes") {
       const b = body as { note?: string; adminId?: string; adminName?: string };
