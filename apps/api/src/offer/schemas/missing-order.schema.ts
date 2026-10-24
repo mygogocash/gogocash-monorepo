@@ -165,7 +165,9 @@ export class MissionOrder {
   /**
    * When an admin sent this claim to the partner's own claim tool (Involve
    * Asia's Missing Conversion Tool and the like). Setting it moves the claim
-   * from New (`pending`) to Submitted (`under_review`); Undo clears all four.
+   * from New (`pending`) to Submitted (`under_review`). One-way (#3503):
+   * nothing clears the four, and the submit also writes a
+   * `missing_order.submitted` admin activity row.
    */
   @Prop({ type: Date, required: false, default: null })
   partner_submitted_at?: Date | null;

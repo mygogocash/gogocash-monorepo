@@ -653,7 +653,7 @@ describe('AdminService', () => {
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         method: 'bank_transfer',
-        'bank_info.bank_name': /^PromptPay/i,
+        bank_name: /^PromptPay/i,
         parent_withdraw_id: null,
       });
     });
@@ -667,7 +667,7 @@ describe('AdminService', () => {
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         method: 'bank_transfer',
-        'bank_info.bank_name': { $not: /^PromptPay/i },
+        bank_name: { $not: /^PromptPay/i },
         parent_withdraw_id: null,
       });
     });
@@ -9370,7 +9370,7 @@ describe('AdminService', () => {
               amount_total: 264.557,
               withdraw_fee_final: 20,
               currency: 'THB',
-              bank_info: { bank_name: 'KBANK' },
+              bank_name: 'KBANK',
               createdAt: new Date('2026-10-01T00:00:00.000Z'),
             },
             {
@@ -9380,7 +9380,7 @@ describe('AdminService', () => {
               amount_total: 100.009,
               withdraw_fee_final: 20,
               currency: 'THB',
-              bank_info: { bank_name: 'KBANK' },
+              bank_name: 'KBANK',
             },
           ]),
         )
@@ -9392,11 +9392,67 @@ describe('AdminService', () => {
 
       expect(summary.pending).toMatchObject({ count: 1, totalThb: 327.74 });
       expect(summary.transferred).toMatchObject({ count: 1, totalThb: 80 });
+      // The method frames split TRANSFERRED requests (#3523): the pending
+      // row is in Pending, not in a method share.
       expect(summary.byMethod[0]).toMatchObject({
         key: 'bank',
-        count: 2,
-        totalThb: 407.74,
+        count: 1,
+        totalThb: 80,
       });
+    });
+
+    it('getWithdrawSummary > given a PromptPay bank transfer > then it reads the stored bank_name and counts it as PromptPay (#3523)', async () => {
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: new Types.ObjectId(),
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 520,
+              withdraw_fee_final: 20,
+              currency: 'THB',
+              bank_name: 'PromptPay (Phone)',
+            },
+            {
+              _id: new Types.ObjectId(),
+              status: 'paid',
+              method: 'bank_transfer',
+              amount_total: 220,
+              withdraw_fee_final: 20,
+              currency: 'THB',
+              bank_name: 'Kasikorn Bank',
+            },
+            {
+              _id: new Types.ObjectId(),
+              status: 'pending',
+              method: 'bank_transfer',
+              amount_total: 1020,
+              withdraw_fee_final: 20,
+              currency: 'THB',
+              bank_name: 'PromptPay (Citizen ID)',
+              createdAt: new Date('2026-10-12T14:33:00.000Z'),
+            },
+          ]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({
+        count: 1,
+        totalThb: 1000,
+        oldestAt: '2026-10-12T14:33:00.000Z',
+      });
+      expect(summary.transferred).toMatchObject({ count: 2, totalThb: 700 });
+      expect(summary.byMethod).toEqual([
+        { key: 'bank', count: 1, totalThb: 200, approx: false },
+        { key: 'promptpay', count: 1, totalThb: 500, approx: false },
+        { key: 'crypto', count: 0, totalThb: 0, approx: false },
+      ]);
+      expect(
+        withdrawModel.find.mock.results[0].value.select,
+      ).toHaveBeenCalledWith(expect.stringContaining(' bank_name '));
     });
   });
 });

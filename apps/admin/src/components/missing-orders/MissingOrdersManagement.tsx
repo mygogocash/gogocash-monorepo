@@ -16,9 +16,7 @@ import {
   getMissingOrders,
   getMissingOrderStats,
   postMissingOrderNote,
-  putMissingOrderAssign,
   putMissingOrderSubmit,
-  putMissingOrderUnsubmit,
 } from "@/lib/api/adminModulesApi";
 import type { MissingOrderClaim } from "@/types/adminModules";
 import type { DashboardInsightRangeValue, Offer } from "@/types/api";
@@ -304,14 +302,6 @@ export default function MissingOrdersManagement() {
   });
   const featureStatus = useFeatureStatus();
 
-  const assign = useMutation({
-    mutationFn: (id: string) => putMissingOrderAssign(id),
-    onSuccess: () => {
-      toast.success("Assigned");
-      void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-    },
-    onError: (error) => toast.error(missingOrderApiError(error)),
-  });
   const addNote = useMutation({
     mutationFn: () =>
       postMissingOrderNote(
@@ -332,14 +322,6 @@ export default function MissingOrdersManagement() {
     mutationFn: (id: string) => putMissingOrderSubmit(id),
     onSuccess: () => {
       toast.success("Marked as sent to partner");
-      void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-    },
-    onError: (error) => toast.error(missingOrderApiError(error)),
-  });
-  const unsubmitClaim = useMutation({
-    mutationFn: (id: string) => putMissingOrderUnsubmit(id),
-    onSuccess: () => {
-      toast.success("Claim moved back to New");
       void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
@@ -408,7 +390,7 @@ export default function MissingOrdersManagement() {
             ) : null}
             {/* No Approve / Reject here (#3115): only the partner's own record
                 decides a claim, through the partner-record sync. Our side
-                ends at "Mark sent to partner". */}
+                ends at "Mark sent to partner", which is one-way (#3503). */}
           </div>
 
           {detailQ.isError ? (
@@ -423,8 +405,6 @@ export default function MissingOrdersManagement() {
               <AlreadyTrackedFrame claim={detailQ.data} />
               <PartnerTrackingFrame
                 claim={detailQ.data}
-                onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}
-                undoPending={unsubmitClaim.isPending}
                 evidenceUploadsOff={Boolean(
                   featureReportedOff(
                     featureStatus.data,
@@ -693,11 +673,6 @@ export default function MissingOrdersManagement() {
                                 setRejNote("");
                               },
                             },
-                            {
-                              key: "assign",
-                              label: "Assign me",
-                              onSelect: () => void assign.mutateAsync(c.id),
-                            },
                           ]}
                         />
                       }
@@ -792,11 +767,6 @@ export default function MissingOrdersManagement() {
                                     setNoteType("admin");
                                     setRejNote("");
                                   },
-                                },
-                                {
-                                  key: "assign",
-                                  label: "Assign me",
-                                  onSelect: () => void assign.mutateAsync(c.id),
                                 },
                               ]}
                             />

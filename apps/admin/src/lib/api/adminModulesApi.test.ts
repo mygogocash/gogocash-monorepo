@@ -34,7 +34,6 @@ import {
   postAffiliateSyncOffers,
   postStuckReservationsClear,
   postWalletAdjust,
-  putMissingOrderAssign,
   putMissingOrderSubmit,
   getReferralClaims,
   decideReferralClaim,
@@ -333,30 +332,32 @@ describe("adminModulesApi", () => {
   });
 
   it("missing-order mutations send the exact DTO fields accepted by Nest", async () => {
-    mockClient.put.mockResolvedValueOnce({ data: { status: "pending" } });
     mockClient.put.mockResolvedValueOnce({ data: { status: "under_review" } });
     mockClient.post.mockResolvedValueOnce({ data: { notes: [] } });
 
-    await putMissingOrderAssign("claim-1");
     await putMissingOrderSubmit("claim-1");
     await postMissingOrderNote("claim-1", "Requested provider confirmation");
 
-    expect(mockClient.put).toHaveBeenCalledWith(
-      "/admin/missing-orders/claim-1/assign",
-      {},
-    );
     expect(mockClient.put).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/submit",
       {},
     );
     // #3115: admin never approves or rejects a claim; the partner record does.
+    // #3503: a submit is one-way and nobody is assigned a claim.
     expect(JSON.stringify(mockClient.put.mock.calls)).not.toMatch(
-      /\/(approve|reject)\b/,
+      /\/(approve|reject|unsubmit|assign)\b/,
     );
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/notes",
       { text: "Requested provider confirmation" },
     );
+  });
+
+  it("#3503 > has no call to undo a submit or assign a claim", async () => {
+    const api = await import("./adminModulesApi");
+
+    expect(api).not.toHaveProperty("putMissingOrderUnsubmit");
+    expect(api).not.toHaveProperty("putMissingOrderAssign");
   });
 
   it("uses the real wallet detail and adjustment response contracts", async () => {
