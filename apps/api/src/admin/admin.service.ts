@@ -1976,15 +1976,18 @@ export class AdminService {
     }
     if (method) {
       const normalizedMethod = String(method).trim().toLowerCase();
+      // PromptPay is a bank transfer whose stored `bank_name` starts with
+      // "PromptPay (Phone)" or "PromptPay (Citizen ID)". The field is top
+      // level on the withdraw row; there is no `bank_info` sub-document.
       if (normalizedMethod === 'promptpay') {
         query.method = 'bank_transfer';
-        query['bank_info.bank_name'] = /^PromptPay/i;
+        query.bank_name = /^PromptPay/i;
       } else if (
         normalizedMethod === 'bank' ||
         normalizedMethod === 'bank_only'
       ) {
         query.method = 'bank_transfer';
-        query['bank_info.bank_name'] = { $not: /^PromptPay/i };
+        query.bank_name = { $not: /^PromptPay/i };
       } else if (normalizedMethod === 'crypto' || normalizedMethod === 'web3') {
         query.method = {
           $in: [
@@ -2114,7 +2117,7 @@ export class AdminService {
     const parents = await this.withdrawModel
       .find(scopedQuery)
       .select(
-        '_id status method amount_total percent_fee withdraw_fee_final currency bank_info createdAt',
+        '_id status method amount_total percent_fee withdraw_fee_final currency bank_name createdAt',
       )
       .lean()
       .exec();
@@ -2204,18 +2207,21 @@ export class AdminService {
         ) {
           pending.oldestAt = createdIso;
         }
-      } else if (isSettledWithdrawStatus(status)) {
-        transferred.count += 1;
-        transferred.totalThb = sumMoneyLines([transferred.totalThb, thbAmount]);
-        if (!isThb) transferred.approx = true;
+        continue;
       }
+      if (!isSettledWithdrawStatus(status)) continue;
+      transferred.count += 1;
+      transferred.totalThb = sumMoneyLines([transferred.totalThb, thbAmount]);
+      if (!isThb) transferred.approx = true;
 
+      // The method frames split what was TRANSFERRED (#3523: "each with its
+      // count, total and share of transferred"), so they add up to the
+      // Transferred frame and match the Transferred sub-page tabs.
       const methodStr = String(row.method || '')
         .trim()
         .toLowerCase();
       const bankName = String(
-        (row as { bank_info?: { bank_name?: unknown } }).bank_info?.bank_name ??
-          '',
+        (row as { bank_name?: unknown }).bank_name ?? '',
       ).trim();
       const bucketKey: 'bank' | 'promptpay' | 'crypto' =
         methodStr === 'bank_transfer'
