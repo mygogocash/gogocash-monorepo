@@ -40,6 +40,7 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | `home-search-popular-order-v1` | `HomeSearchPopularPopover` + `/search` | Reorder popular-search suggestions (`test` = reverse) | `"control"` |
 | `quest-history-empty-state-v1` | Quest history empty state | Alternate empty-state copy/CTA to nudge quest starts | `false` |
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
+| `signin-b1-v1` | Design-mix sign-in (`SignInGuide`) | Sign-in B1 (owner, 2026-10-24): LINE first when the shopping region is TH, and Welcome back for a member remembered on this phone. Read once per screen mount (`getUiFlag`). Turned on by a multivariate PostHog flag with the string variants `off`/`on` (a boolean flag is ignored) | `"off"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
 reward amounts, or conversion status. All four exist in PostHog 214303 and are

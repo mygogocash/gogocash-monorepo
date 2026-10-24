@@ -150,7 +150,7 @@ describe("Shopping in chip · sign in (design B)", () => {
 
   it("given the code step > no chip", () => {
     renderSignIn();
-    fireEvent.change(screen.getByRole("textbox", { name: "Phone Number" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Phone number" }), {
       target: { value: "0812346789" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));

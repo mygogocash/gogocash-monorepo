@@ -9,6 +9,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { RewardedAdsController } from './rewarded-ads.controller';
 import { RewardedAdsService } from './rewarded-ads.service';
+import { RewardedAdsDoubleModule } from './rewarded-ads-double.module';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
 import {
   RewardedAdPermit,
@@ -18,6 +19,7 @@ import {
 @Module({
   imports: [
     PointModule,
+    RewardedAdsDoubleModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: RewardedAdPermit.name, schema: RewardedAdPermitSchema },

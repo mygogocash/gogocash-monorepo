@@ -118,7 +118,7 @@ function renderSignIn(mode: "login" | "register" = "login") {
 }
 
 function typeValidPhone() {
-  fireEvent.change(screen.getByRole("textbox", { name: "Phone Number" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Phone number" }), {
     target: { value: "0812346789" },
   });
 }
@@ -202,6 +202,20 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByTestId("mock-bottom-nav")).toBeNull();
+  });
+
+  // B1 (owner, 2026-10-24): the guide's words are sentence case.
+  it("words > given the page and the country sheet > they read in sentence case", () => {
+    renderSignIn();
+
+    const box = screen.getByRole("textbox", { name: "Phone number" });
+    expect(box.getAttribute("placeholder")).toBe("Phone number");
+    expect(screen.queryByText("Phone Number")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Change country/ }));
+    const countrySheet = screen.getByTestId("guide-signin-country-sheet");
+    expect(within(countrySheet).getByText("Select country")).toBeTruthy();
+    expect(within(countrySheet).queryByText("Select Country")).toBeNull();
   });
 
   it("sign in > given a valid number and no ticks > opens the sheet and sends nothing", () => {
@@ -490,7 +504,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.getByRole("link", { name: "Use phone number instead" }),
     ).toBeTruthy();
     expect(screen.getByText("Other ways to sign in")).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "Phone Number" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Phone number" })).toBeNull();
     expect(screen.queryByText("Sign in with email")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
@@ -576,7 +590,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.getByRole("link", { name: "Use phone number instead" }),
     );
 
-    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Phone number" })).toBeTruthy();
   });
 
   it("reset > given Forgot password > opens the drawn reset step with the typed email and no other sign-in ways", () => {
@@ -634,7 +648,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
 
     first.unmount();
     renderSignIn();
-    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Phone number" })).toBeTruthy();
   });
 
   it("handoff > given Request a new link from an old link > Forgot password opens with the address and the link goes out", async () => {

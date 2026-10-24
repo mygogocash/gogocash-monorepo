@@ -23,9 +23,12 @@ import {
  * ledger row per member per Bangkok day, all-or-nothing writes, and replays
  * that report success without granting twice.
  *
- * Production port: v2's Day-7 coupon (S10 issuer, D8 budget alert) and the
- * rewarded-ad boost are not ported, so their describe blocks are replaced by
- * "left out" tests that pin both stay off whatever the environment says.
+ * Production port: v2's Day-7 coupon (S10 issuer, D8 budget alert) is not
+ * ported, so its describe block is replaced by a "left out" test that pins it
+ * off whatever the environment says. The rewarded-ad boost comes from the
+ * rewarded-ad double (src/ads/rewarded-ads-double.service.ts, tested there);
+ * here it is a stub, and these tests pin what the status asks it and that it
+ * can never fail a status or a claim.
  */
 
 const MEMBER = '64b000000000000000000001';
@@ -57,7 +60,10 @@ type Member = {
   deletion_scheduled_for?: Date | null;
 };
 
-function harness(member: Member = {}) {
+function harness(
+  member: Member = {},
+  dailyCheckinBoost: jest.Mock = jest.fn(async () => null),
+) {
   const checkins = new FakeCollection('daily_checkins', [
     { fields: ['user_id', 'day_key'] },
   ]);
@@ -91,11 +97,13 @@ function harness(member: Member = {}) {
     pointModel as never,
     userModel as never,
     { capture } as never,
+    { dailyCheckinBoost } as never,
   );
 
   return {
     service,
     capture,
+    dailyCheckinBoost,
     pointModel,
     checkins,
     points,
@@ -782,10 +790,10 @@ describe('DailyCheckinService', () => {
   });
 
   // Production port: v2's Day-7 free-withdrawal coupon (withdraw-fee
-  // coupons) and the rewarded-ad boost (rewarded-ads SSV mint) are not ported.
-  // These replace v2's coupon and boost blocks and pin that neither can turn
-  // on: Day 7 pays points only, and the status never offers either.
-  describe('Day-7 coupon and ad boost (left out of the port)', () => {
+  // coupons) is not ported. This replaces v2's coupon block and pins that it
+  // cannot turn on: Day 7 pays points only. The boost is the rewarded-ad
+  // double's answer (stubbed here; null while its switches are off).
+  describe('Day-7 coupon (left out of the port) and the ad boost', () => {
     it('grants points only on Day 7 even with v2 coupon and ads switches set', async () => {
       process.env.DAILY_CHECKIN_COUPON_ENABLED = '1';
       process.env.REWARDED_ADS_ENABLED = '1';
@@ -812,11 +820,48 @@ describe('DailyCheckinService', () => {
       ).not.toHaveProperty('coupon_id');
     });
 
-    it('never offers a boost, before or after the claim', async () => {
+    it('reports no boost while the rewarded-ad double answers null (its switches off)', async () => {
       process.env.REWARDED_ADS_ENABLED = '1';
       const h = harness();
       expect((await h.service.getStatus(MEMBER, day(0))).boost).toBeNull();
       await h.service.claim(MEMBER, day(0));
+      expect((await h.service.getStatus(MEMBER, day(0))).boost).toBeNull();
+    });
+
+    it("asks the double with today's scheduled base before the claim and the granted points after it", async () => {
+      const boost = { available: true, points: 5, claimed: false };
+      const h = harness(
+        {},
+        jest.fn(async () => boost),
+      );
+      const before = await h.service.getStatus(MEMBER, day(0));
+      expect(before.boost).toEqual(boost);
+      expect(h.dailyCheckinBoost).toHaveBeenLastCalledWith({
+        userId: new Types.ObjectId(MEMBER),
+        dayKey: '2026-09-01',
+        claimedToday: false,
+        basePoints: 5,
+      });
+      const claimed = await h.service.claim(MEMBER, day(0));
+      expect(claimed.boost).toEqual(boost);
+      expect(h.dailyCheckinBoost).toHaveBeenLastCalledWith({
+        userId: new Types.ObjectId(MEMBER),
+        dayKey: '2026-09-01',
+        claimedToday: true,
+        basePoints: 5,
+      });
+    });
+
+    it('never fails the claim or the status when the boost lookup rejects', async () => {
+      const h = harness(
+        {},
+        jest.fn(async () => {
+          throw new Error('ads store down');
+        }),
+      );
+      const claimed = await h.service.claim(MEMBER, day(0));
+      expect(claimed.granted.points).toBe(5);
+      expect(claimed.boost).toBeNull();
       expect((await h.service.getStatus(MEMBER, day(0))).boost).toBeNull();
     });
   });

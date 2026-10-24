@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type TextStyle,
+} from "react-native";
 
 import {
   type InviterCard,
@@ -55,12 +63,25 @@ export type InviteCodeFieldProps = {
   /** Injectable for tests; production reads the stored pending invite. */
   readPendingReferral?: () => Promise<string | null>;
   onAttached?: (code: string) => void;
+  /**
+   * For a host whose own controls have another shape, so the field can still
+   * match ITS neighbours, as the rule above asks, without being forked: the
+   * design-mix sign-in passes its 52 box (radius 12 at 1px) and its words
+   * here. The found and missed edge colours still win over `input`.
+   */
+  appearance?: {
+    input?: StyleProp<TextStyle>;
+    toggleText?: StyleProp<TextStyle>;
+    toggleMark?: StyleProp<TextStyle>;
+    placeholderTextColor?: string;
+  };
 };
 
 export function InviteCodeField({
   apiUrl,
   readPendingReferral = peekPendingReferralId,
   onAttached,
+  appearance,
 }: InviteCodeFieldProps) {
   const tc = useCopy();
   const styles = useThemedStyles(createStyles);
@@ -151,10 +172,12 @@ export function InviteCodeField({
         onPress={toggle}
         style={styles.toggle}
       >
-        <Text style={styles.toggleText}>
+        <Text style={[styles.toggleText, appearance?.toggleText]}>
           {tc("Have an invite code from a friend?")}
         </Text>
-        <Text style={styles.toggleMark}>{open ? "−" : "+"}</Text>
+        <Text style={[styles.toggleMark, appearance?.toggleMark]}>
+          {open ? "−" : "+"}
+        </Text>
       </Pressable>
 
       {open ? (
@@ -166,8 +189,10 @@ export function InviteCodeField({
             maxLength={12}
             onChangeText={setTyped}
             placeholder={tc("Your friend's invite code")}
+            placeholderTextColor={appearance?.placeholderTextColor}
             style={[
               styles.input,
+              appearance?.input,
               inviter ? styles.inputFound : null,
               missed ? styles.inputMissed : null,
             ]}

@@ -19,6 +19,11 @@ import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 import { CreateRewardedAdPermitDto } from './dto/create-rewarded-ad-permit.dto';
+import {
+  AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+  AD_REWARD_PLACEMENT_DOUBLE_REWARD,
+  isRewardedAdsDoubleEnabled,
+} from './rewarded-ads-double';
 import { isRewardedAdsEnabled } from './rewarded-ads-enabled';
 import { extractSsvQueryString, RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
@@ -45,9 +50,18 @@ export class RewardedAdsController {
     @Body() body: CreateRewardedAdPermitDto,
   ) {
     this.assertEnabled();
+    if (
+      (body.placementId === AD_REWARD_PLACEMENT_DOUBLE_REWARD ||
+        body.placementId === AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST) &&
+      !isRewardedAdsDoubleEnabled()
+    ) {
+      throw this.disabled();
+    }
     return this.rewardedAds.issuePermit(
       this.requireUserId(req),
       body.placementId,
+      new Date(),
+      body.grant,
     );
   }
 
@@ -123,12 +137,14 @@ export class RewardedAdsController {
   }
 
   private assertEnabled(): void {
-    if (!isRewardedAdsEnabled()) {
-      throw new NotFoundException({
-        code: 'REWARDED_ADS_DISABLED',
-        message: 'Not found',
-      });
-    }
+    if (!isRewardedAdsEnabled()) throw this.disabled();
+  }
+
+  private disabled(): NotFoundException {
+    return new NotFoundException({
+      code: 'REWARDED_ADS_DISABLED',
+      message: 'Not found',
+    });
   }
 
   private requireUserId(req: { user?: { sub?: string } }): string {

@@ -43,6 +43,7 @@ import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
+import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -1283,6 +1284,9 @@ function PdpaDataRightsSection() {
       await client.post("/user/account-deletion", undefined, undefined, {
         expectedSessionIdentity: requestIdentity,
       });
+      // Sign-in B1: Welcome back must not greet a deleted account by name.
+      // Forgotten whoever is signed in by now: the phone holds one memory.
+      await forgetRememberedSignIn();
       toast.show(
         tc(
           "Deletion scheduled. Your account will be permanently removed in 30 days.",
