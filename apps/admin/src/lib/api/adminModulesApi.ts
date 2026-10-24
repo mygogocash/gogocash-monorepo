@@ -1075,6 +1075,8 @@ export async function getMissingOrderStats() {
     approvedWeek: number;
     rejectedWeek: number;
     avgResolutionHours: number;
+    /** #3676: when the oldest claim still to send was filed; null when none. */
+    oldestPendingAt?: string | null;
   }>("/admin/missing-orders/stats");
   return data;
 }

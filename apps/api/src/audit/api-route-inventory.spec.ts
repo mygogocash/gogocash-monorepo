@@ -734,15 +734,18 @@ describe('API route inventory', () => {
       // (#3112 accept this list): PartnerListsController, described above.
       // -2 paths / -2 total / -2 role_gated 2026-10-24 (#3503): the
       // missing-order unsubmit and assign routes, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-24 (#3962): GET
+      // /admin/fee-rate-history, `viewer` like get-fee-rate. The fee change
+      // history, newest first, read from the admin activity log. Read only.
       // +1 path / +1 total / +1 role_gated 2026-10-24 (#3479): GET
       // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
       // other wallet reads. Read only: one member's freeze and unfreeze rows.
-      total: 639,
+      total: 640,
       controllers: 105,
-      paths: 552,
+      paths: 553,
       public: 100,
       authenticated: 145,
-      role_gated: 387,
+      role_gated: 388,
       partner_scoped: 1,
       internal: 6,
     });

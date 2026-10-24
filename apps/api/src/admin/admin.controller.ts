@@ -47,6 +47,7 @@ import {
   ListMyCashbackUsersDto,
 } from './dto/update-admin.dto';
 import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
+import { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
 import { AdminMcpRead, AdminMcpWrite } from './admin-mcp-write';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -876,10 +877,33 @@ export class AdminController {
     @Body() updateAdminDto: UpdateFeeRateDto,
     @Req() req?: Request,
   ) {
+    // #3962: every fee change is recorded with who made it, so a save with
+    // no identity is refused before anything is read or written.
+    const actor = requireAdminActor(req);
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.updateFeeRate(updateAdminDto, id, access);
+    return this.adminService.updateFeeRate(updateAdminDto, id, access, actor);
+  }
+
+  // #3962: the fee change history, newest first. Same gate as get-fee-rate:
+  // whoever can read the fees can read who changed them.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @Get('fee-rate-history')
+  getFeeRateHistory(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    query: FeeRateHistoryQueryDto,
+  ) {
+    return this.adminService.getFeeRateHistory(query);
   }
   // @Get(':id')
   // findOne(@Param('id') id: string) {
