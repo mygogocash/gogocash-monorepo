@@ -188,6 +188,15 @@ import {
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
 import { buildFeeRateUpdate } from './fee-rate-update';
+import {
+  FEE_RATE_ENTITY_TYPE,
+  FEE_RATE_HISTORY_DEFAULT_LIMIT,
+  FEE_RATE_UPDATED_ACTION,
+  diffFeeRate,
+  summarizeFeeRateChanges,
+  toFeeRateHistoryEntry,
+} from './fee-rate-history';
+import type { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import {
@@ -2506,25 +2515,103 @@ export class AdminService {
     };
   }
 
+  /**
+   * Saves the fee singleton and its change history together (#3962).
+   *
+   * The stored values are read, the fee is written and the activity entry is
+   * appended in ONE Mongo transaction. `appendRequired` throws on failure, the
+   * throw escapes `withTransaction`, and Mongo aborts the fee write with it:
+   * an admin is never told a fee saved when its record was lost, and a record
+   * never names a change that did not commit. A save that moves nothing
+   * records nothing, so re-sending the same form cannot flood the history.
+   */
   async updateFeeRate(
     updateFeeRateDto: UpdateFeeRateDto,
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const objectId = requireObjectId(id);
     const update = buildFeeRateUpdate(updateFeeRateDto);
-    const feeRate = await this.feeRateModel.findOne({ _id: objectId }).exec();
-    if (feeRate) {
-      return this.feeRateModel
-        .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
-          upsert: true,
-          returnDocument: 'after',
-        })
-        .exec();
+    if (!actor) {
+      throw new UnauthorizedException(
+        'Your admin session is missing an identity. Please sign in again.',
+      );
     }
-    const newFeeRate = new this.feeRateModel(update);
-    return newFeeRate.save();
+    const session = await this.connection.startSession();
+    let saved: unknown;
+    try {
+      await session.withTransaction(async () => {
+        // Mongo may retry this callback; an aborted attempt leaks nothing.
+        saved = undefined;
+        const before = (await this.feeRateModel
+          .findOne({ _id: objectId })
+          .session(session)
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        let feeRateId: string;
+        if (before) {
+          saved = await this.feeRateModel
+            .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
+              upsert: true,
+              returnDocument: 'after',
+              session,
+            })
+            .exec();
+          feeRateId = objectId.toHexString();
+        } else {
+          const created = new this.feeRateModel(update);
+          feeRateId = String(created._id);
+          saved = await created.save({ session });
+        }
+        const changes = diffFeeRate(before, update);
+        if (!changes.length) return;
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: FEE_RATE_UPDATED_ACTION,
+            entity_type: FEE_RATE_ENTITY_TYPE,
+            entity_id: feeRateId,
+            summary: summarizeFeeRateChanges(changes),
+            metadata: {
+              ...(actor.role ? { actor_role: actor.role } : {}),
+              changes,
+            },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    return saved;
+  }
+
+  /**
+   * The fee change history, newest first (#3962). Read from the admin activity
+   * log the fee save writes to. Not market-scoped: the fee singleton is
+   * worldwide and anyone who can read it (`get-fee-rate`) can read its trail.
+   */
+  async getFeeRateHistory(query: FeeRateHistoryQueryDto) {
+    const result = await this.adminActivity.list(
+      {
+        action: FEE_RATE_UPDATED_ACTION,
+        page: query.page ?? 1,
+        limit: query.limit ?? FEE_RATE_HISTORY_DEFAULT_LIMIT,
+      },
+      HQ_ACCESS,
+    );
+    return {
+      data: result.data.map((row) =>
+        toFeeRateHistoryEntry(row as unknown as Record<string, unknown>),
+      ),
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
+    };
   }
 
   async updateOffer(
