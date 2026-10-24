@@ -4,7 +4,7 @@ import { Image, ScrollView, StyleSheet, View, type GestureResponderEvent } from 
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { motion } from "@mobile/theme/motion";
-import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { useCustomerAccountResource, type CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
 import type { SavedKind } from "@mobile/account/savedItemsResource";
@@ -27,12 +27,23 @@ import { GText } from "./GuideText";
 import { useGuideFavoriteToggle } from "./useGuideFavoriteToggle";
 import { useGuide } from "./useGuide";
 
-/** The shops the app recommends (same list as Home's top brands), first `limit`. */
-export function useGuideTopBrands(limit: number): TopBrandCard[] {
+/**
+ * The shops the app recommends (same list as Home's top brands), first `limit`,
+ * with the resource's status: a live catalog maps "still loading" and "nothing
+ * here" to the same empty list, and a page that must not show a stand-in for
+ * either needs to tell them apart.
+ */
+export function useGuideTopBrandsResource(limit: number): { brands: TopBrandCard[]; status: CustomerAccountResourceStatus } {
   const region = useCatalogCountry();
   const resource = useCustomerAccountResource<readonly TopBrandCard[], unknown>({ fixtureData: webTopBrandCards, resourceId: "topBrand" });
   const apiBaseUrl = useMemo(() => getMobileEnv().apiUrl, []);
-  return resolveTopBrands(resource.source, resource.data, webTopBrandCards, null, region, apiBaseUrl, "mobile").slice(0, limit);
+  const brands = resolveTopBrands(resource.source, resource.data, webTopBrandCards, null, region, apiBaseUrl, "mobile").slice(0, limit);
+  return { brands, status: resource.status };
+}
+
+/** The shops the app recommends (same list as Home's top brands), first `limit`. */
+export function useGuideTopBrands(limit: number): TopBrandCard[] {
+  return useGuideTopBrandsResource(limit).brands;
 }
 
 /**

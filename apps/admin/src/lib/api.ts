@@ -68,11 +68,14 @@ import {
   SaveLandingRailsPayload,
   SaveLandingRailsResponse,
   WithdrawQuery,
+  WithdrawSummary,
   ResponseWithdraws,
   ConversionQuery,
   ResponseConversion,
   ResponseFee,
   FeeSettingsForm,
+  FeeRatePatch,
+  FeeRateHistoryResponse,
 } from "@/types/api";
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
@@ -2041,7 +2044,14 @@ class ApiClient {
   }
 
   async getDashboardInsights(
-    params: { range?: DashboardInsightRange | string } = {},
+    params: {
+      range?: DashboardInsightRange | string;
+      /**
+       * #3678: one ISO 3166-1 alpha-2 market. The API narrows only within the
+       * admin's own countries and refuses one outside them. Omit for all.
+       */
+      market?: string;
+    } = {},
     token?: string,
   ): Promise<DashboardInsightsResponse> {
     const headers: Record<string, string> = {};
@@ -2050,6 +2060,7 @@ class ApiClient {
     }
     const q = new URLSearchParams();
     if (params.range) q.set("range", params.range);
+    if (params.market) q.set("market", params.market);
     const qs = q.toString();
     const endpoint = this.isRealApi
       ? "/admin/dashboard/insights"
@@ -2438,6 +2449,7 @@ class ApiClient {
     // rather than this method second-guessing it.
     if (query.excludeStatus)
       params.append("excludeStatus", query.excludeStatus);
+    if (query.sort) params.append("sort", query.sort);
 
     const queryString = params.toString();
     const endpoint = queryString
@@ -2447,6 +2459,18 @@ class ApiClient {
     return this.request<ResponseWithdraws>(endpoint, {
       method: "GET",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  /**
+   * `GET /admin/withdraw-summary` (#3523): the Withdraw overview frames,
+   * counted across every request in scope, not the loaded page. `market`
+   * narrows it the same way it narrows `getWithdraws`.
+   */
+  async getWithdrawSummary(market?: string): Promise<WithdrawSummary> {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<WithdrawSummary>(`/admin/withdraw-summary${query}`, {
+      method: "GET",
     });
   }
 
@@ -2561,6 +2585,10 @@ class ApiClient {
       reward_amount: number;
       reward_currency: string;
       user: string;
+      // #3483: the one reward record (read by the API while its switch is on).
+      reward_kind?: "prize" | "giveaway" | "compensation";
+      reason?: string;
+      reference?: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,
@@ -2707,6 +2735,36 @@ class ApiClient {
       headers,
       body: JSON.stringify(dt),
     });
+  }
+
+  /**
+   * One section of the Fee structure, saved on its own: only the fields in
+   * `patch` are sent, through the same validated endpoint as `updateFee`.
+   */
+  async patchFee(id: string, patch: FeeRatePatch): Promise<ResponseFee> {
+    return this.request<ResponseFee>(
+      `/admin/update-fee-rate/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
+  /** #3962: saved fee changes, newest first (`viewer` and up, like `getFee`). */
+  async getFeeRateHistory(
+    query: { page?: number; limit?: number } = {},
+  ): Promise<FeeRateHistoryResponse> {
+    const params = new URLSearchParams();
+    if (query.page) params.set("page", String(query.page));
+    if (query.limit) params.set("limit", String(query.limit));
+    const queryString = params.toString();
+    return this.request<FeeRateHistoryResponse>(
+      queryString
+        ? `/admin/fee-rate-history?${queryString}`
+        : "/admin/fee-rate-history",
+      { method: "GET" },
+    );
   }
 
   async getOffer(offerId: string): Promise<Offer> {

@@ -1,0 +1,178 @@
+import 'reflect-metadata';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { isAdminReadAction } from '../activity/admin-activity-read';
+import { ADMIN_MCP_READ_KEY } from '../admin-mcp-write';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { PERMISSIONS_KEY } from '../permissions.decorator';
+import { ROLES_KEY } from '../roles.decorator';
+import { RolesGuard } from '../roles.guard';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
+import { MemberActivityController } from './member-activity.controller';
+
+const memberId = '665f0c0ffee0000000000001';
+
+function setup(opts: { auditFails?: boolean } = {}) {
+  const page = {
+    data: [
+      {
+        id: `withdraw:000000000000000000000a01:paid`,
+        type: 'withdrawal_paid',
+        title: 'Withdrawal paid',
+        amount: 250,
+        currency: 'THB',
+        status: 'paid',
+        related_type: 'withdraw',
+        related_id: '000000000000000000000a01',
+        detail: null,
+        occurred_at: '2026-10-01T09:30:00.000Z',
+      },
+    ],
+    meta: { total: 42, page: 1, limit: 20, totalPages: 3 },
+  };
+  const memberActivity = { list: jest.fn().mockResolvedValue(page) };
+  const activity = {
+    appendRead: opts.auditFails
+      ? jest.fn().mockRejectedValue(new Error('audit down'))
+      : jest.fn().mockResolvedValue(undefined),
+  };
+  const countryAccess = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
+  const adminScope = {
+    resolveFromRequest: jest.fn().mockResolvedValue(countryAccess),
+  };
+  const controller = new MemberActivityController(
+    memberActivity as never,
+    activity as never,
+    adminScope as never,
+  );
+  const req = { user: { sub: 'admin-1', email: 'ops@gogocash.co' } };
+  return {
+    controller,
+    memberActivity,
+    activity,
+    adminScope,
+    req,
+    countryAccess,
+  };
+}
+
+describe('MemberActivityController (#3477)', () => {
+  it('reads the timeline inside the admin’s own country scope', async () => {
+    const { controller, memberActivity, adminScope, req, countryAccess } =
+      setup();
+
+    const body = await controller.list(
+      memberId,
+      { type: ['withdrawal_paid'], limit: 20 },
+      req as never,
+    );
+
+    expect(body.meta.total).toBe(42);
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(memberActivity.list).toHaveBeenCalledWith(
+      memberId,
+      { type: ['withdrawal_paid'], limit: 20 },
+      countryAccess,
+    );
+    expect(memberActivity.list.mock.calls[0][2]).not.toBe(HQ_ACCESS);
+  });
+
+  it('writes one read row for this member to the admin access log', async () => {
+    const { controller, activity, req } = setup();
+
+    await controller.list(memberId, { search: 'Lazada' }, req as never);
+
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
+    expect(activity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_id: 'admin-1',
+        action: 'member.activity_viewed',
+        entity_type: 'user',
+        entity_id: memberId,
+        metadata: expect.objectContaining({
+          result_count: 42,
+          page: 1,
+          limit: 20,
+          query_kind: 'text',
+          query_len: 6,
+        }),
+      }),
+    );
+    // The search text itself is never stored, only its kind and length.
+    expect(JSON.stringify(activity.appendRead.mock.calls)).not.toContain(
+      'Lazada',
+    );
+    // The real sink refuses an unregistered read action, so it must be listed.
+    expect(isAdminReadAction('member.activity_viewed')).toBe(true);
+  });
+
+  it('fails the read when the access log cannot be written', async () => {
+    const { controller, req } = setup({ auditFails: true });
+
+    await expect(controller.list(memberId, {}, req as never)).rejects.toThrow(
+      'audit down',
+    );
+  });
+
+  it('is admin-only at the viewer floor, like the other member reads', () => {
+    const handler = MemberActivityController.prototype.list;
+    expect(Reflect.getMetadata('__guards__', MemberActivityController)).toEqual(
+      [AuthAdminGuard, RolesGuard],
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    // Member money history stays in the admin console, not the MCP read list.
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+  });
+
+  describe('query validation (global pipe)', () => {
+    const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+    const validate = (value: unknown) =>
+      pipe.transform(value, {
+        type: 'query',
+        metatype: MemberActivityQueryDto,
+      });
+
+    it.each([
+      ['a page size over 100', { limit: '101' }],
+      ['a page size of 0', { limit: '0' }],
+      ['an operator-shaped page', { page: '-1' }],
+      // Each type reads page x limit rows, so the page is bounded too.
+      ['a page past 1000', { page: '1001' }],
+      ['an unknown type', { type: 'withdrawal_paid,bank_details' }],
+      ['a datetime instead of a day', { from: '2026-10-01T00:00:00Z' }],
+      ['an over-long search', { search: 'x'.repeat(101) }],
+      ['an array search', { search: ['a', 'b'] }],
+      ['an unknown key', { $where: '1' }],
+    ])('refuses %s before it reaches the service', async (_label, value) => {
+      await expect(validate(value)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('accepts one or more types, a day range, a search and paging', async () => {
+      await expect(
+        validate({
+          type: ['withdrawal_paid', 'reward,invite_reward'],
+          from: '2026-10-01',
+          to: '2026-10-31',
+          search: 'Lazada',
+          page: '2',
+          limit: '100',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          type: ['withdrawal_paid', 'reward', 'invite_reward'],
+          from: '2026-10-01',
+          to: '2026-10-31',
+          search: 'Lazada',
+          page: 2,
+          limit: 100,
+        }),
+      );
+    });
+  });
+});

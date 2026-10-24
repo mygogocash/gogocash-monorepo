@@ -2,7 +2,13 @@ import { useRouter } from "expo-router";
 import { Image, Share, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 
+import { DAILY_BONUS_COPY } from "@mobile/ads/dailyBonusCopy";
+import { RewardedAdsSurface } from "@mobile/ads/RewardedAdsSurface";
+import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
+import type { RewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient.types";
+import { useRewardedAdPlay } from "@mobile/ads/useRewardedAdPlay";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
 import { motion } from "@mobile/theme/motion";
 import { countReferralInvites } from "@mobile/api/referralMapper";
 import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
@@ -204,18 +210,57 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
   );
 }
 
-/** Dark card, 200 as drawn (168 inside + 16 padding): "+10 / ครั้ง" pill, a white play button, the title and how many times this month. */
-function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; onPress: () => void }) {
+/**
+ * The Watch ads card (#4000). It plays the same rewarded ad as Home's Daily
+ * Bonus, through the same hook and the server's one `daily_bonus` allowance,
+ * and it never navigates. It shows only when an ad can really run, as Home
+ * decides: the build and the platform allow rewarded ads (`RewardedAdsSurface`),
+ * the member is signed in, and the server has answered with today's allowance
+ * (a 404 means ads are off server-side, and the card goes away).
+ */
+function QuestWatchAdsCard() {
+  return (
+    <RewardedAdsSurface client={rewardedAdPlatformClient} enabled={isRewardedAdsEnabled()}>
+      <QuestWatchAdsHost client={rewardedAdPlatformClient} />
+    </RewardedAdsSurface>
+  );
+}
+
+function QuestWatchAdsHost({ client }: { client: RewardedAdPlatformClient }) {
+  // Hidden until the status arrives, so a failed load has nothing to report.
+  const ad = useRewardedAdPlay(client, { toastStatusErrors: false });
+  if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
+  return <WatchAdsCard onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
+}
+
+/**
+ * Dark card, 200 as drawn (168 inside + 16 padding): a pill, a white play
+ * button, the title and how many ads are left today. The drawn "+10 / ครั้ง"
+ * had no source (points per ad are the server's and not in the status), so the
+ * pill says "Daily bonus" and carries no number. None left today disables it.
+ */
+function WatchAdsCard({ onPress, playing, remainingToday }: { onPress: () => void; playing: boolean; remainingToday: number }) {
   const g = useGuide();
   const tc = useCopy();
+  const atCap = remainingToday <= 0;
+  const disabled = atCap || playing;
+  const title = tc("Watch ads, get points");
+  const status = playing
+    ? tc(DAILY_BONUS_COPY.loading)
+    : atCap
+      ? tc(DAILY_BONUS_COPY.cap)
+      : tc(DAILY_BONUS_COPY.remaining, { remaining: remainingToday });
   return (
     <MotionPressable
       hoverLift={false}
-      pressScale={motion.scale.tilePress}
-      accessibilityLabel={tc("Watch ads, get points")}
-      accessibilityRole="link"
-      onPress={onPress}
+      pressScale={disabled ? 1 : motion.scale.tilePress}
+      accessibilityLabel={`${title}, ${status}`}
+      accessibilityRole="button"
+      accessibilityState={{ busy: playing, disabled }}
+      disabled={disabled}
+      {...(disabled ? {} : { onPress })}
       style={{ borderRadius: 20, height: 200, justifyContent: "flex-end", overflow: "hidden", padding: 16 }}
+      testID="guide-quest-watch-ads"
     >
       <GuideGradientFill stops={GUIDE_DARK_CARD_STOPS} />
       <View
@@ -234,7 +279,7 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
       >
         <CoinVertical color={g.goldLight} size={16} weight="fill" />
         <GText bold color={g.white} size={12}>
-          {tc("+10 / time")}
+          {tc("Daily bonus")}
         </GText>
       </View>
       <View
@@ -246,6 +291,8 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
           borderRadius: GUIDE_ROUND,
           height: 56,
           justifyContent: "center",
+          // None left today: the play button fades, and the card does not press.
+          opacity: atCap ? 0.5 : 1,
           position: "absolute",
           top: 40,
           width: 56,
@@ -255,10 +302,10 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
       </View>
       <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
         <GText bold color={g.white} size={16}>
-          {tc("Watch ads, get points")}
+          {title}
         </GText>
         <GText color={g.onBandWordsSoft} size={12}>
-          {adsThisMonth === null ? tc("No limit") : tc("Unlimited · {count} this month", { count: adsThisMonth })}
+          {status}
         </GText>
       </View>
     </MotionPressable>
@@ -399,13 +446,11 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
 
 /** Tasks tab, the sheet half (drawing "Quest tasks"). */
 export function QuestTasksSheet({
-  adsThisMonth,
   onGo,
   onInviteShare,
   sample,
   tasks,
 }: {
-  adsThisMonth: number | null;
   onGo: (task: QuestGuideTask) => void;
   /** The invite card's Share link opens the Quest share sheet instead of the phone's. */
   onInviteShare?: () => void;
@@ -415,7 +460,6 @@ export function QuestTasksSheet({
 }) {
   const g = useGuide();
   const tc = useCopy();
-  const router = useRouter();
   return (
     <GuideSection title={tc("This month's tasks")}>
       <View style={{ alignItems: "flex-start", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
@@ -430,7 +474,7 @@ export function QuestTasksSheet({
         ))}
       </View>
       <View style={{ gap: 12, marginTop: 16 }}>
-        <WatchAdsCard adsThisMonth={adsThisMonth} onPress={() => router.push("/" as never)} />
+        <QuestWatchAdsCard />
         <InviteCard onShare={onInviteShare} sampleFaces={sample} />
       </View>
     </GuideSection>

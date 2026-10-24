@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import StatusPill from "./StatusPill";
+import {
+  STATUS_TONE_CLASSES,
+  STATUS_TONES,
+  type StatusName,
+} from "./statusTones";
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("redesign StatusPill", () => {
+  it("says every registered state in words, on its token pair", () => {
+    for (const status of Object.keys(STATUS_TONES) as StatusName[]) {
+      render(<StatusPill status={status} />);
+      const pill = screen.getByText(status);
+      expect(pill.className).toContain(
+        STATUS_TONE_CLASSES[STATUS_TONES[status]],
+      );
+      expect(pill.className).toContain("text-ggc-caption");
+      expect(pill.className).toContain("font-medium");
+      expect(pill.className).toContain("rounded-ggc-pill");
+      cleanup();
+    }
+  });
+
+  it("given a sub line > then one caption fact 2px under the pill", () => {
+    render(<StatusPill status="Approved" sub="Not paid yet" />);
+    const sub = screen.getByText("Not paid yet");
+    expect(sub.className).toContain("text-ggc-caption");
+    expect(sub.className).toContain("text-ggc-ink-faint");
+    expect(sub.parentElement?.className).toContain("gap-0.5");
+  });
+
+  it("given no sub line > then just the pill", () => {
+    const { container } = render(<StatusPill status="Paid" />);
+    expect(container.children).toHaveLength(1);
+    expect(container.firstElementChild?.textContent).toBe("Paid");
+  });
+
+  it("gives Needs review the notice-line border, and no other pill a border", () => {
+    expect(STATUS_TONE_CLASSES.review).toContain("border-ggc-notice-line");
+    for (const [tone, classes] of Object.entries(STATUS_TONE_CLASSES)) {
+      if (tone !== "review") expect(classes).not.toContain("border");
+    }
+    expect(STATUS_TONES["Needs review"]).toBe("review");
+  });
+
+  it("renders a free-text neutral pill for a partner source or admin", () => {
+    render(<StatusPill label="ploy.k · Approver" tone="neutral" />);
+    expect(screen.getByText("ploy.k · Approver").className).toContain(
+      "bg-ggc-subtle text-ggc-ink-muted",
+    );
+  });
+});
+
+describe("redesign status tones", () => {
+  it("draws the guide's settled pairs", () => {
+    expect(STATUS_TONES.New).toBe("info");
+    expect(STATUS_TONES.Submitted).toBe("neutral");
+    expect(STATUS_TONES.Approved).toBe("positive");
+    expect(STATUS_TONES.Giveaway).toBe("positive");
+    expect(STATUS_TONES.Prize).toBe("gold");
+    expect(STATUS_TONES.Compensation).toBe("violet");
+    expect(STATUS_TONES["GoGoPass Plus"]).toBe("plus");
+    expect(STATUS_TONES.Freeze).toBe("danger");
+  });
+
+  it("applies the #3507 open-question picks", () => {
+    expect(STATUS_TONE_CLASSES.danger).toBe(
+      "bg-ggc-danger-soft text-ggc-danger-strong",
+    );
+    expect(STATUS_TONES.Rejected).toBe("danger");
+    expect(STATUS_TONES.Frozen).toBe("danger");
+    expect(STATUS_TONES.Pending).toBe("warning");
+    expect(STATUS_TONES.Returned).toBe("returned");
+    expect(STATUS_TONE_CLASSES.returned).toBe("bg-ggc-line text-ggc-ink");
+    // Expired uses the `subtle` token, not the off-token #EEF1EF.
+    expect(STATUS_TONES.Expired).toBe("neutral");
+    expect(STATUS_TONES.Unverified).toBe("warning");
+    expect(STATUS_TONES.GoGoQuest).toBe("info");
+    expect(STATUS_TONES.Referral).toBe("plus");
+  });
+
+  it("draws the approved Brands (Page 6) pills", () => {
+    const tones = STATUS_TONES as Record<string, string | undefined>;
+    expect(tones.Live).toBe("positive");
+    expect(tones.Inactive).toBe("neutral");
+    expect(tones["Waiting for review"]).toBe("info");
+    expect(tones.Paused).toBe("warning");
+    expect(tones["Not chosen yet"]).toBe("warning");
+    expect(tones["Main link"]).toBe("dark");
+    expect(tones["Top brand"]).toBe("gold");
+    // The dark tag is `ink` filled with white text, not a soft pair.
+    expect((STATUS_TONE_CLASSES as Record<string, string>).dark).toBe(
+      "bg-ggc-ink text-ggc-on-accent",
+    );
+  });
+
+  it("folds the draft's Hidden by partner and Cashback not allowed into Paused and Inactive", () => {
+    // Owner, 22 Oct 2026: Paused replaces Hidden by partner, and a programme
+    // that can't go live is Inactive with the reason on the line under it.
+    expect(Object.keys(STATUS_TONES)).not.toContain("Hidden by partner");
+    expect(Object.keys(STATUS_TONES)).not.toContain("Cashback not allowed");
+  });
+
+  it("only ever names guide tokens", () => {
+    for (const classes of Object.values(STATUS_TONE_CLASSES)) {
+      for (const token of classes.split(" ")) {
+        expect(token === "border" || token.includes("-ggc-")).toBe(true);
+      }
+    }
+  });
+});

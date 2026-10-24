@@ -8,9 +8,15 @@ import {
   IsPositive,
   Max,
   MaxLength,
+  MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import {
+  REWARD_KINDS,
+  REWARD_REFERENCE_MAX,
+  type RewardKind,
+} from '../../rewards/reward-record';
 
 export class WalletQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
@@ -64,6 +70,74 @@ export class WalletAdjustDto {
   @IsNotEmpty()
   @MaxLength(500)
   reason: string;
+
+  /**
+   * #3483: a credit with a type is the one reward record. Giveaway, prize or
+   * compensation; the service refuses it on a debit.
+   */
+  @ApiPropertyOptional({
+    description: 'Reward type (credits only)',
+    enum: REWARD_KINDS,
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsIn([...REWARD_KINDS])
+  reward_kind?: RewardKind;
+
+  /** #3483: what the reward refers to; required for compensation. */
+  @ApiPropertyOptional({
+    description:
+      'Reference, for example partner and order number (required for compensation)',
+    maxLength: REWARD_REFERENCE_MAX,
+  })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @MaxLength(REWARD_REFERENCE_MAX)
+  reference?: string;
+}
+
+/** Bounds for the freeze/unfreeze reason (#3479). 500 matches the adjust reason. */
+export const WALLET_FREEZE_REASON_MIN = 5;
+export const WALLET_FREEZE_REASON_MAX = 500;
+
+/**
+ * Body of `PUT /admin/wallets/:userId/freeze` and `/unfreeze` (#3479).
+ *
+ * A freeze blocks member withdrawals and payout approval, so the admin must
+ * say why. The reason is stored only on the admin activity row, never on the
+ * user document and never on a customer endpoint. The service re-checks the
+ * bounds, so a bypassed pipe cannot write a blank reason.
+ */
+export class WalletFreezeDto {
+  @ApiProperty({
+    description: 'Why the wallet is being frozen or unfrozen (admin-only)',
+    minLength: WALLET_FREEZE_REASON_MIN,
+    maxLength: WALLET_FREEZE_REASON_MAX,
+  })
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @MinLength(WALLET_FREEZE_REASON_MIN)
+  @MaxLength(WALLET_FREEZE_REASON_MAX)
+  reason: string;
+}
+
+/** Query of `GET /admin/wallets/:userId/freeze-log` (#3479). */
+export class WalletFreezeLogQueryDto {
+  @ApiPropertyOptional({ description: 'Page number', default: '1' })
+  @IsOptional()
+  @IsNumberString()
+  page?: string;
+
+  @ApiPropertyOptional({
+    description: 'Rows per page (max 100)',
+    default: '20',
+  })
+  @IsOptional()
+  @IsNumberString()
+  limit?: string;
 }
 
 /**

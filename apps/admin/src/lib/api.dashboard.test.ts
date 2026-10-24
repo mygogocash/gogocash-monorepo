@@ -242,6 +242,21 @@ describe("apiClient dashboard routes", () => {
     );
   });
 
+  it("forwards a picked market to the insights route (#3678)", async () => {
+    axiosMock.request.mockResolvedValueOnce({
+      data: buildDashboardInsights(new URLSearchParams("range=30d")),
+    });
+    const { apiClient } = await import("./api");
+
+    await apiClient.getDashboardInsights({ range: "30d", market: "VN" });
+
+    expect(axiosMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/backend/admin/dashboard/insights?range=30d&market=VN",
+      }),
+    );
+  });
+
   it("preserves the dashboard mock namespace when no real API is configured", async () => {
     delete process.env.NEXT_PUBLIC_API_URL;
     axiosMock.request

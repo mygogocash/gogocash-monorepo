@@ -1,8 +1,19 @@
+export const REWARD_KINDS = ["prize", "giveaway", "compensation"] as const;
+export type RewardKind = (typeof REWARD_KINDS)[number];
+
 export type RewardGrantPayload = {
   reward_type: string;
   reward_amount: number;
   reward_currency: string;
   user: string;
+  /**
+   * #3483: the one reward record. The API reads these three only while its
+   * Create Reward switch is on; with it off the grant is a conversion and
+   * `reward_type` (the reason) is its name.
+   */
+  reward_kind?: RewardKind;
+  reason?: string;
+  reference?: string;
 };
 
 export type StagedRewardGrantCommand = Readonly<{
@@ -15,6 +26,8 @@ export type RewardGrantServerReceipt = Readonly<{
   conversionId?: string;
   providerConversionId?: string;
   conversionStatus?: string;
+  /** #3483: set when the API wrote the reward record (switch on). */
+  adjustmentId?: string;
 }>;
 
 export type PendingRewardGrantCommand = StagedRewardGrantCommand &
@@ -64,12 +77,23 @@ function normalizedMemberId(value: string): string {
 export function normalizeRewardGrantIntent(
   payload: RewardGrantPayload,
 ): string {
-  return JSON.stringify({
-    version: 2,
+  const base = {
     reward_type: payload.reward_type.trim(),
     reward_amount: Number(payload.reward_amount),
     reward_currency: payload.reward_currency.trim().toUpperCase(),
     user: normalizedMemberId(payload.user),
+  };
+  if (!payload.reward_kind) {
+    return JSON.stringify({ version: 2, ...base });
+  }
+  // #3483: type, reason and reference are part of what was reviewed, so a
+  // change to any of them is a new command with a new key.
+  return JSON.stringify({
+    version: 3,
+    ...base,
+    reward_kind: payload.reward_kind,
+    reason: (payload.reason ?? "").trim(),
+    reference: (payload.reference ?? "").trim(),
   });
 }
 
@@ -153,6 +177,15 @@ function isIsoTimestamp(value: unknown): value is string {
 function parseRewardGrantReceipt(value: unknown): RewardGrantServerReceipt {
   if (!isRecord(value) || !isIsoTimestamp(value.confirmedAt)) {
     throw new Error("invalid confirmed reward receipt");
+  }
+  // #3483: a receipt for the reward record carries only its id.
+  if (value.adjustmentId !== undefined) {
+    const adjustmentId = boundedReceiptValue(
+      value.adjustmentId,
+      REWARD_RECEIPT_ID_MAX_LENGTH,
+    );
+    if (!adjustmentId) throw new Error("incomplete confirmed reward receipt");
+    return { confirmedAt: value.confirmedAt, adjustmentId };
   }
   const conversionId = boundedReceiptValue(
     value.conversionId,
@@ -279,7 +312,18 @@ type NormalizedRewardGrantIntent = {
   reward_amount: number;
   reward_currency: string;
   user: string;
+  /** Present on version 3 intents (#3483). */
+  reward_kind?: RewardKind;
+  reason?: string;
+  reference?: string;
 };
+
+function isRewardKind(value: unknown): value is RewardKind {
+  return (
+    typeof value === "string" &&
+    (REWARD_KINDS as readonly string[]).includes(value)
+  );
+}
 
 function parseNormalizedRewardGrantIntent(
   intent: string,
@@ -291,8 +335,17 @@ function parseNormalizedRewardGrantIntent(
     throw new Error("invalid normalized reward intent");
   }
   if (
+    isRecord(value) &&
+    value.version === 3 &&
+    (!isRewardKind(value.reward_kind) ||
+      typeof value.reason !== "string" ||
+      typeof value.reference !== "string")
+  ) {
+    throw new Error("invalid normalized reward intent");
+  }
+  if (
     !isRecord(value) ||
-    value.version !== 2 ||
+    (value.version !== 2 && value.version !== 3) ||
     typeof value.reward_type !== "string" ||
     !value.reward_type ||
     typeof value.reward_amount !== "number" ||
@@ -309,7 +362,51 @@ function parseNormalizedRewardGrantIntent(
     reward_amount: value.reward_amount,
     reward_currency: value.reward_currency,
     user: value.user,
+    ...(value.version === 3
+      ? {
+          reward_kind: value.reward_kind as RewardKind,
+          reason: value.reason as string,
+          reference: value.reference as string,
+        }
+      : {}),
   };
+}
+
+/**
+ * #3483: with the API's reward-record switch on, the grant answers with the
+ * `walletadjustments` record. Every reviewed field must come back unchanged,
+ * or the outcome stays unresolved and the key is kept for a retry.
+ */
+function buildRewardRecordReceipt(
+  source: Record<string, unknown>,
+  command: PendingRewardGrantCommand,
+  expected: NormalizedRewardGrantIntent,
+  now: Date,
+): RewardGrantServerReceipt {
+  const adjustmentId = boundedReceiptValue(
+    source._id,
+    REWARD_RECEIPT_ID_MAX_LENGTH,
+  );
+  const reference =
+    typeof source.reference === "string" ? source.reference : "";
+  if (
+    !expected.reward_kind ||
+    source.idempotency_key !== command.key ||
+    source.admin_id !== command.ownerId ||
+    source.type !== "credit" ||
+    source.amount !== expected.reward_amount ||
+    source.currency !== expected.reward_currency ||
+    source.user_id !== expected.user ||
+    source.reward_kind !== expected.reward_kind ||
+    source.reason !== expected.reason ||
+    reference !== (expected.reference ?? "") ||
+    !adjustmentId
+  ) {
+    throw new Error(
+      "The server response did not prove the staged reward command. Its outcome remains unresolved.",
+    );
+  }
+  return { confirmedAt: now.toISOString(), adjustmentId };
 }
 
 function buildRewardGrantReceipt(
@@ -322,6 +419,9 @@ function buildRewardGrantReceipt(
   }
   const source = serverResponse;
   const expected = parseNormalizedRewardGrantIntent(command.intent);
+  if (source.record === "wallet_adjustment") {
+    return buildRewardRecordReceipt(source, command, expected, now);
+  }
   const conversionId = boundedReceiptValue(
     source._id,
     REWARD_RECEIPT_ID_MAX_LENGTH,

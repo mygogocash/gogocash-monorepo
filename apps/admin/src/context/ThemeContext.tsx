@@ -12,6 +12,7 @@ import {
 } from "react";
 import { ThemeProvider as MuiThemeProvider } from "@mui/material/styles";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { createAdminMuiTheme } from "@/lib/adminMuiTheme";
 
 type Theme = "light" | "dark";
@@ -43,7 +44,7 @@ function readInitialTheme(): { theme: Theme; explicit: boolean } {
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [{ theme, hasExplicitPreference }, setState] = useState<{
+  const [{ theme: chosenTheme, hasExplicitPreference }, setState] = useState<{
     theme: Theme;
     hasExplicitPreference: boolean;
   }>(() => ({
@@ -51,6 +52,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     hasExplicitPreference: false,
   }));
   const [isInitialized, setIsInitialized] = useState(false);
+  // The redesigned frame is light only: dark mode was approved on its board
+  // and then parked (owner, 14 Oct 2026). The saved preference is kept, so
+  // turning the frame off brings an admin's dark mode back.
+  const theme = isAdminDesignMixOn("frame") ? "light" : chosenTheme;
 
   // Hydrate from localStorage + system preference (matches inline script in root layout).
   useEffect(() => {

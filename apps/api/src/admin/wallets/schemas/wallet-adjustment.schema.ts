@@ -1,6 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import {
+  REWARD_KINDS,
+  REWARD_REFERENCE_MAX,
+  type RewardKind,
+} from '../../rewards/reward-record';
+
 export type WalletAdjustmentDocument = HydratedDocument<WalletAdjustment>;
 
 @Schema({ timestamps: true })
@@ -19,6 +25,31 @@ export class WalletAdjustment {
 
   @Prop({ required: true, trim: true, maxlength: 500 })
   reason: string;
+
+  /**
+   * #3483: giveaway, prize or compensation. Absent on debits and on credits
+   * written before the reward record existed.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    enum: REWARD_KINDS,
+    trim: true,
+    lowercase: true,
+  })
+  reward_kind?: RewardKind;
+
+  /**
+   * #3483: what the reward refers to (partner and order number for a
+   * compensation). Absent when the grant has none.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    trim: true,
+    maxlength: REWARD_REFERENCE_MAX,
+  })
+  reference?: string;
 
   @Prop({ required: true })
   admin_id: string;

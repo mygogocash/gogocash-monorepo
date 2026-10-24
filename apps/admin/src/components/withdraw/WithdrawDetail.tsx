@@ -5,6 +5,10 @@ import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import UserReferralsTab from "@/components/referral/UserReferralsTab";
+import {
+  MemberOpenClaims,
+  MemberResolvedClaims,
+} from "@/components/missing-orders/MemberMissingClaims";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
@@ -1876,6 +1880,9 @@ const WithdrawDetail = () => {
                   onClose={() => setShowWalletEdit(false)}
                 />
               )}
+              {/* #3481: the member's open claims (New and Submitted). */}
+              <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
+              <MemberOpenClaims userId={routeUserId} />
               <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
               <h2 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">
                 All Conversions
@@ -1968,6 +1975,8 @@ const WithdrawDetail = () => {
                 columns={column}
                 pageSizeOptions={[5, 10, 15, 20]}
               />
+              {/* #3481: approved and rejected claims, tagged Claim. */}
+              <MemberResolvedClaims userId={routeUserId} />
               <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
               <div className="space-y-3">
                 <div>

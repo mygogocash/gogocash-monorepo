@@ -3,6 +3,8 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import { Metadata } from "next";
 import { Suspense } from "react";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import MissingConversionsRoute from "@/redesign/missing/MissingConversionsPage";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function MissingOrdersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign Page 5 (#3512), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=missing.
+  if (isAdminDesignMixOn("missing")) return <MissingConversionsRoute />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

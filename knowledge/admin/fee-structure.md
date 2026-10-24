@@ -46,6 +46,17 @@ market until a USD `withdraw_regions` row exists. Pausing and opening the
 market still work without one. Resume is still an operator switch — seed does
 not flip `withdrawals_enabled`.
 
+## Change history
+
+Every save of `PATCH /admin/update-fee-rate/:id` that moves a value appends one
+`fee_rate.updated` row to the admin activity log (`admin_activity_events`):
+the acting admin (id, name, role), the time, and each changed value with its
+old and new value and unit (`metadata.changes`). The row and the fee write share
+one Mongo transaction, so a save whose row cannot be written fails and changes
+nothing. A save that moves nothing writes no row. `GET /admin/fee-rate-history`
+(`page`, `limit` up to 50, viewer and up like `get-fee-rate`) serves the rows
+newest first; Platform Activity shows them too (#3962).
+
 ## Related
 
 [conversion-net](../ledger/conversion-net.md), [wallet-state](../ledger/wallet-state.md),

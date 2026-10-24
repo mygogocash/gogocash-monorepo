@@ -1,0 +1,272 @@
+// @vitest-environment happy-dom
+/**
+ * The DetailPanel card: the 460px side panel as a non-modal dialog. Its
+ * header, the Filed line, Escape, and where focus goes on open and close.
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import DetailPanel, { DetailPanelSection } from "./DetailPanel";
+import StatusPill from "./StatusPill";
+
+afterEach(() => {
+  cleanup();
+});
+
+const FILED = new Date(2026, 9, 14, 20, 41);
+
+function List({ onClose }: { onClose?: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const titles: Record<string, string> = {
+    a: "Shopee TH · 1,290.00 THB",
+    b: "Lazada TH · 860.00 THB",
+  };
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpenId("a")}>
+        Review Shopee
+      </button>
+      <button type="button" onClick={() => setOpenId("b")}>
+        Review Lazada
+      </button>
+      <DetailPanel
+        open={openId !== null}
+        recordId={openId ?? undefined}
+        title={openId ? titles[openId] : ""}
+        status={<StatusPill status="New" />}
+        filedAt={FILED}
+        closeLabel="Close claim"
+        onClose={() => {
+          setOpenId(null);
+          onClose?.();
+        }}
+      >
+        <DetailPanelSection title="Progress">
+          <p>Steps</p>
+        </DetailPanelSection>
+        <button type="button">Add note</button>
+      </DetailPanel>
+    </div>
+  );
+}
+
+describe("DetailPanel", () => {
+  it("closed > renders nothing", () => {
+    render(
+      <DetailPanel open={false} title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Body")).toBeNull();
+  });
+
+  it("open > a dialog named by its title, with the status pill and the Filed line", () => {
+    render(
+      <DetailPanel
+        open
+        title="Shopee TH · 1,290.00 THB"
+        status={<StatusPill status="New" />}
+        filedAt={FILED}
+        closeLabel="Close claim"
+        onClose={() => {}}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const dialog = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    expect(dialog).not.toHaveAttribute("aria-modal", "true");
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Shopee TH · 1,290.00 THB",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("New")).toBeTruthy();
+    expect(screen.getByText("Filed 14/10/2026 · 20:41").className).toContain(
+      "text-ggc-ink-faint",
+    );
+    const close = screen.getByRole("button", { name: "Close claim" });
+    expect(close).toHaveAttribute("title", "Close claim");
+  });
+
+  it("the card's frame: 460px from the right, full height, line border and the panel shadow, no scrim", () => {
+    render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    for (const token of [
+      "absolute",
+      "top-0",
+      "right-0",
+      "bottom-0",
+      "w-[460px]",
+      "max-w-full",
+      "border-l",
+      "shadow-ggc-panel",
+    ]) {
+      expect(dialog.className).toContain(token);
+    }
+    // One sibling-free panel: nothing dims the list behind it.
+    expect(dialog.parentElement?.children).toHaveLength(1);
+  });
+
+  it("slides in, and the slide is off under reduced motion", () => {
+    render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain("starting:translate-x-full");
+    expect(dialog.className).toContain("transition-transform");
+    expect(dialog.className).toContain("motion-reduce:transition-none");
+  });
+
+  it("opening moves focus into the panel; closing returns it to the opener", async () => {
+    const user = userEvent.setup();
+    render(<List />);
+
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    await user.click(opener);
+    expect(screen.getByRole("dialog")).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Close claim" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("Escape closes the panel and focus goes back to the opener", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<List onClose={onClose} />);
+
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    await user.click(opener);
+    await user.keyboard("{Escape}");
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("an Escape something inside already handled does not close the panel", () => {
+    const onClose = vi.fn();
+    render(
+      <DetailPanel open title="Shopee TH" onClose={onClose}>
+        <input
+          aria-label="Note"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.preventDefault();
+          }}
+        />
+      </DetailPanel>,
+    );
+
+    const note = screen.getByRole("textbox", { name: "Note" });
+    note.focus();
+    note.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("switching to another record from the list moves focus back in, and closing returns to the latest opener", async () => {
+    const user = userEvent.setup();
+    render(<List />);
+
+    await user.click(screen.getByRole("button", { name: "Review Shopee" }));
+    const second = screen.getByRole("button", { name: "Review Lazada" });
+    await user.click(second);
+
+    expect(
+      screen.getByRole("dialog", { name: "Lazada TH · 860.00 THB" }),
+    ).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(second).toHaveFocus();
+  });
+
+  it("Tab from the panel reaches its close button and body controls", async () => {
+    const user = userEvent.setup();
+    render(<List />);
+
+    await user.click(screen.getByRole("button", { name: "Review Shopee" }));
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close claim" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+  });
+
+  it("no filedAt > no Filed line", () => {
+    render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    expect(screen.queryByText(/^Filed/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+  });
+
+  it("a footer sits under the scrolling body, outside it (Page 2's Back / Yes, approve)", () => {
+    render(
+      <DetailPanel
+        open
+        title="Review withdrawal"
+        onClose={() => {}}
+        footer={<button type="button">Yes, approve</button>}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const body = screen.getByText("Body").parentElement as HTMLElement;
+    const confirm = screen.getByRole("button", { name: "Yes, approve" });
+    expect(body.className).toContain("overflow-y-auto");
+    expect(body.contains(confirm)).toBe(false);
+    expect(confirm.parentElement?.className).toContain("border-t");
+  });
+
+  it("no footer > no footer row", () => {
+    const { container } = render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    expect(container.querySelectorAll(".border-t")).toHaveLength(0);
+  });
+
+  it("DetailPanelSection titles its block with an h3", () => {
+    render(
+      <DetailPanelSection
+        title="Admin notes"
+        aside={<button type="button">Add note</button>}
+      >
+        <p>Note body</p>
+      </DetailPanelSection>,
+    );
+
+    const heading = screen.getByRole("heading", {
+      level: 3,
+      name: "Admin notes",
+    });
+    expect(heading.className).toContain("text-ggc-card-title");
+    expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+    expect(screen.getByText("Note body")).toBeTruthy();
+  });
+});

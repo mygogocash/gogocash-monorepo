@@ -679,6 +679,14 @@ describe('API route inventory', () => {
     //   POST /admin/partner-lists/{source}/accept (both `superadmin`, no
     //   permission below it, HQ-only, audited) (+3 paths, +3 total, +3
     //   role_gated).
+    // 2026-10-24 (#3503): PUT /admin/missing-orders/{id}/unsubmit and PUT
+    //   .../{id}/assign are deleted (-2 paths, -2 total, -2 role_gated).
+    //   Owner decision 15 Oct 2026: Submit is one-way and recorded in admin
+    //   activity, and nobody is assigned a claim.
+    // 2026-10-24 (#3477): MemberActivityController (+1 controller) with GET
+    //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
+    //   `viewer`, country-scoped like list-check-admin, access-logged as
+    //   member.activity_viewed. Read only; stores nothing new.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -728,12 +736,27 @@ describe('API route inventory', () => {
       // (#3130 slice D): ProgrammeRulesController, described above.
       // +1 controller / +3 paths / +3 total / +3 role_gated 2026-10-21
       // (#3112 accept this list): PartnerListsController, described above.
-      total: 640,
-      controllers: 105,
-      paths: 553,
+      // -2 paths / -2 total / -2 role_gated 2026-10-24 (#3503): the
+      // missing-order unsubmit and assign routes, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-24 (#3962): GET
+      // /admin/fee-rate-history, `viewer` like get-fee-rate. The fee change
+      // history, newest first, read from the admin activity log. Read only.
+      // +1 path / +1 total / +1 role_gated 2026-10-24 (#3479): GET
+      // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
+      // other wallet reads. Read only: one member's freeze and unfreeze rows.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3477): MemberActivityController, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3483): RewardsController with GET /admin/rewards, `viewer`,
+      // geo-scoped like the wallet reads. Read only: the server-side Rewards
+      // and compensation history. Counts are origin/main after #3477
+      // (641/106/554/100/145/389) plus that one route.
+      total: 642,
+      controllers: 107,
+      paths: 555,
       public: 100,
       authenticated: 145,
-      role_gated: 388,
+      role_gated: 390,
       partner_scoped: 1,
       internal: 6,
     });
@@ -848,6 +871,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3477: one member's activity timeline. Read only, the `viewer` floor of
+  // the other member reads.
+  it('classifies the admin member activity route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/activity'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

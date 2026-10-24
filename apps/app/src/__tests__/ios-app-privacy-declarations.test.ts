@@ -40,7 +40,7 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
       STORE_GOTOTRACK_FLAG,
     );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("1");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 
     expect(appPrivacy).toMatch(/GoGoTrack.*(?:off|disabled|not)/i);

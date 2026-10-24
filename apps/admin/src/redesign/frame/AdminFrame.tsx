@@ -1,0 +1,257 @@
+"use client";
+
+import { usePathname, useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+import PageTransition from "@/components/PageTransition";
+import RoutePermissionGuard from "@/components/auth/RoutePermissionGuard";
+import { usePermissions } from "@/hooks/usePermissions";
+import { publishAdminSidebarRight } from "@/lib/adminResponsive";
+
+import { FrameIcon } from "./frameIcons";
+import {
+  resolveFrameLocation,
+  visibleFrameSections,
+  type FrameNavSection,
+  type FrameSectionKey,
+} from "./frameNav";
+import FrameRail from "./FrameRail";
+import FrameSectionMenu from "./FrameSectionMenu";
+import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
+
+/**
+ * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,
+ * approved 14 Oct 2026, frame-only since 16 Oct). Rail, section menu, top bar
+ * and a white main panel on the light page ground. Light only: dark mode is
+ * approved but parked, so ThemeProvider holds the page light while it is on.
+ *
+ * Every page renders inside it unchanged; a page opts into the new look on its
+ * own (PageHeader and the page's own design-mix piece).
+ */
+export default function AdminFrame({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { can, apiRole } = usePermissions();
+  const sections = useMemo(
+    () => visibleFrameSections(can, apiRole),
+    [can, apiRole],
+  );
+
+  const [menuCollapsed, setMenuCollapsed] = useState(false);
+  // The drawer (below lg) belongs to the page it was opened on: navigating
+  // anywhere closes it without an effect.
+  const [drawerOpenedOn, setDrawerOpenedOn] = useState<string | null>(null);
+  const drawerOpen = drawerOpenedOn === pathname;
+  const closeDrawer = useCallback(() => setDrawerOpenedOn(null), []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDrawer();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, closeDrawer]);
+
+  // Overlays that sit beside the menu read its right edge, as they do beside
+  // the old sidebar.
+  const paneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = paneRef.current;
+    if (!el) return;
+    const publish = () => publishAdminSidebarRight(el);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    window.addEventListener("resize", publish);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", publish);
+      publishAdminSidebarRight(null);
+    };
+  }, []);
+
+  const pane = (onNavigate?: () => void, collapsed = false) => (
+    <Suspense
+      fallback={
+        <FrameNavPane
+          sections={sections}
+          pathname={pathname}
+          search=""
+          menuCollapsed={collapsed}
+          onToggleMenu={() => setMenuCollapsed((v) => !v)}
+          onExpandMenu={() => setMenuCollapsed(false)}
+          onNavigate={onNavigate}
+        />
+      }
+    >
+      <FrameNavPaneWithSearch
+        sections={sections}
+        pathname={pathname}
+        menuCollapsed={collapsed}
+        onToggleMenu={() => setMenuCollapsed((v) => !v)}
+        onExpandMenu={() => setMenuCollapsed(false)}
+        onNavigate={onNavigate}
+      />
+    </Suspense>
+  );
+
+  return (
+    <div className="bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh">
+      <div ref={paneRef} className="sticky top-0 hidden h-dvh shrink-0 lg:flex">
+        {pane(undefined, menuCollapsed)}
+      </div>
+
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={closeDrawer}
+            className="bg-ggc-ink/40 absolute inset-0 h-full w-full"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin menu"
+            className="bg-ggc-page shadow-ggc-panel relative flex h-full w-fit max-w-[85vw]"
+          >
+            {pane(closeDrawer)}
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={closeDrawer}
+              className="rounded-ggc-md text-ggc-ink-muted hover:bg-ggc-line absolute top-3 right-3 flex h-9 w-9 items-center justify-center"
+            >
+              <FrameIcon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-1 flex-col overflow-clip border">
+        <FrameTopBar
+          onOpenMenu={() => setDrawerOpenedOn(pathname)}
+          breadcrumb={
+            <Suspense
+              fallback={
+                <FrameBreadcrumbFor
+                  sections={sections}
+                  pathname={pathname}
+                  search=""
+                />
+              }
+            >
+              <FrameBreadcrumbWithSearch
+                sections={sections}
+                pathname={pathname}
+              />
+            </Suspense>
+          }
+        />
+        <div className="w-full min-w-0 px-4 pt-6 pb-12 sm:px-6">
+          <RoutePermissionGuard>
+            <PageTransition>{children}</PageTransition>
+          </RoutePermissionGuard>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+type PaneProps = {
+  sections: readonly FrameNavSection[];
+  pathname: string;
+  search: string;
+  menuCollapsed: boolean;
+  onToggleMenu: () => void;
+  onExpandMenu: () => void;
+  onNavigate?: () => void;
+};
+
+/**
+ * Query-aware parts (`/brands?tab=commission` is its own menu item) read the
+ * search string behind a Suspense boundary, as AppSidebar does, so the page
+ * itself never waits on it; the fallback matches on the path alone.
+ */
+function FrameNavPaneWithSearch(props: Omit<PaneProps, "search">) {
+  const search = useSearchParams().toString();
+  return <FrameNavPane {...props} search={search} />;
+}
+
+function FrameNavPane({
+  sections,
+  pathname,
+  search,
+  menuCollapsed,
+  onToggleMenu,
+  onExpandMenu,
+  onNavigate,
+}: PaneProps) {
+  const location = resolveFrameLocation(sections, pathname, search);
+  // A rail pick shows another section's menu until the admin moves on; it is
+  // remembered against the page it was made on, so navigating resets it.
+  const [pick, setPick] = useState<{
+    key: FrameSectionKey;
+    on: string;
+  } | null>(null);
+  const shownKey =
+    (pick && pick.on === pathname ? pick.key : null) ??
+    location?.section.key ??
+    sections[0]?.key ??
+    null;
+  const shown = sections.find((s) => s.key === shownKey) ?? null;
+
+  return (
+    <div className="flex h-full min-h-0">
+      <FrameRail
+        sections={sections}
+        shownSection={menuCollapsed ? null : shownKey}
+        menuCollapsed={menuCollapsed}
+        onPick={(key) => {
+          setPick({ key, on: pathname });
+          onExpandMenu();
+        }}
+        onToggleMenu={onToggleMenu}
+        onNavigate={onNavigate}
+      />
+      {shown && !menuCollapsed ? (
+        <FrameSectionMenu
+          section={shown}
+          currentPath={location?.item.path ?? null}
+          onNavigate={onNavigate}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function FrameBreadcrumbWithSearch(props: Omit<BreadcrumbForProps, "search">) {
+  const search = useSearchParams().toString();
+  return <FrameBreadcrumbFor {...props} search={search} />;
+}
+
+type BreadcrumbForProps = {
+  sections: readonly FrameNavSection[];
+  pathname: string;
+  search: string;
+};
+
+function FrameBreadcrumbFor({
+  sections,
+  pathname,
+  search,
+}: BreadcrumbForProps) {
+  const location = resolveFrameLocation(sections, pathname, search);
+  const trail = location
+    ? [location.section.label, location.group.title, location.item.label]
+    : [];
+  return <FrameBreadcrumb trail={trail} />;
+}

@@ -9,7 +9,7 @@ import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
-import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
+import { GuideRoundButton, GuideSection, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideCouponCard } from "@mobile/design/guide/GuideCouponCard";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
@@ -29,6 +29,8 @@ import { resolveShopV2CouponAction } from "@mobile/screens/v2/shop/shopV2CouponM
 import { ChevronLeft, Clock3, Export, Heart, Percent, SealCheck, ShoppingBag, ShoppingCartSimple, Ticket, type IconComponent } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
+import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 
 import { BrandCashbackSheet } from "./BrandCashbackSheet";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -271,6 +273,8 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
   const categoryIcons = useCustomerAccountResource({ fixtureData: undefined, resourceId: "categoryList" });
   const iconKeys = resolveCategoryIconKeys(categoryIcons.source, categoryIcons.data);
   const topRate = resolveListRate(shop.cashback);
+  // "How cashback works" under this shop's own tracking steps (design C1), while `how-it-works-v1` is on.
+  const openHowItWorks = useHowItWorksEntry();
   const more = useGuideTopBrands(11).filter((brand) => brand.id !== shop.id && brand.brand !== shop.brand).slice(0, 10);
   const logo = shop.logoUri ? { uri: shop.logoUri } : null;
   const side = width - 32;
@@ -322,6 +326,11 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
           {shop.trackingPeriod.length > 0 ? (
             <GuideSection title={tc("Cashback Tracking Period")}>
               <TrackingSteps steps={shop.trackingPeriod} />
+              {openHowItWorks ? (
+                <View style={{ alignItems: "flex-start" }}>
+                  <GuideTextLink label={tc(HOW_IT_WORKS_COPY.shopLink)} onPress={openHowItWorks} />
+                </View>
+              ) : null}
             </GuideSection>
           ) : null}
           {coupons.length > 0 ? (

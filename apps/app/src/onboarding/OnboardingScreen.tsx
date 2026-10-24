@@ -24,6 +24,7 @@ import { OnboardingBackdrop } from "@mobile/onboarding/OnboardingBackdrop";
 import { mobileTabletHeaderGradientStops } from "@mobile/screens/home/homeAssets";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { ShoppingCountryChip } from "@mobile/screens/guide/signin/ShoppingCountryChip";
 import {
   ONBOARDING_CARDS,
   type OnboardingCard,
@@ -322,7 +323,18 @@ function Card({
   );
 }
 
-export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+export function OnboardingScreen({
+  onFinish,
+  onHowItWorks,
+}: {
+  onFinish: () => void;
+  /**
+   * The last card's "How it works" link (design C1). The route passes it only
+   * while `how-it-works-v1` is on; it finishes the intro like the CTA, then
+   * opens the page.
+   */
+  onHowItWorks?: () => void;
+}) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tc = useCopy();
@@ -390,7 +402,9 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         stops={mobileTabletHeaderGradientStops}
       />
       <OnboardingBackdrop height={pageHeight} width={pageWidth} />
-      <View style={styles.skipRow}>
+      <View style={styles.skipRow} testID="onboarding-top-row">
+        {/* "Shopping in", opposite Skip (owner pick A1); flag-gated inside, white on the green ground. */}
+        <ShoppingCountryChip style={styles.shoppingCountry} tone="band" />
         <MotionPressable
           accessibilityLabel={tc("Skip")}
           accessibilityRole="button"
@@ -454,6 +468,33 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
             {index >= last ? tc("Start earning") : tc("Next")}
           </Text>
         </MotionPressable>
+
+        {/*
+         * The slot is held on every card so the pager does not jump when the
+         * link appears on the last one; only the last card fills it.
+         */}
+        {onHowItWorks ? (
+          <View style={styles.secondarySlot}>
+            {index >= last ? (
+              <MotionPressable
+                accessibilityLabel={tc("How it works")}
+                accessibilityRole="button"
+                onPress={onHowItWorks}
+                pressScale={motion.scale.press}
+                style={styles.secondary}
+                testID="onboarding-how-it-works"
+              >
+                {/*
+                 * Dark ink, not white: down here the gradient reaches #20C7A1,
+                 * where white measures 2.15:1 and this ink 7.95:1.
+                 */}
+                <Text style={[styles.secondaryLabel, { color: colors.onPrimaryDark }]}>
+                  {tc("How it works")}
+                </Text>
+              </MotionPressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -562,10 +603,24 @@ const styles = StyleSheet.create({
   },
   pillImage: { height: "58%", width: "100%" },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
+  secondary: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  secondaryLabel: {
+    fontSize: typography.label,
+    fontWeight: "600",
+    textDecorationLine: "underline",
+  },
+  secondarySlot: { alignItems: "center", marginTop: -spacing.sm, minHeight: 44 },
   screen: { flex: 1 },
-  skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  shoppingCountry: { marginLeft: spacing.sm, marginRight: spacing.sm },
+  // Skip keeps the right edge whether or not the chip is there.
+  skip: { marginLeft: "auto", paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   skipLabel: { fontSize: typography.label, fontWeight: "600" },
-  skipRow: { alignItems: "flex-end", paddingHorizontal: spacing.md },
+  skipRow: { alignItems: "center", flexDirection: "row", paddingHorizontal: spacing.md },
   stack: { gap: spacing.md },
   stage: { alignItems: "center", justifyContent: "center" },
   title: {

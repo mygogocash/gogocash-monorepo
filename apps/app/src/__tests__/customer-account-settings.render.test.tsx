@@ -154,6 +154,20 @@ import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
+import {
+  REMEMBERED_SIGN_IN_STORAGE_KEY,
+  readRememberedSignIn,
+  resetRememberedSignInForTests,
+} from "@mobile/auth/rememberedSignIn";
+
+/** Sign-in B1: what Welcome back remembers on this phone. */
+function rememberMemberOnPhone() {
+  globalThis.localStorage.setItem(
+    REMEMBERED_SIGN_IN_STORAGE_KEY,
+    JSON.stringify({ method: "line", name: "Nida" }),
+  );
+  resetRememberedSignInForTests();
+}
 
 // Wave B (B2) per-screen UX pass for the account-settings screen. RENDER suite: it
 // MOUNTS the screen (react-native -> react-native-web, happy-dom) to prove it still
@@ -1117,6 +1131,7 @@ describe("account deletion (Play policy)", () => {
     clientPost.mockResolvedValue({
       deletionScheduledFor: "2026-08-10T00:00:00.000Z",
     });
+    rememberMemberOnPhone();
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
@@ -1141,6 +1156,11 @@ describe("account deletion (Play policy)", () => {
     expect(mockLogout).toHaveBeenCalledWith({
       expectedAccessToken: "backend-user-a",
     });
+    // Sign-in B1: the deleted member's first name and method leave the phone too.
+    expect(
+      globalThis.localStorage.getItem(REMEMBERED_SIGN_IN_STORAGE_KEY),
+    ).toBeNull();
+    expect(await readRememberedSignIn()).toBeNull();
   });
 
   it("does not log out B when A's deletion response arrives after an account switch", async () => {
@@ -1193,6 +1213,7 @@ describe("account deletion (Play policy)", () => {
     clientPost.mockClear();
     mockLogout.mockClear();
     clientPost.mockRejectedValue(new Error("boom"));
+    rememberMemberOnPhone();
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
@@ -1208,6 +1229,11 @@ describe("account deletion (Play policy)", () => {
       ),
     ).toBeTruthy();
     expect(mockLogout).not.toHaveBeenCalled();
+    // Nothing was deleted, so Welcome back still knows them.
+    expect(
+      globalThis.localStorage.getItem(REMEMBERED_SIGN_IN_STORAGE_KEY),
+    ).not.toBeNull();
+    globalThis.localStorage.removeItem(REMEMBERED_SIGN_IN_STORAGE_KEY);
   });
 
   /**

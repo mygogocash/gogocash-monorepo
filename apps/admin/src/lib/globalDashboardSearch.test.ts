@@ -141,11 +141,17 @@ describe("admin header wiring", () => {
       resolve(process.cwd(), "src/layout/AppHeader.tsx"),
       "utf8",
     );
-    expect(header).toContain("searchGlobalAdminCatalog");
-    expect(header).toContain("listMyCashbackUsers");
-    expect(header).toContain("universalSearch");
-    expect(header).toContain("createSearchGenerationGate");
-    expect(header).not.toContain("searchCancelledRef");
+    // The search state lives in the shared hook, so a second header reuses it.
+    expect(header).toContain("useGlobalAdminSearch");
+    const search = readFileSync(
+      resolve(process.cwd(), "src/hooks/useGlobalAdminSearch.ts"),
+      "utf8",
+    );
+    expect(search).toContain("searchGlobalAdminCatalog");
+    expect(search).toContain("listMyCashbackUsers");
+    expect(search).toContain("universalSearch");
+    expect(search).toContain("createSearchGenerationGate");
+    expect(search).not.toContain("searchCancelledRef");
   });
 });
 

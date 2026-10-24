@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  amountLines,
+  isOpenRequest,
+  manualPayoutTuple,
+  memberName,
+  payToLines,
+  payToSummary,
+  payoutKind,
+  withdrawPill,
+} from "./withdrawModel";
+import {
+  approvedBank,
+  manualCrypto,
+  pendingBank,
+  RECIPIENT,
+} from "./withdrawFixtures";
+
+describe("withdrawPill", () => {
+  it.each([
+    ["pending", "Pending"],
+    ["awaiting_payout_details", "Awaiting details"],
+    ["approved", "Approved"],
+    ["paid", "Paid"],
+    ["  Completed ", "Paid"],
+    ["rejected", "Rejected"],
+    ["returned", "Returned"],
+    ["expired", "Expired"],
+  ])("given %s > then the guide's %s pill", (raw, status) => {
+    expect(withdrawPill(raw)).toEqual({ status });
+  });
+
+  it("given an unknown status > then its own words on the neutral pill, never a settled colour", () => {
+    expect(withdrawPill("on_hold")).toEqual({
+      label: "On hold",
+      tone: "neutral",
+    });
+    expect(withdrawPill(undefined)).toEqual({
+      label: "No status",
+      tone: "neutral",
+    });
+  });
+
+  it("only Pending and Awaiting details are open to a decision", () => {
+    expect(isOpenRequest(" Pending")).toBe(true);
+    expect(isOpenRequest("awaiting_payout_details")).toBe(true);
+    expect(isOpenRequest("approved")).toBe(false);
+    expect(isOpenRequest("returned")).toBe(false);
+  });
+});
+
+describe("payoutKind", () => {
+  it("given a bank transfer to PromptPay > then promptpay, as the API groups it", () => {
+    expect(payoutKind(approvedBank)).toBe("promptpay");
+    expect(payoutKind(pendingBank)).toBe("bank");
+    expect(payoutKind(manualCrypto)).toBe("crypto");
+  });
+});
+
+describe("amountLines", () => {
+  it("given GGC, MCB and a coupon fee > then the receipt lines, cut not rounded", () => {
+    expect(amountLines(pendingBank)).toEqual({
+      transfer: "1,980.00 THB",
+      transferCopy: "1980.00",
+      breakdown: "GGC 1,500.00 · MCB 500.00 · Fee 20.00",
+      deducted: "2,000.00 THB",
+      deductedFrom: "GGC 1,500.00 + MCB 500.00",
+      fee: "− 20.00 THB",
+      feeWorking: "30.00 fee − 10.00 coupon WDFEE10",
+    });
+  });
+
+  it("given a crypto row > then its own token, never THB", () => {
+    const lines = amountLines(manualCrypto);
+    expect(lines.transfer).toBe("45.00 USDC");
+    expect(lines.feeWorking).toBe("");
+  });
+});
+
+describe("payToLines", () => {
+  it("given a joined Thai | English account name > then each half is its own copyable line", () => {
+    expect(payToLines(pendingBank)).toEqual([
+      {
+        label: "Bank name",
+        value: "Kasikorn Bank",
+        copyLabel: "Copy bank name",
+      },
+      {
+        label: "Account number",
+        value: "0123456789",
+        mono: true,
+        copyLabel: "Copy account number",
+      },
+      {
+        label: "Account name (TH)",
+        value: "สมชาย ใจดี",
+        copyLabel: "Copy account name (TH)",
+      },
+      {
+        label: "Account name (EN)",
+        value: "Somchai Jaidee",
+        copyLabel: "Copy account name (EN)",
+      },
+    ]);
+  });
+
+  it("given a crypto payout > then network, token and the whole wallet", () => {
+    expect(payToLines(manualCrypto).map((line) => line.value)).toEqual([
+      "CELO",
+      "USDC",
+      RECIPIENT,
+    ]);
+    expect(payToSummary(manualCrypto)).toEqual({
+      name: "USDC on CELO",
+      reference: "0x7a3f…a2c91",
+      copyValue: RECIPIENT,
+      manual: true,
+    });
+  });
+});
+
+describe("memberName", () => {
+  it("uses the username (accounts have no full name yet, #3667), then the email", () => {
+    expect(memberName(pendingBank)).toBe("somchai.p");
+    expect(
+      memberName({
+        user_id: { ...pendingBank.user_id, username: " " },
+      }),
+    ).toBe("somchai@example.com");
+  });
+});
+
+describe("manualPayoutTuple", () => {
+  it("given a valid manual CELO payout > then the tuple the API checks", () => {
+    expect(manualPayoutTuple(manualCrypto)).toEqual({
+      chain: "CELO",
+      currency: "USDC",
+      amount: 45,
+      recipient: RECIPIENT,
+    });
+  });
+
+  it.each([
+    ["another chain", { chain: "ETH" }],
+    ["an unknown token", { currency: "DAI" }],
+    ["no amount", { amount_net: 0 }],
+    ["a short wallet", { address: "0x1234" }],
+  ])("given %s > then null, so it cannot be marked paid", (_, patch) => {
+    expect(manualPayoutTuple({ ...manualCrypto, ...patch })).toBeNull();
+  });
+});

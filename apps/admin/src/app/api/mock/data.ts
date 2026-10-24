@@ -3,6 +3,7 @@ import {
   affiliateNetworkName,
 } from "@/data/affiliateNetworks";
 import { mockMyCashbackPhoneE164 } from "@/lib/mockMyCashbackContact";
+import type { FeeRateHistoryEntry } from "@/types/api";
 
 const now = new Date().toISOString();
 const yesterday = new Date(Date.now() - 86400000).toISOString();
@@ -675,6 +676,39 @@ export function setManualCashbackStatus(
   }
   return { userId: c.aff_sub1, amount: Number(c.payout) };
 }
+
+/** #3962: sample fee change history rows for the mock API (newest first). */
+export const mockFeeHistory: FeeRateHistoryEntry[] = [
+  {
+    id: "fh-2",
+    occurred_at: "2026-10-02T09:42:00.000Z",
+    actor: { id: "a-ploy", label: "ploy.k", role: "superadmin" },
+    changes: [
+      {
+        field: "withdraw_regions.minimumWithdraw",
+        country: "TH",
+        from: 150,
+        to: 100,
+        from_unit: "THB",
+        to_unit: "THB",
+      },
+    ],
+  },
+  {
+    id: "fh-1",
+    occurred_at: "2026-08-01T06:15:00.000Z",
+    actor: { id: "a-admin", label: "admin.ad", role: "superadmin" },
+    changes: [
+      { field: "system", from: 6, to: 5, from_unit: "%", to_unit: "%" },
+      {
+        field: "withdraw_regions",
+        country: "US",
+        from: null,
+        to: { currency: "USD", feeWithdraw: 1, minimumWithdraw: 5 },
+      },
+    ],
+  },
+];
 
 export const mockFee = [
   {

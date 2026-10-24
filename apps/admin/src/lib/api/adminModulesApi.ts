@@ -1075,6 +1075,21 @@ export async function getMissingOrderStats() {
     approvedWeek: number;
     rejectedWeek: number;
     avgResolutionHours: number;
+    /** #3676: when the oldest claim still to send was filed; null when none. */
+    oldestPendingAt?: string | null;
+    /**
+     * #3502 frame counts. `approved` is not paid yet. `paid` is the partner
+     * paid word. `stageCountCapped` means the paid split did not read every
+     * approved claim.
+     */
+    byStage?: {
+      toSend: number;
+      submitted: number;
+      approved: number;
+      paid: number;
+      rejected: number;
+    };
+    stageCountCapped?: boolean;
   }>("/admin/missing-orders/stats");
   return data;
 }
@@ -1083,10 +1098,17 @@ export async function getMissingOrders(params: {
   page?: number;
   limit?: number;
   search?: string;
+  /** One status, or a comma list such as `pending,under_review` (#3481). */
   status?: string;
   from?: string;
   to?: string;
   offerId?: string;
+  /** Only this member's claims (#3481). */
+  userId?: string;
+  /** Partner network: involve, optimise, manual, accesstrade, impact (#3502). */
+  partner?: string;
+  /** Frame: to_send, submitted, approved, paid, rejected (#3502). */
+  stage?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(
     "/admin/missing-orders",
@@ -1120,21 +1142,15 @@ export async function getMissingOrderDetail(id: string) {
 
 // #3115: there is no approve or reject call. Only the partner's own record
 // decides a claim (the API's partner-record sync).
+// #3503: there is no undo or assign call. Submit is one-way, and nobody is
+// assigned a claim.
 
-export async function putMissingOrderAssign(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/assign`, {});
-  return data;
-}
-
-/** New → Sent to partner: an admin sent this claim to the partner's claim tool. */
+/**
+ * New → Sent to partner: an admin sent this claim to the partner's claim tool.
+ * One-way (#3503): the API records who and when, and nothing undoes it.
+ */
 export async function putMissingOrderSubmit(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/submit`, {});
-  return data;
-}
-
-/** Sent to partner → New: undo a send recorded by mistake. */
-export async function putMissingOrderUnsubmit(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/unsubmit`, {});
   return data;
 }
 
@@ -1161,13 +1177,52 @@ export async function getWalletAdjustments(userId: string) {
   return data.data;
 }
 
-export async function putWalletFreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {});
+/** #3479: freezing or unfreezing needs a stated reason (5-500 characters). */
+export async function putWalletFreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {
+    reason,
+  });
   return data;
 }
 
-export async function putWalletUnfreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {});
+export async function putWalletUnfreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {
+    reason,
+  });
+  return data;
+}
+
+/** One row of a member's freeze log (#3479). Older rows carry no reason or role. */
+export type WalletFreezeLogRow = {
+  occurred_at: string;
+  action: "wallet.frozen" | "wallet.unfrozen";
+  reason: string | null;
+  actor_label: string | null;
+  actor_role: string | null;
+};
+
+export async function getWalletFreezeLog(
+  userId: string,
+  params: { page?: number; limit?: number } = {},
+) {
+  const { data } = await client.get<{
+    data: WalletFreezeLogRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>(`/admin/wallets/${userId}/freeze-log`, {
+    params: { page: params.page ?? 1, limit: params.limit ?? 20 },
+  });
   return data;
 }
 
@@ -1178,12 +1233,50 @@ export async function postWalletAdjust(
     amount: number;
     currency: WalletAdjustment["currency"];
     reason: string;
+    /** #3483: a credit with a type is the one reward record. */
+    reward_kind?: RewardHistoryKind;
+    reference?: string;
   },
   idempotencyKey: string,
 ) {
   const { data } = await client.post(`/admin/wallets/${userId}/adjust`, body, {
     headers: { "Idempotency-Key": idempotencyKey },
   });
+  return data;
+}
+
+/* Rewards and compensation (#3483) */
+export type RewardHistoryKind = "prize" | "giveaway" | "compensation";
+
+/** One row of `GET /admin/rewards`: any of the three reward record shapes. */
+export type RewardHistoryRow = {
+  given_at: string | null;
+  user_id: string | null;
+  username: string | null;
+  reward_kind: RewardHistoryKind | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  reference: string | null;
+  given_by: string | null;
+  source: "wallet_adjustment" | "reward_conversion";
+  source_id: string;
+};
+
+export async function getRewardHistory(
+  params: {
+    page?: number;
+    limit?: number;
+    user?: string;
+    kind?: RewardHistoryKind;
+    from?: string;
+    to?: string;
+  } = {},
+) {
+  const { data } = await client.get<{
+    data: RewardHistoryRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>("/admin/rewards", { params });
   return data;
 }
 

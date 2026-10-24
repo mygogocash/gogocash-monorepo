@@ -105,8 +105,8 @@ const PLAY_INTEGRITY_ERROR_CODES = new Set<string>([
  *   `DAILY_CHECKIN_ERROR_CODES` in `@gogocash/contracts`.
  * - `HOME_FEED_CURSOR_INVALID` (400): the app resets the feed to page 1.
  * Flash Sale and the floating widget answer flag-off with a 200 body and use
- * no codes. (v2 also lists `REWARDED_ADS_PERMIT_BUSY`, from the ad boost,
- * which this port leaves out.)
+ * no codes. (`REWARDED_ADS_PERMIT_BUSY`, which v2 listed for the ad boost, is
+ * allowlisted with the rewarded-ad double below.)
  */
 const ENGAGEMENT_ERROR_CODES = new Set<string>([
   ...DAILY_CHECKIN_ERROR_CODES,
@@ -120,6 +120,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   'POLICY_CATEGORY_REFERENCED',
   'WITHDRAW_METHOD_DUPLICATE',
   'REWARDED_ADS_DAILY_CAP',
+  // Rewarded-ad double: 403 when the named reward cannot be doubled (the app
+  // hides the offer), 409 when another rewarded ad is starting (retry).
+  'REWARDED_ADS_DOUBLE_UNAVAILABLE',
+  'REWARDED_ADS_PERMIT_BUSY',
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,

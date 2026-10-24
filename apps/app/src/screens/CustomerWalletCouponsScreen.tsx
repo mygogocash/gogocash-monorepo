@@ -18,7 +18,7 @@ import {
   userErrorMessageFromUnknown,
 } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { BadgePercent as CouponIcon } from "@mobile/theme/icons";
@@ -98,7 +98,7 @@ export function CustomerWalletCouponsScreen() {
           start_at: new Date().toISOString(),
           usage_per_user: 12,
         });
-        void haptics.success();
+        playHaptic("saveLanded");
         return;
       }
       const sessionStore = await getSharedSessionStore();
@@ -129,11 +129,11 @@ export function CustomerWalletCouponsScreen() {
       }
       setCodeInput(lookup.code);
       setResult(lookup);
-      void haptics.success();
+      playHaptic("saveLanded");
     } catch (caught) {
       setResult(null);
       setError(tc(couponLookupErrorMessage(caught)));
-      void haptics.error();
+      playHaptic("saveFailed");
     } finally {
       setPending(false);
     }

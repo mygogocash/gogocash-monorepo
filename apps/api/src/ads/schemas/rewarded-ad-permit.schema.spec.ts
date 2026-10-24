@@ -38,4 +38,30 @@ describe('RewardedAdPermitSchema', () => {
       ssv_transaction_id: { $type: 'string', $gt: '' },
     });
   });
+
+  it('allows at most one consumed permit per doubled grant', () => {
+    const indexes = RewardedAdPermitSchema.indexes();
+    const consumedGrant = indexes.find(
+      ([, options]) =>
+        (options as { name?: string }).name ===
+        'uniq_rewarded_ad_consumed_grant',
+    );
+    expect(consumedGrant).toBeDefined();
+    const [fields, options] = consumedGrant as [
+      Record<string, unknown>,
+      { unique?: boolean; partialFilterExpression?: unknown },
+    ];
+    expect(fields).toEqual({ grant_key: 1 });
+    expect(options.unique).toBe(true);
+    expect(options.partialFilterExpression).toEqual({
+      status: 'consumed',
+      grant_key: { $type: 'string', $gt: '' },
+    });
+  });
+
+  it('stores what a double permit names and pays', () => {
+    for (const path of ['grant_source', 'grant_key', 'reward_points']) {
+      expect(RewardedAdPermitSchema.path(path)).toBeDefined();
+    }
+  });
 });

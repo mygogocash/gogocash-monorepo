@@ -40,12 +40,24 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | `home-search-popular-order-v1` | `HomeSearchPopularPopover` + `/search` | Reorder popular-search suggestions (`test` = reverse) | `"control"` |
 | `quest-history-empty-state-v1` | Quest history empty state | Alternate empty-state copy/CTA to nudge quest starts | `false` |
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
+| `signin-b1-v1` | Design-mix sign-in (`SignInGuide`) | Sign-in B1 (owner, 2026-10-24): LINE first when the shopping region is TH, and Welcome back for a member remembered on this phone. Read once per screen mount (`getUiFlag`). Turned on by a multivariate PostHog flag with the string variants `off`/`on` (a boolean flag is ignored) | `"off"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
 reward amounts, or conversion status. All four exist in PostHog 214303 and are
 wired in the app. Activate `quest-history-empty-state-v1` (boolean 50/50) and
 `discover-brand-rail-density-v1` (control/test 50/50) in PostHog when ready to
 measure exposures.
+
+### Rollout switches (UI-only, non-money)
+
+| Flag key | Surface | Purpose | Safe default |
+| --- | --- | --- | --- |
+| `signin-shopping-country-chip-v1` | Sign-in page design B (`SignInGuide`) and first-launch onboarding | Shows the "Shopping in <country>" chip and its "Where do you shop?" sheet (`useUiFlag`, boolean) | `false` |
+
+Not yet created in PostHog: create it as a boolean flag and roll it out to turn
+the chip on. It only changes what the sign-in and onboarding pages show; the
+region it sets is the one the app already uses for the catalogue and for the
+market a new account registers with.
 
 ## Experiment design record: `gototrack-education-v1`
 

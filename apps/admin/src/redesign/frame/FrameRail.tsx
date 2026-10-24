@@ -1,0 +1,89 @@
+"use client";
+
+import Link from "next/link";
+
+import { FrameIcon } from "./frameIcons";
+import type { FrameNavSection, FrameSectionKey } from "./frameNav";
+
+/** Settings sits under a divider at the foot of the rail, as on the board. */
+const FOOT_SECTION: FrameSectionKey = "settings";
+
+const RAIL_BUTTON =
+  "flex h-11 w-11 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
+const RAIL_BUTTON_ON = "bg-ggc-accent-soft text-ggc-accent";
+const RAIL_BUTTON_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
+
+type Props = {
+  sections: readonly FrameNavSection[];
+  /** The section whose menu is showing; null when the menu is collapsed. */
+  shownSection: FrameSectionKey | null;
+  menuCollapsed: boolean;
+  onPick: (key: FrameSectionKey) => void;
+  onToggleMenu: () => void;
+  onNavigate?: () => void;
+};
+
+/**
+ * The 64px icon rail (Mintlify pattern, owner 14 Oct 2026). A rail button only
+ * swaps which section's menu is showing; it never navigates, so an admin can
+ * look through another section's pages without leaving the one they are on.
+ */
+export default function FrameRail({
+  sections,
+  shownSection,
+  menuCollapsed,
+  onPick,
+  onToggleMenu,
+  onNavigate,
+}: Props) {
+  const top = sections.filter((s) => s.key !== FOOT_SECTION);
+  const foot = sections.filter((s) => s.key === FOOT_SECTION);
+
+  const railButton = (section: FrameNavSection) => {
+    const on = section.key === shownSection;
+    return (
+      <button
+        key={section.key}
+        type="button"
+        aria-label={section.label}
+        title={section.label}
+        aria-pressed={on}
+        onClick={() => onPick(section.key)}
+        className={`${RAIL_BUTTON} ${on ? RAIL_BUTTON_ON : RAIL_BUTTON_OFF}`}
+      >
+        <FrameIcon name={section.icon} />
+      </button>
+    );
+  };
+
+  return (
+    <div className="border-ggc-line flex w-16 shrink-0 flex-col items-center gap-1.5 border-r py-4">
+      <Link
+        href="/dashboard"
+        onClick={onNavigate}
+        aria-label="GoGoCash admin home"
+        className="rounded-ggc-lg bg-ggc-accent text-ggc-caption text-ggc-on-accent mb-3.5 flex h-9 w-9 items-center justify-center font-bold"
+      >
+        GO
+      </Link>
+      {top.map(railButton)}
+      {foot.length > 0 ? (
+        <>
+          <div className="bg-ggc-line my-2 h-px w-6" aria-hidden="true" />
+          {foot.map(railButton)}
+        </>
+      ) : null}
+      <div className="flex-1" />
+      <button
+        type="button"
+        aria-label={menuCollapsed ? "Expand menu" : "Collapse menu"}
+        title={menuCollapsed ? "Expand menu" : "Collapse menu"}
+        aria-expanded={!menuCollapsed}
+        onClick={onToggleMenu}
+        className={`${RAIL_BUTTON} ${RAIL_BUTTON_OFF} max-lg:hidden`}
+      >
+        <FrameIcon name="collapse" />
+      </button>
+    </div>
+  );
+}

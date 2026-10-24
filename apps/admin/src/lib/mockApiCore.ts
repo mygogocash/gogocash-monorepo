@@ -10,6 +10,7 @@ import {
   mockWithdraws,
   mockConversions,
   mockFee,
+  mockFeeHistory,
   mockBanner,
   mockBannerHomeSmall,
   mockBannerAllBrandPage,
@@ -109,7 +110,11 @@ import {
   type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
+  isSettledWithdrawStatus,
+  sumMoneyLines,
 } from "@gogocash/contracts";
+import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
+import type { WithdrawSummary } from "@/types/api";
 
 export type MockApiInput = {
   method: string;
@@ -1446,6 +1451,75 @@ function paginate<T>(items: T[], page = 1, limit = 10) {
   };
 }
 
+/**
+ * `GET /admin/withdraw-summary` (#3523) over the mock rows, with the API's
+ * rules: pending and settled only, the per-row transfer amount, non-THB at
+ * the API's 34 THB per USD fallback with `approx`, and the method split over
+ * settled rows (PromptPay is a bank transfer whose bank name starts with
+ * "PromptPay").
+ */
+function buildMockWithdrawSummary(
+  rows: readonly {
+    status?: string;
+    method?: string;
+    bank_name?: string;
+    currency?: string;
+    createdAt?: unknown;
+    amount_total?: number;
+    percent_fee?: number;
+    withdraw_fee_final?: number;
+  }[],
+): WithdrawSummary {
+  const summary: WithdrawSummary = {
+    pending: { count: 0, totalThb: 0, approx: false, oldestAt: null },
+    transferred: { count: 0, totalThb: 0, approx: false },
+    byMethod: [
+      { key: "bank", count: 0, totalThb: 0, approx: false },
+      { key: "promptpay", count: 0, totalThb: 0, approx: false },
+      { key: "crypto", count: 0, totalThb: 0, approx: false },
+    ],
+  };
+  for (const row of rows) {
+    const status = String(row.status ?? "")
+      .trim()
+      .toLowerCase();
+    const { total } = resolveWithdrawAmountBreakdown(row);
+    const currency = String(row.currency || "THB").toUpperCase();
+    const isThb = currency === "THB";
+    const thb = isThb ? total : Math.trunc(total * 34 * 100) / 100;
+    if (status === "pending") {
+      summary.pending.count += 1;
+      summary.pending.totalThb = sumMoneyLines([summary.pending.totalThb, thb]);
+      if (!isThb) summary.pending.approx = true;
+      const created = new Date(String(row.createdAt));
+      if (!Number.isNaN(created.getTime())) {
+        const iso = created.toISOString();
+        if (!summary.pending.oldestAt || iso < summary.pending.oldestAt) {
+          summary.pending.oldestAt = iso;
+        }
+      }
+      continue;
+    }
+    if (!isSettledWithdrawStatus(status)) continue;
+    summary.transferred.count += 1;
+    summary.transferred.totalThb = sumMoneyLines([
+      summary.transferred.totalThb,
+      thb,
+    ]);
+    if (!isThb) summary.transferred.approx = true;
+    const bucket =
+      row.method === "bank_transfer"
+        ? /^PromptPay/i.test(String(row.bank_name ?? ""))
+          ? summary.byMethod[1]
+          : summary.byMethod[0]
+        : summary.byMethod[2];
+    bucket.count += 1;
+    bucket.totalThb = sumMoneyLines([bucket.totalThb, thb]);
+    if (!isThb) bucket.approx = true;
+  }
+  return summary;
+}
+
 function paginateFlat<T>(items: T[], page = 1, limit = 10) {
   const start = (page - 1) * limit;
   return {
@@ -2210,11 +2284,29 @@ function handleMockGET(
     if (methodFilter) {
       filtered = filtered.filter((w) => {
         const m = w.method || "";
+        // #3524 method groups, as the API: PromptPay is a bank transfer whose
+        // bank name starts with "PromptPay"; crypto is every non-bank method.
+        const promptPay = /^PromptPay/i.test(String(w.bank_name ?? ""));
+        if (methodFilter === "promptpay")
+          return m === "bank_transfer" && promptPay;
+        if (methodFilter === "bank") return m === "bank_transfer" && !promptPay;
+        if (methodFilter === "crypto") return m !== "bank_transfer";
         if (methodFilter === "web3") return m === "web3" || m === "crypto";
         return m === methodFilter;
       });
     }
+    if (searchParams.get("sort") === "oldest") {
+      filtered = [...filtered].sort(
+        (a, b) =>
+          new Date(String(a.createdAt)).getTime() -
+          new Date(String(b.createdAt)).getTime(),
+      );
+    }
     return ok(paginate(filtered, page, limit));
+  }
+
+  if (joined === "admin/withdraw-summary") {
+    return ok(buildMockWithdrawSummary(mockWithdraws));
   }
 
   if (joined === "admin/created-conversions") {
@@ -2292,6 +2384,23 @@ function handleMockGET(
 
   if (joined === "admin/get-fee-rate") {
     return ok(mockFee);
+  }
+
+  // #3962: the fee change history, newest first. Sample rows only; the mock
+  // does not re-derive changes from its own saves (the server owns that).
+  if (joined === "admin/fee-rate-history") {
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, Number(searchParams.get("limit")) || 10),
+    );
+    const start = (page - 1) * limit;
+    return ok({
+      data: mockFeeHistory.slice(start, start + limit),
+      total: mockFeeHistory.length,
+      page,
+      limit,
+    });
   }
 
   /*

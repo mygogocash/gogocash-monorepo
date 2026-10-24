@@ -48,6 +48,8 @@ import { TransactionsService } from './transactions/transactions.service';
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
+import { RewardsController } from './rewards/rewards.controller';
+import { RewardsService } from './rewards/rewards.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -116,6 +118,8 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
+import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberActivityService } from './member-activity/member-activity.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
@@ -436,6 +440,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     DashboardController,
     TransactionsController,
     WalletsController,
+    // #3483: the server-side Rewards and compensation history (read only).
+    RewardsController,
     MissingOrdersController,
     ReferralsController,
     ReferralAttributionRepairController,
@@ -455,6 +461,9 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3132: one admin search box across members, partner records, claims,
     // taps and payouts (read-only, country-scoped, access-logged).
     UniversalSearchController,
+    // #3477: one member's activity timeline (read-only, country-scoped,
+    // access-logged).
+    MemberActivityController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
@@ -480,6 +489,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     DashboardService,
     TransactionsService,
     WalletsService,
+    RewardsService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
@@ -497,6 +507,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     StuckReservationAdminService,
     AdminMoneyOperationsService,
     UniversalSearchService,
+    MemberActivityService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

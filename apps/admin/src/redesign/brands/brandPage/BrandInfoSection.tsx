@@ -1,0 +1,285 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+
+import {
+  changedBrandInfo,
+  brandInfoDraft,
+  type BrandInfoDraft,
+} from "@/components/brand/BrandInfoCard";
+import { fetcher } from "@/lib/axios/client";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type { BrandPageInfoInput, BrandPageView } from "@/types/brandPages";
+import type { ResCategoryList } from "@/types/category";
+
+import { FrameIcon } from "../../frame/frameIcons";
+import Button from "../../ui/Button";
+import FormField from "../../ui/FormField";
+import KeyValueList from "../../ui/KeyValueList";
+import { ErrorLine, SectionHead, Switch } from "../parts";
+import { countryNames, joinNames } from "./programDisplay";
+
+function YesNo({ on, note }: { on: boolean; note: string }) {
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className="inline-flex items-center gap-1.5">
+        {on ? (
+          <FrameIcon
+            name="check"
+            size={16}
+            strokeWidth={2}
+            className="text-ggc-accent"
+          />
+        ) : null}
+        {on ? "Yes" : "No"}
+      </span>
+      <span className="text-ggc-caption text-ggc-ink-faint">{note}</span>
+    </span>
+  );
+}
+
+function EditRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="border-ggc-line grid grid-cols-[140px_minmax(0,1fr)] items-start gap-2 border-t py-3 first:border-t-0">
+      <span className="text-ggc-body text-ggc-ink-muted pt-2">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+const PLATFORM_NOTE = "A marketplace with shops inside";
+const TOP_NOTE = "Holds a top-brand spot in the app";
+
+/**
+ * Brand info, set once for the brand and copied to every program
+ * (`PATCH /admin/brand-pages/:brand/:country`, superadmin on the server, as
+ * today). Two frames: who the brand is, and its Platform and Top brand
+ * switches. Edit opens both; Save sends only what changed, the same rules as
+ * today's card.
+ */
+export default function BrandInfoSection({
+  page,
+  onSave,
+}: {
+  page: BrandPageView;
+  /** Resolves after the save; throws with the API's error. */
+  onSave: (input: BrandPageInfoInput) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<BrandInfoDraft>(() =>
+    brandInfoDraft(page),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const categories = useQuery<ResCategoryList[]>({
+    queryKey: ["getCategory", "form-offer-policy"],
+    queryFn: () => fetcher("/offer/admin/category/list"),
+    staleTime: 60_000,
+    enabled: editing,
+  });
+  const categoryNames = [
+    ...new Set(
+      (categories.data ?? []).map((c) => c.name.trim()).filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  const label = draft.offer_display_tags.brand_category_label;
+
+  const begin = () => {
+    setDraft(brandInfoDraft(page));
+    setError(null);
+    setEditing(true);
+  };
+  const save = async () => {
+    const name = draft.name.trim();
+    if (!name) {
+      setError("Type the name members see.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const changes = changedBrandInfo(draft, brandInfoDraft(page));
+      if (Object.keys(changes).length) await onSave(changes);
+      setEditing(false);
+    } catch (e) {
+      setError(getApiErrorMessage(e, "Brand info could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const countries = joinNames(countryNames(page.countries)) || "—";
+  const brandId = page.brand._id;
+
+  return (
+    <section aria-labelledby="brand-info-title" className="flex flex-col gap-3">
+      <SectionHead
+        id="brand-info-title"
+        title="Brand info"
+        actions={
+          editing ? (
+            <>
+              <Button
+                variant="secondary"
+                size="header"
+                disabled={saving}
+                onClick={() => setEditing(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="header"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save changes"}
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" size="header" onClick={begin}>
+              Edit
+            </Button>
+          )
+        }
+      />
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+      {editing ? (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+          <div className="rounded-ggc-xl border-ggc-line border px-4 py-1">
+            <EditRow label="Name">
+              <FormField
+                label="Name"
+                hideLabel
+                value={draft.name}
+                help="Shown to members in the app."
+                onChange={(event) =>
+                  setDraft((d) => ({ ...d, name: event.target.value }))
+                }
+              />
+            </EditRow>
+            <EditRow label="Category">
+              <FormField
+                as="select"
+                label="Category"
+                hideLabel
+                value={label}
+                disabled={categories.isPending}
+                options={[
+                  { value: "", label: "From the partner feed" },
+                  ...(label && !categoryNames.includes(label)
+                    ? [{ value: label, label }]
+                    : []),
+                  ...categoryNames.map((name) => ({
+                    value: name,
+                    label: name,
+                  })),
+                ]}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setDraft((d) => ({
+                    ...d,
+                    offer_display_tags: {
+                      ...d.offer_display_tags,
+                      brand_category_label: next,
+                      brand_category_enabled: next.trim() !== "",
+                    },
+                  }));
+                }}
+              />
+            </EditRow>
+            <EditRow label="Countries">
+              <span className="text-ggc-body text-ggc-ink flex flex-col gap-0.5 pt-2">
+                {countries}
+                <span className="text-ggc-caption text-ggc-ink-faint">
+                  From the programs.
+                </span>
+              </span>
+            </EditRow>
+            <EditRow label="Brand ID">
+              <span className="text-ggc-body flex flex-col gap-0.5 pt-2">
+                <span className="font-ggc-mono text-ggc-id-body text-ggc-ink">
+                  {brandId}
+                </span>
+                <span className="text-ggc-caption text-ggc-ink-faint">
+                  Can&apos;t be changed.
+                </span>
+              </span>
+            </EditRow>
+          </div>
+          <div className="rounded-ggc-xl border-ggc-line border px-4 py-1">
+            <EditRow label="Platform brand">
+              <span className="flex flex-col gap-1 pt-1">
+                <Switch
+                  label="Platform brand"
+                  checked={draft.platform}
+                  onChange={(next) =>
+                    setDraft((d) => ({ ...d, platform: next }))
+                  }
+                />
+                <span className="text-ggc-caption text-ggc-ink-faint">
+                  {PLATFORM_NOTE}
+                </span>
+              </span>
+            </EditRow>
+            <EditRow label="Top brand">
+              <span className="flex flex-col gap-1 pt-1">
+                <Switch
+                  label="Top brand"
+                  checked={draft.top_brands}
+                  onChange={(next) =>
+                    setDraft((d) => ({ ...d, top_brands: next }))
+                  }
+                />
+                <span className="text-ggc-caption text-ggc-ink-faint">
+                  {TOP_NOTE}
+                </span>
+              </span>
+            </EditRow>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+          <KeyValueList
+            labelWidth={140}
+            parts={[
+              {
+                items: [
+                  { label: "Name", value: page.info.name || page.brand.name },
+                  { label: "Category", value: page.info.category || "—" },
+                  { label: "Countries", value: countries },
+                  {
+                    label: "Brand ID",
+                    value: brandId,
+                    mono: true,
+                    copy: { text: brandId, label: `Copy brand ID ${brandId}` },
+                  },
+                ],
+              },
+            ]}
+          />
+          <KeyValueList
+            labelWidth={140}
+            parts={[
+              {
+                items: [
+                  {
+                    label: "Platform brand",
+                    value: (
+                      <YesNo on={page.info.platform} note={PLATFORM_NOTE} />
+                    ),
+                  },
+                  {
+                    label: "Top brand",
+                    value: <YesNo on={page.info.top_brands} note={TOP_NOTE} />,
+                  },
+                ],
+              },
+            ]}
+          />
+        </div>
+      )}
+    </section>
+  );
+}

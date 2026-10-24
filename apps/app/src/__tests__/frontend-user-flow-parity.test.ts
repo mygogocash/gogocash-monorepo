@@ -903,6 +903,18 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     userFlow:
       "Customer finishes signing up, adds a photo and a username, optionally adds a payout method, and starts shopping.",
   },
+  {
+    // Design C1 (owner, 2026-10-24): the three steps, any time, not only on first launch.
+    // Its entry points (FAQs, store page, last onboarding card) sit behind `how-it-works-v1`.
+    appFile: "app/how-it-works.tsx",
+    expectedLinks: ["HOW_IT_WORKS_STORE_LIST_HREF"],
+    landmarks: ["HOW_IT_WORKS_COPY.heading", "useGuideTopBrandsResource", "resolveHowItWorksPayoutLine"],
+    routeId: "howItWorks",
+    routeMarkers: ["HowItWorksRoute", "HowItWorksScreen"],
+    screenFiles: ["src/howItWorks/HowItWorksScreen.tsx"],
+    userFlow:
+      "Customer reads how cashback works in three steps, sees popular stores for their country, and goes to the store list.",
+  },
   // The old setup, permissions and settings sub-pages were replaced by the one
   // GoGoTrack page (design approved 2026-10-23); their links land on it.
   {

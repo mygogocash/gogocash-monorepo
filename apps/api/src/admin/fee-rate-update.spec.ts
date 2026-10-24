@@ -1,4 +1,4 @@
-import { buildFeeRateUpdate } from './fee-rate-update';
+import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
 
 describe('buildFeeRateUpdate', () => {
   it('normalizes structured values and mirrors THB/USD legacy fields', () => {
@@ -133,5 +133,210 @@ describe('buildFeeRateUpdate', () => {
 
   it('omits referral_bonus_percent from the update when not supplied', () => {
     expect(buildFeeRateUpdate({ system: 5 })).toEqual({ system: 5 });
+  });
+});
+
+describe('assertFeeRateUpdate', () => {
+  const thailand = {
+    id: 'r-th',
+    countryCode: 'TH',
+    currency: 'THB',
+    feeWithdraw: 20,
+    minimumWithdraw: 50,
+    max_cap_mode: 'percent' as const,
+    max_cap_percent: 0,
+    max_cap_amount: 0,
+    max_cap_currency: 'THB',
+  };
+
+  it('accepts amounts and percents with at most 2 decimals when the minimum is above the fee', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          system: 28.5,
+          global_max_cap_percent: 10.25,
+          global_max_cap_amount: 500.5,
+          global_withdraw_fee: 20.5,
+          global_minimum_withdraw: 50,
+          referral_bonus_percent: 15,
+          fee_withdraw_usd: 1,
+          minimum_withdraw_usd: 5,
+          withdraw_regions: [thailand],
+        },
+        null,
+      ),
+    ).not.toThrow();
+  });
+
+  it('refuses more than 2 decimal places on a value this request changes', () => {
+    expect(() => assertFeeRateUpdate({ system: 30.125 }, null)).toThrow(
+      /system fee must have at most 2 decimal places/,
+    );
+    expect(() =>
+      assertFeeRateUpdate(
+        { referral_bonus_percent: 10.555 },
+        { referral_bonus_percent: 10 },
+      ),
+    ).toThrow(/referral bonus percent must have at most 2 decimal places/);
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          withdraw_regions: [{ ...thailand, feeWithdraw: 20.005 }],
+        },
+        { withdraw_regions: [thailand] },
+      ),
+    ).toThrow(/TH THB withdrawal fee must have at most 2 decimal places/);
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          withdraw_regions: [{ ...thailand, max_cap_percent: 1.005 }],
+        },
+        { withdraw_regions: [thailand] },
+      ),
+    ).toThrow(/TH THB max cap percent must have at most 2 decimal places/);
+  });
+
+  it('refuses a minimum that is at or below the fee', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        { global_withdraw_fee: 20, global_minimum_withdraw: 20 },
+        null,
+      ),
+    ).toThrow(/global withdrawal minimum must be more than the fee/);
+    expect(() =>
+      assertFeeRateUpdate(
+        { global_withdraw_fee: 20, global_minimum_withdraw: 10 },
+        null,
+      ),
+    ).toThrow(/global withdrawal minimum must be more than the fee/);
+    expect(() =>
+      assertFeeRateUpdate(
+        { fee_withdraw_thb: 100, minimum_withdraw_thb: 100 },
+        { fee_withdraw_thb: 20, minimum_withdraw_thb: 100 },
+      ),
+    ).toThrow(/THB withdrawal minimum must be more than the fee/);
+    expect(() =>
+      assertFeeRateUpdate(
+        { fee_withdraw_usd: 5, minimum_withdraw_usd: 5 },
+        { fee_withdraw_usd: 1, minimum_withdraw_usd: 5 },
+      ),
+    ).toThrow(/USD withdrawal minimum must be more than the fee/);
+    expect(() =>
+      assertFeeRateUpdate(
+        { withdraw_regions: [{ ...thailand, minimumWithdraw: 20 }] },
+        null,
+      ),
+    ).toThrow(/TH THB minimum must be more than the fee/);
+  });
+
+  it('refuses a fee change that leaves a valid stored minimum at or below the fee', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        { global_withdraw_fee: 50 },
+        { global_withdraw_fee: 20, global_minimum_withdraw: 50 },
+      ),
+    ).toThrow(/global withdrawal minimum must be more than the fee/);
+  });
+
+  it('allows an untouched stored value that already breaks a rule', () => {
+    const before = {
+      system: 30,
+      global_withdraw_fee: 20.005,
+      global_minimum_withdraw: 5,
+      withdraw_regions: [
+        {
+          id: 'r-us',
+          countryCode: 'US',
+          currency: 'USD',
+          feeWithdraw: 1.234,
+          minimumWithdraw: 1,
+        },
+      ],
+    };
+
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          system: 28,
+          global_withdraw_fee: 20.005,
+          withdraw_regions: [
+            {
+              id: 'r-us',
+              countryCode: 'US',
+              currency: 'USD',
+              feeWithdraw: 1.234,
+              minimumWithdraw: 1,
+              max_cap_percent: 0,
+              max_cap_amount: 0,
+            },
+          ],
+        },
+        before,
+      ),
+    ).not.toThrow();
+  });
+
+  it('matches a regenerated region id by country and currency', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          withdraw_regions: [
+            { ...thailand, id: 'new-id', feeWithdraw: 20.005 },
+          ],
+        },
+        {
+          withdraw_regions: [
+            {
+              ...thailand,
+              id: 'old-id',
+              countryCode: 'th',
+              feeWithdraw: 20.005,
+            },
+          ],
+        },
+      ),
+    ).not.toThrow();
+  });
+
+  it('still refuses a minimum this request moves to or below the fee on a legacy row', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        { global_minimum_withdraw: 6 },
+        { global_withdraw_fee: 10, global_minimum_withdraw: 5 },
+      ),
+    ).toThrow(/global withdrawal minimum must be more than the fee/);
+  });
+
+  it('allows a fee-only change when the stored minimum is already at or below the fee', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        { global_withdraw_fee: 9 },
+        { global_withdraw_fee: 10, global_minimum_withdraw: 5 },
+      ),
+    ).not.toThrow();
+  });
+
+  it('refuses a new region that repeats a stored violation instead of leaving it untouched', () => {
+    expect(() =>
+      assertFeeRateUpdate(
+        {
+          withdraw_regions: [
+            thailand,
+            {
+              id: 'r-kh',
+              countryCode: 'KH',
+              currency: 'USD',
+              feeWithdraw: 1.5,
+              minimumWithdraw: 1.5,
+            },
+          ],
+        },
+        {
+          global_withdraw_fee: 20.005,
+          global_minimum_withdraw: 50,
+          withdraw_regions: [thailand],
+        },
+      ),
+    ).toThrow(/KH USD minimum must be more than the fee/);
   });
 });

@@ -185,6 +185,87 @@
   --z-index-9999: 9999;
   --z-index-99999: 99999;
   --z-index-999999: 999999;
+
+  /* The admin redesign guide (October 2026), namespaced `ggc`. Source of truth:
+     docs/design/admin-redesign/canvas/project/ds/ggcadmin/tokens.json, names kept
+     exactly. LIGHT values only; dark mode is parked (owner, 14 Oct 2026). Pages
+     under src/redesign/ use these and nothing else; see src/lib/adminDesignSet.ts. */
+  --font-ggc:
+    var(--font-customer-app), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ggc-mono: ui-monospace, Menlo, Consolas, monospace;
+
+  --text-ggc-page-title: 28px;
+  --text-ggc-page-title--line-height: 36px;
+  --text-ggc-section-title: 20px;
+  --text-ggc-section-title--line-height: 28px;
+  --text-ggc-card-title: 16px;
+  --text-ggc-card-title--line-height: 24px;
+  --text-ggc-body: 14px;
+  --text-ggc-body--line-height: 20px;
+  --text-ggc-caption: 12px;
+  --text-ggc-caption--line-height: 16px;
+  --text-ggc-stat-large: 28px;
+  --text-ggc-stat-large--line-height: 36px;
+  --text-ggc-stat: 20px;
+  --text-ggc-stat--line-height: 28px;
+  --text-ggc-id: 12px;
+  --text-ggc-id--line-height: 16px;
+  --text-ggc-id-body: 14px;
+  --text-ggc-id-body--line-height: 20px;
+
+  --color-ggc-page: #f4f6f5;
+  --color-ggc-surface: #ffffff;
+  --color-ggc-surface-raised: #ffffff;
+  --color-ggc-field: #ffffff;
+  --color-ggc-subtle: #f4f6f5;
+  --color-ggc-line: #e6eae8;
+  --color-ggc-line-strong: #c9d1cd;
+  --color-ggc-ink: #1f2421;
+  --color-ggc-ink-muted: #56605c;
+  --color-ggc-ink-faint: #626c67;
+  --color-ggc-ink-disabled: #a9b4af;
+  --color-ggc-accent: #00805f;
+  --color-ggc-accent-strong: #006b52;
+  --color-ggc-on-accent: #ffffff;
+  --color-ggc-accent-tint: #f3fbf8;
+  --color-ggc-accent-tint-line: #cdebdf;
+  --color-ggc-accent-soft: #e7f6f0;
+  --color-ggc-warning: #a35300;
+  --color-ggc-warning-soft: #fdf1e4;
+  --color-ggc-notice: #fffbf5;
+  --color-ggc-notice-line: #f6d9b8;
+  --color-ggc-notice-ink: #7a3e00;
+  --color-ggc-danger: #c2410c;
+  --color-ggc-danger-strong: #b42318;
+  --color-ggc-danger-soft: #fde8e1;
+  --color-ggc-info: #2457c5;
+  --color-ggc-info-soft: #e8effc;
+  --color-ggc-gold: #7a5b00;
+  --color-ggc-gold-soft: #fbf3d5;
+  --color-ggc-violet: #5b3fa8;
+  --color-ggc-violet-soft: #f1ecfb;
+  --color-ggc-plus: #a3195b;
+  --color-ggc-plus-soft: #fde7f1;
+  --color-ggc-chart-green: #00805f;
+  --color-ggc-chart-blue: #2457c5;
+  --color-ggc-chart-grey: #8e9994;
+  --color-ggc-chart-mint: #5fb89a;
+  --color-ggc-chart-red: #b42318;
+  --color-ggc-chart-gold: #d4a514;
+  --color-ggc-chart-violet: #7c5cc4;
+  /* tokens.json gives focus as `{accent}`, an alias rather than a value. */
+  --color-ggc-focus: var(--color-ggc-accent);
+
+  --radius-ggc-sm: 6px;
+  --radius-ggc-md: 8px;
+  --radius-ggc-lg: 10px;
+  --radius-ggc-xl: 12px;
+  --radius-ggc-2xl: 14px;
+  --radius-ggc-pill: 999px;
+
+  --shadow-ggc-panel: -12px 0 32px rgba(31, 36, 33, 0.1);
+  --shadow-ggc-dialog: 0 24px 64px rgba(31, 36, 33, 0.25);
+  --shadow-ggc-selected: 0 1px 2px rgba(31, 36, 33, 0.12);
 }
 
 /*

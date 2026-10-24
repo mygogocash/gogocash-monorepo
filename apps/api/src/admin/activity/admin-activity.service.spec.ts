@@ -221,6 +221,41 @@ describe('AdminActivityService', () => {
     });
   });
 
+  it('listEntityHistory > queries one entity and the named actions, newest first, writes only (#3479)', async () => {
+    const result = await service.listEntityHistory({
+      entity_type: 'user',
+      entity_id: 'u1',
+      actions: ['wallet.frozen', 'wallet.unfrozen'],
+      page: '3',
+      limit: '5',
+    });
+
+    const filter = {
+      entity_type: 'user',
+      entity_id: 'u1',
+      action: { $in: ['wallet.frozen', 'wallet.unfrozen'] },
+      access_kind: { $ne: 'read' },
+    };
+    expect(activityModel.find).toHaveBeenCalledWith(filter);
+    expect(activityModel.countDocuments).toHaveBeenCalledWith(filter);
+    const chain = activityModel.find.mock.results[0].value;
+    expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+    expect(chain.skip).toHaveBeenCalledWith(10);
+    expect(chain.limit).toHaveBeenCalledWith(5);
+    expect(result).toEqual({ rows: [], total: 0, page: 3, limit: 5 });
+  });
+
+  it('listEntityHistory > refuses a page size above the activity maximum', async () => {
+    await expect(
+      service.listEntityHistory({
+        entity_type: 'user',
+        entity_id: 'u1',
+        actions: ['wallet.frozen'],
+        limit: '101',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('appendRead > given a registered read action > then stamps access_kind and expire_at', async () => {
     await service.appendRead({
       actor_id: 'admin-1',

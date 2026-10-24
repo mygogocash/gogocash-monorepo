@@ -39,7 +39,12 @@ drives these routes. Wrappers live in `src/lib/api/adminModulesApi.ts`.
 
 - **PUT** `/admin/wallets/:userId/freeze`
 - **PUT** `/admin/wallets/:userId/unfreeze`
-- **Wrappers:** `putWalletFreeze` / `putWalletUnfreeze` (driven by the freeze `Switch` in `UserWalletPanel`)
+- **Body:** `{ reason: string }`, 5-500 characters after trimming (#3479). A missing or out-of-bounds reason is a 400; freezing a frozen wallet or unfreezing an active one is a 409. Nothing is written in either case.
+- **Wrappers:** `putWalletFreeze` / `putWalletUnfreeze` (driven by the freeze `Switch` in `UserWalletPanel`, which asks for the reason before Save)
+
+- **GET** `/admin/wallets/:userId/freeze-log?page=&limit=`
+- **Response:** `{ data: [{ occurred_at, action, reason, actor_label, actor_role }], meta }`, newest first. Rows from before #3479 carry `reason: null` and `actor_role: null` ("Not recorded").
+- **Wrapper:** `getWalletFreezeLog` (rendered by `WalletFreezeLog` inside `UserWalletPanel`)
 
 - **POST** `/admin/wallets/:userId/adjust`
 - **Body:** `{ type: "credit" | "debit"; amount: number; currency; reason: string; adminId: string }`

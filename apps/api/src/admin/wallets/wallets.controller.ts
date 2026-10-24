@@ -23,6 +23,8 @@ import { WalletsService } from './wallets.service';
 import {
   WalletQueryDto,
   WalletAdjustDto,
+  WalletFreezeDto,
+  WalletFreezeLogQueryDto,
   ResolveCashbackRequestDto,
 } from './dto/wallet.dto';
 import { requireAdminActor } from '../activity/admin-activity.actor';
@@ -65,11 +67,32 @@ export class WalletsController {
     );
   }
 
+  /** #3479: one member's freeze and unfreeze history, newest first. */
+  @Roles('viewer')
+  @Get(':userId/freeze-log')
+  async getFreezeLog(
+    @Param('userId') userId: string,
+    @Query() query: WalletFreezeLogQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.walletsService.getFreezeLog(
+      userId,
+      query ?? {},
+      await this.resolveAccess(req),
+    );
+  }
+
+  // #3479: a freeze or unfreeze needs a stated reason (5-500 characters).
   @Roles('approver')
   @Put(':userId/freeze')
-  async freeze(@Param('userId') userId: string, @Req() req: Request) {
+  async freeze(
+    @Param('userId') userId: string,
+    @Body() dto: WalletFreezeDto,
+    @Req() req: Request,
+  ) {
     return this.walletsService.freeze(
       userId,
+      dto,
       requireAdminActor(req),
       await this.resolveAccess(req),
     );
@@ -77,9 +100,14 @@ export class WalletsController {
 
   @Roles('approver')
   @Put(':userId/unfreeze')
-  async unfreeze(@Param('userId') userId: string, @Req() req: Request) {
+  async unfreeze(
+    @Param('userId') userId: string,
+    @Body() dto: WalletFreezeDto,
+    @Req() req: Request,
+  ) {
     return this.walletsService.unfreeze(
       userId,
+      dto,
       requireAdminActor(req),
       await this.resolveAccess(req),
     );

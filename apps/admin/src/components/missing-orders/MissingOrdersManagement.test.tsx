@@ -19,9 +19,7 @@ const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
   getMissingOrderStats: vi.fn(),
   postMissingOrderNote: vi.fn(),
-  putMissingOrderAssign: vi.fn(),
   putMissingOrderSubmit: vi.fn(),
-  putMissingOrderUnsubmit: vi.fn(),
 }));
 
 const permissionMocks = vi.hoisted(() => ({
@@ -737,7 +735,8 @@ describe("MissingOrdersManagement real API states", () => {
     ).toHaveClass("bg-brand-500", "text-white");
   });
 
-  it("detail > given a submitted claim > shows who sent it, hides Submit and offers Undo", async () => {
+  // #3503 (owner decision 15 Oct 2026): a submit cannot be undone.
+  it("detail > given a submitted claim > shows who sent it and when, with no Submit and no Undo", async () => {
     api.getMissingOrderDetail.mockResolvedValue({
       ...claim,
       status: "under_review",
@@ -746,7 +745,6 @@ describe("MissingOrdersManagement real API states", () => {
       partnerSubmittedAt: "2026-07-02T03:20:00.000Z",
       partnerSubmittedByName: "Ploy",
     });
-    api.putMissingOrderUnsubmit.mockResolvedValue({ ...claim });
     renderManagement();
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
@@ -760,11 +758,9 @@ describe("MissingOrdersManagement real API states", () => {
     expect(
       screen.queryByRole("button", { name: "Mark sent to partner" }),
     ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => {
-      expect(api.putMissingOrderUnsubmit).toHaveBeenCalledWith("claim-1");
-    });
+    expect(
+      screen.queryByRole("button", { name: "Undo" }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not fetch when the country assignment is empty", async () => {
@@ -850,7 +846,8 @@ describe("MissingOrdersManagement real API states", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("list > the Actions menu offers Open and Assign me only", async () => {
+  // #3503: nobody is assigned a claim, so there is no "Assign me".
+  it("list > the Actions menu offers Open only", async () => {
     renderManagement();
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
@@ -858,7 +855,7 @@ describe("MissingOrdersManagement real API states", () => {
     const items = screen
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
-    expect(items).toEqual(["Open", "Assign me"]);
+    expect(items).toEqual(["Open"]);
   });
 
   it("says customers cannot attach proof yet while evidence uploads are off (#2886)", async () => {

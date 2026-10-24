@@ -1,0 +1,510 @@
+// @vitest-environment happy-dom
+/**
+ * Fee structure (redesign tab 8): every state of the page and every save,
+ * wired to the real client calls with the exact bodies. The API layer is
+ * mocked; the kit components are real.
+ */
+import React from "react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FeeRateHistoryResponse, ResponseFee } from "@/types/api";
+
+const api = vi.hoisted(() => ({
+  getFee: vi.fn(),
+  patchFee: vi.fn(),
+  getFeeRateHistory: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({ default: api, apiClient: api }));
+
+const perms = vi.hoisted(() => ({ manage: true, global: true }));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) =>
+      permission === "fee:manage" ? perms.manage : true,
+    canMutateGlobal: perms.global,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import FeeStructurePage from "./FeeStructurePage";
+
+const region = (
+  id: string,
+  countryCode: string,
+  currency: string,
+  feeWithdraw: number,
+  minimumWithdraw: number,
+) => ({
+  id,
+  countryCode,
+  currency,
+  feeWithdraw,
+  minimumWithdraw,
+  max_cap_mode: "percent" as const,
+  max_cap_percent: 30,
+  max_cap_amount: 0,
+  max_cap_currency: currency,
+});
+
+function liveFee(overrides: Partial<ResponseFee> = {}): ResponseFee {
+  return {
+    _id: "fee-1",
+    system: 30,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-10-02T09:42:00.000Z"),
+    __v: 0,
+    minimum_withdraw_thb: 50,
+    minimum_withdraw_usd: 5,
+    fee_withdraw_thb: 20,
+    fee_withdraw_usd: 1,
+    global_withdraw_fee: 20,
+    global_minimum_withdraw: 50,
+    global_withdraw_currency: "THB",
+    global_max_cap_mode: "percent",
+    global_max_cap_percent: 30,
+    referral_bonus_percent: 10,
+    withdraw_regions: [
+      region("r-th", "TH", "THB", 20, 50),
+      region("r-us", "US", "USD", 1, 5),
+      region("r-vn", "VN", "USD", 1, 5),
+    ],
+    ...overrides,
+  };
+}
+
+const HISTORY: FeeRateHistoryResponse = {
+  data: [
+    {
+      id: "evt-1",
+      occurred_at: "2026-10-02T09:42:00.000Z",
+      actor: { id: "a-1", label: "ploy.k", role: "superadmin" },
+      changes: [
+        {
+          field: "withdraw_regions.minimumWithdraw",
+          country: "TH",
+          from: 100,
+          to: 50,
+          from_unit: "THB",
+          to_unit: "THB",
+        },
+      ],
+    },
+  ],
+  total: 1,
+  page: 1,
+  limit: 10,
+};
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <FeeStructurePage />
+    </QueryClientProvider>,
+  );
+}
+
+async function settle() {
+  await act(async () => {});
+}
+
+beforeEach(() => {
+  perms.manage = true;
+  perms.global = true;
+  api.getFee.mockResolvedValue([liveFee()]);
+  api.getFeeRateHistory.mockResolvedValue(HISTORY);
+  api.patchFee.mockImplementation(async (_id: string, patch: object) => ({
+    ...liveFee(),
+    ...patch,
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("FeeStructurePage: states", () => {
+  it("loading: says so while the fee record is on its way", () => {
+    api.getFee.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Loading the fee structure…")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Fee structure" }),
+    ).toBeTruthy();
+  });
+
+  it("failed to load: shows the server's reason and Try again reads again", async () => {
+    api.getFee.mockRejectedValueOnce(new Error("Fee service is down"));
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "The fee structure could not be loaded: Fee service is down",
+      ),
+    ).toBeTruthy();
+    await settle();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Withdrawal minimum amount")).toBeTruthy();
+    expect(api.getFee).toHaveBeenCalledTimes(2);
+  });
+
+  it("no record: says the server returned none and offers no edit", async () => {
+    api.getFee.mockResolvedValue([]);
+    renderPage();
+    expect(
+      await screen.findByText(/The server returned no fee record/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+  });
+
+  it("data (8A): the three frames, both sections, the country table and the history", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Members get 70% of every partner payout. GoGoCash keeps 30%.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Out of each withdrawal. On a 50.00 THB withdrawal, the member gets 30.00 THB.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The default and Thailand. The other 2 countries: 5.00 USD.",
+      ),
+    ).toBeTruthy();
+
+    const cashback = screen.getByRole("region", { name: "Cashback fee" });
+    expect(within(cashback).getByText("Applied to all brands and programs"));
+    expect(within(cashback).getByText("70%")).toBeTruthy();
+    expect(
+      within(cashback)
+        .getByRole("link", { name: /Open Referral program/ })
+        .getAttribute("href"),
+    ).toBe("/referral-programme");
+
+    const countries = screen.getByRole("table", { name: "Countries" });
+    expect(within(countries).getByText("Thailand")).toBeTruthy();
+    expect(within(countries).getAllByText("5.00 USD")).toHaveLength(2);
+    expect(
+      screen.getByText(
+        /3 countries have their own fee and minimum\. Every other country uses the default\./,
+      ),
+    ).toBeTruthy();
+
+    const history = await screen.findByRole("table", {
+      name: "Change history",
+    });
+    expect(within(history).getByText("ploy.k")).toBeTruthy();
+    expect(within(history).getByText("Super admin")).toBeTruthy();
+    expect(
+      within(history).getByText("Minimum withdrawal · Thailand"),
+    ).toBeTruthy();
+    expect(within(history).getByText("100.00 THB → 50.00 THB")).toBeTruthy();
+    expect(api.getFeeRateHistory).toHaveBeenCalledWith({ page: 1, limit: 10 });
+  });
+
+  it("history empty and history failed are their own states", async () => {
+    api.getFeeRateHistory.mockResolvedValueOnce({
+      data: [],
+      total: 0,
+      page: 1,
+      limit: 10,
+    });
+    renderPage();
+    expect(
+      await screen.findByText(/No fee changes are recorded yet/),
+    ).toBeTruthy();
+    cleanup();
+
+    api.getFeeRateHistory.mockRejectedValueOnce(new Error("Not found"));
+    renderPage();
+    expect(
+      await screen.findByText(
+        "The change history could not be loaded: Not found",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("view only: without fee:manage, or on a country account, there is no Edit", async () => {
+    perms.manage = false;
+    renderPage();
+    await screen.findByText("Withdrawal minimum amount");
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(screen.getByText(/View only\./)).toBeTruthy();
+    cleanup();
+
+    perms.manage = true;
+    perms.global = false;
+    renderPage();
+    await screen.findByText("Withdrawal minimum amount");
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+  });
+});
+
+describe("FeeStructurePage: cashback fee (8B)", () => {
+  it("saves only the cashback fee after the tick, then shows the confirmation", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28");
+    expect(screen.getByText("72%")).toBeTruthy();
+    expect(
+      screen.getByText("Partner pays 10.00% → members get 7.20%"),
+    ).toBeTruthy();
+
+    const save = screen.getByRole("button", { name: "Save cashback fee" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(save);
+
+    expect(api.patchFee).toHaveBeenCalledTimes(1);
+    expect(api.patchFee).toHaveBeenCalledWith("fee-1", { system: 28 });
+    expect(
+      await screen.findByText(
+        "You changed the cashback fee from 30% to 28%. Every brand's GoGoCash rate follows it now.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "GoGoCash keeps (%)" })).toBe(
+      null,
+    );
+    await waitFor(() =>
+      expect(api.getFeeRateHistory.mock.calls.length).toBeGreaterThan(1),
+    );
+  });
+
+  it("refuses more than 2 decimals and above 100, and an unchanged fee, with the tick held off", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+    const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
+    expect(checkbox.disabled).toBe(true); // unchanged: 30
+
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28.555");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("From 0 to 100, up to 2 decimals")).toBeTruthy();
+    expect(checkbox.disabled).toBe(true);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "101");
+    expect(checkbox.disabled).toBe(true);
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+
+  it("a refused save keeps the edit open with the reason, and unticks for a retry", async () => {
+    api.patchFee.mockRejectedValueOnce(
+      new Error("system fee must be between 0 and 100"),
+    );
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save cashback fee" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "The cashback fee was not saved: system fee must be between 0 and 100",
+      ),
+    ).toBeTruthy();
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "GoGoCash keeps (%)",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("28");
+  });
+
+  it("Cancel closes the section without a request, and only one section opens at a time", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+    const withdrawalEdit = screen.getByRole("button", {
+      name: "Edit withdrawal fee",
+    }) as HTMLButtonElement;
+    expect(withdrawalEdit.disabled).toBe(true);
+    expect(withdrawalEdit.title).toBe("Save or cancel the cashback fee first");
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "GoGoCash keeps (%)" })).toBe(
+      null,
+    );
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+});
+
+describe("FeeStructurePage: withdrawal fee (8C)", () => {
+  it("edits a row, adds a highlighted country, removes one from its Action menu, and saves the exact body", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    );
+
+    const thMin = screen.getByRole("textbox", {
+      name: "Minimum withdrawal for Thailand",
+    });
+    await userEvent.clear(thMin);
+    await userEvent.type(thMin, "100.50");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add a country" }),
+    );
+    const table = screen.getByRole("table", { name: "Countries" });
+    const newRow = within(table)
+      .getByRole("combobox", { name: "Country for the new row" })
+      .closest("tr") as HTMLElement;
+    expect(newRow.className).toContain("bg-ggc-accent-tint");
+    await userEvent.selectOptions(
+      within(newRow).getByRole("combobox", { name: "Country for the new row" }),
+      "KH",
+    );
+    await userEvent.type(
+      within(newRow).getByRole("textbox", {
+        name: "Withdrawal fee for Cambodia",
+      }),
+      "1.00",
+    );
+    await userEvent.type(
+      within(newRow).getByRole("textbox", {
+        name: "Minimum withdrawal for Cambodia",
+      }),
+      "5.00",
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Action for Vietnam" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Vietnam" }),
+    );
+
+    expect(screen.getByText("3 changes to save")).toBeTruthy();
+    expect(
+      screen.getByText("Thailand minimum: 50.00 THB → 100.50 THB"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Add Cambodia: 1.00 USD fee, 5.00 USD minimum"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Remove Vietnam: it uses the default after the save"),
+    ).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save withdrawal fees" }),
+    );
+
+    expect(api.patchFee).toHaveBeenCalledTimes(1);
+    const [id, body] = api.patchFee.mock.calls[0];
+    expect(id).toBe("fee-1");
+    expect(body).toEqual({
+      global_withdraw_fee: 20,
+      global_minimum_withdraw: 50,
+      global_withdraw_currency: "THB",
+      withdraw_regions: [
+        region("r-th", "TH", "THB", 20, 100.5),
+        region("r-us", "US", "USD", 1, 5),
+        {
+          id: expect.any(String),
+          countryCode: "KH",
+          currency: "USD",
+          feeWithdraw: 1,
+          minimumWithdraw: 5,
+          max_cap_mode: "percent",
+          max_cap_percent: 0,
+          max_cap_amount: 0,
+          max_cap_currency: "USD",
+        },
+      ],
+      fee_withdraw_thb: 20,
+      minimum_withdraw_thb: 100.5,
+      fee_withdraw_usd: 1,
+      minimum_withdraw_usd: 5,
+    });
+    expect("referral_bonus_percent" in body).toBe(false);
+    expect("system" in body).toBe(false);
+    expect(
+      await screen.findByText(
+        "You saved 3 withdrawal fee changes. Members pay the new fees from their next withdrawal.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("refuses a minimum that is not more than the fee, and holds the save off", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    );
+    const usMin = screen.getByRole("textbox", {
+      name: "Minimum withdrawal for United States",
+    });
+    await userEvent.clear(usMin);
+    await userEvent.type(usMin, "1.00");
+
+    expect(usMin.getAttribute("aria-invalid")).toBe("true");
+    expect((screen.getByRole("checkbox") as HTMLInputElement).disabled).toBe(
+      true,
+    );
+
+    const defaultFee = screen.getByRole("textbox", {
+      name: "Default fee (THB)",
+    });
+    await userEvent.clear(defaultFee);
+    await userEvent.type(defaultFee, "1,000");
+    expect(defaultFee.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByText("A number, 0 or more, up to 2 decimals, no commas"),
+    ).toBeTruthy();
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+});

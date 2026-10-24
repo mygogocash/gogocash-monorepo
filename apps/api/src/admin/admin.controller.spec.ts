@@ -74,6 +74,7 @@ describe('AdminController', () => {
       getConversionInWithdraw: stub(),
       getFeeRate: stub(),
       updateFeeRate: stub(),
+      getFeeRateHistory: stub(),
       updateRequestWithdraw: stub(),
       update: stub(),
       remove: stub(),
@@ -769,14 +770,33 @@ describe('AdminController', () => {
   describe('updateFeeRate', () => {
     // Fee-rate is money config; the controller must pass the dto + the path id
     // (in that order) so the right fee document is updated.
-    it('updateFeeRate > given an id and dto > then it forwards (dto, id, access)', async () => {
+    it('updateFeeRate > given an id and dto > then it forwards (dto, id, access, acting admin)', async () => {
       const dto = { system: 5, store: 2 };
-      await controller.updateFeeRate('fee-1', dto as never);
+      await controller.updateFeeRate(
+        'fee-1',
+        dto as never,
+        adminRequest({ username: 'ploy.k', role: 'superadmin' }),
+      );
 
-      expect(adminService.updateFeeRate).toHaveBeenCalledWith(dto, 'fee-1', {
-        scope: { kind: 'hq' },
-        countrySet: 'all',
-      });
+      expect(adminService.updateFeeRate).toHaveBeenCalledWith(
+        dto,
+        'fee-1',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
+        { id: 'admin-root', label: 'ploy.k', role: 'superadmin' },
+      );
+    });
+
+    it('updateFeeRate > given a session with no identity > then it refuses before the service runs (#3962)', async () => {
+      await expect(
+        controller.updateFeeRate(
+          'fee-1',
+          { system: 5 } as never,
+          {
+            user: {},
+          } as unknown as Request,
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(adminService.updateFeeRate).not.toHaveBeenCalled();
     });
 
     it('updateFeeRate > requires superadmin rank plus fee:manage', () => {
@@ -789,6 +809,33 @@ describe('AdminController', () => {
           AdminController.prototype.updateFeeRate,
         ),
       ).toEqual(['fee:manage']);
+    });
+  });
+
+  describe('getFeeRateHistory', () => {
+    it('getFeeRateHistory > given a page > then it forwards the query and returns the service result', () => {
+      expect(controller.getFeeRateHistory({ page: 2, limit: 10 })).toBe(RETURN);
+      expect(adminService.getFeeRateHistory).toHaveBeenCalledWith({
+        page: 2,
+        limit: 10,
+      });
+    });
+
+    it('getFeeRateHistory > is gated like get-fee-rate (viewer and up)', () => {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.getFeeRateHistory,
+        ),
+      ).toEqual(
+        Reflect.getMetadata(ROLES_KEY, AdminController.prototype.getFeeRate),
+      );
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.getFeeRateHistory,
+        ),
+      ).toEqual(['viewer']);
     });
   });
 

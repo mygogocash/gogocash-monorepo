@@ -420,6 +420,23 @@ describe('SanitisedExceptionFilter', () => {
     expect((body as Record<string, unknown>).remainingToday).toBeUndefined();
   });
 
+  it.each([
+    ['REWARDED_ADS_DOUBLE_UNAVAILABLE', new ForbiddenException({})],
+    ['REWARDED_ADS_PERMIT_BUSY', new ConflictException({})],
+  ] as const)(
+    'given the rewarded-ad double code %s > then surfaces only the code and message',
+    (code, template) => {
+      const exception = new HttpException(
+        { code, message: 'Refused.', grant_key: 'must-not-leak' },
+        template.getStatus(),
+      );
+      const { status, body } = invoke(exception);
+      expect(status).toBe(template.getStatus());
+      expect(body.code).toBe(code);
+      expect((body as Record<string, unknown>).grant_key).toBeUndefined();
+    },
+  );
+
   // v2 Home engagement: the app branches on each of these codes (unmount the
   // Daily Rewards card, hide the boost, reset the feed cursor), so each must
   // survive the filter with nothing beside it. (v2's REWARDED_ADS_PERMIT_BUSY

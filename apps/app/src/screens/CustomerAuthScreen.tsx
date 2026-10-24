@@ -150,6 +150,18 @@ import {
 import { useNativeAppleSignInAvailable } from "@mobile/auth/useNativeAppleSignInAvailable";
 import { useNativeFirebaseAuthAvailable } from "@mobile/auth/useNativeFirebaseAuthAvailable";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
+import { getUiFlag } from "@mobile/analytics/uiFlags";
+import {
+  forgetRememberedSignIn,
+  rememberSignIn,
+  useRememberedSignIn,
+} from "@mobile/auth/rememberedSignIn";
+import {
+  SIGNIN_B1_FLAG_DEFAULT,
+  SIGNIN_B1_FLAG_KEY,
+  SIGNIN_B1_FLAG_VARIANTS,
+  orderSignInProviders,
+} from "@mobile/screens/guide/signin/signInB1";
 import {
   isMiniPayRuntime,
   signInWithMiniPaySiwe,
@@ -349,6 +361,18 @@ export function CustomerAuthScreen({
   // Launch market for NEW accounts: the region the user sees (picked or
   // geo-detected), not the phone dial-code dropdown below.
   const { region: marketRegion } = useRegion();
+  // Sign-in B1 (LINE first in Thailand, Welcome back): one PostHog UI flag,
+  // off by default, read once per mount so nothing moves under the member
+  // (see signInB1.ts).
+  const [signInB1On] = useState(
+    () =>
+      getUiFlag(
+        SIGNIN_B1_FLAG_KEY,
+        SIGNIN_B1_FLAG_DEFAULT,
+        SIGNIN_B1_FLAG_VARIANTS,
+      ) === "on",
+  );
+  const rememberedSignIn = useRememberedSignIn(signInB1On);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -742,6 +766,14 @@ export function CustomerAuthScreen({
   // above it. Derived from the RESOLVED list, not a hardcoded platform check, so
   // re-enabling a provider in the registry restores the grid with no edit here.
   const usesSoloSocialRow = authSocialProviders.length === 1;
+  // B1: LINE first when the member shops in Thailand (the guide only).
+  const guideSocialProviders = useMemo(
+    () =>
+      signInB1On
+        ? orderSignInProviders(authSocialProviders, marketRegion)
+        : authSocialProviders,
+    [authSocialProviders, marketRegion, signInB1On],
+  );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
@@ -1232,6 +1264,7 @@ export function CustomerAuthScreen({
 
         step = "persist";
         await persistSessionForIntent(session, intentGeneration);
+        rememberSignInOnPhone(session, "phone");
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
         playHaptic("saveLanded");
@@ -1315,6 +1348,7 @@ export function CustomerAuthScreen({
             mobile: `${selectedCountry.dialCode}${phoneDigits}`,
           });
           await persistMobileSession(session, transitionLease);
+          rememberSignInOnPhone(session, "phone");
           router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
@@ -1411,6 +1445,17 @@ export function CustomerAuthScreen({
     });
   };
 
+  /**
+   * B1 Welcome back: after a sign-in has been persisted, keep the member's
+   * first name and the method on this phone (only with the flag on).
+   */
+  const rememberSignInOnPhone = (session: MobileSession, method: string) => {
+    if (!signInB1On) {
+      return;
+    }
+    void rememberSignIn({ method, username: session.username });
+  };
+
   const persistSessionForIntent = async (
     session: MobileSession,
     intentGeneration: number,
@@ -1444,8 +1489,11 @@ export function CustomerAuthScreen({
   const completeSocialSession = async (
     session: MobileSession,
     intentGeneration: number,
+    /** The provider id, or "email": what Welcome back offers next time. */
+    method: string,
   ) => {
     await persistSessionForIntent(session, intentGeneration);
+    rememberSignInOnPhone(session, method);
     playHaptic("saveLanded");
     consumePendingPrivacyAcceptance();
     trackRegistrationIfNewUser(session);
@@ -1525,7 +1573,7 @@ export function CustomerAuthScreen({
         if (emailReferralId && session.is_new_user === true) {
           await consumePendingReferralId();
         }
-        await completeSocialSession(session, intentGeneration);
+        await completeSocialSession(session, intentGeneration, "email");
       } catch (error) {
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
@@ -1750,7 +1798,7 @@ export function CustomerAuthScreen({
           if (lineReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "line");
         } catch (error) {
           if (
             error instanceof Error &&
@@ -1842,7 +1890,7 @@ export function CustomerAuthScreen({
           if (telegramReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "telegram");
         } catch (error) {
           const code = (error as { code?: string })?.code;
           if (
@@ -1889,7 +1937,7 @@ export function CustomerAuthScreen({
           if (walletReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "wallet");
         } catch (error) {
           const kind = toSendErrorKind(error);
           toastCtx?.show(
@@ -2090,7 +2138,7 @@ export function CustomerAuthScreen({
         if (socialReferralId && session.is_new_user === true) {
           await consumePendingReferralId();
         }
-        await completeSocialSession(session, intentGeneration);
+        await completeSocialSession(session, intentGeneration, provider.id);
       } catch (error) {
         const code = (error as { code?: string })?.code;
         // Web popup and native SDK cancellation are user intent, not errors.
@@ -2203,7 +2251,7 @@ export function CustomerAuthScreen({
             if (resumeReferralId && session.is_new_user === true) {
               await consumePendingReferralId();
             }
-            await completeSocialSession(session, intentGeneration);
+            await completeSocialSession(session, intentGeneration, busyProviderId);
           } catch (error) {
             const { getFirebaseLoginExchangeErrorKind } = await import(
               "@mobile/auth/firebaseLogin"
@@ -2622,9 +2670,9 @@ if (
           },
         }}
         providers={
-          authSocialProviders.length > 0
+          guideSocialProviders.length > 0
             ? {
-                list: authSocialProviders,
+                list: guideSocialProviders,
                 onPress: handleSocialSignIn,
                 disabled: socialSignInDisabled,
                 busyProviderId: socialBusyProviderId,
@@ -2635,6 +2683,14 @@ if (
             : null
         }
         recaptchaModal={liveAuth ? recaptchaModal : null}
+        returning={
+          signInB1On && rememberedSignIn
+            ? {
+                ...rememberedSignIn,
+                onForget: () => void forgetRememberedSignIn(),
+              }
+            : null
+        }
         startTab={
           (authPhase === "email" ? emailMode === "signup" : mode === "register")
             ? "new"

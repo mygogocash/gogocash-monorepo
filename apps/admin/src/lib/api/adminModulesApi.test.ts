@@ -34,7 +34,6 @@ import {
   postAffiliateSyncOffers,
   postStuckReservationsClear,
   postWalletAdjust,
-  putMissingOrderAssign,
   putMissingOrderSubmit,
   getReferralClaims,
   decideReferralClaim,
@@ -311,6 +310,52 @@ describe("adminModulesApi", () => {
     });
   });
 
+  it("getMissingOrders__given_a_member_and_a_status_list__then_forwards_both (#3481)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 50, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 50,
+      userId: "507f1f77bcf86cd799439011",
+      status: "pending,under_review",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("userId")).toBe("507f1f77bcf86cd799439011");
+    expect(options.params.get("status")).toBe("pending,under_review");
+  });
+
+  it("getMissingOrders__given_a_partner_and_a_stage__then_forwards_both (#3502)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 20,
+      partner: "involve",
+      stage: "paid",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("partner")).toBe("involve");
+    expect(options.params.get("stage")).toBe("paid");
+  });
+
   it("getMissingOrders__given_offerId__then_forwards_it_as_a_query_param", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {
@@ -333,30 +378,32 @@ describe("adminModulesApi", () => {
   });
 
   it("missing-order mutations send the exact DTO fields accepted by Nest", async () => {
-    mockClient.put.mockResolvedValueOnce({ data: { status: "pending" } });
     mockClient.put.mockResolvedValueOnce({ data: { status: "under_review" } });
     mockClient.post.mockResolvedValueOnce({ data: { notes: [] } });
 
-    await putMissingOrderAssign("claim-1");
     await putMissingOrderSubmit("claim-1");
     await postMissingOrderNote("claim-1", "Requested provider confirmation");
 
-    expect(mockClient.put).toHaveBeenCalledWith(
-      "/admin/missing-orders/claim-1/assign",
-      {},
-    );
     expect(mockClient.put).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/submit",
       {},
     );
     // #3115: admin never approves or rejects a claim; the partner record does.
+    // #3503: a submit is one-way and nobody is assigned a claim.
     expect(JSON.stringify(mockClient.put.mock.calls)).not.toMatch(
-      /\/(approve|reject)\b/,
+      /\/(approve|reject|unsubmit|assign)\b/,
     );
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/notes",
       { text: "Requested provider confirmation" },
     );
+  });
+
+  it("#3503 > has no call to undo a submit or assign a claim", async () => {
+    const api = await import("./adminModulesApi");
+
+    expect(api).not.toHaveProperty("putMissingOrderUnsubmit");
+    expect(api).not.toHaveProperty("putMissingOrderAssign");
   });
 
   it("uses the real wallet detail and adjustment response contracts", async () => {

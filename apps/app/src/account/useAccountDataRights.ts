@@ -4,6 +4,7 @@ import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
+import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
 import { mobileSessionMatchesIdentity, resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
@@ -263,6 +264,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
       await client.post("/user/account-deletion", undefined, undefined, {
         expectedSessionIdentity: requestIdentity,
       });
+      // Sign-in B1: Welcome back must not greet a deleted account by name.
+      // Forgotten whoever is signed in by now: the phone holds one memory.
+      await forgetRememberedSignIn();
       toast.show(words?.deletionScheduled ?? tc("Deletion scheduled. Your account will be permanently removed in 30 days."));
       const currentSession = await sessionStore.getSession();
       if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {

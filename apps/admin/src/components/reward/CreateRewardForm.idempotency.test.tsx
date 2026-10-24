@@ -6,8 +6,7 @@ import CreateRewardForm from "./CreateRewardForm";
 
 const mocks = vi.hoisted(() => ({
   createConversionReward: vi.fn(),
-  appendRewardTransaction: vi.fn(),
-  buildRewardTransactionRecord: vi.fn((value) => value),
+  historyRefreshTokens: [] as number[],
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -21,13 +20,12 @@ vi.mock("@/lib/api", () => ({
   default: { createConversionReward: mocks.createConversionReward },
 }));
 
-vi.mock("@/lib/rewardTransactionStorage", () => ({
-  appendRewardTransaction: mocks.appendRewardTransaction,
-  buildRewardTransactionRecord: mocks.buildRewardTransactionRecord,
-}));
-
-vi.mock("@/components/reward/RewardTransactionSummaryTable", () => ({
-  RewardTransactionSummaryTable: () => null,
+// #3483: the history comes from the server; the form only asks it to refresh.
+vi.mock("@/components/reward/RewardHistoryTable", () => ({
+  RewardHistoryTable: ({ refreshToken }: { refreshToken?: number }) => {
+    mocks.historyRefreshTokens.push(refreshToken ?? 0);
+    return null;
+  },
 }));
 
 const MEMBER_ID = "507f1f77bcf86cd799439011";
@@ -59,6 +57,7 @@ function resolveAuthoritatively(overrides: Record<string, unknown> = {}) {
 
 async function fillRewardForm() {
   const user = userEvent.setup();
+  await user.selectOptions(screen.getByLabelText(/^Type/), "prize");
   await user.type(
     screen.getByPlaceholderText(/Quest \(202602\)/i),
     "Manual quest grant",
@@ -77,8 +76,7 @@ async function fillRewardForm() {
 describe("CreateRewardForm reward command lifecycle", () => {
   beforeEach(() => {
     mocks.createConversionReward.mockReset();
-    mocks.appendRewardTransaction.mockReset();
-    mocks.buildRewardTransactionRecord.mockClear();
+    mocks.historyRefreshTokens.length = 0;
     window.localStorage.clear();
     Object.defineProperty(window.navigator, "locks", {
       configurable: true,
@@ -98,19 +96,82 @@ describe("CreateRewardForm reward command lifecycle", () => {
     cleanup();
   });
 
-  it("states the immediate approved effect instead of offering fake pending or scheduled states", () => {
+  it("states the immediate effect instead of offering fake pending or scheduled states", () => {
     render(<CreateRewardForm />);
 
-    expect(screen.getAllByText(/approved conversion/i).length).toBeGreaterThan(
-      0,
-    );
+    expect(
+      screen.getAllByText(/credits the member.s withdrawable balance/i).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByRole("combobox", { name: /status/i })).toBeNull();
     expect(screen.queryByRole("option", { name: /pending/i })).toBeNull();
+  });
+
+  it("sends type, reason and reference with the grant, and needs a reference for compensation (#3483)", async () => {
+    mocks.createConversionReward.mockImplementationOnce(
+      async (_payload: unknown, idempotencyKey: string) => ({
+        record: "wallet_adjustment",
+        _id: "6717a0c0ffee1234567890ab",
+        idempotency_key: idempotencyKey,
+        admin_id: "admin-1",
+        type: "credit",
+        amount: 75,
+        currency: "THB",
+        user_id: MEMBER_ID,
+        reward_kind: "compensation",
+        reason: "Order not tracked",
+        reference: "Shopee #EXAMPLE123",
+      }),
+    );
+    render(<CreateRewardForm />);
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(/^Type/), "compensation");
+    await user.type(
+      screen.getByPlaceholderText(/Quest \(202602\)/i),
+      "Order not tracked",
+    );
+    await user.type(screen.getByPlaceholderText("0"), "75");
+    await user.type(
+      screen.getByPlaceholderText(/24-character member ID/i),
+      MEMBER_ID,
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    await screen.findByText(/compensation needs a reference/i);
+    expect(mocks.createConversionReward).not.toHaveBeenCalled();
+
+    await user.type(
+      screen.getByPlaceholderText(/order number/i),
+      "Shopee #EXAMPLE123",
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    await screen.findByText(/reward given/i);
+
+    expect(mocks.createConversionReward.mock.calls[0][0]).toEqual({
+      reward_type: "Order not tracked",
+      reward_amount: 75,
+      reward_currency: "THB",
+      user: MEMBER_ID,
+      reward_kind: "compensation",
+      reason: "Order not tracked",
+      reference: "Shopee #EXAMPLE123",
+    });
+    expect(screen.getByText("6717a0c0ffee1234567890ab")).toBeTruthy();
+    // The server history is asked to refresh; nothing is written locally
+    // except the durable command receipt.
+    expect(Math.max(...mocks.historyRefreshTokens)).toBeGreaterThan(0);
+    expect(
+      Object.keys(window.localStorage).filter((key) =>
+        key.startsWith("gogocash.admin.rewardTransactions"),
+      ),
+    ).toEqual([]);
   });
 
   it("requires an immutable 24-hex member ID instead of email or mobile", async () => {
     render(<CreateRewardForm />);
     const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(/^Type/), "prize");
     await user.type(
       screen.getByPlaceholderText(/Quest \(202602\)/i),
       "Manual quest grant",
@@ -124,7 +185,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
       screen.getByRole("checkbox", { name: /reviewed this reward/i }),
     );
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
 
     await screen.findByText(/valid 24-character member ID/i);
     expect(mocks.createConversionReward).not.toHaveBeenCalled();
@@ -143,10 +204,10 @@ describe("CreateRewardForm reward command lifecycle", () => {
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/network response lost/i);
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
-    await screen.findByText(/reward granted as an approved conversion/i);
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    await screen.findByText(/reward given/i);
 
     const firstKey = mocks.createConversionReward.mock.calls[0][1];
     const retryKey = mocks.createConversionReward.mock.calls[1][1];
@@ -158,7 +219,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     await user.click(
       screen.getByRole("checkbox", { name: /reviewed this reward/i }),
     );
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/already confirmed.*not sent again/i);
     expect(mocks.createConversionReward).toHaveBeenCalledTimes(2);
 
@@ -168,7 +229,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     await user.click(
       screen.getByRole("checkbox", { name: /reviewed this reward/i }),
     );
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
     await waitFor(() =>
       expect(mocks.createConversionReward).toHaveBeenCalledTimes(3),
     );
@@ -182,12 +243,12 @@ describe("CreateRewardForm reward command lifecycle", () => {
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/temporary failure/i);
     const amount = screen.getByPlaceholderText("0");
     await user.clear(amount);
     await user.type(amount, "76");
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
 
     await screen.findByText(/earlier reward has an unresolved outcome/i);
     expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
@@ -200,7 +261,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
 
     await screen.findByText(/user not found/i);
     expect(
@@ -215,7 +276,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
 
     await screen.findByText(/idempotency conflict/i);
     expect(
@@ -233,19 +294,15 @@ describe("CreateRewardForm reward command lifecycle", () => {
     const firstRender = render(<CreateRewardForm />);
     const firstUser = await fillRewardForm();
 
-    await firstUser.click(
-      screen.getByRole("button", { name: /create reward/i }),
-    );
+    await firstUser.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/network response lost/i);
     const firstKey = mocks.createConversionReward.mock.calls[0][1];
     firstRender.unmount();
 
     render(<CreateRewardForm />);
     const retryUser = await fillRewardForm();
-    await retryUser.click(
-      screen.getByRole("button", { name: /create reward/i }),
-    );
-    await screen.findByText(/reward granted as an approved conversion/i);
+    await retryUser.click(screen.getByRole("button", { name: /give reward/i }));
+    await screen.findByText(/reward given/i);
 
     expect(mocks.createConversionReward.mock.calls[1][1]).toBe(firstKey);
   });
@@ -260,9 +317,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     const firstRender = render(<CreateRewardForm />);
     const firstUser = await fillRewardForm();
 
-    await firstUser.click(
-      screen.getByRole("button", { name: /create reward/i }),
-    );
+    await firstUser.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/confirmed server receipt/i);
     expect(screen.getByText("8123")).toBeTruthy();
     const firstKey = mocks.createConversionReward.mock.calls[0][1];
@@ -272,34 +327,10 @@ describe("CreateRewardForm reward command lifecycle", () => {
     await screen.findByText(/confirmed server receipt/i);
     expect(screen.getByText(firstKey)).toBeTruthy();
     const retryUser = await fillRewardForm();
-    await retryUser.click(
-      screen.getByRole("button", { name: /create reward/i }),
-    );
+    await retryUser.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/already confirmed.*not sent again/i);
 
     expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
-  });
-
-  it("retains authoritative confirmation when the local activity receipt fails", async () => {
-    mocks.createConversionReward.mockImplementationOnce(
-      resolveAuthoritatively({ _id: "42" }),
-    );
-    mocks.appendRewardTransaction.mockImplementationOnce(() => {
-      throw new Error("quota exceeded");
-    });
-    render(<CreateRewardForm />);
-    const user = await fillRewardForm();
-
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
-
-    await screen.findByText(/authoritative server confirmation remains saved/i);
-    expect(screen.getByText(/confirmed server receipt/i)).toBeTruthy();
-    expect(
-      JSON.parse(
-        window.localStorage.getItem("gogocash.admin.pendingRewardGrant.v1") ??
-          "{}",
-      ),
-    ).toEqual(expect.objectContaining({ status: "confirmed" }));
   });
 
   it("clears a confirmed receipt only after explicit acknowledgement", async () => {
@@ -308,7 +339,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
     );
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
     await screen.findByText(/confirmed server receipt/i);
 
     expect(
@@ -326,29 +357,14 @@ describe("CreateRewardForm reward command lifecycle", () => {
     expect(screen.queryByText(/confirmed server receipt/i)).toBeNull();
   });
 
-  it("records an unconfirmed response as Unknown, not Fail", async () => {
-    mocks.createConversionReward.mockRejectedValueOnce(
-      new Error("network response lost"),
-    );
-    render(<CreateRewardForm />);
-    const user = await fillRewardForm();
-
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
-    await screen.findByText(/network response lost/i);
-
-    expect(mocks.buildRewardTransactionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({ formStatus: "Unknown", apiSuccess: false }),
-    );
-  });
-
-  it("keeps pending and records Unknown for a mismatched 2xx response", async () => {
+  it("keeps the command pending for a mismatched 2xx response", async () => {
     mocks.createConversionReward.mockImplementationOnce(
       resolveAuthoritatively({ reward_idempotency_actor_id: "admin-2" }),
     );
     render(<CreateRewardForm />);
     const user = await fillRewardForm();
 
-    await user.click(screen.getByRole("button", { name: /create reward/i }));
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
 
     await screen.findByText(/outcome remains unresolved/i);
     expect(
@@ -357,8 +373,5 @@ describe("CreateRewardForm reward command lifecycle", () => {
           "{}",
       ),
     ).toEqual(expect.objectContaining({ status: "pending" }));
-    expect(mocks.buildRewardTransactionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({ formStatus: "Unknown", apiSuccess: false }),
-    );
   });
 });

@@ -218,6 +218,9 @@ export async function makeHarness(
     pointModel as never,
     userModel as never,
     { capture } as never,
+    // The ad boost has its own suite (src/ads); the claim stress here runs
+    // with rewarded ads off, which is a null boost.
+    { dailyCheckinBoost: async () => null } as never,
   );
   const memberData = new DailyCheckinMemberDataService(checkinModel as never);
 

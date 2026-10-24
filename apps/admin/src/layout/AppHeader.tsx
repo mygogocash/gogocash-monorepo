@@ -6,68 +6,23 @@ import NotificationDropdown from "@/components/header/NotificationDropdown";
 import UserDropdown from "@/components/header/UserDropdown";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isAdminOverlayNav, useSidebar } from "@/context/SidebarContext";
-import { useApi } from "@/hooks/useApi";
-import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
-import { universalSearch } from "@/lib/api/universalSearchApi";
+import { useGlobalAdminSearch } from "@/hooks/useGlobalAdminSearch";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
-import {
-  createSearchGenerationGate,
-  resolveGlobalSearchHref,
-  searchGlobalAdminCatalog,
-  type GlobalDashboardSearchResults,
-} from "@/lib/globalDashboardSearch";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import React, {
-  useState,
-  useEffect,
-  useRef,
-  startTransition,
-  useCallback,
-  type FormEvent,
-} from "react";
-
-const SEARCH_DEBOUNCE_MS = 300;
-const PREVIEW_LIMIT = 5;
+import React, { useEffect, useRef } from "react";
 
 const AppHeader: React.FC = () => {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [previewResults, setPreviewResults] =
-    useState<GlobalDashboardSearchResults>({
-      users: [],
-      mycashbackUsers: [],
-      offers: [],
-      withdraws: [],
-      universal: null,
-    });
-  const searchBoundaryRef = useRef<HTMLDivElement>(null);
+  const {
+    searchQuery,
+    setSearchQuery,
+    previewOpen,
+    setPreviewOpen,
+    searchLoading,
+    previewResults,
+    boundaryRef: searchBoundaryRef,
+    onSubmit: handleGlobalSearchSubmit,
+  } = useGlobalAdminSearch();
   const headerRef = useRef<HTMLElement>(null);
-  const previewOpenRef = useRef(previewOpen);
-  const { getUsers, getOffers, getWithdraws } = useApi();
-  const apiRef = useRef({
-    getUsers,
-    getOffers,
-    getWithdraws,
-    listMyCashbackUsers,
-    universalSearch,
-  });
-  const router = useRouter();
-
-  useEffect(() => {
-    apiRef.current = {
-      getUsers,
-      getOffers,
-      getWithdraws,
-      listMyCashbackUsers,
-      universalSearch,
-    };
-  }, [getUsers, getOffers, getWithdraws]);
-
-  useEffect(() => {
-    previewOpenRef.current = previewOpen;
-  }, [previewOpen]);
   const { toggleSidebar } = useSidebar();
 
   useEffect(() => {
@@ -117,86 +72,6 @@ const AppHeader: React.FC = () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
-
-  const searchGenerationRef = useRef(createSearchGenerationGate());
-
-  // Debounced search and fetch preview results (use apiRef to avoid effect re-running on every render)
-  useEffect(() => {
-    const seq = searchGenerationRef.current.begin();
-    if (!searchQuery.trim()) {
-      startTransition(() => {
-        setPreviewResults({
-          users: [],
-          mycashbackUsers: [],
-          offers: [],
-          withdraws: [],
-          universal: null,
-        });
-        setPreviewOpen(false);
-        setSearchLoading(false);
-      });
-      return;
-    }
-
-    const t = setTimeout(() => {
-      const api = apiRef.current;
-      setSearchLoading(true);
-      setPreviewOpen(true);
-
-      void searchGlobalAdminCatalog(searchQuery, api, { limit: PREVIEW_LIMIT })
-        .then((results) => {
-          if (searchGenerationRef.current.isCurrent(seq)) {
-            setPreviewResults(results);
-          }
-        })
-        .catch(() => {
-          if (searchGenerationRef.current.isCurrent(seq)) {
-            setPreviewResults({
-              users: [],
-              mycashbackUsers: [],
-              offers: [],
-              withdraws: [],
-              universal: null,
-            });
-          }
-        })
-        .finally(() => {
-          if (searchGenerationRef.current.isCurrent(seq)) {
-            setSearchLoading(false);
-          }
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(t);
-    };
-  }, [searchQuery]);
-
-  // Close preview on click outside (use ref to avoid stale closure and only set when open)
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        !searchBoundaryRef.current?.contains(e.target as Node) &&
-        previewOpenRef.current
-      ) {
-        setPreviewOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const handleGlobalSearchSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault();
-      const trimmed = searchQuery.trim();
-      if (trimmed) {
-        router.push(resolveGlobalSearchHref(trimmed, previewResults));
-      }
-      setPreviewOpen(false);
-    },
-    [previewResults, router, searchQuery],
-  );
 
   return (
     <header

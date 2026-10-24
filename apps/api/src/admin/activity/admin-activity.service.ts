@@ -246,6 +246,92 @@ export class AdminActivityService {
     return { data, total, page, limit };
   }
 
+  /**
+   * Newest-first mutation rows of a fixed set of actions on one entity, for a
+   * per-record history (for example a member's freeze log, #3479). Served by
+   * the `entity_type, entity_id, occurred_at` index. Read rows are excluded.
+   *
+   * The caller has already authorised the entity itself (geo scope included),
+   * so no `metadata.market` filter applies: rows written before the market was
+   * recorded must still appear in that record's own history.
+   */
+  async listEntityHistory(input: {
+    entity_type: string;
+    entity_id: string;
+    actions: readonly string[];
+    page?: number | string;
+    limit?: number | string;
+  }) {
+    const page = this.boundedInteger(
+      input.page,
+      1,
+      ADMIN_ACTIVITY_MAX_PAGE,
+      'page',
+    );
+    const limit = this.boundedInteger(
+      input.limit,
+      20,
+      ADMIN_ACTIVITY_MAX_LIMIT,
+      'limit',
+    );
+    const filter: Record<string, unknown> = {
+      entity_type: input.entity_type,
+      entity_id: input.entity_id,
+      action: { $in: [...input.actions] },
+      access_kind: { $ne: 'read' },
+    };
+    const [rows, total] = await Promise.all([
+      this.activityModel
+        .find(filter)
+        .sort({ occurred_at: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.activityModel.countDocuments(filter).exec(),
+    ]);
+    return {
+      rows: rows.map((row) => ({
+        ...row,
+        metadata: this.redactMetadata(row.metadata),
+      })),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  /**
+   * Who performed `action` on each of these entities, from the audit log:
+   * entity id -> actor label (#3483: the admin name of an old reward
+   * conversion, which kept only the admin id). Served by the
+   * `entity_type, entity_id, occurred_at` index. Missing ids are absent.
+   */
+  async actorLabelsFor(input: {
+    entity_type: string;
+    entity_ids: readonly string[];
+    action: string;
+  }): Promise<Map<string, string>> {
+    const ids = [...new Set(input.entity_ids.filter(Boolean))];
+    const labels = new Map<string, string>();
+    if (ids.length === 0) return labels;
+    const rows = (await this.activityModel
+      .find({
+        entity_type: input.entity_type,
+        entity_id: { $in: ids },
+        action: input.action,
+      })
+      .select('entity_id actor_label')
+      .lean()
+      .exec()) as Array<{ entity_id?: string; actor_label?: string }>;
+    for (const row of rows) {
+      if (row.entity_id && row.actor_label && !labels.has(row.entity_id)) {
+        labels.set(row.entity_id, row.actor_label);
+      }
+    }
+    return labels;
+  }
+
   private redactMetadata(
     metadata: Record<string, unknown> | undefined | null,
   ): Record<string, unknown> {

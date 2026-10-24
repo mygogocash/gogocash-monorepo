@@ -106,16 +106,21 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: true });
 
-    const result = await service.freeze(validId, {
-      id: 'admin1',
-      label: 'Admin',
-    });
+    const result = await service.freeze(
+      validId,
+      { reason: 'Suspected account takeover' },
+      { id: 'admin1', label: 'Admin' },
+    );
     expect(result.wallet_frozen).toBe(true);
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'wallet.frozen',
         entity_id: validId,
+        metadata: expect.objectContaining({
+          reason: 'Suspected account takeover',
+        }),
       }),
+      expect.anything(),
     );
   });
 
@@ -123,16 +128,21 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: false });
 
-    const result = await service.unfreeze(validId, {
-      id: 'admin1',
-      label: 'Admin',
-    });
+    const result = await service.unfreeze(
+      validId,
+      { reason: 'Identity confirmed by support' },
+      { id: 'admin1', label: 'Admin' },
+    );
     expect(result.wallet_frozen).toBe(false);
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'wallet.unfrozen',
         entity_id: validId,
+        metadata: expect.objectContaining({
+          reason: 'Identity confirmed by support',
+        }),
       }),
+      expect.anything(),
     );
   });
 
@@ -141,7 +151,11 @@ describe('WalletsService', () => {
     userModel.exec.mockResolvedValue(null);
 
     await expect(
-      service.freeze(validId, { id: 'admin1', label: 'Admin' }),
+      service.freeze(
+        validId,
+        { reason: 'Suspected account takeover' },
+        { id: 'admin1', label: 'Admin' },
+      ),
     ).rejects.toThrow(NotFoundException);
   });
 

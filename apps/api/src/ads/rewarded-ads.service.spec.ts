@@ -55,6 +55,14 @@ function buildService(overrides?: {
     {
       verify: overrides?.verify ?? jest.fn(),
     } as never,
+    // The double has its own suites (rewarded-ads-double*.spec.ts); the
+    // daily-bonus paths here must never reach it.
+    {
+      resolve: jest.fn(() => {
+        throw new Error('daily bonus must not resolve a double');
+      }),
+      listOffers: jest.fn(),
+    } as never,
   );
   return { service, permitModel, pointService };
 }
@@ -104,6 +112,7 @@ describe('RewardedAdsService', () => {
   it('returns the outstanding unexpired permit instead of minting a second nonce', async () => {
     const existing = {
       permit_id: 'existing-permit',
+      placement_id: AD_REWARD_PLACEMENT_DAILY_BONUS,
       expires_at: new Date(NOW.getTime() + 60_000),
     };
     const { service, permitModel } = buildService({

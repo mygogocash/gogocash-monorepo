@@ -1,0 +1,156 @@
+import type { ReactNode } from "react";
+
+import RangeToggle from "../ui/RangeToggle";
+import { DashboardIcon } from "./dashboardIcons";
+import CountryPicker from "./CountryPicker";
+import {
+  DASHBOARD_RANGES,
+  NOT_AVAILABLE,
+  type CountryOption,
+  type DashboardRangeLabel,
+  type Delta,
+  type KpiFrame,
+} from "./dashboardModel";
+
+const DELTA_INK: Record<Delta["direction"], string> = {
+  up: "text-ggc-accent-strong",
+  down: "text-ggc-danger",
+  flat: "text-ggc-ink-faint",
+};
+
+const FRAME =
+  "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5";
+
+/** The four number frames, one height per row. */
+export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] items-stretch gap-4">
+      {frames.map((frame) => (
+        <div key={frame.key} className={FRAME}>
+          <span className="text-ggc-body text-ggc-ink-muted">
+            {frame.label}
+          </span>
+          {frame.value === null ? (
+            <span className="text-ggc-stat text-ggc-ink-faint font-bold">
+              {NOT_AVAILABLE}
+            </span>
+          ) : (
+            <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 tabular-nums">
+              <span className="text-ggc-stat-large text-ggc-ink font-bold">
+                {frame.value}
+              </span>
+              <span className="text-ggc-body text-ggc-ink-muted">
+                {frame.unit}
+              </span>
+            </span>
+          )}
+          {frame.delta ? (
+            <span
+              className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[frame.delta.direction]}`}
+            >
+              <DashboardIcon
+                name={frame.delta.direction}
+                size={14}
+                strokeWidth={2.25}
+              />
+              {frame.delta.text}
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The frames' place while the numbers load: same shape, no motion. */
+export function KpiFramesLoading() {
+  return (
+    <div
+      role="status"
+      className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] items-stretch gap-4"
+    >
+      <span className="sr-only">Loading the platform numbers</span>
+      {[0, 1, 2, 3].map((n) => (
+        <div key={n} aria-hidden="true" className={FRAME}>
+          <span className="rounded-ggc-sm bg-ggc-subtle h-5 w-28" />
+          <span className="rounded-ggc-sm bg-ggc-subtle h-9 w-36" />
+          <span className="rounded-ggc-sm bg-ggc-subtle h-4 w-20" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type Props = {
+  range: DashboardRangeLabel;
+  onRangeChange: (range: DashboardRangeLabel) => void;
+  market: string;
+  onMarketChange: (market: string) => void;
+  countries: readonly CountryOption[];
+  allCountriesLabel: string;
+  /** "Last 30 days, … against the 30 days before."; empty until loaded. */
+  sentence: string;
+  /** Says when sales and payout leave money out (#3679). */
+  moneyNote: string | null;
+  children: ReactNode;
+};
+
+/**
+ * "How the platform did" (board 1A): the title and its range sentence, the
+ * Country picker and the range toggle, then whatever the page puts under them.
+ */
+export default function PlatformNumbers({
+  range,
+  onRangeChange,
+  market,
+  onMarketChange,
+  countries,
+  allCountriesLabel,
+  sentence,
+  moneyNote,
+  children,
+}: Props) {
+  const countryName =
+    countries.find((country) => country.code === market)?.name ?? "";
+  return (
+    <section
+      aria-labelledby="dashboard-kpi-title"
+      className="flex flex-col gap-2.5"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
+          <h2
+            id="dashboard-kpi-title"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            How the platform did
+          </h2>
+          {sentence ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
+              {countryName ? `${countryName} · ${sentence}` : sentence}
+            </p>
+          ) : null}
+          {moneyNote ? (
+            <p className="text-ggc-caption text-ggc-ink-faint m-0">
+              {moneyNote}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <CountryPicker
+            countries={countries}
+            value={market}
+            onChange={onMarketChange}
+            allLabel={allCountriesLabel}
+          />
+          <RangeToggle
+            options={DASHBOARD_RANGES}
+            value={range}
+            onChange={onRangeChange}
+          />
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}

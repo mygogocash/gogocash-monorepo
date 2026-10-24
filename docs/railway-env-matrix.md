@@ -437,6 +437,11 @@ railway variables --set 'NEXT_PUBLIC_ENABLE_GOGOPASS=0' --service gogocash-admin
 # the flag shipped) — Next inlines NEXT_PUBLIC_* at build time, so without it the
 # Railway variable is accepted and silently dropped.
 # railway variables --set 'NEXT_PUBLIC_QUEST_STEPPER_ENABLED=false' --service gogocash-admin
+# Admin redesign design mix (epic #3506, src/config/adminDesignMix.ts). Build-time,
+# "all" or a comma list of pieces. Fail-closed: unset (or "none") = the old design.
+# Set "frame" (Page 1, the new frame, #3508) or "all" on preview to review it;
+# leave production unset until the owner turns a piece on. Rebuild after a change.
+# railway variables --set 'NEXT_PUBLIC_ADMIN_DESIGN_MIX=frame' --service gogocash-admin-preview
 # RUNTIME BFF upstream (server-only). Prefer the private Railway service hostname so
 # /api/backend/* does not hairpin through the public edge (Cloudflare header spoof /
 # wrong host). Same value on staging and production:

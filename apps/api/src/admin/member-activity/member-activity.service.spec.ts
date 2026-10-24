@@ -1,0 +1,919 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MemberActivityService } from './member-activity.service';
+
+type Doc = Record<string, unknown>;
+
+/** Equality the way Mongo compares the values these filters hold. */
+function same(a: unknown, b: unknown): boolean {
+  if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
+    return a !== undefined && a !== null && String(a) === String(b);
+  }
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() === b.getTime();
+  }
+  return a === b;
+}
+
+function compare(value: unknown, arg: unknown): number | null {
+  if (value instanceof Date && arg instanceof Date) {
+    return value.getTime() - arg.getTime();
+  }
+  return null;
+}
+
+/**
+ * A strict in-memory matcher for the operators the timeline may use. Anything
+ * else (`$where`, `$expr`, an operator taken from input) throws, so a test
+ * fails the moment the service builds one.
+ */
+function matchesValue(value: unknown, cond: unknown): boolean {
+  if (
+    cond === null ||
+    typeof cond !== 'object' ||
+    cond instanceof Types.ObjectId ||
+    cond instanceof Date ||
+    cond instanceof RegExp ||
+    Array.isArray(cond)
+  ) {
+    if (cond instanceof RegExp) {
+      return typeof value === 'string' && cond.test(value);
+    }
+    return same(value, cond);
+  }
+  const ops = cond as Record<string, unknown>;
+  for (const [op, arg] of Object.entries(ops)) {
+    switch (op) {
+      case '$in':
+        if (!(arg as unknown[]).some((item) => matchesValue(value, item))) {
+          return false;
+        }
+        break;
+      case '$nin':
+        if ((arg as unknown[]).some((item) => matchesValue(value, item))) {
+          return false;
+        }
+        break;
+      case '$ne':
+        if (same(value, arg)) return false;
+        break;
+      case '$exists':
+        if ((value !== undefined) !== arg) return false;
+        break;
+      case '$type':
+        if (arg !== 'date') throw new Error(`$type ${String(arg)}`);
+        if (!(value instanceof Date)) return false;
+        break;
+      case '$gte': {
+        const diff = compare(value, arg);
+        if (diff === null || diff < 0) return false;
+        break;
+      }
+      case '$lt': {
+        const diff = compare(value, arg);
+        if (diff === null || diff >= 0) return false;
+        break;
+      }
+      case '$regex':
+        if (
+          typeof value !== 'string' ||
+          !new RegExp(arg as string, (ops.$options as string) ?? '').test(value)
+        ) {
+          return false;
+        }
+        break;
+      case '$options':
+        break;
+      default:
+        throw new Error(`operator not allowed in the timeline: ${op}`);
+    }
+  }
+  return true;
+}
+
+function matches(doc: Doc, filter: Doc): boolean {
+  return Object.entries(filter).every(([key, cond]) => {
+    if (key === '$or') return (cond as Doc[]).some((f) => matches(doc, f));
+    if (key === '$and') return (cond as Doc[]).every((f) => matches(doc, f));
+    if (key.startsWith('$')) throw new Error(`top-level ${key}`);
+    return matchesValue(doc[key], cond);
+  });
+}
+
+function sortDocs(docs: Doc[], sort: Record<string, 1 | -1>): Doc[] {
+  const keys = Object.entries(sort);
+  return [...docs].sort((a, b) => {
+    for (const [key, dir] of keys) {
+      const av = a[key];
+      const bv = b[key];
+      const an = av instanceof Date ? av.getTime() : String(av);
+      const bn = bv instanceof Date ? bv.getTime() : String(bv);
+      if (an < bn) return -dir;
+      if (an > bn) return dir;
+    }
+    return 0;
+  });
+}
+
+function pick(doc: Doc, fields: string | undefined): Doc {
+  if (!fields) return { ...doc };
+  const out: Doc = {};
+  for (const field of fields.split(/\s+/).filter(Boolean)) {
+    if (field in doc) out[field] = doc[field];
+  }
+  if ('_id' in doc) out._id = doc._id;
+  return out;
+}
+
+/**
+ * Just enough of a Mongoose model: find/findOne/findById chains and
+ * countDocuments. Every filter it is handed is recorded for assertions.
+ */
+class FakeModel {
+  readonly filters: Doc[] = [];
+  readonly pipelines: unknown[][] = [];
+
+  constructor(readonly docs: Doc[]) {}
+
+  private chain(rows: () => Doc[], single = false) {
+    let sort: Record<string, 1 | -1> | undefined;
+    let limit: number | undefined;
+    let fields: string | undefined;
+    const run = () => {
+      let out = rows();
+      if (sort) out = sortDocs(out, sort);
+      if (limit !== undefined) out = out.slice(0, limit);
+      out = out.map((doc) => pick(doc, fields));
+      return single ? (out[0] ?? null) : out;
+    };
+    const query = {
+      select(value: string) {
+        fields = value;
+        return query;
+      },
+      sort(value: Record<string, 1 | -1>) {
+        sort = value;
+        return query;
+      },
+      limit(value: number) {
+        limit = value;
+        return query;
+      },
+      lean() {
+        return query;
+      },
+      exec: () => Promise.resolve(run()),
+    };
+    return query;
+  }
+
+  find(filter: Doc = {}) {
+    this.filters.push(filter);
+    return this.chain(() => this.docs.filter((doc) => matches(doc, filter)));
+  }
+
+  findOne(filter: Doc = {}) {
+    this.filters.push(filter);
+    return this.chain(
+      () => this.docs.filter((doc) => matches(doc, filter)),
+      true,
+    );
+  }
+
+  findById(id: unknown) {
+    return this.chain(() => this.docs.filter((doc) => same(doc._id, id)), true);
+  }
+
+  countDocuments(filter: Doc) {
+    this.filters.push(filter);
+    return {
+      exec: () =>
+        Promise.resolve(this.docs.filter((doc) => matches(doc, filter)).length),
+    };
+  }
+
+  /**
+   * `$match`, `$sort` and `$limit` run for real. The offer `$lookup` and the
+   * payout stages are recorded and stood in for: `payoutNew` comes from the
+   * fixture's `__payoutNew` (what the shared payout stages would compute), so
+   * the test pins that the timeline shows the member's net amount and not the
+   * brand's raw payout.
+   */
+  aggregate(pipeline: Doc[]) {
+    this.pipelines.push(pipeline);
+    let rows = [...this.docs];
+    let addsPayoutNew = false;
+    for (const stage of pipeline) {
+      if (stage.$match) {
+        this.filters.push(stage.$match as Doc);
+        rows = rows.filter((doc) => matches(doc, stage.$match as Doc));
+      } else if (stage.$sort) {
+        rows = sortDocs(rows, stage.$sort as Record<string, 1 | -1>);
+      } else if (stage.$limit !== undefined) {
+        rows = rows.slice(0, stage.$limit as number);
+      } else if (stage.$addFields && 'payoutNew' in (stage.$addFields as Doc)) {
+        addsPayoutNew = true;
+      }
+    }
+    return {
+      exec: () =>
+        Promise.resolve(
+          rows.map((doc) =>
+            addsPayoutNew
+              ? { ...doc, payoutNew: doc.__payoutNew ?? doc.payout }
+              : { ...doc },
+          ),
+        ),
+    };
+  }
+}
+
+const MEMBER = new Types.ObjectId('665f0c0ffee0000000000001');
+const OTHER = new Types.ObjectId('665f0c0ffee0000000000002');
+const FRIEND = new Types.ObjectId('665f0c0ffee0000000000003');
+const MCB_UNLINKED = new Types.ObjectId('665f0c0ffee0000000000009');
+
+const at = (iso: string) => new Date(iso);
+
+function fixtures() {
+  const users = new FakeModel([
+    {
+      _id: MEMBER,
+      market: 'TH',
+      email: 'member@example.com',
+      mobile: '0812345678',
+      createdAt: at('2026-01-01T00:00:00.000Z'),
+    },
+    {
+      _id: OTHER,
+      market: 'TH',
+      email: 'other@example.com',
+      createdAt: at('2026-01-02T00:00:00.000Z'),
+    },
+    {
+      _id: FRIEND,
+      market: 'TH',
+      referred_by: MEMBER.toHexString(),
+      email: 'friend@example.com',
+      createdAt: at('2026-03-05T03:00:00.000Z'),
+    },
+  ]);
+  const myCashback = new FakeModel([
+    { _id: MCB_UNLINKED, email: 'mcb@example.com', phoneNumber: '0899999999' },
+  ]);
+  const withdraws = new FakeModel([
+    {
+      // Requested, approved, paid: three events.
+      _id: new Types.ObjectId('000000000000000000000a01'),
+      user_id: MEMBER,
+      status: 'paid',
+      amount_total: 260,
+      amount_net: 250,
+      currency: 'THB',
+      account_number: '1234567890',
+      idempotency_key: 'idem-withdraw-secret',
+      createdAt: at('2026-04-01T02:00:00.000Z'),
+      updatedAt: at('2026-04-03T02:00:00.000Z'),
+      approved_at: at('2026-04-02T02:00:00.000Z'),
+      paid_at: at('2026-04-03T02:00:00.000Z'),
+    },
+    {
+      // Rejected: requested + rejected (at updatedAt, no rejected_at exists).
+      _id: new Types.ObjectId('000000000000000000000a02'),
+      user_id: MEMBER,
+      status: 'rejected',
+      amount_total: 100,
+      currency: 'THB',
+      createdAt: at('2026-05-01T02:00:00.000Z'),
+      updatedAt: at('2026-05-02T02:00:00.000Z'),
+    },
+    {
+      // Returned by the bank after approval.
+      _id: new Types.ObjectId('000000000000000000000a03'),
+      user_id: MEMBER,
+      status: 'returned',
+      amount_total: 80,
+      amount_net: 75,
+      currency: 'THB',
+      createdAt: at('2026-06-01T02:00:00.000Z'),
+      updatedAt: at('2026-06-04T02:00:00.000Z'),
+      approved_at: at('2026-06-02T02:00:00.000Z'),
+      returned_at: at('2026-06-04T02:00:00.000Z'),
+    },
+    {
+      // Someone else's withdrawal must never appear.
+      _id: new Types.ObjectId('000000000000000000000b01'),
+      user_id: OTHER,
+      status: 'paid',
+      amount_total: 999,
+      currency: 'THB',
+      createdAt: at('2026-04-10T02:00:00.000Z'),
+      updatedAt: at('2026-04-11T02:00:00.000Z'),
+      paid_at: at('2026-04-11T02:00:00.000Z'),
+    },
+  ]);
+  const conversions = new FakeModel([
+    {
+      // Approved purchase that recorded when it changed.
+      _id: new Types.ObjectId('000000000000000000000c01'),
+      user_id: MEMBER,
+      conversion_id: 7001,
+      offer_name: 'Lazada',
+      conversion_status: 'approved',
+      currency: 'THB',
+      payout: 100,
+      __payoutNew: 70,
+      datetime_conversion: at('2026-03-10T05:00:00.000Z'),
+      lifecycle_occurred_at: at('2026-03-20T05:00:00.000Z'),
+    },
+    {
+      // Legacy aff_sub1-only purchase, pending, no lifecycle time.
+      _id: new Types.ObjectId('000000000000000000000c02'),
+      aff_sub1: `user_id:${MEMBER.toHexString()}`,
+      conversion_id: 7002,
+      offer_name: 'Shopee',
+      conversion_status: 'pending',
+      currency: 'THB',
+      payout: 50,
+      __payoutNew: 35,
+      datetime_conversion: at('2026-03-12T05:00:00.000Z'),
+    },
+    {
+      // Approved, but no lifecycle time: no separate approved event.
+      _id: new Types.ObjectId('000000000000000000000c03'),
+      user_id: MEMBER,
+      conversion_id: 7003,
+      offer_name: 'Agoda',
+      conversion_status: 'approved',
+      currency: 'THB',
+      payout: 40,
+      __payoutNew: 28,
+      datetime_conversion: at('2026-03-14T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000000c04'),
+      user_id: MEMBER,
+      conversion_id: -11,
+      offer_name: 'reward_conversion_quest',
+      quest_synthetic_reward: true,
+      conversion_status: 'approved',
+      currency: 'THB',
+      payout: 20,
+      reward_idempotency_key: 'idem-reward-secret',
+      datetime_conversion: at('2026-03-15T05:00:00.000Z'),
+      lifecycle_occurred_at: at('2026-03-15T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000000c05'),
+      user_id: MEMBER,
+      conversion_id: -12,
+      offer_name: 'referral_bonus_conversion',
+      conversion_status: 'approved',
+      currency: 'THB',
+      payout: 10.5,
+      datetime_conversion: at('2026-03-16T05:00:00.000Z'),
+      lifecycle_occurred_at: at('2026-03-16T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000000d01'),
+      user_id: OTHER,
+      conversion_id: 8001,
+      offer_name: 'Lazada',
+      conversion_status: 'approved',
+      currency: 'THB',
+      payout: 500,
+      datetime_conversion: at('2026-03-11T05:00:00.000Z'),
+    },
+  ]);
+  const adjustments = new FakeModel([
+    {
+      _id: new Types.ObjectId('000000000000000000000e01'),
+      user_id: MEMBER,
+      type: 'credit',
+      amount: 15,
+      currency: 'THB',
+      reason: 'Goodwill for late payout',
+      admin_id: 'admin-9',
+      admin_name: 'Ops Nine',
+      idempotency_key: 'idem-adjust-secret',
+      createdAt: at('2026-02-01T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000000e02'),
+      user_id: MEMBER,
+      type: 'debit',
+      amount: 5,
+      currency: 'THB',
+      reason: 'Duplicate credit reversed',
+      admin_id: 'admin-9',
+      admin_name: 'Ops Nine',
+      idempotency_key: 'idem-adjust-secret-2',
+      createdAt: at('2026-02-02T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000000f01'),
+      user_id: OTHER,
+      type: 'credit',
+      amount: 1000,
+      currency: 'THB',
+      reason: 'Other member',
+      admin_id: 'admin-9',
+      admin_name: 'Ops Nine',
+      idempotency_key: 'idem-other',
+      createdAt: at('2026-02-03T05:00:00.000Z'),
+    },
+  ]);
+  const points = new FakeModel([
+    {
+      _id: new Types.ObjectId('000000000000000000001001'),
+      user_id: MEMBER,
+      point: 30,
+      type: 'add',
+      action: 'purchase',
+      idempotency_key: 'idem-point-secret',
+      createdAt: at('2026-03-21T05:00:00.000Z'),
+    },
+    {
+      _id: new Types.ObjectId('000000000000000000001002'),
+      user_id: MEMBER,
+      point: 10,
+      type: 'remove',
+      action: 'purchase',
+      createdAt: at('2026-03-22T05:00:00.000Z'),
+    },
+  ]);
+  const feeRates = new FakeModel([{ _id: 'fee', system: 30, max_cap: 500 }]);
+  const service = new MemberActivityService(
+    users as never,
+    myCashback as never,
+    withdraws as never,
+    conversions as never,
+    adjustments as never,
+    points as never,
+    feeRates as never,
+  );
+  return {
+    service,
+    users,
+    myCashback,
+    withdraws,
+    conversions,
+    adjustments,
+    points,
+    feeRates,
+  };
+}
+
+const COUNTRY: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['VN'] },
+  countrySet: ['VN'],
+} as AdminGeoAccess;
+
+describe('MemberActivityService (#3477)', () => {
+  it('lists one member’s events newest first, each with the full event shape', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { limit: 100 },
+      HQ_ACCESS,
+    );
+
+    const times = page.data.map((e) => Date.parse(e.occurred_at));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    for (const event of page.data) {
+      expect(Object.keys(event).sort()).toEqual(
+        [
+          'amount',
+          'currency',
+          'detail',
+          'id',
+          'occurred_at',
+          'related_id',
+          'related_type',
+          'status',
+          'title',
+          'type',
+        ].sort(),
+      );
+    }
+    // 3 + 2 + 3 withdraw events, 3 tracked + 1 approved, reward, invite
+    // reward, 2 adjustments, 2 points, 1 friend.
+    expect(page.meta).toEqual({
+      total: 19,
+      page: 1,
+      limit: 100,
+      totalPages: 1,
+    });
+    expect(page.data).toHaveLength(19);
+  });
+
+  it('shows a requested, approved and paid withdrawal as three events at their own times', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { limit: 100 },
+      HQ_ACCESS,
+    );
+    const events = page.data.filter(
+      (e) => e.related_id === '000000000000000000000a01',
+    );
+
+    expect(events.map((e) => [e.type, e.occurred_at])).toEqual([
+      ['withdrawal_paid', '2026-04-03T02:00:00.000Z'],
+      ['withdrawal_approved', '2026-04-02T02:00:00.000Z'],
+      ['withdrawal_requested', '2026-04-01T02:00:00.000Z'],
+    ]);
+    expect(events[0]).toEqual({
+      id: 'withdraw:000000000000000000000a01:paid',
+      type: 'withdrawal_paid',
+      title: 'Withdrawal paid',
+      amount: 250,
+      currency: 'THB',
+      status: 'paid',
+      related_type: 'withdraw',
+      related_id: '000000000000000000000a01',
+      detail: null,
+      occurred_at: '2026-04-03T02:00:00.000Z',
+    });
+  });
+
+  it('shows a rejected and a returned withdrawal as their own events', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['withdrawal_rejected', 'withdrawal_returned'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data.map((e) => [e.type, e.related_id, e.occurred_at])).toEqual(
+      [
+        [
+          'withdrawal_returned',
+          '000000000000000000000a03',
+          '2026-06-04T02:00:00.000Z',
+        ],
+        // No rejected_at exists, so the rejection is dated by updatedAt.
+        [
+          'withdrawal_rejected',
+          '000000000000000000000a02',
+          '2026-05-02T02:00:00.000Z',
+        ],
+      ],
+    );
+    expect(page.data[1].amount).toBe(100);
+  });
+
+  it('shows purchases as cashback at the member’s net amount, and payouts as rewards, never cashback', async () => {
+    const { service, conversions } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      {
+        type: [
+          'cashback_tracked',
+          'cashback_approved',
+          'reward',
+          'invite_reward',
+        ],
+        limit: 100,
+      },
+      HQ_ACCESS,
+    );
+    const rows = page.data.map((e) => [e.type, e.related_id, e.amount]);
+
+    expect(rows).toEqual([
+      ['cashback_approved', '000000000000000000000c01', 70],
+      ['invite_reward', '000000000000000000000c05', 10.5],
+      ['reward', '000000000000000000000c04', 20],
+      ['cashback_tracked', '000000000000000000000c03', 28],
+      ['cashback_tracked', '000000000000000000000c02', 35],
+      ['cashback_tracked', '000000000000000000000c01', 70],
+    ]);
+    const tracked = page.data.find(
+      (e) => e.id === 'conversion:000000000000000000000c03:tracked',
+    );
+    // No lifecycle time: the tracked event carries the current status.
+    expect(tracked).toMatchObject({ status: 'approved', detail: 'Agoda' });
+    expect(
+      page.data.filter(
+        (e) =>
+          e.type.startsWith('cashback') &&
+          ['000000000000000000000c04', '000000000000000000000c05'].includes(
+            e.related_id,
+          ),
+      ),
+    ).toEqual([]);
+    // Payout rows never expose the internal offer name.
+    expect(page.data.find((e) => e.type === 'reward')?.detail).toBeNull();
+    // The amount comes from the shared payout stages (#2848), never raw payout.
+    const pipeline = conversions.pipelines[0] as Record<string, unknown>[];
+    expect(
+      pipeline.some(
+        (stage) =>
+          stage.$addFields && 'payoutNew' in (stage.$addFields as object),
+      ),
+    ).toBe(true);
+    expect(
+      pipeline.some(
+        (stage) =>
+          (stage.$lookup as { from?: string } | undefined)?.from === 'offers',
+      ),
+    ).toBe(true);
+  });
+
+  it('shows admin wallet credits and debits with their reason', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['wallet_credit', 'wallet_debit'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data).toEqual([
+      expect.objectContaining({
+        id: 'wallet_adjustment:000000000000000000000e02:debit',
+        type: 'wallet_debit',
+        title: 'Admin debit',
+        amount: 5,
+        currency: 'THB',
+        detail: 'Duplicate credit reversed',
+      }),
+      expect.objectContaining({
+        type: 'wallet_credit',
+        title: 'Admin credit',
+        amount: 15,
+        detail: 'Goodwill for late payout',
+      }),
+    ]);
+  });
+
+  it('shows points as points, and a friend joining with no amount', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['points_earned', 'points_removed', 'invite_joined'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data.map((e) => [e.type, e.amount, e.currency])).toEqual([
+      ['points_removed', 10, 'POINTS'],
+      ['points_earned', 30, 'POINTS'],
+      ['invite_joined', null, null],
+    ]);
+    expect(page.data[2]).toMatchObject({
+      related_type: 'user',
+      related_id: FRIEND.toHexString(),
+      title: 'Friend joined',
+    });
+  });
+
+  it('never puts one member’s events on another member’s timeline', async () => {
+    const { service } = fixtures();
+
+    const mine = await service.list(
+      MEMBER.toHexString(),
+      { limit: 100 },
+      HQ_ACCESS,
+    );
+    const theirs = await service.list(
+      OTHER.toHexString(),
+      { limit: 100 },
+      HQ_ACCESS,
+    );
+
+    const mineIds = new Set(mine.data.map((e) => e.related_id));
+    expect(theirs.data.map((e) => e.related_id).sort()).toEqual(
+      [
+        '000000000000000000000b01',
+        '000000000000000000000b01',
+        '000000000000000000000d01',
+        '000000000000000000000f01',
+      ].sort(),
+    );
+    for (const event of theirs.data) {
+      expect(mineIds.has(event.related_id)).toBe(false);
+    }
+  });
+
+  it('applies type, Bangkok-day range, search and paging together, with a matching total', async () => {
+    const { service } = fixtures();
+
+    // 2026-03-10 05:00Z .. 2026-03-16 05:00Z are all inside 10-16 March in
+    // Bangkok; the 20 March approval and later rows are not.
+    const query = {
+      type: ['cashback_tracked', 'reward', 'invite_reward'],
+      from: '2026-03-10',
+      to: '2026-03-16',
+      limit: 2,
+    };
+    const first = await service.list(
+      MEMBER.toHexString(),
+      { ...query, page: 1 },
+      HQ_ACCESS,
+    );
+    const second = await service.list(
+      MEMBER.toHexString(),
+      { ...query, page: 2 },
+      HQ_ACCESS,
+    );
+
+    expect(first.meta).toEqual({ total: 5, page: 1, limit: 2, totalPages: 3 });
+    expect(first.data.map((e) => e.related_id)).toEqual([
+      '000000000000000000000c05',
+      '000000000000000000000c04',
+    ]);
+    expect(second.data.map((e) => e.related_id)).toEqual([
+      '000000000000000000000c03',
+      '000000000000000000000c02',
+    ]);
+
+    const searched = await service.list(
+      MEMBER.toHexString(),
+      { ...query, search: 'shop', page: 1 },
+      HQ_ACCESS,
+    );
+    expect(searched.meta.total).toBe(1);
+    expect(searched.data.map((e) => e.detail)).toEqual(['Shopee']);
+  });
+
+  it('cuts a Bangkok day at 17:00 UTC the day before', async () => {
+    const { service } = fixtures();
+
+    // The friend joined 2026-03-05T03:00Z, which is 10:00 on 5 March in
+    // Bangkok.
+    const onDay = await service.list(
+      MEMBER.toHexString(),
+      { type: ['invite_joined'], from: '2026-03-05', to: '2026-03-05' },
+      HQ_ACCESS,
+    );
+    const dayBefore = await service.list(
+      MEMBER.toHexString(),
+      { type: ['invite_joined'], from: '2026-03-04', to: '2026-03-04' },
+      HQ_ACCESS,
+    );
+
+    expect(onDay.meta.total).toBe(1);
+    expect(dayBefore.meta.total).toBe(0);
+  });
+
+  it('searches by title, related id, offer name and adjustment reason, with the input escaped', async () => {
+    const { service } = fixtures();
+    const run = async (search: string) =>
+      (
+        await service.list(
+          MEMBER.toHexString(),
+          { search, limit: 100 },
+          HQ_ACCESS,
+        )
+      ).data;
+
+    expect((await run('withdrawal paid')).map((e) => e.type)).toEqual([
+      'withdrawal_paid',
+    ]);
+    expect((await run('000000000000000000000a02')).map((e) => e.type)).toEqual([
+      'withdrawal_rejected',
+      'withdrawal_requested',
+    ]);
+    expect((await run('goodwill')).map((e) => e.type)).toEqual([
+      'wallet_credit',
+    ]);
+    expect((await run('lazada')).map((e) => e.id)).toEqual([
+      'conversion:000000000000000000000c01:approved',
+      'conversion:000000000000000000000c01:tracked',
+    ]);
+    // A regex metacharacter is a literal, not a pattern that matches all.
+    expect(await run('.*')).toEqual([]);
+  });
+
+  it('caps the page size at 100', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { limit: 5000 },
+      HQ_ACCESS,
+    );
+
+    expect(page.meta.limit).toBe(100);
+  });
+
+  it('never returns a bank account number, idempotency key, email or phone', async () => {
+    const { service } = fixtures();
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { limit: 100 },
+      HQ_ACCESS,
+    );
+    const body = JSON.stringify(page);
+
+    for (const secret of [
+      '1234567890',
+      'idem-',
+      '@example.com',
+      '0812345678',
+      'Ops Nine',
+      'admin-9',
+    ]) {
+      expect(body).not.toContain(secret);
+    }
+  });
+
+  it('refuses an admin outside the member’s market, the same way list-check-admin does', async () => {
+    const { service } = fixtures();
+
+    await expect(
+      service.list(MEMBER.toHexString(), {}, COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns an empty page for a MyCashback-only id with no linked user', async () => {
+    const { service } = fixtures();
+
+    await expect(
+      service.list(
+        MCB_UNLINKED.toHexString(),
+        { page: 2, limit: 10 },
+        HQ_ACCESS,
+      ),
+    ).resolves.toEqual({
+      data: [],
+      meta: { total: 0, page: 2, limit: 10, totalPages: 0 },
+    });
+    // Unlinked MyCashback has no market, so a country admin is refused.
+    await expect(
+      service.list(MCB_UNLINKED.toHexString(), {}, COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('reads a linked MyCashback id as the member who holds the link', async () => {
+    const { service, users } = fixtures();
+    users.docs[0].mycashback_linked_ids = MCB_UNLINKED;
+
+    const page = await service.list(
+      MCB_UNLINKED.toHexString(),
+      { type: ['wallet_credit'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data.map((e) => e.related_id)).toEqual([
+      '000000000000000000000e01',
+    ]);
+  });
+
+  it('returns 404 for an unknown member and 400 for a malformed id', async () => {
+    const { service } = fixtures();
+
+    await expect(
+      service.list('665f0c0ffee00000000000ff', {}, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    for (const bad of ['nope', 'aaaaaaaaaaaa', '']) {
+      await expect(service.list(bad, {}, HQ_ACCESS)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    }
+  });
+
+  it('refuses a from after to and a day that does not exist', async () => {
+    const { service } = fixtures();
+
+    for (const range of [
+      { from: '2026-03-10', to: '2026-03-09' },
+      { from: '2026-02-30' },
+      { to: '2026-13-01' },
+    ]) {
+      await expect(
+        service.list(MEMBER.toHexString(), range, HQ_ACCESS),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('shows purchases with no amount, rather than a wrong one, when no fee rate is configured', async () => {
+    const { service, feeRates } = fixtures();
+    feeRates.docs.length = 0;
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['cashback_tracked', 'reward'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data.map((e) => [e.type, e.amount])).toEqual([
+      ['reward', 20],
+      ['cashback_tracked', null],
+      ['cashback_tracked', null],
+      ['cashback_tracked', null],
+    ]);
+  });
+});

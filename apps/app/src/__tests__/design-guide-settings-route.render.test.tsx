@@ -62,10 +62,21 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => session,
 }));
 
+import {
+  REMEMBERED_SIGN_IN_STORAGE_KEY,
+  readRememberedSignIn,
+  resetRememberedSignInForTests,
+} from "@mobile/auth/rememberedSignIn";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
+
+/** Sign-in B1: what Welcome back remembers on this phone. */
+function rememberMemberOnPhone() {
+  window.localStorage.setItem(REMEMBERED_SIGN_IN_STORAGE_KEY, JSON.stringify({ method: "line", name: "Nida" }));
+  resetRememberedSignInForTests();
+}
 
 const notificationsOff = {
   email: { available: true, comingSoon: false, enabled: false },
@@ -108,6 +119,8 @@ beforeEach(() => {
 afterEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   vi.restoreAllMocks();
+  window.localStorage.removeItem(REMEMBERED_SIGN_IN_STORAGE_KEY);
+  resetRememberedSignInForTests();
 });
 
 describe("Account Settings look A · on the real page", () => {
@@ -189,7 +202,20 @@ describe("Account Settings look A · on the real page", () => {
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
   });
 
+  // Sign-in B1: the deleted member's first name and sign-in method leave the phone too.
+  it("delete > given a member Welcome back remembers > deleting the account forgets them on this phone", async () => {
+    rememberMemberOnPhone();
+    await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+    expect(window.localStorage.getItem(REMEMBERED_SIGN_IN_STORAGE_KEY)).toBeNull();
+    expect(await readRememberedSignIn()).toBeNull();
+  });
+
   it("delete > given Cancel on the delete page > back to settings, nothing sent, and the typed word is gone next time", async () => {
+    rememberMemberOnPhone();
     await renderSettings();
     await openDeletePage();
     fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
@@ -198,6 +224,8 @@ describe("Account Settings look A · on the real page", () => {
     expect(clientPost).not.toHaveBeenCalled();
     await openDeletePage();
     expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("");
+    // Nothing was deleted, so Welcome back still knows them.
+    expect(window.localStorage.getItem(REMEMBERED_SIGN_IN_STORAGE_KEY)).not.toBeNull();
   });
 
   it("delete > given an active GoGoPass > the delete page shows the GoGoPass box", async () => {

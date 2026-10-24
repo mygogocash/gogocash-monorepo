@@ -1,0 +1,652 @@
+// @vitest-environment happy-dom
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
+
+const mocks = vi.hoisted(() => ({
+  getBrandPage: vi.fn(),
+  setBrandMainLink: vi.fn(),
+  updateBrandPageInfo: vi.fn(),
+  uploadBrandMedia: vi.fn(),
+  deleteBrand: vi.fn(),
+  getBrandDeleteWarnings: vi.fn(),
+  listAdminActivity: vi.fn(),
+  fetcher: vi.fn(),
+  push: vi.fn(),
+  apiRole: "superadmin" as string,
+  perms: new Set<string>(["brands:manage"]),
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    getBrandPage: mocks.getBrandPage,
+    setBrandMainLink: mocks.setBrandMainLink,
+    updateBrandPageInfo: mocks.updateBrandPageInfo,
+    uploadBrandMedia: mocks.uploadBrandMedia,
+    deleteBrand: mocks.deleteBrand,
+    getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
+  },
+}));
+vi.mock("@/lib/api/activityApi", () => ({
+  listAdminActivity: mocks.listAdminActivity,
+}));
+vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/brands/brand/brand-1/TH",
+}));
+vi.mock("@/components/common/RemoteOrBlobImage", () => ({
+  RemoteOrBlobImage: () => null,
+}));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: mocks.apiRole,
+    can: (permission: string) => mocks.perms.has(permission),
+  }),
+}));
+
+import BrandPage from "./BrandPage";
+
+const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f20",
+  name: "Shopee TH - CPS",
+  partner: "Involve Asia",
+  source: "involve",
+  state: "live",
+  highest_rate: 15,
+  total_approval_days: 75,
+  approval_is_default: false,
+  is_main: false,
+  is_worldwide: false,
+  countries: ["TH"],
+  main_in: [],
+  ...over,
+});
+
+const CPS = program({ is_main: true, main_in: ["TH"] });
+const APP = program({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f21",
+  name: "Shopee TH - App",
+  highest_rate: 3.5,
+});
+const KOL = program({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f22",
+  name: "Shopee TH - KOL",
+  state: "inactive",
+  highest_rate: 12.69,
+});
+const COUPONS = program({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f23",
+  name: "Shopee TH - Coupons",
+  partner: "Optimise",
+  source: "optimise",
+  state: "cashback_not_allowed",
+  highest_rate: 1.4,
+});
+const NEW = program({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f24",
+  name: "Shopee TH NEW",
+  state: "hidden_by_partner",
+  highest_rate: 5.49,
+});
+const MALL = program({
+  offer_id: "66f1c2a9e4b07d3a1c5e8f25",
+  name: "Shopee TH - Mall",
+  partner: "AccessTrade",
+  source: "accesstrade",
+  state: "pending_review",
+  highest_rate: 5.6,
+  approval_is_default: true,
+  total_approval_days: 60,
+});
+
+function view(over: Partial<BrandPageView> = {}): BrandPageView {
+  return {
+    brand: { _id: "brand-1", name: "Shopee TH" },
+    view: "TH",
+    tabs: [
+      { code: "ALL", count: 7 },
+      { code: "TH", count: 6 },
+      { code: "SG", count: 1 },
+    ],
+    countries: ["TH", "SG"],
+    link_total: 7,
+    media: { logo: "", cover: "", logo_is_brand: true, cover_is_brand: false },
+    info: {
+      name: "Shopee",
+      category: "Marketplace",
+      offer_display_tags: {
+        brand_category_enabled: false,
+        brand_category_label: "",
+      } as BrandPageView["info"]["offer_display_tags"],
+      top_brands: true,
+      platform: true,
+    },
+    programmes: [MALL, KOL, APP, CPS, NEW, COUPONS],
+    main_link: {
+      offer_id: CPS.offer_id,
+      set_by: "nok.s",
+      set_at: "2026-10-10T08:02:00.000Z",
+      picked_on: "country",
+    },
+    customer_rate: 15,
+    countries_without_main: [],
+    media_edit: { logo: true, cover: true },
+    ...over,
+  };
+}
+
+function renderPage(country = "TH") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(BrandPage, { brandId: "brand-1", country }),
+    ),
+  );
+}
+
+beforeEach(() => {
+  for (const fn of [
+    mocks.getBrandPage,
+    mocks.setBrandMainLink,
+    mocks.updateBrandPageInfo,
+    mocks.uploadBrandMedia,
+    mocks.deleteBrand,
+    mocks.getBrandDeleteWarnings,
+    mocks.listAdminActivity,
+    mocks.fetcher,
+    mocks.push,
+  ])
+    fn.mockReset();
+  mocks.apiRole = "superadmin";
+  mocks.perms = new Set(["brands:manage"]);
+  mocks.getBrandPage.mockResolvedValue(view());
+  mocks.getBrandDeleteWarnings.mockResolvedValue({ warnings: [] });
+  mocks.fetcher.mockResolvedValue([
+    { name: "Marketplace" },
+    { name: "Fashion" },
+  ]);
+  mocks.listAdminActivity.mockResolvedValue({
+    data: [
+      {
+        _id: "a1",
+        occurred_at: "2026-10-10T08:02:00.000Z",
+        actor_type: "admin",
+        actor_label: "nok.s",
+        action: "brand.main_link.set",
+        entity_type: "brand",
+        entity_id: "brand-1",
+        summary: "Main link for TH: Shopee TH - CPS",
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 20,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+const programsTable = () => screen.findByRole("table", { name: "Programs" });
+const rowOf = async (name: string) => {
+  const table = await programsTable();
+  const cell = within(table)
+    .getAllByText(name)
+    .find((el) => el.classList.contains("font-bold"));
+  return cell?.closest('[role="row"]') as HTMLElement;
+};
+
+describe("redesign brand page", () => {
+  it("shows grey blocks while the page loads", () => {
+    mocks.getBrandPage.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Loading the brand page")).toBeInTheDocument();
+  });
+
+  it("says why it can't load and leads back to the list", async () => {
+    mocks.getBrandPage.mockRejectedValue(
+      Object.assign(new Error("Brand not found"), { status: 404 }),
+    );
+    renderPage("MY");
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("This brand page could not be loaded"),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByText(
+        "The brand may have no program in Malaysia, or the link is wrong. Brand not found",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByRole("link", { name: "Back to brands" }),
+    ).toHaveAttribute("href", "/brands");
+  });
+
+  it("heads the page with the brand, its tabs and frames", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Shopee TH", level: 1 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Marketplace · Thailand and Singapore · 7 programs"),
+    ).toBeInTheDocument();
+
+    const nav = screen.getByRole("navigation", { name: "Country" });
+    const tabs = within(nav).getAllByRole("link");
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "All countries7",
+      "Thailand6",
+      "Singapore1",
+    ]);
+    expect(tabs[1]).toHaveAttribute("aria-current", "page");
+    expect(tabs[2]).toHaveAttribute("href", "/brands/brand/brand-1/SG");
+
+    expect(screen.getByText("Thailand customers see")).toBeInTheDocument();
+    expect(
+      screen.getByText("From the main link, Shopee TH - CPS"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Programs in Thailand")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 live · 1 waiting · 1 paused · 2 inactive"),
+    ).toBeInTheDocument();
+  });
+
+  it("lists the main link first, then Live, Inactive, Paused and Waiting for review", async () => {
+    renderPage();
+    const table = await programsTable();
+    const names = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.querySelector(".font-bold")?.textContent);
+    expect(names).toEqual([
+      "Shopee TH - CPS",
+      "Shopee TH - App",
+      "Shopee TH - KOL",
+      "Shopee TH - Coupons",
+      "Shopee TH NEW",
+      "Shopee TH - Mall",
+    ]);
+
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Main link")).toBeInTheDocument();
+    expect(within(cps).getByText("15.00%")).toBeInTheDocument();
+    expect(within(cps).getByText("75 days")).toBeInTheDocument();
+    expect(
+      within(cps).getByRole("link", { name: "Open Shopee TH - CPS" }),
+    ).toHaveAttribute("href", `/brands/${CPS.offer_id}?country=TH`);
+
+    const coupons = await rowOf("Shopee TH - Coupons");
+    expect(within(coupons).getByText("Inactive")).toBeInTheDocument();
+    expect(
+      within(coupons).getByText("Cashback not allowed"),
+    ).toBeInTheDocument();
+    expect(
+      within(coupons).getByRole("button", {
+        name: "Make main link Shopee TH - Coupons",
+      }),
+    ).toBeDisabled();
+
+    const mall = await rowOf("Shopee TH - Mall");
+    expect(within(mall).getByText("Waiting for review")).toBeInTheDocument();
+    expect(within(mall).getByText("Default period")).toBeInTheDocument();
+    expect(
+      within(await rowOf("Shopee TH NEW")).getByText("Paused"),
+    ).toBeInTheDocument();
+  });
+
+  it("makes a live program the main link and says what members now see", async () => {
+    mocks.setBrandMainLink.mockResolvedValue(
+      view({
+        programmes: [
+          MALL,
+          KOL,
+          { ...APP, is_main: true },
+          { ...CPS, is_main: false },
+          NEW,
+          COUPONS,
+        ],
+        main_link: {
+          offer_id: APP.offer_id,
+          set_by: "admin.ad",
+          set_at: "2026-10-15T02:30:00.000Z",
+          picked_on: "country",
+        },
+        customer_rate: 3.5,
+      }),
+    );
+    renderPage();
+    const app = await rowOf("Shopee TH - App");
+    await act(async () => {});
+    fireEvent.click(
+      within(app).getByRole("button", {
+        name: "Make main link Shopee TH - App",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.setBrandMainLink).toHaveBeenCalledWith(
+        "brand-1",
+        "TH",
+        APP.offer_id,
+      ),
+    );
+    const toast = (
+      await screen.findByText("Shopee TH - App is the main link")
+    ).closest('[role="status"]') as HTMLElement;
+    expect(
+      within(toast).getByText("Shopee TH - App is the main link"),
+    ).toBeInTheDocument();
+    expect(
+      within(toast).getByText(
+        /^Thailand customers now see 3\.50%\. Recorded as admin\.ad · /,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf("Shopee TH - App")).getByText("Main link"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's reason when the main link can't change", async () => {
+    mocks.setBrandMainLink.mockRejectedValue(
+      Object.assign(new Error("Only a superadmin can change the main link"), {
+        status: 403,
+      }),
+    );
+    renderPage();
+    const app = await rowOf("Shopee TH - App");
+    await act(async () => {});
+    fireEvent.click(
+      within(app).getByRole("button", {
+        name: "Make main link Shopee TH - App",
+      }),
+    );
+    expect(
+      await screen.findByText("Only a superadmin can change the main link"),
+    ).toHaveAttribute("role", "alert");
+  });
+
+  it("filters the programs by status, partner and offer ID", async () => {
+    renderPage();
+    const table = await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "inactive" },
+    });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByText("2 of 6")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "AccessTrade" },
+    });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "" },
+    });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search programs" }),
+      {
+        target: { value: "8F24" },
+      },
+    );
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getAllByText("Shopee TH NEW")[0]).toBeInTheDocument();
+  });
+
+  it("asks for a main link where a country has none", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        countries_without_main: ["TH"],
+        main_link: null,
+        customer_rate: null,
+        programmes: [MALL, KOL, APP, { ...CPS, is_main: false }, NEW, COUPONS],
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "No main link in Thailand yet. Pick one of the live programs with Make main link.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No main link yet")).toBeInTheDocument();
+  });
+
+  it("edits the brand info and saves only what changed", async () => {
+    mocks.updateBrandPageInfo.mockResolvedValue(
+      view({
+        info: { ...view().info, name: "Shopee Thailand", top_brands: false },
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Brand info" });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "  Shopee Thailand " },
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Top brand" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(mocks.updateBrandPageInfo).toHaveBeenCalledWith("brand-1", "TH", {
+        name: "Shopee Thailand",
+        platform: true,
+        offer_display_tags: {
+          brand_category_enabled: false,
+          brand_category_label: "",
+        },
+        top_brands: false,
+      }),
+    );
+    expect(await screen.findByText("Brand info saved")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save changes" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends the picked category in the display tags", async () => {
+    mocks.updateBrandPageInfo.mockResolvedValue(view());
+    renderPage();
+    await screen.findByRole("heading", { name: "Brand info" });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const select = screen.getByRole("combobox", { name: "Category" });
+    await waitFor(() => expect(select).not.toBeDisabled());
+    fireEvent.change(select, { target: { value: "Fashion" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(mocks.updateBrandPageInfo).toHaveBeenCalledWith("brand-1", "TH", {
+        name: "Shopee",
+        platform: true,
+        offer_display_tags: {
+          brand_category_enabled: true,
+          brand_category_label: "Fashion",
+        },
+      }),
+    );
+  });
+
+  it("closes without a request when nothing changed, and Cancel puts the values back", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Brand info" });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Something else" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Shopee");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Save changes" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+  });
+
+  it("replaces the square logo after Save, and keeps the cover for who may change it", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({ media_edit: { logo: true, cover: false } }),
+    );
+    mocks.uploadBrandMedia.mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByRole("heading", { name: "Logo and cover" });
+    expect(
+      screen.queryByRole("button", { name: "Replace cover" }),
+    ).not.toBeInTheDocument();
+    const file = new File(["png"], "shopee-square.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Pick a new square logo"), {
+      target: { files: [file] },
+    });
+    expect(screen.getByText("shopee-square.png")).toBeInTheDocument();
+    expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save logo" }));
+    await waitFor(() =>
+      expect(mocks.uploadBrandMedia).toHaveBeenCalledWith("brand-1", {
+        logo: file,
+        banner: null,
+      }),
+    );
+    expect(await screen.findByText("Square logo saved")).toBeInTheDocument();
+  });
+
+  it("hides the media and switch-off actions without brands:manage", async () => {
+    mocks.perms = new Set();
+    renderPage();
+    await screen.findByRole("heading", { name: "Logo and cover" });
+    expect(
+      screen.queryByRole("button", { name: /Replace/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch off brand" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("switches the brand off, and a superadmin can force it when the API refuses", async () => {
+    mocks.getBrandDeleteWarnings.mockResolvedValue({
+      warnings: ["A grouping moved 2 links out of Shopee TH."],
+    });
+    mocks.deleteBrand
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Shopee TH still has 7 links."), {
+          status: 409,
+          code: "BRAND_DELETE_BLOCKED",
+        }),
+      )
+      .mockResolvedValueOnce({ id: "brand-1", disabled: true, forced: true });
+    renderPage();
+    await screen.findByRole("heading", { name: "Switch off Shopee TH" });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off Shopee TH?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "A grouping moved 2 links out of Shopee TH.",
+      ),
+    ).toBeInTheDocument();
+    await act(async () => {});
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off brand" }),
+    );
+    await waitFor(() =>
+      expect(mocks.deleteBrand).toHaveBeenCalledWith("brand-1", {
+        force: false,
+      }),
+    );
+    expect(
+      await within(dialog).findByText("Shopee TH still has 7 links."),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off anyway" }),
+    );
+    expect(
+      within(dialog).getByText(
+        "Every program of Shopee TH is switched off too. This is recorded under your name.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off anyway" }),
+    );
+    await waitFor(() =>
+      expect(mocks.deleteBrand).toHaveBeenLastCalledWith("brand-1", {
+        force: true,
+      }),
+    );
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/brands"));
+  });
+
+  it("offers no force to an admin who isn't a superadmin", async () => {
+    mocks.apiRole = "admin";
+    mocks.deleteBrand.mockRejectedValue(
+      Object.assign(new Error("Shopee TH still has 7 links."), {
+        status: 409,
+        code: "BRAND_DELETE_BLOCKED",
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Switch off Shopee TH" });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Switch off brand" }),
+      ).not.toBeDisabled(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off brand" }),
+    );
+    await within(dialog).findByText("Shopee TH still has 7 links.");
+    expect(
+      within(dialog).queryByRole("button", { name: "Switch off anyway" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists the brand's change history from the activity log", async () => {
+    renderPage();
+    expect(
+      await screen.findByText("Main link for TH: Shopee TH - CPS"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("By nok.s")).toBeInTheDocument();
+    expect(mocks.listAdminActivity).toHaveBeenCalledWith(
+      { entity_type: "brand", entity_id: "brand-1", limit: 20 },
+      expect.anything(),
+    );
+  });
+
+  it("shows only the programs frame on the All countries tab", async () => {
+    mocks.getBrandPage.mockResolvedValue(view({ view: "ALL" }));
+    renderPage("ALL");
+    expect(
+      await screen.findByText("Programs in all countries"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/customers see$/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /A main link picked on this tab is used in every country it works in\./,
+      ),
+    ).toBeInTheDocument();
+  });
+});
