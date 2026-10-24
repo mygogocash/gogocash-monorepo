@@ -86,6 +86,6 @@ Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, rou
 
 ## Where to look next
 
-- `status-language.md`: every pill on Pages 1–5, with its meaning. The Page 6 (Brands) pills are in their own section, marked as a draft.
+- `status-language.md`: every pill on Pages 1–6, with its meaning.
 - `page-patterns.md`: the list page, the side panel, and the give-and-confirm flow.
 - Each component card: its exact sizes and when to use it.

@@ -1,4 +1,6 @@
 import OffersManagementPageContent from "@/components/offer/OffersManagementPageContent";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import BrandsRoute from "@/redesign/brands/BrandsRoute";
 import { Metadata } from "next";
 import { Suspense } from "react";
 import {
@@ -22,6 +24,15 @@ function OffersManagementFallback() {
 
 export default async function OffersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("brands")) {
+    // Redesign Page 6 (#3513): only the Brands view is redesigned; BrandsRoute
+    // hands every other tab of this route back to today's page.
+    return (
+      <Suspense fallback={<OffersManagementFallback />}>
+        <BrandsRoute legacy={<OffersManagementPageContent />} />
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<OffersManagementFallback />}>
       <OffersManagementPageContent />
