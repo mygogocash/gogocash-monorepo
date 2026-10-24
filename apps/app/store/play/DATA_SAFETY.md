@@ -171,9 +171,13 @@ Operational processors (Firebase Auth, Railway API host, PostHog under consent,
 Expo for over-the-air updates and EAS Observe, Google Play Integrity,
 payment/payout rails) stay service providers under our privacy notice.
 
-Before rewarded ads are switched on (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`), add
-the data types Google's Mobile Ads SDK collects for advertising (approximate
-location, app interactions, diagnostics) as **shared with Google**.
+Rewarded ads were switched on on 24 Oct 2026 (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`
+is `"1"` on the store profiles). The same day the Play Console answers
+were updated for the data Google's Mobile Ads SDK collects for advertising:
+**approximate location, app interactions and diagnostics** are each marked
+**shared** (purpose: advertising or marketing), with advertising added to
+their collection purposes. Keep those three shared answers while the ads SDK
+ships.
 
 **DECISION PENDING:** shop links carry the member's account ID to affiliate
 networks for cashback attribution. Confirm whether that is a User IDs share

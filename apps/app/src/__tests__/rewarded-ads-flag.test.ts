@@ -13,9 +13,10 @@ import {
  *
  * Same contract as GoGoPass: ENABLED unless the literal `"0"`. An omitted
  * Docker ARG or EAS env is `undefined` → enabled, which would render an AdMob
- * surface on public web (no SDK) and on store binaries that have not flipped
- * Play/ASC ads declarations. Pin `"0"` on every current profile + ARG=0 in
- * both web Dockerfiles until a dedicated dogfood profile turns it on.
+ * surface on public web (no SDK). So every profile pins the flag explicitly:
+ * `"1"` on the three store profiles since ads went live on 24 Oct 2026 (the
+ * Play and App Store ads declarations are updated), `"0"` on the internal
+ * profiles, and ARG=0 in both web Dockerfiles.
  */
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -77,22 +78,18 @@ describe("the flag is declared everywhere a build can read it (#2311)", () => {
     },
   );
 
-  it('eas.json pins "0" on every current build profile, including dev', () => {
+  it('eas.json pins "1" on the store profiles and "0" on the internal ones', () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<
         string,
         { extends?: string; env?: Record<string, string> }
       >;
     };
-    for (const profile of [
-      "development",
-      "preview",
-      "closedtest",
-      "beta",
-      "gototrack",
-      "production",
-    ]) {
+    for (const profile of ["development", "preview", "gototrack"]) {
       expect(eas.build[profile].env?.[FLAG], profile).toBe("0");
+    }
+    for (const profile of ["closedtest", "beta", "production"]) {
+      expect(eas.build[profile].env?.[FLAG], profile).toBe("1");
     }
     expect(eas.build["production-closed"].extends).toBe("production");
     expect(eas.build["production-push-internal"].extends).toBe("production");
