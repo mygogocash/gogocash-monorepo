@@ -227,6 +227,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         partnerSubmittedByName: null,
         partnerSubmittedTo: null,
         partnerRecord: null,
+        partnerSettlement: null,
         resolvedBy: null,
       },
     ]);
@@ -424,6 +425,14 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       // Only New claims count: the older Submitted and Approved rows above
       // are not waiting to be sent to the partner.
       oldestPendingAt: '2026-07-03T08:00:00.000Z',
+      byStage: {
+        toSend: 2,
+        submitted: 1,
+        approved: 3,
+        paid: 0,
+        rejected: 1,
+      },
+      stageCountCapped: false,
     });
   });
 
@@ -899,6 +908,16 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           convertedAt: '2026-06-24T10:00:00.000Z',
         },
       ]);
+      // #3502 — stored `paid` is still canonical `approved` on the line, and
+      // the settlement keeps the partner's paid word.
+      expect(result.partnerSettlement).toMatchObject({
+        payment: 'paid',
+        paymentKnown: true,
+        partnerPaid: true,
+        conversionIds: ['676970821'],
+        withdrawable: true,
+      });
+      expect(result.expectedCashback).toBeNull();
       // Scoped to the claimant: the other member's conversion is never read.
       const filter = conversionModel.find.mock.calls[0][0];
       expect(String(filter.user_id)).toBe(USER_ID.toHexString());
@@ -950,7 +969,14 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
       const result = await service.findAll({ page: '1', limit: '20' });
 
+      // The shipped list must not grow Tracking from this field. Paid and the
+      // member net travel on partnerSettlement instead (#3502).
       expect(result.data[0]).not.toHaveProperty('trackedConversions');
+      expect(result.data[0]?.partnerSettlement).toMatchObject({
+        partnerPaid: true,
+        payment: 'paid',
+        conversionIds: ['676970821'],
+      });
     });
 
     it('submit > given the order is already tracked > then refuses with 409 naming the conversion and leaves the claim New', async () => {
@@ -1123,5 +1149,294 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       service.addNote(CLAIM_ID.toHexString(), 'admin-1', 'Support One', 'x'),
     ).rejects.toMatchObject({ status: 503 });
     expect(model.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #3481 — the member page lists one member's open claims: a `userId`
+   * filter and a status list, in one page.
+   */
+  describe('#3481 member filter and status list', () => {
+    /** Answers the scope read like Mongo: in scope only for these markets. */
+    function scopedUserModel(memberMarket: string | null) {
+      const findOne = jest.fn((filter: Record<string, any>) => {
+        const query: Record<string, jest.Mock> = {};
+        query.select = jest.fn(() => query);
+        query.lean = jest.fn(() => query);
+        const markets: string[] = filter.market?.$in ?? [];
+        query.exec = jest
+          .fn()
+          .mockResolvedValue(
+            memberMarket && markets.includes(memberMarket)
+              ? { _id: filter._id }
+              : null,
+          );
+        return query;
+      });
+      return { findOne, find: jest.fn() };
+    }
+
+    it('findAll > given a userId > then filters user_id exactly and counts only that member', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const result = await service.findAll({
+        page: '1',
+        limit: '20',
+        userId: USER_ID.toHexString(),
+      });
+
+      expect(model.find).toHaveBeenCalledWith({ user_id: USER_ID });
+      expect(model.countDocuments).toHaveBeenCalledWith({ user_id: USER_ID });
+      expect(result.meta.total).toBe(1);
+    });
+
+    it('findAll > given an invalid userId > then 400, and nothing is read', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await expect(
+        service.findAll({ page: '1', limit: '20', userId: 'not-an-id' }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'The userId you provided is not valid.',
+      });
+      expect(model.find).not.toHaveBeenCalled();
+    });
+
+    it('findAll > given a country admin and a member outside their markets > then an empty page', async () => {
+      const model = makeModel();
+      const userModel = scopedUserModel('VN');
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      const result = await service.findAll(
+        { page: '2', limit: '10', userId: USER_ID.toHexString() },
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      );
+
+      expect(result).toEqual({
+        data: [],
+        meta: { total: 0, page: 2, limit: 10, totalPages: 0 },
+      });
+      expect(model.find).not.toHaveBeenCalled();
+      // One read of the member, not every member in the market.
+      expect(userModel.find).not.toHaveBeenCalled();
+    });
+
+    it("findAll > given a country admin and a member inside their markets > then that member's claims", async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        scopedUserModel('TH') as never,
+      );
+
+      await service.findAll(
+        { page: '1', limit: '20', userId: USER_ID.toHexString() },
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      );
+
+      expect(model.find).toHaveBeenCalledWith({ user_id: USER_ID });
+    });
+
+    it('findAll > given status=pending,under_review > then New and Submitted in one page, a legacy investigating claim included, newest first', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({
+        page: '1',
+        limit: '20',
+        status: 'pending,under_review',
+        userId: USER_ID.toHexString(),
+      });
+
+      expect(model.find).toHaveBeenCalledWith({
+        user_id: USER_ID,
+        status: { $in: ['pending', 'under_review', 'investigating'] },
+      });
+      expect(model.listQuery.sort).toHaveBeenCalledWith({ createdAt: -1 });
+    });
+
+    it('findAll > given status=under_review alone > then a legacy investigating claim is found too', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({ page: '1', limit: '20', status: 'under_review' });
+
+      expect(model.find).toHaveBeenCalledWith({
+        status: { $in: ['under_review', 'investigating'] },
+      });
+    });
+
+    it.each(['pending', 'approved', 'rejected'])(
+      'findAll > given status=%s alone > then the same exact match as before',
+      async (status) => {
+        const model = makeModel();
+        const service = new MissingOrdersService(
+          model as never,
+          makeOfferModel() as never,
+        );
+
+        await service.findAll({ page: '1', limit: '20', status });
+
+        expect(model.find).toHaveBeenCalledWith({ status });
+      },
+    );
+
+    it('findAll > given status=approved,rejected,approved > then each status once', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({
+        page: '1',
+        limit: '20',
+        status: 'approved,rejected,approved',
+      });
+
+      expect(model.find).toHaveBeenCalledWith({
+        status: { $in: ['approved', 'rejected'] },
+      });
+    });
+
+    it('findAll > given a country admin with no markets assigned and a userId > then an empty page', async () => {
+      const model = makeModel();
+      const userModel = scopedUserModel('TH');
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      const result = await service.findAll(
+        { page: '1', limit: '20', userId: USER_ID.toHexString() },
+        { scope: { kind: 'country', countryCodes: [] }, countrySet: [] },
+      );
+
+      expect(result.data).toEqual([]);
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(model.find).not.toHaveBeenCalled();
+    });
+
+    it.each(['pending,paid', 'pending,', 'investigating', 'Pending'])(
+      'findAll > given status=%s > then 400, nothing silently dropped',
+      async (status) => {
+        const model = makeModel();
+        const service = new MissingOrdersService(
+          model as never,
+          makeOfferModel() as never,
+        );
+
+        await expect(
+          service.findAll({ page: '1', limit: '20', status }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(model.find).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('#3502 partner filter, search and frames', () => {
+    it('findAll > given a search that is a member id > then matches that user_id exactly', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({
+        page: '1',
+        limit: '20',
+        search: USER_ID.toHexString(),
+      });
+
+      const filter = model.find.mock.calls[0][0] as {
+        $or: Array<{ user_id?: Types.ObjectId }>;
+      };
+      const member = filter.$or.find((clause) => clause.user_id);
+      expect(String(member?.user_id)).toBe(USER_ID.toHexString());
+    });
+
+    it('findAll > given partner=involve > then filters the offer snapshot source', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({ page: '1', limit: '20', partner: 'involve' });
+
+      expect(model.find).toHaveBeenCalledWith({
+        'offer_snapshot.source': 'involve',
+      });
+    });
+
+    it('findAll > given an unknown partner > then 400', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await expect(
+        service.findAll({ page: '1', limit: '20', partner: 'shopback' }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'The partner you provided is not valid.',
+      });
+      expect(model.find).not.toHaveBeenCalled();
+    });
+
+    it('findAll > given stage=to_send > then only New claims', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      await service.findAll({ page: '1', limit: '20', stage: 'to_send' });
+
+      expect(model.find).toHaveBeenCalledWith({ status: 'pending' });
+    });
+
+    it('findAll > given stage=paid and a status that is not approved > then an empty page', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const result = await service.findAll({
+        page: '1',
+        limit: '20',
+        stage: 'paid',
+        status: 'pending',
+      });
+
+      expect(result.data).toEqual([]);
+      expect(model.find).not.toHaveBeenCalled();
+    });
   });
 });
