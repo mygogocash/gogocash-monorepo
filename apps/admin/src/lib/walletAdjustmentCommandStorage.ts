@@ -3,6 +3,9 @@ export type WalletAdjustmentCommandEffect = Readonly<{
   amount: number;
   currency: "THB" | "USD";
   reason: string;
+  /** #3483: the one reward record. Credits only. */
+  reward_kind?: "prize" | "giveaway" | "compensation";
+  reference?: string;
 }>;
 
 export type PendingWalletAdjustmentCommand = Readonly<{
@@ -90,7 +93,19 @@ function canonicalEffect(effect: WalletAdjustmentCommandEffect) {
       "The wallet command effect is invalid.",
     );
   }
-  // Keep this field order aligned with the API's idempotency-effect hash.
+  // Keep this field order aligned with the API's idempotency-effect hash
+  // (walletAdjustmentEffectHash). A credit without a type hashes as before.
+  if (effect.reward_kind) {
+    const reference = effect.reference?.trim() ?? "";
+    return JSON.stringify({
+      amount,
+      currency: effect.currency,
+      reason,
+      reference: reference || null,
+      reward_kind: effect.reward_kind,
+      type: effect.type,
+    });
+  }
   return JSON.stringify({
     amount,
     currency: effect.currency,

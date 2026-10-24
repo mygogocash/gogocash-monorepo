@@ -1275,6 +1275,9 @@ describe('WithdrawService', () => {
 
     beforeEach(() => {
       process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
+      // #3483: the conversion path first checks the key was not already
+      // spent on a reward record.
+      mocks.walletAdjustmentModel.findOne.mockReturnValue(queryResult(null));
     });
 
     afterAll(() => {

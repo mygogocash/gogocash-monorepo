@@ -250,6 +250,101 @@ describe("reward grant command staging", () => {
     expect(raw.length).toBeLessThan(1_000);
   });
 
+  describe("the one reward record (#3483)", () => {
+    const recordIntent = {
+      ...intent,
+      reward_type: "Order not tracked",
+      reward_kind: "compensation" as const,
+      reason: "  Order not tracked  ",
+      reference: " Shopee #EXAMPLE123 ",
+    };
+    const recordResponse = (
+      command: { key: string; ownerId: string },
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      record: "wallet_adjustment",
+      _id: "6717a0c0ffee1234567890ab",
+      idempotency_key: command.key,
+      admin_id: command.ownerId,
+      admin_name: "Admin A",
+      type: "credit",
+      amount: 75,
+      currency: "THB",
+      user_id: MEMBER_ID,
+      reward_kind: "compensation",
+      reason: "Order not tracked",
+      reference: "Shopee #EXAMPLE123",
+      ...overrides,
+    });
+
+    it("binds type, reason and reference into the reviewed intent", () => {
+      expect(normalizeRewardGrantIntent(recordIntent)).not.toBe(
+        normalizeRewardGrantIntent({
+          ...recordIntent,
+          reference: "Lazada #OTHER",
+        }),
+      );
+      expect(JSON.parse(normalizeRewardGrantIntent(recordIntent))).toEqual(
+        expect.objectContaining({
+          version: 3,
+          reward_kind: "compensation",
+          reason: "Order not tracked",
+          reference: "Shopee #EXAMPLE123",
+        }),
+      );
+    });
+
+    it("confirms a reward-record response that echoes every reviewed field", () => {
+      const durable = storage();
+      const command = stageDurableRewardGrantCommand(
+        durable,
+        "admin-1",
+        recordIntent,
+        () => "admin-reward:record",
+      );
+      if (command.status !== "pending") throw new Error("expected pending");
+
+      const confirmed = confirmDurableRewardGrantCommand(
+        durable,
+        command,
+        recordResponse(command),
+        new Date("2026-10-24T10:20:30.000Z"),
+      );
+
+      expect(confirmed.receipt).toEqual({
+        confirmedAt: "2026-10-24T10:20:30.000Z",
+        adjustmentId: "6717a0c0ffee1234567890ab",
+      });
+      expect(readDurableRewardGrantCommand(durable)).toEqual(confirmed);
+    });
+
+    it.each([
+      ["another key", { idempotency_key: "admin-reward:other" }],
+      ["another admin", { admin_id: "admin-2" }],
+      ["another reference", { reference: "Lazada #OTHER" }],
+      ["another type", { reward_kind: "giveaway" }],
+      ["another amount", { amount: 76 }],
+    ])("keeps the command pending when the response names %s", (_l, patch) => {
+      const durable = storage();
+      const command = stageDurableRewardGrantCommand(
+        durable,
+        "admin-1",
+        recordIntent,
+        () => "admin-reward:record",
+      );
+      if (command.status !== "pending") throw new Error("expected pending");
+
+      expect(() =>
+        confirmDurableRewardGrantCommand(
+          durable,
+          command,
+          recordResponse(command, patch),
+        ),
+      ).toThrow(/outcome remains unresolved/);
+      expect(readDurableRewardGrantCommand(durable)?.status).toBe("pending");
+    });
+  });
+
   it("never makes an identical confirmed command sendable again", () => {
     const durable = storage();
     const pending = stageDurableRewardGrantCommand(

@@ -60,4 +60,29 @@ describe("classifyConversionType", () => {
       expect(CONVERSION_TYPE_META[type].title).toBeTruthy();
     }
   });
+
+  it("reads a labelled reward row as its type, and an untyped one as an adjustment (#3483)", () => {
+    expect(
+      classifyConversionType({
+        row_kind: "reward",
+        reward_kind: "compensation",
+        offer_name: "Wallet credit",
+      }),
+    ).toBe("compensation");
+    expect(
+      classifyConversionType({
+        row_kind: "reward",
+        reward_kind: "prize",
+        offer_name: "reward_conversion_quest",
+      }),
+    ).toBe("prize");
+    expect(
+      classifyConversionType({
+        row_kind: "reward",
+        reward_kind: null,
+        offer_name: "Wallet credit",
+      }),
+    ).toBe("adjustment");
+    expect(CONVERSION_TYPE_META.giveaway.label).toBe("Giveaway");
+  });
 });

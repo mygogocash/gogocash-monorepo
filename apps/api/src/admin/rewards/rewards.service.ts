@@ -1,0 +1,315 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model, PipelineStage } from 'mongoose';
+import { Types } from 'mongoose';
+
+import { User } from 'src/user/schemas/user.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  marketCodesOf,
+  marketScopeFilter,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
+import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
+import {
+  REWARD_CONVERSION_OFFER_NAME,
+  REWARD_KINDS,
+  isRewardKind,
+  type RewardKind,
+} from './reward-record';
+
+/** `@Schema({ collection })` of Conversion and the default for User. */
+const CONVERSIONS_COLLECTION = 'conversions';
+const USERS_COLLECTION = 'users';
+
+const MAX_PAGE = 10_000;
+const MAX_LIMIT = 100;
+
+export type RewardHistoryQuery = {
+  page?: string | number;
+  limit?: string | number;
+  user?: string;
+  kind?: string;
+  from?: string;
+  to?: string;
+};
+
+export type RewardHistoryRow = {
+  given_at: Date | string | null;
+  user_id: string | null;
+  username: string | null;
+  reward_kind: RewardKind | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  reference: string | null;
+  given_by: string | null;
+  source: 'wallet_adjustment' | 'reward_conversion';
+  source_id: string;
+};
+
+/**
+ * #3483 step 5 — `GET /admin/rewards`, the server-side Rewards history.
+ *
+ * One aggregation over the three record shapes, so pagination and the total
+ * are exact across them:
+ *   - `walletadjustments` credits (the reward record, and old "Add extra
+ *     cashback" credits whose preset becomes the type);
+ *   - `reward_conversion_quest` conversions (old Create Reward grants and
+ *     quest rank payouts; quest-linked rows read as Prize).
+ * Debits are not rewards. Reads only.
+ */
+@Injectable()
+export class RewardsService {
+  constructor(
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<User>,
+    private readonly adminActivity: AdminActivityService,
+  ) {}
+
+  async listHistory(
+    query: RewardHistoryQuery,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const page = boundedInteger(query?.page, 1, MAX_PAGE, 'page');
+    const limit = boundedInteger(query?.limit, 20, MAX_LIMIT, 'limit');
+    const kind = optionalKind(query?.kind);
+    const userId = optionalMemberId(query?.user);
+    const range = optionalRange(query?.from, query?.to);
+
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
+    }
+    if (userId && !isHqCountrySet(access.countrySet)) {
+      const member = await this.userModel.findById(userId).lean().exec();
+      assertInScope(
+        marketCodesOf((member ?? {}) as { market?: unknown }),
+        access.countrySet,
+      );
+    }
+
+    const adjustmentMatch: Record<string, unknown> = { type: 'credit' };
+    const conversionMatch: Record<string, unknown> = {
+      offer_name: REWARD_CONVERSION_OFFER_NAME,
+    };
+    if (userId) {
+      adjustmentMatch.user_id = new Types.ObjectId(userId);
+      conversionMatch.user_id = new Types.ObjectId(userId);
+    }
+    if (range) {
+      adjustmentMatch.createdAt = range;
+      conversionMatch.datetime_conversion = range;
+    }
+
+    const scope = marketScopeFilter(access.countrySet);
+    const trimmedLower = (path: string) => ({
+      $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
+    });
+    const pipeline: PipelineStage[] = [
+      { $match: adjustmentMatch },
+      {
+        $project: {
+          _id: 1,
+          user_id: 1,
+          amount: 1,
+          currency: { $ifNull: ['$currency', 'USD'] },
+          reason: 1,
+          reference: { $ifNull: ['$reference', null] },
+          given_by: '$admin_name',
+          given_at: '$createdAt',
+          source: { $literal: 'wallet_adjustment' },
+          reward_kind: {
+            $switch: {
+              branches: [
+                {
+                  case: { $in: ['$reward_kind', [...REWARD_KINDS]] },
+                  then: '$reward_kind',
+                },
+                {
+                  case: { $eq: [trimmedLower('$reason'), 'giveaway'] },
+                  then: 'giveaway',
+                },
+                {
+                  case: { $eq: [trimmedLower('$reason'), 'reward'] },
+                  then: 'prize',
+                },
+              ],
+              default: null,
+            },
+          },
+        },
+      },
+      {
+        $unionWith: {
+          coll: CONVERSIONS_COLLECTION,
+          pipeline: [
+            { $match: conversionMatch },
+            {
+              $project: {
+                _id: 1,
+                user_id: 1,
+                amount: '$payout',
+                currency: { $ifNull: ['$currency', 'THB'] },
+                reason: '$adv_sub1',
+                reference: { $literal: null },
+                given_by: { $literal: null },
+                given_at: '$datetime_conversion',
+                source: { $literal: 'reward_conversion' },
+                reward_kind: {
+                  $cond: [
+                    { $gt: [{ $strLenCP: { $ifNull: ['$adv_sub3', ''] } }, 0] },
+                    'prize',
+                    null,
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      },
+      ...(kind ? [{ $match: { reward_kind: kind } }] : []),
+      {
+        $lookup: {
+          from: USERS_COLLECTION,
+          localField: 'user_id',
+          foreignField: '_id',
+          as: 'member',
+        },
+      },
+      { $unwind: { path: '$member', preserveNullAndEmptyArrays: true } },
+      // Same market rule as every scoped list (`mergeMarketScope`), applied to
+      // the member: the home market also matches members with no market.
+      ...(scope ? [{ $match: { 'member.market': scope.market } }] : []),
+      { $sort: { given_at: -1, _id: -1 } },
+      {
+        $facet: {
+          rows: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          total: [{ $count: 'n' }],
+        },
+      },
+    ];
+
+    const [facet] = (await this.walletAdjustmentModel
+      .aggregate(pipeline)
+      .exec()) as Array<{
+      rows?: Array<Record<string, unknown>>;
+      total?: Array<{ n?: number }>;
+    }>;
+    const rows = facet?.rows ?? [];
+    const total = Number(facet?.total?.[0]?.n ?? 0);
+
+    const conversionIds = rows
+      .filter((row) => row.source === 'reward_conversion')
+      .map((row) => String(row._id));
+    const givenBy = conversionIds.length
+      ? await this.adminActivity.actorLabelsFor({
+          entity_type: 'conversion',
+          entity_ids: conversionIds,
+          action: 'conversion.reward_granted',
+        })
+      : new Map<string, string>();
+
+    const textOrNull = (value: unknown) =>
+      typeof value === 'string' && value.trim() ? value.trim() : null;
+    const data: RewardHistoryRow[] = rows.map((row) => {
+      const member = (row.member ?? {}) as { username?: unknown };
+      const sourceId = String(row._id);
+      return {
+        given_at: (row.given_at as Date | string | undefined) ?? null,
+        user_id: row.user_id ? String(row.user_id) : null,
+        username: textOrNull(member.username),
+        reward_kind: isRewardKind(row.reward_kind) ? row.reward_kind : null,
+        amount: Number(row.amount ?? 0),
+        currency: String(row.currency || 'THB').toUpperCase(),
+        reason: textOrNull(row.reason),
+        reference: textOrNull(row.reference),
+        given_by:
+          row.source === 'reward_conversion'
+            ? (givenBy.get(sourceId) ?? null)
+            : textOrNull(row.given_by),
+        source:
+          row.source === 'reward_conversion'
+            ? 'reward_conversion'
+            : 'wallet_adjustment',
+        source_id: sourceId,
+      };
+    });
+
+    return {
+      data,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+}
+
+function boundedInteger(
+  value: string | number | undefined,
+  fallback: number,
+  maximum: number,
+  field: string,
+): number {
+  if (value === undefined || value === '') return fallback;
+  const parsed =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (
+    typeof parsed !== 'number' ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > maximum
+  ) {
+    throw new BadRequestException(
+      `${field} must be an integer between 1 and ${maximum}`,
+    );
+  }
+  return parsed;
+}
+
+function optionalKind(value: unknown): RewardKind | undefined {
+  if (value === undefined || value === '') return undefined;
+  const kind = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!isRewardKind(kind)) {
+    throw new BadRequestException(
+      'kind must be giveaway, prize or compensation',
+    );
+  }
+  return kind;
+}
+
+function optionalMemberId(value: unknown): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!/^[a-f0-9]{24}$/i.test(id)) {
+    throw new BadRequestException('user must be a 24-character member ID');
+  }
+  return id;
+}
+
+function optionalRange(
+  from: unknown,
+  to: unknown,
+): { $gte?: Date; $lte?: Date } | undefined {
+  const parse = (value: unknown, field: string) => {
+    if (value === undefined || value === '') return undefined;
+    const date = new Date(typeof value === 'string' ? value : '');
+    if (typeof value !== 'string' || Number.isNaN(date.getTime())) {
+      throw new BadRequestException(`${field} must be a valid date`);
+    }
+    return date;
+  };
+  const fromDate = parse(from, 'from');
+  const toDate = parse(to, 'to');
+  if (fromDate && toDate && fromDate > toDate) {
+    throw new BadRequestException('from must be before or equal to to');
+  }
+  if (!fromDate && !toDate) return undefined;
+  return {
+    ...(fromDate ? { $gte: fromDate } : {}),
+    ...(toDate ? { $lte: toDate } : {}),
+  };
+}

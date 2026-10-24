@@ -41,7 +41,11 @@ async function fillReward() {
   const user = userEvent.setup();
   await screen.findByText("Add extra cashback");
   await user.type(screen.getByPlaceholderText("Amount"), "25");
-  await user.selectOptions(screen.getByRole("combobox"), "Reward");
+  await user.selectOptions(screen.getByRole("combobox"), "prize");
+  await user.type(
+    screen.getByPlaceholderText("Reason (required)"),
+    "Quest winner",
+  );
   return user;
 }
 
@@ -75,6 +79,60 @@ describe("UserWalletPanel durable adjustment commands", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("sends the one reward record: type, reason and reference, and needs a reference for compensation (#3483)", async () => {
+    adminModulesApi.postWalletAdjust.mockImplementation(
+      async (
+        _userId: string,
+        effect: Parameters<typeof walletAdjustmentEffectHash>[0],
+        key: string,
+      ) => ({
+        _id: "adjustment-9",
+        idempotency_key: key,
+        idempotency_effect_hash: await walletAdjustmentEffectHash(effect),
+      }),
+    );
+    renderPanel();
+    const user = userEvent.setup();
+    await screen.findByText("Add extra cashback");
+    await user.type(screen.getByPlaceholderText("Amount"), "50");
+    await user.selectOptions(screen.getByRole("combobox"), "compensation");
+    await user.type(
+      screen.getByPlaceholderText("Reason (required)"),
+      "Order not tracked",
+    );
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    await user.type(
+      screen.getByPlaceholderText(/Reference \(required\)/),
+      "Shopee #EXAMPLE123",
+    );
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(adminModulesApi.postWalletAdjust).toHaveBeenCalledTimes(1),
+    );
+    expect(adminModulesApi.postWalletAdjust.mock.calls[0]?.[1]).toEqual({
+      amount: 50,
+      currency: "THB",
+      reason: "Order not tracked",
+      type: "credit",
+      reward_kind: "compensation",
+      reference: "Shopee #EXAMPLE123",
+    });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it("refuses more than 2 decimals for a credit (#3483)", async () => {
+    renderPanel();
+    const user = await fillReward();
+    const amount = screen.getByPlaceholderText("Amount");
+    await user.clear(amount);
+    await user.type(amount, "10.005");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("blocks Save on a freeze change until a 5-500 character reason is typed, then sends it (#3479)", async () => {
@@ -154,6 +212,8 @@ describe("UserWalletPanel durable adjustment commands", () => {
             amount: number;
             currency: "THB";
             reason: string;
+            reward_kind?: "prize" | "giveaway" | "compensation";
+            reference?: string;
           },
           key: string,
         ) => ({

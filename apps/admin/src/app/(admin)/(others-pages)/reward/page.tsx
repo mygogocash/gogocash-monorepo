@@ -10,7 +10,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Create Reward | GoGoCash Admin",
+  title: "Rewards and compensation | GoGoCash Admin",
 };
 
 export default async function RewardPage(props: DefaultAppPageProps) {
@@ -20,10 +20,10 @@ export default async function RewardPage(props: DefaultAppPageProps) {
   return (
     <div>
       <PageBreadcrumb
-        pageTitle="Create Reward"
+        pageTitle="Rewards and compensation"
         items={[
           { label: "Home", href: "/dashboard" },
-          { label: "Create Reward" },
+          { label: "Rewards and compensation" },
         ]}
       />
       <div className="space-y-6">

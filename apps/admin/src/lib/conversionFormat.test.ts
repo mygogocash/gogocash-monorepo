@@ -5,6 +5,36 @@ import {
   conversionUserEarning,
 } from "@/lib/conversionFormat";
 
+describe("reward rows in All conversions (#3483)", () => {
+  const reward = {
+    row_kind: "reward",
+    reason: "Order not tracked",
+    reference: "Shopee #EXAMPLE123",
+    given_by: "Admin A",
+    payout: 50,
+    systemFeePct: 30,
+  };
+
+  it("reads 'reason, ref <reference> · given by <admin>'", () => {
+    expect(conversionAdvSummary(reward)).toBe(
+      "Order not tracked, ref Shopee #EXAMPLE123 · given by Admin A",
+    );
+    expect(
+      conversionAdvSummary({
+        row_kind: "reward",
+        reason: "Giveaway",
+        reference: null,
+        given_by: null,
+      }),
+    ).toBe("Giveaway · given by Not recorded");
+  });
+
+  it("pays the member in full and earns GoGoCash nothing", () => {
+    expect(conversionUserEarning(reward)).toBe(50);
+    expect(conversionGgcEarning(reward)).toBe(0);
+  });
+});
+
 describe("conversionAdvSummary", () => {
   it("given all parts present > then joins them with ' , '", () => {
     expect(

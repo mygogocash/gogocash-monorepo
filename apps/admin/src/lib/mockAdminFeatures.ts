@@ -532,6 +532,9 @@ const walletAdjustments: Record<
     reason: string;
     adminId: string;
     timestamp: string;
+    /** #3483: the one reward record. */
+    reward_kind?: string;
+    reference?: string;
   }[]
 > = {};
 
@@ -1463,6 +1466,33 @@ export function tryMockAdminFeaturesRequest(
     return null;
   }
 
+  /* ---------- Rewards history (#3483) ---------- */
+  if (m === "GET" && path[1] === "rewards" && path.length === 2) {
+    const rows = Object.entries(walletAdjustments)
+      .flatMap(([uid, list]) =>
+        list
+          .filter((adj) => adj.type === "credit")
+          .map((adj, index) => ({
+            given_at: adj.timestamp,
+            user_id: uid,
+            username: wallets.find((w) => w.userId === uid)?.userName ?? null,
+            reward_kind: adj.reward_kind ?? null,
+            amount: adj.amount,
+            currency: adj.currency,
+            reason: adj.reason || null,
+            reference: adj.reference ?? null,
+            given_by: adj.adminId,
+            source: "wallet_adjustment" as const,
+            source_id: `${uid}-${index}`,
+          })),
+      )
+      .sort((a, b) => b.given_at.localeCompare(a.given_at));
+    return ok({
+      data: rows,
+      meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+    });
+  }
+
   /* ---------- Wallet ---------- */
   if (path[1] === "wallets") {
     if (m === "GET" && path.length === 2) {
@@ -1546,6 +1576,8 @@ export function tryMockAdminFeaturesRequest(
         amount?: number;
         currency?: string;
         reason?: string;
+        reward_kind?: string;
+        reference?: string;
       };
       const uid = path[2];
       const adj = {
@@ -1556,6 +1588,8 @@ export function tryMockAdminFeaturesRequest(
         reason: String(b.reason || ""),
         adminId: "verified-admin",
         timestamp: new Date().toISOString(),
+        ...(b.reward_kind ? { reward_kind: b.reward_kind } : {}),
+        ...(b.reference ? { reference: b.reference } : {}),
       };
       walletAdjustments[uid] = [...(walletAdjustments[uid] ?? []), adj];
       wallets = wallets.map((w) => {

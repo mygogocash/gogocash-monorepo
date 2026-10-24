@@ -28,7 +28,7 @@ const remainingTables = [
   "src/components/ecommerce/RecentActivity.tsx",
   "src/components/ecommerce/DashboardQuestAnalyticsSection.tsx",
   "src/components/points/PointTransactionSummaryTable.tsx",
-  "src/components/reward/RewardTransactionSummaryTable.tsx",
+  "src/components/reward/RewardHistoryTable.tsx",
   "src/components/withdraw/BenefitsBillingHistory.tsx",
   "src/components/withdraw/MyCashbackBalancesTable.tsx",
   "src/components/user/ViewMyCashback.tsx",
