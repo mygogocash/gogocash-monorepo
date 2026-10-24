@@ -21,6 +21,7 @@ import { formatDateTimeLine, formatMoney } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
@@ -283,26 +284,16 @@ function MissingConversionsPage() {
         )}
       </section>
 
-      {/* The page scrolls, not the main panel, so the side panel sits in a
-          viewport-tall box that sticks under the frame's top bar (its bottom
-          edge is the frame's --admin-header-bottom). The box runs one
-          viewport past the page's end, so the panel stays pinned at the
-          bottom of the list too; the frame's main panel clips that overflow.
-          The empty part of the box lets clicks through to the list. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-[100dvh]">
-        <div className="sticky top-[var(--admin-header-bottom,0px)] h-[calc(100dvh-var(--admin-header-bottom,0px)-0.5rem)]">
-          <div className="pointer-events-auto">
-            <ClaimPanel
-              claimId={claimId}
-              row={row}
-              countrySet={countrySet}
-              canFetch={canFetch}
-              adminName={adminName}
-              onClose={() => setClaimId(null)}
-            />
-          </div>
-        </div>
-      </div>
+      <DetailPanelDock>
+        <ClaimPanel
+          claimId={claimId}
+          row={row}
+          countrySet={countrySet}
+          canFetch={canFetch}
+          adminName={adminName}
+          onClose={() => setClaimId(null)}
+        />
+      </DetailPanelDock>
     </div>
   );
 }
