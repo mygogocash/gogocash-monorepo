@@ -196,6 +196,7 @@ export type { OfferDisplayTags } from "./offer-display-tags.ts";
 export {
   MISSING_ORDER_ALREADY_CLAIMED_CODE,
   MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_PARTNER_PAYMENTS,
   MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   MISSING_ORDER_STATUSES,
   MISSING_ORDER_TRACKED_STATUSES,
@@ -205,7 +206,9 @@ export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
+  MissingOrderPartnerPayment,
   MissingOrderPartnerRecord,
+  MissingOrderPartnerSettlement,
   MissingOrderPartnerTap,
   MissingOrderPartnerTracking,
   MissingOrderStatus,
