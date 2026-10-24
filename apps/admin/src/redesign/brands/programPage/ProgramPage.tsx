@@ -1,0 +1,297 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useState } from "react";
+
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
+import { usePermissions } from "@/hooks/usePermissions";
+import { apiClient } from "@/lib/api";
+import { useProgrammeRules } from "@/lib/api/programmeRulesApi";
+import {
+  CASHBACK_ALLOWED_SWITCH_ON_REASON,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
+import { fetcher } from "@/lib/axios/client";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
+import type { Offer } from "@/types/api";
+
+import PageHeader from "../../PageHeader";
+import { ButtonLink } from "../../ui/Button";
+import StatusPill from "../../ui/StatusPill";
+import type { StatusName } from "../../ui/statusTones";
+import BrandLogo from "../BrandLogo";
+import ChangeHistory from "../ChangeHistory";
+import { Toast, type ToastMessage } from "../parts";
+import StateBox from "../StateBox";
+import { brandViewFor } from "./brandView";
+import CashbackSection from "./CashbackSection";
+import CompetitorSection from "./CompetitorSection";
+import { liveBody } from "./fields";
+import PartnerLinkSection from "./PartnerLinkSection";
+import { patchOffer } from "./patchOffer";
+import ReviewSection from "./ReviewSection";
+import RulesSection from "./RulesSection";
+import type { SectionEdit } from "./SectionActions";
+import TermsSection from "./TermsSection";
+import TrackingPeriodSection from "./TrackingPeriodSection";
+
+type SectionKey =
+  | "link"
+  | "cashback"
+  | "upsize"
+  | "competitor"
+  | "tracking"
+  | "terms"
+  | "rules";
+
+function headerStatus(offer: Offer): StatusName {
+  if (offer.status === "pending_review") return "Waiting for review";
+  if (offer.status === "rejected" || offer.disabled) return "Inactive";
+  return "Live";
+}
+
+/**
+ * One program (redesign Page 6, #3513). Called from the existing
+ * /brands/[id] route when the brands design mix is on. Reads
+ * GET /offer/admin/:id and saves with PATCH /admin/update-offer/:id.
+ */
+export default function ProgramPage({ offerId }: { offerId: string }) {
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const { apiRole, can, countrySet, isHq } = usePermissions();
+  const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
+  const [editing, setEditing] = useState<SectionKey | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const closeToast = useCallback(() => setToast(null), []);
+
+  const offerQuery = useQuery<Offer>({
+    queryKey: ["getOffersDetailData", offerId],
+    queryFn: () => fetcher(`/offer/admin/${offerId}`),
+    enabled: Boolean(offerId),
+  });
+  const offer = offerQuery.data;
+  const brandCountry = offer
+    ? brandViewFor(offer, searchParams?.get("country"), countrySet, isHq)
+    : "";
+  const brandId = offer?.brand_id ?? "";
+  const brandQuery = useQuery({
+    queryKey: ["brand-pages", "page", brandId, brandCountry],
+    queryFn: () => apiClient.getBrandPage(brandId, brandCountry),
+    enabled: Boolean(brandId && brandCountry),
+  });
+  const rules = useProgrammeRules(offer?._id);
+
+  const saved = (message: string) => {
+    setEditing(null);
+    setToast({ title: message });
+    void queryClient.invalidateQueries({
+      queryKey: ["getOffersDetailData", offerId],
+    });
+    void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
+    void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
+  };
+
+  if (offerQuery.isPending) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-6">
+        <span className="sr-only">Loading the program</span>
+        <span className="rounded-ggc-lg bg-ggc-subtle block h-14 w-2/3" />
+        <span className="rounded-ggc-xl bg-ggc-subtle block h-48" />
+      </div>
+    );
+  }
+  if (offerQuery.isError || !offer) {
+    return (
+      <StateBox
+        icon="crossCircle"
+        title="This program could not be loaded"
+        alert
+        action={
+          <ButtonLink href="/brands" variant="secondary">
+            Back to brands
+          </ButtonLink>
+        }
+      >
+        {getApiErrorMessage(offerQuery.error, "The link may be wrong.")}
+      </StateBox>
+    );
+  }
+
+  const canEdit = isSuperadminApiRole(apiRole);
+  const canReview = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("brands:manage"),
+  );
+  const section = (key: SectionKey): SectionEdit => ({
+    canEdit,
+    open: editing === key,
+    blocked: editing !== null && editing !== key,
+    onEdit: () => setEditing(key),
+    onClose: () => setEditing(null),
+    onSaved: saved,
+  });
+  const cashbackEdit = section("cashback");
+  cashbackEdit.blocked =
+    editing !== null && editing !== "cashback" && editing !== "upsize";
+
+  const name = getOfferDisplayName(offer, "Program");
+  const brand = brandQuery.data;
+  const main = brand?.programmes.some(
+    (program) => program.offer_id === offer._id && program.is_main,
+  );
+  const brandHref = brand
+    ? `/brands/brand/${brand.brand._id}/${brand.view}`
+    : "";
+  const answered = cashbackAllowedAnswer(offer.cashback_allowed);
+  const rulesBlock = Boolean(
+    rules.data?.status.prohibits_cashback || rules.data?.block,
+  );
+  const liveLocked = offer.disabled && (answered !== true || rulesBlock);
+  const liveReason = rules.data?.block?.message
+    ? rules.data.block.message
+    : answered !== true
+      ? CASHBACK_ALLOWED_SWITCH_ON_REASON
+      : undefined;
+  const showLive =
+    canEdit && offer.status !== "pending_review" && offer.status !== "rejected";
+
+  const toggleLive = async () => {
+    if (liveLocked || liveBusy) return;
+    setLiveBusy(true);
+    setLiveError(null);
+    try {
+      await patchOffer(offer._id, liveBody(!offer.disabled));
+      saved(offer.disabled ? `${name} is live` : `${name} is off`);
+    } catch (failure) {
+      setLiveError(
+        getApiErrorMessage(failure, "The program could not be switched."),
+      );
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        title={name}
+        icon="store"
+        media={
+          <BrandLogo
+            name={name}
+            logo={brand?.media.logo || offer.logo_desktop || offer.logo || ""}
+          />
+        }
+        pills={
+          <>
+            <StatusPill status={headerStatus(offer)} />
+            {main ? <StatusPill status="Main link" /> : null}
+          </>
+        }
+        subtitle={
+          brand ? (
+            <>
+              A program of {brand.brand.name}
+              {offer.offer_id ? ` · offer ${offer.offer_id}` : ""}
+              {offer.countries ? ` · ${offer.countries}` : ""}. Members see
+              changes as soon as you save.{" "}
+              <ButtonLink
+                href={brandHref}
+                variant="text"
+                trailingIcon="chevronRight"
+              >
+                Open {brand.brand.name}
+              </ButtonLink>
+            </>
+          ) : (
+            `A program${offer.offer_id ? ` · offer ${offer.offer_id}` : ""}${
+              offer.countries ? ` · ${offer.countries}` : ""
+            }. Members see changes as soon as you save.`
+          )
+        }
+        actions={
+          showLive ? (
+            <span className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!offer.disabled}
+                aria-label="Live"
+                disabled={liveLocked || liveBusy}
+                title={liveLocked ? liveReason : undefined}
+                onClick={() => void toggleLive()}
+                className={`rounded-ggc-pill focus-visible:outline-ggc-focus relative inline-flex h-6 w-10 items-center border-0 p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed ${
+                  offer.disabled ? "bg-ggc-line-strong" : "bg-ggc-accent"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`rounded-ggc-pill bg-ggc-surface block h-5 w-5 ${
+                    offer.disabled ? "translate-x-0" : "translate-x-4"
+                  }`}
+                />
+              </button>
+              <span className="text-ggc-caption text-ggc-ink-muted">
+                {offer.disabled
+                  ? "Off · never the main link"
+                  : "On · members see it"}
+              </span>
+            </span>
+          ) : null
+        }
+      />
+      {liveError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {liveError}
+        </p>
+      ) : null}
+      {offer.status === "pending_review" ? (
+        <ReviewSection offer={offer} canReview={canReview} onDone={saved} />
+      ) : null}
+      <PartnerLinkSection
+        key={`${offer._id}:link:${editing === "link"}`}
+        offer={offer}
+        edit={section("link")}
+      />
+      <CashbackSection
+        key={`${offer._id}:cash:${editing === "cashback" || editing === "upsize"}`}
+        offer={offer}
+        feePercent={feePercent}
+        feeIsFallback={feeIsFallback}
+        edit={cashbackEdit}
+        upsizeOpen={editing === "upsize"}
+        onEditUpsize={() => setEditing("upsize")}
+      />
+      <CompetitorSection
+        key={`${offer._id}:comp:${editing === "competitor"}`}
+        offer={offer}
+        edit={section("competitor")}
+      />
+      <TrackingPeriodSection
+        key={`${offer._id}:track:${editing === "tracking"}`}
+        offer={offer}
+        edit={section("tracking")}
+      />
+      <TermsSection
+        key={`${offer._id}:terms:${editing === "terms"}`}
+        offer={offer}
+        edit={section("terms")}
+      />
+      <RulesSection
+        key={`${offer._id}:rules:${editing === "rules"}`}
+        offer={offer}
+        edit={section("rules")}
+      />
+      <ChangeHistory
+        entityType="offer"
+        entityId={offer._id}
+        description="Changes recorded for this program, with who made them."
+      />
+      <Toast toast={toast} onClose={closeToast} />
+    </div>
+  );
+}

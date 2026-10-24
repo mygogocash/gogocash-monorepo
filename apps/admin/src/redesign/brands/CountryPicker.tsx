@@ -15,6 +15,15 @@ function tabLook(current: boolean): string {
     : "border-transparent text-ggc-ink-muted font-medium hover:text-ggc-ink";
 }
 
+function CountChip({ count }: { count?: number }) {
+  if (count === undefined) return null;
+  return (
+    <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted ml-2 px-1.5 py-px font-medium tabular-nums">
+      {count.toLocaleString("en-US")}
+    </span>
+  );
+}
+
 /**
  * The Brands list's country picker (B, approved 22 Oct 2026): the first six
  * countries as underlined tabs, the rest behind "More countries", a menu with
@@ -25,10 +34,13 @@ export default function CountryPicker({
   tabs,
   more,
   current,
+  hrefFor = brandsCountryHref,
 }: {
   tabs: readonly BrandsCountry[];
   more: readonly BrandsCountry[];
   current: string;
+  /** Where a country links to; the Brands list by default. */
+  hrefFor?: (code: string) => string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,12 +78,13 @@ export default function CountryPicker({
         return (
           <Link
             key={tab.code}
-            href={brandsCountryHref(tab.code)}
+            href={hrefFor(tab.code)}
             scroll={false}
             aria-current={isCurrent ? "page" : undefined}
             className={`text-ggc-body -mb-px border-b-2 pb-2.5 ${tabLook(isCurrent)} ${FOCUS}`}
           >
             {tab.name}
+            <CountChip count={tab.count} />
           </Link>
         );
       })}
@@ -130,7 +143,7 @@ export default function CountryPicker({
                     return (
                       <li key={c.code}>
                         <Link
-                          href={brandsCountryHref(c.code)}
+                          href={hrefFor(c.code)}
                           scroll={false}
                           aria-current={isCurrent ? "page" : undefined}
                           onClick={() => setOpen(false)}
@@ -139,6 +152,7 @@ export default function CountryPicker({
                           } ${FOCUS}`}
                         >
                           {c.name}
+                          <CountChip count={c.count} />
                         </Link>
                       </li>
                     );

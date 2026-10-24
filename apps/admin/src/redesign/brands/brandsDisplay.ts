@@ -3,7 +3,12 @@ import type { BrandListRow } from "@/types/brandPages";
 
 type AdminCountrySet = "all" | readonly string[];
 
-export type BrandsCountry = { code: string; name: string };
+export type BrandsCountry = {
+  code: string;
+  name: string;
+  /** Shown in a chip after the name: a brand page's programs per country. */
+  count?: number;
+};
 
 /** Worldwide brands are the `GLOBAL` tab in the API. */
 const WORLDWIDE = "GLOBAL";

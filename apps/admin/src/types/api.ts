@@ -273,6 +273,12 @@ export interface DashboardKpiBlock {
   current: DashboardKpiSnapshot;
   prior: DashboardKpiSnapshot | null;
   newUsersInPeriod: number;
+  /**
+   * #3680: members who joined in the period before, for the New members
+   * change line. Null when the range has no period before (All). Optional
+   * while the admin and the API deploy apart.
+   */
+  priorNewUsersInPeriod?: number | null;
 }
 
 export interface DashboardTopOfferRow {
@@ -288,6 +294,11 @@ export interface DashboardTopOfferRow {
   payout: number;
   /** Financial values are fail-closed to THB; conversions span currencies. */
   currency: "THB";
+  /**
+   * #3677: the brand's own logo, or null when the catalogue has none.
+   * Optional while the admin and the API deploy apart.
+   */
+  logoUrl?: string | null;
 }
 
 export interface DashboardNetworkRow {

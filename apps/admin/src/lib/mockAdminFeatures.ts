@@ -7,6 +7,10 @@ import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
 import { sortMembers, type MemberSortKey } from "@/lib/memberSort";
 import type { MissingOrderStatus } from "@/types/adminModules";
+import type {
+  MemberActivityEvent,
+  MemberActivityPage,
+} from "@/types/memberActivity";
 
 /** Same shape as `MockApiInput` in mockApiCore (avoid circular import). */
 export type AdminFeatureMockInput = {
@@ -472,6 +476,9 @@ type MissingClaim = {
     timestamp: string;
   }[];
   rejectionReason: string | null;
+  partnerSubmittedAt?: string | null;
+  partnerSubmittedByName?: string | null;
+  offerSource?: string;
 };
 
 let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
@@ -498,6 +505,7 @@ let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
   evidence: ["/images/merchant-logos/gadgethub-th.png"],
   notes: [],
   rejectionReason: i % 3 === 2 && i % 2 === 0 ? "Insufficient evidence" : null,
+  offerSource: "involve",
 }));
 
 type WalletRow = {
@@ -815,6 +823,17 @@ export function tryMockAdminFeaturesRequest(
           r.email.toLowerCase().includes(s)),
     );
     return ok(paginate(rows, page, limit));
+  }
+
+  /* ---------- Member activity timeline (#3477) ---------- */
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "activity" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok(mockMemberActivity(searchParams));
   }
 
   /* ---------- Tracking liveness ---------- */
@@ -1412,11 +1431,21 @@ export function tryMockAdminFeaturesRequest(
       const pending = missingClaims.filter(
         (c) => c.status === "pending",
       ).length;
+      const countStatus = (status: string) =>
+        missingClaims.filter((claim) => claim.status === status).length;
       return ok({
         pendingReview: pending,
         approvedWeek: 4,
         rejectedWeek: 1,
         avgResolutionHours: 18,
+        byStage: {
+          toSend: countStatus("pending"),
+          submitted: countStatus("under_review"),
+          approved: countStatus("approved"),
+          paid: 0,
+          rejected: countStatus("rejected"),
+        },
+        stageCountCapped: false,
       });
     }
     if (m === "GET" && path.length === 2) {
@@ -1427,11 +1456,36 @@ export function tryMockAdminFeaturesRequest(
           (r) =>
             r.userName.toLowerCase().includes(s) ||
             r.merchantName.toLowerCase().includes(s) ||
+            r.orderId.toLowerCase().includes(s) ||
+            r.email.toLowerCase().includes(s) ||
+            r.userId.toLowerCase().includes(s) ||
             r.id.toLowerCase().includes(s),
         );
       }
+      // #3481: one member's claims, and a comma list of statuses.
+      const userId = searchParams.get("userId");
+      if (userId) rows = rows.filter((r) => r.userId === userId);
       const st = searchParams.get("status");
-      if (st) rows = rows.filter((r) => r.status === st);
+      if (st) {
+        const wanted = new Set(st.split(","));
+        rows = rows.filter((r) => wanted.has(r.status));
+      }
+      // #3502: partner network, and the frame. Paid is empty until a claim
+      // carries a partner paid word; Approved is every approved claim.
+      const partner = searchParams.get("partner");
+      if (partner) rows = rows.filter((r) => r.offerSource === partner);
+      const stage = searchParams.get("stage");
+      if (stage === "to_send") {
+        rows = rows.filter((r) => r.status === "pending");
+      } else if (stage === "submitted") {
+        rows = rows.filter((r) => r.status === "under_review");
+      } else if (stage === "approved") {
+        rows = rows.filter((r) => r.status === "approved");
+      } else if (stage === "rejected") {
+        rows = rows.filter((r) => r.status === "rejected");
+      } else if (stage === "paid") {
+        rows = [];
+      }
       // Date-range filter on the claim's submitted date (yyyy-mm-dd compare).
       const from = searchParams.get("from");
       const to = searchParams.get("to");
@@ -1442,6 +1496,24 @@ export function tryMockAdminFeaturesRequest(
     if (m === "GET" && path[2] && path.length === 3) {
       const c = missingClaims.find((x) => x.id === path[2]);
       return c ? ok(c) : jsonErr(404, { message: "Not found" });
+    }
+    // One-way, like the API (#3503): only a New claim can be submitted.
+    if (m === "PUT" && path[2] && path[3] === "submit") {
+      const current = missingClaims.find((c) => c.id === path[2]);
+      if (!current) return jsonErr(404, { message: "Not found" });
+      if (current.status !== "pending") {
+        return jsonErr(409, { message: "Only a New claim can be submitted." });
+      }
+      const submitted: MissingClaim = {
+        ...current,
+        status: "under_review",
+        partnerSubmittedAt: new Date().toISOString(),
+        partnerSubmittedByName: "Admin",
+      };
+      missingClaims = missingClaims.map((c) =>
+        c.id === path[2] ? submitted : c,
+      );
+      return ok(submitted);
     }
     if (m === "POST" && path[2] && path[3] === "notes") {
       const b = body as { note?: string; adminId?: string; adminName?: string };
@@ -2147,4 +2219,186 @@ function mockTrackingLiveness(
     return ok({ ...row, skip_auto_hide: false });
   }
   return jsonErr(404, { code: "JOB_NOT_FOUND", message: "Not found" });
+}
+
+/* ---------- Member activity timeline (#3477) ---------- */
+
+const MOCK_WITHDRAW_ID = "000000000000000000000a01";
+const MOCK_PURCHASE_ID = "000000000000000000000c01";
+
+/** Sample events, already newest first, in the API's exact shape. */
+const MOCK_MEMBER_ACTIVITY: MemberActivityEvent[] = [
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:paid`,
+    type: "withdrawal_paid",
+    title: "Withdrawal paid",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-03T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:approved`,
+    type: "withdrawal_approved",
+    title: "Withdrawal approved",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-02T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:requested`,
+    type: "withdrawal_requested",
+    title: "Withdrawal requested",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-01T02:00:00.000Z",
+  },
+  {
+    id: "point:000000000000000000001001:earned",
+    type: "points_earned",
+    title: "Points earned",
+    amount: 30,
+    currency: "POINTS",
+    status: null,
+    related_type: "point",
+    related_id: "000000000000000000001001",
+    detail: "purchase",
+    occurred_at: "2026-09-21T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:approved`,
+    type: "cashback_approved",
+    title: "Cashback approved",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-20T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c05:invite_reward",
+    type: "invite_reward",
+    title: "Invite reward",
+    amount: 10.5,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c05",
+    detail: null,
+    occurred_at: "2026-09-16T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c04:reward",
+    type: "reward",
+    title: "Reward",
+    amount: 20,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c04",
+    detail: null,
+    occurred_at: "2026-09-15T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:tracked`,
+    type: "cashback_tracked",
+    title: "Cashback tracked",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-10T05:00:00.000Z",
+  },
+  {
+    id: "user:665f0c0ffee0000000000003:joined",
+    type: "invite_joined",
+    title: "Friend joined",
+    amount: null,
+    currency: null,
+    status: null,
+    related_type: "user",
+    related_id: "665f0c0ffee0000000000003",
+    detail: null,
+    occurred_at: "2026-09-05T03:00:00.000Z",
+  },
+  {
+    id: "wallet_adjustment:000000000000000000000e01:credit",
+    type: "wallet_credit",
+    title: "Admin credit",
+    amount: 15,
+    currency: "THB",
+    status: null,
+    related_type: "wallet_adjustment",
+    related_id: "000000000000000000000e01",
+    detail: "Goodwill for late payout",
+    occurred_at: "2026-09-01T05:00:00.000Z",
+  },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Bangkok midnight of a `YYYY-MM-DD` day, as epoch ms. */
+function bangkokDayStartMs(day: string): number {
+  return Date.parse(`${day}T00:00:00.000+07:00`);
+}
+
+/**
+ * `GET /admin/members/:userId/activity` in mock mode: the same filters,
+ * paging and envelope as the API (type, Bangkok-day range, search, page,
+ * limit capped at 100).
+ */
+function mockMemberActivity(searchParams: URLSearchParams): MemberActivityPage {
+  const types = new Set(
+    (searchParams.get("type") || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean),
+  );
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  const q = (searchParams.get("search") || "").trim().toLowerCase();
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20),
+  );
+  const rows = MOCK_MEMBER_ACTIVITY.filter((e) => {
+    const t = Date.parse(e.occurred_at);
+    if (types.size && !types.has(e.type)) return false;
+    if (from && t < bangkokDayStartMs(from)) return false;
+    if (to && t >= bangkokDayStartMs(to) + DAY_MS) return false;
+    if (
+      q &&
+      !e.title.toLowerCase().includes(q) &&
+      e.related_id !== q &&
+      !(e.detail ?? "").toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  return {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: rows.length,
+      page,
+      limit,
+      totalPages: Math.ceil(rows.length / limit),
+    },
+  };
 }

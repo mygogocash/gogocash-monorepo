@@ -7,6 +7,8 @@ import { DashboardWelcome } from "@/components/ecommerce/DashboardWelcome";
 import { DashboardInsightsAnalytics } from "@/components/ecommerce/DashboardInsightsAnalytics";
 import React from "react";
 import RecentActivity from "@/components/ecommerce/RecentActivity";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import PlatformDashboard from "@/redesign/dashboard/PlatformDashboard";
 
 export const metadata: Metadata = {
   title: "GoGoCash Admin – Management Dashboard",
@@ -16,6 +18,9 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 7 (#3963) behind NEXT_PUBLIC_ADMIN_DESIGN_MIX, off on every
+  // lane. The old dashboard below is untouched while it is off.
+  if (isAdminDesignMixOn("dashboard")) return <PlatformDashboard />;
   return (
     <div className="min-w-0 space-y-8">
       <section className="min-w-0" aria-label="Welcome">

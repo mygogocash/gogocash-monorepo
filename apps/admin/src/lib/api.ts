@@ -2044,7 +2044,14 @@ class ApiClient {
   }
 
   async getDashboardInsights(
-    params: { range?: DashboardInsightRange | string } = {},
+    params: {
+      range?: DashboardInsightRange | string;
+      /**
+       * #3678: one ISO 3166-1 alpha-2 market. The API narrows only within the
+       * admin's own countries and refuses one outside them. Omit for all.
+       */
+      market?: string;
+    } = {},
     token?: string,
   ): Promise<DashboardInsightsResponse> {
     const headers: Record<string, string> = {};
@@ -2053,6 +2060,7 @@ class ApiClient {
     }
     const q = new URLSearchParams();
     if (params.range) q.set("range", params.range);
+    if (params.market) q.set("market", params.market);
     const qs = q.toString();
     const endpoint = this.isRealApi
       ? "/admin/dashboard/insights"

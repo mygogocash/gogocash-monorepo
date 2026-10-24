@@ -1,0 +1,185 @@
+import { DEFAULT_MAX_CAP_ENFORCE_FROM } from 'src/withdraw/withdraw-conversion-cap';
+
+import {
+  conversionWithdrawable,
+  memberCashbackOf,
+  partnerPaymentOf,
+  settleConversions,
+  type SettlementPricing,
+} from './missing-order-partner-settlement';
+
+const cutoff = DEFAULT_MAX_CAP_ENFORCE_FROM;
+const noOffer: SettlementPricing = {
+  live: null,
+  offerFor: () => null,
+};
+
+const liveFee: SettlementPricing = {
+  live: {
+    feeSystemPercent: 30,
+    feeMaxCap: 1000,
+    cutoff,
+    upsizeEnforceFrom: null,
+  },
+  offerFor: () => ({ max_cap: 10 }),
+};
+
+describe('partner payment (#3502)', () => {
+  it('reads a stored paid row as paid', () => {
+    expect(partnerPaymentOf({ conversion_status: 'paid' })).toEqual({
+      payment: 'paid',
+      paymentKnown: true,
+    });
+  });
+
+  it('reads the partner word kept on raw when the stored status was folded', () => {
+    expect(
+      partnerPaymentOf({
+        conversion_status: 'approved',
+        raw: { status: 'paid' },
+      }),
+    ).toEqual({ payment: 'paid', paymentKnown: true });
+    expect(
+      partnerPaymentOf({
+        conversion_status: 'approved',
+        raw: { status: 'validated' },
+      }).payment,
+    ).toBe('paid');
+  });
+
+  it('does not claim Paid when only the folded approved status remains', () => {
+    expect(partnerPaymentOf({ conversion_status: 'approved' })).toEqual({
+      payment: 'approved',
+      paymentKnown: false,
+    });
+  });
+
+  it('trusts an explicit approved word', () => {
+    expect(
+      partnerPaymentOf({
+        conversion_status: 'approved',
+        raw: { status: 'approved' },
+      }),
+    ).toEqual({ payment: 'approved', paymentKnown: true });
+  });
+
+  it('reads a rejection', () => {
+    expect(partnerPaymentOf({ conversion_status: 'rejected' })).toEqual({
+      payment: 'rejected',
+      paymentKnown: true,
+    });
+  });
+});
+
+describe('member cashback (#3502)', () => {
+  it('prices a row on its saved terms', () => {
+    expect(
+      memberCashbackOf(
+        { payout: 100, terms_fee_percent: 30, currency: 'THB' },
+        noOffer,
+      ),
+    ).toBe(70);
+  });
+
+  it('pays a GoGoCash-minted payout in full', () => {
+    expect(
+      memberCashbackOf(
+        { payout: 12.5, offer_name: 'reward_conversion_quest' },
+        noOffer,
+      ),
+    ).toBe(12.5);
+  });
+
+  it('leaves cashback unset when there is no Fee Structure and no saved terms', () => {
+    expect(memberCashbackOf({ payout: 100 }, noOffer)).toBeNull();
+  });
+
+  it('uses the fee only for a purchase from before Max cap was shown', () => {
+    expect(
+      memberCashbackOf(
+        {
+          payout: 100,
+          datetime_conversion: new Date('2020-01-01T00:00:00.000Z'),
+        },
+        liveFee,
+      ),
+    ).toBe(70);
+  });
+
+  it('caps a later purchase at the offer Max cap', () => {
+    expect(
+      memberCashbackOf(
+        {
+          payout: 100,
+          datetime_conversion: new Date('2026-08-01T00:00:00.000Z'),
+        },
+        liveFee,
+      ),
+    ).toBe(10);
+  });
+});
+
+describe('settleConversions (#3502)', () => {
+  it('lets a paid line win, and sums the nets', () => {
+    const settlement = settleConversions(
+      [
+        {
+          conversion_id: 20,
+          conversion_status: 'approved',
+          raw: { status: 'approved' },
+          payout: 100,
+          terms_fee_percent: 30,
+          currency: 'THB',
+          lifecycle_occurred_at: new Date('2026-10-12T02:05:00.000Z'),
+        },
+        {
+          conversion_id: 10,
+          conversion_status: 'approved',
+          raw: { status: 'paid' },
+          payout: 50,
+          terms_fee_percent: 30,
+          currency: 'THB',
+          lifecycle_occurred_at: new Date('2026-10-14T03:20:00.000Z'),
+        },
+      ],
+      noOffer,
+    );
+
+    expect(settlement).toMatchObject({
+      payment: 'paid',
+      paymentKnown: true,
+      partnerPaid: true,
+      conversionIds: ['10', '20'],
+      updatedAt: '2026-10-14T03:20:00.000Z',
+      cashback: 105,
+      currency: 'THB',
+      withdrawable: true,
+    });
+  });
+
+  it('holds a flagged line even when the partner paid', () => {
+    expect(conversionWithdrawable({ conversion_status: 'paid' })).toBe(true);
+    const settlement = settleConversions(
+      [
+        {
+          conversion_id: 1,
+          conversion_status: 'paid',
+          payout: 10,
+          terms_fee_percent: 0,
+          flagged: true,
+          currency: 'THB',
+        },
+      ],
+      noOffer,
+    );
+    expect(settlement).toMatchObject({
+      partnerPaid: true,
+      withdrawable: false,
+      cashback: 10,
+    });
+  });
+
+  it('returns null when the order has no conversion', () => {
+    expect(settleConversions([], noOffer)).toBeNull();
+  });
+});

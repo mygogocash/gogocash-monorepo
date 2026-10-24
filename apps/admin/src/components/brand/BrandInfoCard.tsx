@@ -358,3 +358,7 @@ export default function BrandInfoCard({
     </section>
   );
 }
+
+// The redesigned brand page (redesign Page 6) saves with the same rules.
+export { draftFrom as brandInfoDraft, changedInfo as changedBrandInfo };
+export type { Draft as BrandInfoDraft };

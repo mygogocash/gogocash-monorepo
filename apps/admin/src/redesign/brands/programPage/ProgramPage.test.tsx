@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+import { createElement, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Offer } from "@/types/api";
+
+const mocks = vi.hoisted(() => ({
+  fetcher: vi.fn(),
+  patch: vi.fn(),
+  getBrandPage: vi.fn(),
+  approveOffer: vi.fn(),
+  rejectOffer: vi.fn(),
+  apiRole: "viewer" as string,
+  perms: new Set<string>(),
+}));
+
+vi.mock("@/lib/axios/client", () => ({
+  default: { patch: mocks.patch, get: vi.fn() },
+  fetcher: mocks.fetcher,
+}));
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    getBrandPage: mocks.getBrandPage,
+    approveOffer: mocks.approveOffer,
+    rejectOffer: mocks.rejectOffer,
+  },
+}));
+vi.mock("@/lib/api/programmeRulesApi", () => ({
+  useProgrammeRules: () => ({
+    data: null,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useRecordProgrammeRules: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+}));
+vi.mock("@/lib/api/activityApi", () => ({
+  listAdminActivity: async () => ({ data: [] }),
+}));
+vi.mock("@/hooks/useSystemFeePercent", () => ({
+  useSystemFeePercent: () => ({ feePercent: 30, isFallback: false }),
+}));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: mocks.apiRole,
+    countrySet: "all",
+    isHq: true,
+    can: (permission: string) => mocks.perms.has(permission),
+  }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams("country=TH"),
+  usePathname: () => "/brands/offer-1",
+}));
+
+import ProgramPage from "./ProgramPage";
+
+function offer(over: Partial<Offer> = {}): Offer {
+  return {
+    _id: "66f1c2a9e4b07d3a1c5e8f20",
+    offer_id: 5031,
+    offer_name: "Shopee TH - CPS",
+    offer_name_display: "Shopee TH - CPS",
+    tracking_link: "https://invl.me/cl000001",
+    lookup_value: "shopee_th",
+    countries: "Thailand",
+    countries_iso: ["TH"],
+    currency: "THB",
+    categories: "Marketplace",
+    commissions: [{ Commission: "21.43%" }],
+    disabled: false,
+    status: "approved",
+    commission_store: 7,
+    max_cap: null,
+    all_product_types: true,
+    product_types: [],
+    competitor_rates: [],
+    cashback_allowed: true,
+    brand_id: "brand-1",
+    source: "involve",
+    deeplink_store_id: "shopee_cps",
+    merchant_domains: ["shopee.co.th"],
+    tracking_period_mode: "auto",
+    tracking_mode: "auto",
+    confirm_mode: "auto",
+    flow_type: "three_step",
+    validation_terms: 30,
+    payment_terms: 45,
+    tracking_period: {
+      tracking_days: 30,
+      confirm_days: 45,
+      source: "partner",
+      tracking_source: "partner",
+      confirm_source: "partner",
+      flow_type: "three_step",
+    },
+    logo: "",
+    logo_desktop: "",
+    ...over,
+  } as Offer;
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(ProgramPage, {
+        offerId: "66f1c2a9e4b07d3a1c5e8f20",
+      }) as ReactNode,
+    ),
+  );
+}
+
+describe("ProgramPage", () => {
+  beforeEach(() => {
+    mocks.apiRole = "viewer";
+    mocks.perms = new Set();
+    mocks.fetcher.mockResolvedValue(offer());
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Shopee TH" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [{ offer_id: "66f1c2a9e4b07d3a1c5e8f20", is_main: true }],
+      link_total: 2,
+    });
+    mocks.patch.mockResolvedValue({ data: {} });
+    mocks.approveOffer.mockResolvedValue({});
+    mocks.rejectOffer.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows the program and hides Edit from a viewer", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Shopee TH - CPS" }),
+    ).toBeTruthy();
+    expect(screen.getByText("https://invl.me/cl000001")).toBeTruthy();
+    expect(await screen.findByText("Main link")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Shopee TH" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /edit /i })).toBeNull();
+  });
+
+  it("saves a tracking link through the offer patch", async () => {
+    mocks.apiRole = "superadmin";
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit partner and tracking link",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Tracking link"), {
+      target: { value: "https://invl.me/cl000099" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const body = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(body.get("tracking_link")).toBe("https://invl.me/cl000099");
+    expect(String(mocks.patch.mock.calls[0]?.[0])).toContain(
+      "/admin/update-offer/66f1c2a9e4b07d3a1c5e8f20",
+    );
+  });
+
+  it("keeps Approve off until Partner allows cashback is Yes, and Reject needs a reason", async () => {
+    mocks.apiRole = "approver";
+    mocks.perms = new Set(["brands:manage"]);
+    mocks.fetcher.mockResolvedValue(
+      offer({
+        status: "pending_review",
+        cashback_allowed: null,
+        disabled: true,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Approve" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText("Partner allows cashback"), {
+      target: { value: "yes" },
+    });
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.change(screen.getByLabelText("Reject reason"), {
+      target: { value: "The partner prohibits cashback." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() =>
+      expect(mocks.rejectOffer).toHaveBeenCalledWith(
+        "66f1c2a9e4b07d3a1c5e8f20",
+        "The partner prohibits cashback.",
+      ),
+    );
+  });
+
+  it("says when the program cannot be loaded", async () => {
+    mocks.fetcher.mockRejectedValue(new Error("missing"));
+    renderPage();
+    expect(
+      await screen.findByText("This program could not be loaded"),
+    ).toBeTruthy();
+  });
+});

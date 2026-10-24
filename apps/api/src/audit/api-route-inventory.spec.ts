@@ -683,6 +683,10 @@ describe('API route inventory', () => {
     //   .../{id}/assign are deleted (-2 paths, -2 total, -2 role_gated).
     //   Owner decision 15 Oct 2026: Submit is one-way and recorded in admin
     //   activity, and nobody is assigned a claim.
+    // 2026-10-24 (#3477): MemberActivityController (+1 controller) with GET
+    //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
+    //   `viewer`, country-scoped like list-check-admin, access-logged as
+    //   member.activity_viewed. Read only; stores nothing new.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -741,16 +745,18 @@ describe('API route inventory', () => {
       // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
       // other wallet reads. Read only: one member's freeze and unfreeze rows.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3477): MemberActivityController, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
       // (#3483): RewardsController with GET /admin/rewards, `viewer`,
       // geo-scoped like the wallet reads. Read only: the server-side Rewards
-      // and compensation history that replaces the browser-only table.
-      // Counts are origin/main (640/105/553/100/145/388) plus that one route.
-      total: 641,
-      controllers: 106,
-      paths: 554,
+      // and compensation history. Counts are origin/main after #3477
+      // (641/106/554/100/145/389) plus that one route.
+      total: 642,
+      controllers: 107,
+      paths: 555,
       public: 100,
       authenticated: 145,
-      role_gated: 389,
+      role_gated: 390,
       partner_scoped: 1,
       internal: 6,
     });
@@ -865,6 +871,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3477: one member's activity timeline. Read only, the `viewer` floor of
+  // the other member reads.
+  it('classifies the admin member activity route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/activity'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

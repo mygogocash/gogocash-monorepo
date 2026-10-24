@@ -31,6 +31,7 @@ import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { MemberActivityController } from './member-activity/member-activity.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
@@ -81,6 +82,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     FeatureStatusController,
     RejectionReasonsAdminController,
     UniversalSearchController,
+    // #3477: one member's money history.
+    MemberActivityController,
     UntaggedOrdersAdminController,
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
@@ -301,6 +304,12 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       'brands:view',
     ]);
     expect(classGuards(UniversalSearchController)).toContain(AuthAdminGuard);
+  });
+
+  // #3477: the member activity timeline is a member read like list-check-admin.
+  it('member activity timeline is a viewer read', () => {
+    expect(rolesOnMethod(MemberActivityController, 'list')).toEqual(['viewer']);
+    expect(classGuards(MemberActivityController)).toContain(AuthAdminGuard);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

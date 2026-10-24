@@ -1,0 +1,706 @@
+/**
+ * What the redesigned Platform dashboard (tab 7, approved 19 Oct 2026) shows,
+ * worked out from what the server sends. Pure functions, so every rule on the
+ * page is tested without a browser. Boards:
+ * docs/design/admin-redesign/canvas/project/Dashboard*.dc.html.
+ */
+import type {
+  DashboardCurrencyRow,
+  DashboardInsightRange,
+  DashboardInsightsResponse,
+  DashboardKpiBlock,
+  DashboardStatisticsBundle,
+} from "@/types/api";
+import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
+import { isHqCountrySet, type AdminCountrySet } from "@/lib/rbac/geoScope";
+
+import {
+  formatDateTimeLine,
+  formatDateTimeParts,
+  formatMoney,
+} from "../format";
+import { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+
+/** The board's range toggle, the same four windows as the list pages. */
+export const DASHBOARD_RANGES = FILED_RANGES;
+export type DashboardRangeLabel = FiledRange;
+
+const RANGE_VALUE: Record<DashboardRangeLabel, DashboardInsightRange> = {
+  "7D": "7d",
+  "30D": "30d",
+  "90D": "90d",
+  All: "all",
+};
+
+const RANGE_DAYS: Partial<Record<DashboardRangeLabel, number>> = {
+  "7D": 7,
+  "30D": 30,
+  "90D": 90,
+};
+
+export function toInsightRange(
+  label: DashboardRangeLabel,
+): DashboardInsightRange {
+  return RANGE_VALUE[label];
+}
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+export function formatCount(value: number): string {
+  return COUNT.format(value);
+}
+
+function plural(value: number, one: string, many: string): string {
+  return `${formatCount(value)} ${value === 1 ? one : many}`;
+}
+
+/** The folded line: "5 tasks need your action". */
+export function taskCountLabel(count: number): string {
+  return count === 1
+    ? "1 task needs your action"
+    : `${formatCount(count)} tasks need your action`;
+}
+
+const MS_DAY = 86_400_000;
+
+function toDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function dateOnly(value: string | null | undefined): string {
+  return formatDateTimeParts(value ?? null).date;
+}
+
+/* ------------------------------------------------------------------ */
+/* Needs you today                                                     */
+/* ------------------------------------------------------------------ */
+
+export type TaskKind =
+  | "withdrawals-over-48h"
+  | "withdrawals"
+  | "missing-claims"
+  | "held"
+  | "bank-details";
+
+export type TaskTone = "warning" | "info" | "neutral";
+
+export type DashboardTask = {
+  key: TaskKind;
+  tone: TaskTone;
+  title: string;
+  detail: string;
+  /** The figure on the right; empty when the server gives no honest one. */
+  amount: string;
+  action: { label: "Review" | "View"; href: string; primary: boolean };
+};
+
+/** Only the fields the rows read, so the server's answers pass as they are. */
+export type TaskSources = {
+  insights?: Pick<
+    DashboardInsightsResponse,
+    "withdrawByStatus" | "withdrawMetrics" | "withdrawQueue"
+  > | null;
+  missingStats?: {
+    byStatus?: Record<string, number>;
+    oldestPendingAt?: string | null;
+  } | null;
+  held?: {
+    rows: { held_since: string | null }[];
+    total: number;
+    truncated: boolean;
+    payout_by_currency: Record<string, string>;
+  } | null;
+  awaiting?: {
+    data: { amount_total: number; currency: string }[];
+    pagination: { total: number };
+  } | null;
+};
+
+function oldestOf(dates: (string | null)[]): string | null {
+  let oldest: { raw: string; at: number } | null = null;
+  for (const raw of dates) {
+    const date = toDate(raw);
+    if (!raw || !date) continue;
+    if (!oldest || date.getTime() < oldest.at) {
+      oldest = { raw, at: date.getTime() };
+    }
+  }
+  return oldest?.raw ?? null;
+}
+
+function joinDetail(...parts: (string | null)[]): string {
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** "412.60 THB" or "412.60 THB · 10.00 USD", one line per currency the API sent. */
+function moneyByCurrency(amounts: Record<string, string>): string {
+  return Object.entries(amounts)
+    .map(([currency, amount]) => formatMoney(amount, currency.toUpperCase()))
+    .filter((line) => !line.startsWith("—"))
+    .join(" · ");
+}
+
+/**
+ * Whole-satang sum of THB amounts, or null when any row is another currency or
+ * the page did not hold every request: a partial total would read as the whole.
+ */
+function awaitingThbTotal(awaiting: NonNullable<TaskSources["awaiting"]>) {
+  const rows = awaiting.data;
+  if (rows.length !== awaiting.pagination.total) return null;
+  if (!rows.every((row) => row.currency?.trim().toUpperCase() === "THB")) {
+    return null;
+  }
+  let satang = 0;
+  for (const row of rows) {
+    if (!Number.isFinite(row.amount_total)) return null;
+    satang += Math.round(row.amount_total * 100);
+  }
+  return (satang / 100).toFixed(2);
+}
+
+/**
+ * The "Needs you today" rows in the board's order. A row with nothing to do,
+ * or whose source is missing, is left out.
+ */
+export function buildTasks(sources: TaskSources): DashboardTask[] {
+  const tasks: DashboardTask[] = [];
+  const { insights, missingStats, held, awaiting } = sources;
+
+  if (insights) {
+    const pending = insights.withdrawByStatus.pending;
+    const oldestAt =
+      insights.withdrawQueue?.oldestPendingAt ?? pending.oldestAt ?? null;
+    const oldest = oldestAt ? formatDateTimeLine(oldestAt) : null;
+    const over48h = insights.withdrawMetrics.pendingOver48hCount;
+    if (over48h > 0) {
+      tasks.push({
+        key: "withdrawals-over-48h",
+        tone: "warning",
+        title:
+          over48h === 1
+            ? "Withdrawal waiting more than 48 hours"
+            : "Withdrawals waiting more than 48 hours",
+        detail: joinDetail(
+          plural(over48h, "request", "requests"),
+          oldest ? `oldest asked ${oldest}` : null,
+        ),
+        amount: "",
+        action: {
+          label: "Review",
+          href: "/withdraw?status=pending",
+          primary: true,
+        },
+      });
+    }
+    if (pending.count > 0) {
+      const toSend = insights.withdrawQueue?.pendingNet ?? pending.total;
+      tasks.push({
+        key: "withdrawals",
+        tone: "warning",
+        title: "Withdrawals waiting for review",
+        detail: joinDetail(
+          plural(pending.count, "request", "requests"),
+          oldest ? `oldest waiting since ${oldest}` : null,
+        ),
+        amount: `${formatMoney(toSend)} to send`,
+        action: {
+          label: "Review",
+          href: "/withdraw?status=pending",
+          primary: true,
+        },
+      });
+    }
+  }
+
+  const toSend = missingStats?.byStatus?.pending ?? 0;
+  if (missingStats && toSend > 0) {
+    const filed = missingStats.oldestPendingAt
+      ? formatDateTimeLine(missingStats.oldestPendingAt)
+      : null;
+    tasks.push({
+      key: "missing-claims",
+      tone: "info",
+      title: "Missing conversion claims not sent to the partner",
+      detail: joinDetail(
+        plural(toSend, "claim", "claims"),
+        filed ? `oldest filed ${filed}` : null,
+      ),
+      amount: `${formatCount(toSend)} to send`,
+      action: { label: "Review", href: "/missing-orders", primary: true },
+    });
+  }
+
+  if (held && held.total > 0) {
+    // A list the server cut short may not hold the oldest one.
+    const since = held.truncated
+      ? null
+      : oldestOf(held.rows.map((row) => row.held_since));
+    tasks.push({
+      key: "held",
+      tone: "neutral",
+      title: "Held conversions waiting for a decision",
+      detail: joinDetail(
+        plural(held.total, "conversion", "conversions"),
+        since ? `held since ${formatDateTimeLine(since)}` : null,
+      ),
+      amount: moneyByCurrency(held.payout_by_currency),
+      action: { label: "Review", href: "/conversion/held", primary: true },
+    });
+  }
+
+  if (awaiting && awaiting.pagination.total > 0) {
+    const total = awaitingThbTotal(awaiting);
+    tasks.push({
+      key: "bank-details",
+      tone: "info",
+      title: "Waiting on member bank details",
+      detail: plural(awaiting.pagination.total, "request", "requests"),
+      amount: total === null ? "" : formatMoney(total),
+      action: {
+        label: "View",
+        href: "/withdraw?status=awaiting_payout_details",
+        primary: false,
+      },
+    });
+  }
+
+  return tasks;
+}
+
+/* ------------------------------------------------------------------ */
+/* How the platform did                                                */
+/* ------------------------------------------------------------------ */
+
+export type Delta = { text: string; direction: "up" | "down" | "flat" };
+
+/** "Up 16.5%" against the period before; null when there is nothing to compare. */
+export function deltaLabel(
+  current: number,
+  prior: number | null | undefined,
+): Delta | null {
+  if (prior === null || prior === undefined || prior === 0) return null;
+  const pct = ((current - prior) / prior) * 100;
+  const rounded = Math.round(Math.abs(pct) * 10) / 10;
+  if (rounded === 0) return { text: "No change", direction: "flat" };
+  return pct > 0
+    ? { text: `Up ${rounded.toFixed(1)}%`, direction: "up" }
+    : { text: `Down ${rounded.toFixed(1)}%`, direction: "down" };
+}
+
+/**
+ * #3679 (owner decision open): the API adds up money only for THB conversions,
+ * while it counts conversions in every currency. Until that is decided the THB
+ * totals stay, and the page says when they leave money out:
+ * - `counted`: every conversion in view is THB (or there are none), so the
+ *   THB figures, 0.00 included, are the whole story.
+ * - `thbOnly`: some conversions are in other currencies; the THB totals stay,
+ *   with a line saying how many conversions they leave out.
+ * - `notCounted`: there are conversions but none in THB, so every money
+ *   figure would read 0.00 THB without being real. They show "Not available".
+ */
+export type MoneyCoverage =
+  | { kind: "counted" }
+  | { kind: "thbOnly"; otherConversions: number }
+  | { kind: "notCounted" };
+
+export function moneyCoverage(input: {
+  market: string;
+  conversions: number;
+  sale: number;
+  payout: number;
+  currencyBreakdown?: readonly DashboardCurrencyRow[];
+}): MoneyCoverage {
+  const { market, conversions, sale, payout, currencyBreakdown } = input;
+  if (currencyBreakdown) {
+    let thb = 0;
+    let other = 0;
+    for (const row of currencyBreakdown) {
+      const n = Number.isFinite(row.conversions) ? row.conversions : 0;
+      if (row.currency.trim().toUpperCase() === "THB") thb += n;
+      else other += n;
+    }
+    if (other === 0) return { kind: "counted" };
+    if (thb === 0) return { kind: "notCounted" };
+    return { kind: "thbOnly", otherConversions: other };
+  }
+  // An API without the breakdown: a country other than Thailand with
+  // conversions and no THB money is the case #3679 describes.
+  if (
+    market !== "" &&
+    market !== "TH" &&
+    conversions > 0 &&
+    sale === 0 &&
+    payout === 0
+  ) {
+    return { kind: "notCounted" };
+  }
+  return { kind: "counted" };
+}
+
+/** The line under the range sentence when money leaves something out. */
+export function moneyCoverageNote(coverage: MoneyCoverage): string | null {
+  if (coverage.kind === "thbOnly") {
+    return `Sales and payout add up THB conversions only. ${plural(
+      coverage.otherConversions,
+      "conversion",
+      "conversions",
+    )} in other currencies are counted above but not in the money.`;
+  }
+  if (coverage.kind === "notCounted") {
+    return "Sales and payout are not available here: the conversions in view are in other currencies, and money is added up in THB only for now.";
+  }
+  return null;
+}
+
+export const NOT_AVAILABLE = "Not available";
+
+export type KpiFrame = {
+  key: "conversions" | "sales" | "payout" | "members";
+  label: string;
+  /** Null when the figure is not available (see `moneyCoverage`). */
+  value: string | null;
+  unit: string;
+  delta: Delta | null;
+};
+
+/** The number part of `formatMoney`, for a frame that prints the unit beside it. */
+function moneyNumber(amount: number): string {
+  return formatMoney(amount).replace(/ THB$/, "");
+}
+
+export function buildKpiFrames(
+  kpis: DashboardKpiBlock,
+  range: DashboardRangeLabel,
+  coverage: MoneyCoverage,
+): KpiFrame[] {
+  const { current } = kpis;
+  const prior = range === "All" ? null : kpis.prior;
+  const money = coverage.kind !== "notCounted";
+  return [
+    {
+      key: "conversions",
+      label: "Conversions",
+      value: formatCount(current.conversionCount),
+      unit: current.conversionCount === 1 ? "conversion" : "conversions",
+      delta: deltaLabel(current.conversionCount, prior?.conversionCount),
+    },
+    {
+      key: "sales",
+      label: "Sales through GoGoCash",
+      value: money ? moneyNumber(current.conversionTotalSaleAmount) : null,
+      unit: "THB",
+      delta: money
+        ? deltaLabel(
+            current.conversionTotalSaleAmount,
+            prior?.conversionTotalSaleAmount,
+          )
+        : null,
+    },
+    {
+      key: "payout",
+      label: "Total payout",
+      value: money ? moneyNumber(current.conversionTotalPayout) : null,
+      unit: "THB",
+      delta: money
+        ? deltaLabel(
+            current.conversionTotalPayout,
+            prior?.conversionTotalPayout,
+          )
+        : null,
+    },
+    {
+      key: "members",
+      label: "New members",
+      value: formatCount(kpis.newUsersInPeriod),
+      unit: kpis.newUsersInPeriod === 1 ? "member" : "members",
+      delta:
+        range === "All"
+          ? null
+          : deltaLabel(kpis.newUsersInPeriod, kpis.priorNewUsersInPeriod),
+    },
+  ];
+}
+
+/** "Last 30 days, 16/09/2026 to 15/10/2026, against the 30 days before." */
+export function rangeSentence(
+  range: DashboardRangeLabel,
+  period: { from: string; to: string },
+): string {
+  const to = dateOnly(period.to);
+  const days = RANGE_DAYS[range];
+  if (!days) return `All time, to ${to}.`;
+  return `Last ${days} days, ${dateOnly(period.from)} to ${to}, against the ${days} days before.`;
+}
+
+/** The page subtitle: what the page is for, and when the numbers were made. */
+export function pageSubtitle(
+  range: DashboardRangeLabel,
+  lastUpdated: string | null | undefined,
+): string {
+  const days = RANGE_DAYS[range];
+  const how = days
+    ? `then how the last ${days} days went.`
+    : "then how the platform did overall.";
+  const updated = toDate(lastUpdated)
+    ? ` Updated ${formatDateTimeLine(lastUpdated ?? null)}.`
+    : "";
+  return `What needs you today, ${how}${updated}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Conversions per day                                                 */
+/* ------------------------------------------------------------------ */
+
+const BANGKOK = "Asia/Bangkok";
+/** Longer windows (All) keep the days the server sent, unfilled. */
+const MAX_FILLED_DAYS = 120;
+
+/** The calendar day in Bangkok as "YYYY-MM-DD", the server's bucket key. */
+function bangkokDay(date: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: BANGKOK,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export type DailyPoint = { date: string; count: number };
+
+/** One point per day of the window; a day the server skipped had none. */
+export function buildDailyConversions(input: {
+  period: { from: string; to: string };
+  day: Pick<DashboardStatisticsBundle, "categories" | "series"> | undefined;
+}): { points: DailyPoint[]; average: number } {
+  const series = input.day?.series.find((s) => s.name === "Conversions");
+  const byDate = new Map<string, number>();
+  (input.day?.categories ?? []).forEach((date, i) => {
+    const n = series?.data[i];
+    byDate.set(date, typeof n === "number" && Number.isFinite(n) ? n : 0);
+  });
+
+  const from = toDate(input.period.from);
+  const to = toDate(input.period.to);
+  let points: DailyPoint[];
+  if (
+    from &&
+    to &&
+    to.getTime() >= from.getTime() &&
+    (to.getTime() - from.getTime()) / MS_DAY <= MAX_FILLED_DAYS
+  ) {
+    points = [];
+    const last = bangkokDay(to);
+    for (let t = from.getTime(); ; t += MS_DAY) {
+      const date = bangkokDay(new Date(t));
+      points.push({ date, count: byDate.get(date) ?? 0 });
+      if (date >= last) break;
+    }
+  } else {
+    points = [...byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count }));
+  }
+
+  const total = points.reduce((sum, p) => sum + p.count, 0);
+  return {
+    points,
+    average: points.length ? Math.round(total / points.length) : 0,
+  };
+}
+
+/** The smallest 1, 2 or 5 step whose three steps reach the highest value. */
+function niceStep(max: number): number {
+  const raw = Math.max(max, 1) / 3;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].find((m) => m * magnitude >= raw) ?? 10;
+  return Math.max(1, step * magnitude);
+}
+
+export type LineChart = {
+  /** SVG points in a 0–300 by 0–200 box, drawn with preserveAspectRatio="none". */
+  line: string;
+  area: string;
+  /** Bottom to top: 0, then three equal steps. */
+  yTicks: number[];
+  xTicks: { label: string; left: string; align: "start" | "middle" | "end" }[];
+  last: { left: string; top: string; label: string } | null;
+};
+
+export const CHART_W = 300;
+export const CHART_H = 200;
+
+function dayMonth(date: string): string {
+  const [, month, day] = date.split("-");
+  return `${day}/${month}`;
+}
+
+function dayMonthYear(date: string): string {
+  const [year, month, day] = date.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+export function buildLineChart(points: DailyPoint[]): LineChart {
+  if (points.length === 0) {
+    return { line: "", area: "", yTicks: [0], xTicks: [], last: null };
+  }
+  const step = niceStep(Math.max(...points.map((p) => p.count)));
+  const top = step * 3;
+  const span = Math.max(points.length - 1, 1);
+  const xy = points.map((p, i) => [
+    (i / span) * CHART_W,
+    CHART_H - (p.count / top) * CHART_H,
+  ]);
+  const coords = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`);
+  const [lastX, lastY] = xy[xy.length - 1];
+  const lastPoint = points[points.length - 1];
+
+  const tickIndexes = [
+    ...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * span))),
+  ].filter((i) => i < points.length);
+  return {
+    line: coords.join(" "),
+    area: `M${xy[0][0].toFixed(1)},${CHART_H} L${coords.join(" L")} L${lastX.toFixed(1)},${CHART_H} Z`,
+    yTicks: [0, step, step * 2, top],
+    xTicks: tickIndexes.map((i, k) => ({
+      label: dayMonth(points[i].date),
+      left: `${((i / span) * 100).toFixed(2)}%`,
+      align:
+        k === 0 ? "start" : k === tickIndexes.length - 1 ? "end" : "middle",
+    })),
+    last: {
+      left: `${((lastX / CHART_W) * 100).toFixed(2)}%`,
+      top: `${((lastY / CHART_H) * 100).toFixed(2)}%`,
+      label: `${dayMonthYear(lastPoint.date)}: ${plural(lastPoint.count, "conversion", "conversions")}`,
+    },
+  };
+}
+
+export function chartSummary(points: DailyPoint[]): string {
+  if (points.length === 0) return "Conversions per day: none in this range.";
+  const counts = points.map((p) => p.count);
+  return `Conversions per day, between ${formatCount(Math.min(...counts))} and ${formatCount(Math.max(...counts))} a day.`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Top brands and By partner                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The tile before each name. A brand shows its own logo when the catalogue has
+ * one (#3677), else its first letter in the board's colour order. Partners have
+ * no logo files and the guide never redraws a partner's logo, so they always
+ * keep two plain letters.
+ */
+export type LogoTone = "warm" | "blue" | "violet" | "plus" | "gold" | "plain";
+
+const BRAND_TONES: LogoTone[] = ["warm", "blue", "violet", "plus", "gold"];
+
+export type ShareRow = {
+  key: string;
+  name: string;
+  conversions: string;
+  share: string;
+  sharePct: number;
+  /** Null when money is not available for this view. */
+  payout: string | null;
+  logo: { initials: string; tone: LogoTone; url: string | null };
+};
+
+/** Words split on spaces and on a capital inside a word ("AccessTrade"). */
+function nameParts(name: string): string[] {
+  return name
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function logoInitials(name: string, kind: "brand" | "partner"): string {
+  const parts = nameParts(name.trim());
+  if (parts.length === 0) return "?";
+  if (kind === "brand") return parts[0][0].toUpperCase();
+  const letters =
+    parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2);
+  return letters.toUpperCase();
+}
+
+/** Only an absolute https URL is drawn; anything else keeps the letter tile. */
+function safeLogoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Each table shows the top five rows, as drawn; "View all" opens the rest. */
+const TABLE_ROWS = 5;
+
+export function buildShareRows(
+  rows: readonly {
+    key: string;
+    name: string;
+    conversions: number;
+    payout: number;
+    logoUrl?: string | null;
+  }[],
+  totalConversions: number,
+  kind: "brand" | "partner",
+  coverage: MoneyCoverage,
+): ShareRow[] {
+  return rows.slice(0, TABLE_ROWS).map((row, rank) => {
+    const sharePct =
+      totalConversions > 0
+        ? Math.round((row.conversions / totalConversions) * 100)
+        : 0;
+    return {
+      key: row.key,
+      name: row.name,
+      conversions: formatCount(row.conversions),
+      share: `${sharePct}%`,
+      sharePct: Math.min(100, Math.max(0, sharePct)),
+      payout: coverage.kind === "notCounted" ? null : formatMoney(row.payout),
+      logo: {
+        initials: logoInitials(row.name, kind),
+        tone:
+          kind === "brand" ? BRAND_TONES[rank % BRAND_TONES.length] : "plain",
+        url: kind === "brand" ? safeLogoUrl(row.logoUrl) : null,
+      },
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Country picker                                                      */
+/* ------------------------------------------------------------------ */
+
+export type CountryOption = { code: string; name: string };
+
+/**
+ * The countries the picker lists: the seeded registry for an admin who sees
+ * every market (the board's eight), else only the admin's own, so the API is
+ * never asked for one it refuses. "" (all of them) comes first in the view.
+ */
+export function countryOptions(
+  countrySet: AdminCountrySet,
+  seeded: readonly { iso2: string; name: string }[],
+): CountryOption[] {
+  if (isHqCountrySet(countrySet)) {
+    return seeded.map((country) => ({
+      code: country.iso2,
+      name: country.name,
+    }));
+  }
+  const names = new Map(seeded.map((c) => [c.iso2, c.name] as const));
+  return orderedMarketCodes(countrySet).map((code) => ({
+    code,
+    name: names.get(code) ?? marketDisplayName(code),
+  }));
+}

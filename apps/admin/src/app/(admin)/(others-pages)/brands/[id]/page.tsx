@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import BrandDetailRouteClient from "@/components/offer/BrandDetailRouteClient";
 import { mockOffers } from "@/app/api/mock/data";
 import { Suspense } from "react";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import ProgramPage from "@/redesign/brands/programPage/ProgramPage";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -33,6 +35,13 @@ export default async function BrandDetailPage(props: DefaultAppPageProps) {
   const params = await props.params;
   const rawId = params.id;
   const id = Array.isArray(rawId) ? (rawId[0] ?? "") : (rawId ?? "");
+  if (isAdminDesignMixOn("brands")) {
+    return (
+      <Suspense fallback={null}>
+        <ProgramPage offerId={id} />
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<BrandDetailFallback />}>
       <BrandDetailRouteClient offerId={id} />

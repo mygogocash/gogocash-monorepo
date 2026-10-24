@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import WithdrawDetail from "@/components/withdraw/WithdrawDetail";
 import WithdrawDetailPageHeader from "@/components/withdraw/WithdrawDetailPageHeader";
 import { mockUsers, mockWithdraws } from "@/app/api/mock/data";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import MemberRoute from "@/redesign/member/MemberRoute";
 
 /** Pre-render withdraw detail paths for static export (Firebase Hosting). */
 export function generateStaticParams() {
@@ -18,12 +20,7 @@ export function generateStaticParams() {
  * Breadcrumbs are resolved on the client from `?from=users` (User management) vs
  * default withdraw list (`?from=withdraw` or no query), so static export stays valid.
  */
-export default async function WithdrawDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  await params;
+function LegacyMemberPage() {
   return (
     <div>
       <WithdrawDetailPageHeader />
@@ -40,4 +37,21 @@ export default async function WithdrawDetailPage({
       </div>
     </div>
   );
+}
+
+export default async function WithdrawDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await params;
+  // Redesign Page 3 (#3510), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=member.
+  if (isAdminDesignMixOn("member")) {
+    return (
+      <Suspense fallback={null}>
+        <MemberRoute legacy={<LegacyMemberPage />} />
+      </Suspense>
+    );
+  }
+  return <LegacyMemberPage />;
 }

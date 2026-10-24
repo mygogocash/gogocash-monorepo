@@ -1077,6 +1077,19 @@ export async function getMissingOrderStats() {
     avgResolutionHours: number;
     /** #3676: when the oldest claim still to send was filed; null when none. */
     oldestPendingAt?: string | null;
+    /**
+     * #3502 frame counts. `approved` is not paid yet. `paid` is the partner
+     * paid word. `stageCountCapped` means the paid split did not read every
+     * approved claim.
+     */
+    byStage?: {
+      toSend: number;
+      submitted: number;
+      approved: number;
+      paid: number;
+      rejected: number;
+    };
+    stageCountCapped?: boolean;
   }>("/admin/missing-orders/stats");
   return data;
 }
@@ -1085,10 +1098,17 @@ export async function getMissingOrders(params: {
   page?: number;
   limit?: number;
   search?: string;
+  /** One status, or a comma list such as `pending,under_review` (#3481). */
   status?: string;
   from?: string;
   to?: string;
   offerId?: string;
+  /** Only this member's claims (#3481). */
+  userId?: string;
+  /** Partner network: involve, optimise, manual, accesstrade, impact (#3502). */
+  partner?: string;
+  /** Frame: to_send, submitted, approved, paid, rejected (#3502). */
+  stage?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(
     "/admin/missing-orders",
