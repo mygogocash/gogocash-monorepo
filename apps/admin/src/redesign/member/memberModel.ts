@@ -28,7 +28,7 @@ import { isOpenRequest, withdrawPill } from "../withdraw/withdrawModel";
 import type { WithdrawPill } from "../withdraw/withdrawModel";
 
 /** The current page treats this fullName as "the record was wiped". */
-export const DELETED_MEMBER_NAME = "User data deleted";
+const DELETED_MEMBER_NAME = "User data deleted";
 
 const NOT_APPLICABLE = "Not applicable (MyCashback account)";
 
@@ -282,7 +282,7 @@ export function memberHeading(user: MemberUser | null | undefined): string {
   return memberFullName(user) || user?.username?.trim() || "Member";
 }
 
-export function memberInitials(heading: string): string {
+function memberInitials(heading: string): string {
   const words = heading.trim().split(/\s+/).filter(Boolean);
   const first = words[0];
   if (!first) return "?";
@@ -292,13 +292,13 @@ export function memberInitials(heading: string): string {
 }
 
 /** Cut, then the guide's `1,290.00 THB`. Unreadable input is an em dash. */
-export function memberMoney(amount: number | null | undefined): string {
+function memberMoney(amount: number | null | undefined): string {
   if (typeof amount !== "number" || !Number.isFinite(amount))
     return EMPTY_VALUE;
   return formatMoney(cutMoney2(amount).toFixed(2));
 }
 
-export function memberMoneyCode(
+function memberMoneyCode(
   amount: number | null | undefined,
   currency: string | null | undefined,
 ): string {
@@ -312,7 +312,7 @@ export function memberMoneyCode(
  * A stored phone, shown the way the current page shows it: a leading `+`
  * stays international, and a number without a dial code is not given one.
  */
-export function displayPhone(raw: string): string {
+function displayPhone(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
   if (trimmed.startsWith("+")) {
@@ -439,7 +439,7 @@ function copyField(
 }
 
 /** Same GoGoCash withdrawable words as the current tile, with guide commas. */
-export function ggcHero(source: MemberSource): string {
+function ggcHero(source: MemberSource): string {
   const words = ggcWithdrawableDisplay({
     netAmountTHB: source.ggcNet,
     isPending: source.ggcPending,

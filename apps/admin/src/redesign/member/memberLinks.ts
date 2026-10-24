@@ -34,7 +34,7 @@ function withQuery(
 }
 
 /** Same origins as the current member breadcrumb (`?from=`). */
-export function memberOrigin(from: string | null): MemberOrigin {
+function memberOrigin(from: string | null): MemberOrigin {
   if (from === "users") return { href: "/users", label: "GoGoCash Users" };
   if (from === "mycashback") {
     return { href: "/users/mycashback", label: "MyCashBack Users" };
