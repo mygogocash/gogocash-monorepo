@@ -679,6 +679,10 @@ describe('API route inventory', () => {
     //   POST /admin/partner-lists/{source}/accept (both `superadmin`, no
     //   permission below it, HQ-only, audited) (+3 paths, +3 total, +3
     //   role_gated).
+    // 2026-10-24 (#3477): MemberActivityController (+1 controller) with GET
+    //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
+    //   `viewer`, country-scoped like list-check-admin, access-logged as
+    //   member.activity_viewed. Read only; stores nothing new.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -728,12 +732,14 @@ describe('API route inventory', () => {
       // (#3130 slice D): ProgrammeRulesController, described above.
       // +1 controller / +3 paths / +3 total / +3 role_gated 2026-10-21
       // (#3112 accept this list): PartnerListsController, described above.
-      total: 640,
-      controllers: 105,
-      paths: 553,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3477): MemberActivityController, described above.
+      total: 641,
+      controllers: 106,
+      paths: 554,
       public: 100,
       authenticated: 145,
-      role_gated: 388,
+      role_gated: 389,
       partner_scoped: 1,
       internal: 6,
     });
@@ -848,6 +854,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3477: one member's activity timeline. Read only, the `viewer` floor of
+  // the other member reads.
+  it('classifies the admin member activity route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/activity'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

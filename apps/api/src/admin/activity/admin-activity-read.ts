@@ -25,6 +25,8 @@ export const ADMIN_READ_ACTIONS = [
   'support_inbox.thread_viewed',
   // #3132: one search box across orders, partner records, claims, members.
   'universal_search.viewed',
+  // #3477: one member's activity timeline on the member page.
+  'member.activity_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

@@ -7,6 +7,10 @@ import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
 import { sortMembers, type MemberSortKey } from "@/lib/memberSort";
 import type { MissingOrderStatus } from "@/types/adminModules";
+import type {
+  MemberActivityEvent,
+  MemberActivityPage,
+} from "@/types/memberActivity";
 
 /** Same shape as `MockApiInput` in mockApiCore (avoid circular import). */
 export type AdminFeatureMockInput = {
@@ -800,6 +804,17 @@ export function tryMockAdminFeaturesRequest(
           r.email.toLowerCase().includes(s)),
     );
     return ok(paginate(rows, page, limit));
+  }
+
+  /* ---------- Member activity timeline (#3477) ---------- */
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "activity" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok(mockMemberActivity(searchParams));
   }
 
   /* ---------- Tracking liveness ---------- */
@@ -2071,4 +2086,186 @@ function mockTrackingLiveness(
     return ok({ ...row, skip_auto_hide: false });
   }
   return jsonErr(404, { code: "JOB_NOT_FOUND", message: "Not found" });
+}
+
+/* ---------- Member activity timeline (#3477) ---------- */
+
+const MOCK_WITHDRAW_ID = "000000000000000000000a01";
+const MOCK_PURCHASE_ID = "000000000000000000000c01";
+
+/** Sample events, already newest first, in the API's exact shape. */
+const MOCK_MEMBER_ACTIVITY: MemberActivityEvent[] = [
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:paid`,
+    type: "withdrawal_paid",
+    title: "Withdrawal paid",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-03T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:approved`,
+    type: "withdrawal_approved",
+    title: "Withdrawal approved",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-02T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:requested`,
+    type: "withdrawal_requested",
+    title: "Withdrawal requested",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-01T02:00:00.000Z",
+  },
+  {
+    id: "point:000000000000000000001001:earned",
+    type: "points_earned",
+    title: "Points earned",
+    amount: 30,
+    currency: "POINTS",
+    status: null,
+    related_type: "point",
+    related_id: "000000000000000000001001",
+    detail: "purchase",
+    occurred_at: "2026-09-21T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:approved`,
+    type: "cashback_approved",
+    title: "Cashback approved",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-20T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c05:invite_reward",
+    type: "invite_reward",
+    title: "Invite reward",
+    amount: 10.5,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c05",
+    detail: null,
+    occurred_at: "2026-09-16T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c04:reward",
+    type: "reward",
+    title: "Reward",
+    amount: 20,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c04",
+    detail: null,
+    occurred_at: "2026-09-15T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:tracked`,
+    type: "cashback_tracked",
+    title: "Cashback tracked",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-10T05:00:00.000Z",
+  },
+  {
+    id: "user:665f0c0ffee0000000000003:joined",
+    type: "invite_joined",
+    title: "Friend joined",
+    amount: null,
+    currency: null,
+    status: null,
+    related_type: "user",
+    related_id: "665f0c0ffee0000000000003",
+    detail: null,
+    occurred_at: "2026-09-05T03:00:00.000Z",
+  },
+  {
+    id: "wallet_adjustment:000000000000000000000e01:credit",
+    type: "wallet_credit",
+    title: "Admin credit",
+    amount: 15,
+    currency: "THB",
+    status: null,
+    related_type: "wallet_adjustment",
+    related_id: "000000000000000000000e01",
+    detail: "Goodwill for late payout",
+    occurred_at: "2026-09-01T05:00:00.000Z",
+  },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Bangkok midnight of a `YYYY-MM-DD` day, as epoch ms. */
+function bangkokDayStartMs(day: string): number {
+  return Date.parse(`${day}T00:00:00.000+07:00`);
+}
+
+/**
+ * `GET /admin/members/:userId/activity` in mock mode: the same filters,
+ * paging and envelope as the API (type, Bangkok-day range, search, page,
+ * limit capped at 100).
+ */
+function mockMemberActivity(searchParams: URLSearchParams): MemberActivityPage {
+  const types = new Set(
+    (searchParams.get("type") || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean),
+  );
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  const q = (searchParams.get("search") || "").trim().toLowerCase();
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20),
+  );
+  const rows = MOCK_MEMBER_ACTIVITY.filter((e) => {
+    const t = Date.parse(e.occurred_at);
+    if (types.size && !types.has(e.type)) return false;
+    if (from && t < bangkokDayStartMs(from)) return false;
+    if (to && t >= bangkokDayStartMs(to) + DAY_MS) return false;
+    if (
+      q &&
+      !e.title.toLowerCase().includes(q) &&
+      e.related_id !== q &&
+      !(e.detail ?? "").toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  return {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: rows.length,
+      page,
+      limit,
+      totalPages: Math.ceil(rows.length / limit),
+    },
+  };
 }

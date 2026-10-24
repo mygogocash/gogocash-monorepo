@@ -1,0 +1,53 @@
+import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { Roles } from '../roles.decorator';
+import { RolesGuard } from '../roles.guard';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
+import { MemberActivityService } from './member-activity.service';
+
+/**
+ * #3477 — one member's activity timeline for the admin member page: money in
+ * and out, rewards, points and invited friends, newest first. Read-only.
+ *
+ * Country scope comes from the admin's own assignment, and the scope service
+ * is required so a wiring mistake fails closed. Every read is written to the
+ * admin access log for this member; if that write fails, the read fails.
+ */
+@ApiTags('Admin Member Activity')
+@Controller('admin/members')
+@UseGuards(AuthAdminGuard, RolesGuard)
+@ApiSecurity('access-token')
+@ApiBearerAuth()
+export class MemberActivityController {
+  constructor(
+    private readonly memberActivity: MemberActivityService,
+    private readonly adminActivity: AdminActivityService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
+
+  @Get(':userId/activity')
+  @Roles('viewer')
+  async list(
+    @Param('userId') userId: string,
+    @Query() query: MemberActivityQueryDto,
+    @Req() req: Request,
+  ) {
+    const access = await this.adminScope.resolveFromRequest(req);
+    const result = await this.memberActivity.list(userId, query, access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'member.activity_viewed',
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed member activity timeline',
+      search: query.search,
+      result: { data: [], pagination: result.meta },
+    });
+    return result;
+  }
+}

@@ -116,6 +116,8 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
+import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberActivityService } from './member-activity/member-activity.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
@@ -455,6 +457,9 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3132: one admin search box across members, partner records, claims,
     // taps and payouts (read-only, country-scoped, access-logged).
     UniversalSearchController,
+    // #3477: one member's activity timeline (read-only, country-scoped,
+    // access-logged).
+    MemberActivityController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
@@ -497,6 +502,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     StuckReservationAdminService,
     AdminMoneyOperationsService,
     UniversalSearchService,
+    MemberActivityService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
