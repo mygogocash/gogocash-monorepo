@@ -73,6 +73,7 @@ export type InviteCodeFieldProps = {
     input?: StyleProp<TextStyle>;
     toggleText?: StyleProp<TextStyle>;
     toggleMark?: StyleProp<TextStyle>;
+    placeholderTextColor?: string;
   };
 };
 
@@ -188,6 +189,7 @@ export function InviteCodeField({
             maxLength={12}
             onChangeText={setTyped}
             placeholder={tc("Your friend's invite code")}
+            placeholderTextColor={appearance?.placeholderTextColor}
             style={[
               styles.input,
               appearance?.input,

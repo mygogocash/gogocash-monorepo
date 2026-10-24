@@ -291,6 +291,7 @@ export function SignInGuide({
                     <InviteCodeField
                       appearance={{
                         input: styles.inviteInput,
+                        placeholderTextColor: g.ink3,
                         toggleMark: styles.inviteMark,
                         toggleText: styles.inviteQuestion,
                       }}

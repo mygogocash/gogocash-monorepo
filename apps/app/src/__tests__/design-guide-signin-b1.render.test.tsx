@@ -250,6 +250,10 @@ describe("Sign in B1 · invite code on the Sign up tab", () => {
     expect(style.height).toBe("52px");
     expect(style.borderTopLeftRadius).toBe("12px");
     expect(style.borderTopWidth).toBe("1px");
+    // Its hint is the same quiet grey as the phone box's, not typed-looking ink.
+    const hint = (input: HTMLElement) => input.style.getPropertyValue("--placeholderTextColor");
+    expect(hint(box)).not.toBe("");
+    expect(hint(box)).toBe(hint(phoneBox()));
   });
 
   it("invite > given the flag off > the question is still there (an invite must not go missing)", () => {
