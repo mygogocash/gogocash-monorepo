@@ -221,6 +221,7 @@ export function clampRequestedCountry(
       ? { kind: 'value', value: trimmed }
       : { kind: 'unrestricted' };
   }
+  if (countrySet.length === 0) return { kind: 'empty' };
   if (!trimmed) return { kind: 'unrestricted' };
   return countrySetIncludes(countrySet, trimmed)
     ? { kind: 'value', value: trimmed }
@@ -235,6 +236,10 @@ export function clampRequestedMarket(
   if (isHqCountrySet(countrySet)) {
     return market ? { kind: 'value', value: market } : { kind: 'unrestricted' };
   }
+  // An assignment that resolved to no countries reads nothing. 'unrestricted'
+  // tells callers to drop the market clause, which for an empty set meant
+  // every market.
+  if (countrySet.length === 0) return { kind: 'empty' };
   if (!requested?.trim()) return { kind: 'unrestricted' };
   if (!market) return { kind: 'empty' };
   return countrySetIncludes(countrySet, market)
@@ -304,6 +309,38 @@ export function assertActorCanInvite(
       'Invite countries must stay inside your region.',
     );
   }
+}
+
+/**
+ * Editing or deleting an existing admin account. HQ may manage anyone. A
+ * non-HQ actor may manage only country-scoped admins whose countries all sit
+ * inside its own set, may assign only what `assertActorCanInvite` allows, and
+ * may never change its own scope: the stored scope is what restricts it, so
+ * letting it rewrite that scope removes the restriction.
+ */
+export function assertActorCanManageAdmin(
+  actorAccess: AdminGeoAccess,
+  actorId: string,
+  target: { id: string; scope?: unknown },
+  nextScope?: AdminGeoScope,
+): void {
+  if (isHqCountrySet(actorAccess.countrySet)) return;
+  if (nextScope !== undefined && String(target.id) === actorId) {
+    throw new ForbiddenException('You cannot change your own geo scope.');
+  }
+  const current = parseAdminGeoScope(target.scope);
+  const currentCodes =
+    current.kind === 'country' ? (current.countryCodes ?? []) : [];
+  if (
+    current.kind !== 'country' ||
+    currentCodes.length === 0 ||
+    !currentCodes.every((code) =>
+      countrySetIncludes(actorAccess.countrySet, code),
+    )
+  ) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+  if (nextScope !== undefined) assertActorCanInvite(actorAccess, nextScope);
 }
 
 export function brandIsReadable(input: {
@@ -466,7 +503,10 @@ export function countrySetInClause(
 export function marketScopeFilter(
   countrySet: AdminCountrySet,
 ): { market: { $in: (string | null)[] } } | null {
-  if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
+  if (isHqCountrySet(countrySet)) return null;
+  // Fail closed: an empty assignment matches no market. Returning null here
+  // dropped the clause, so every caller that skipped its own
+  // isEmptyCountryAssignment check read every market.
   const codes = [...countrySet];
   return {
     market: {

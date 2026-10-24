@@ -3615,6 +3615,137 @@ describe('AdminService', () => {
       },
     );
 
+    describe('geo cap on admin-account edits', () => {
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+      const SEA_ACCESS = {
+        scope: { kind: 'region' as const, regionIds: ['sea'] },
+        countrySet: ['TH', 'VN'] as const,
+      };
+
+      // The stored scope is the restriction AuthAdminGuard enforces, so an
+      // account allowed to rewrite its own scope is not restricted at all.
+      it('refuses a non-HQ superadmin setting its own scope to HQ, and writes nothing', async () => {
+        const selfId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: selfId,
+            role: 'superadmin',
+            email: 'th@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+
+        await expect(
+          service.update(
+            selfId,
+            { role: 'superadmin', scope: { kind: 'hq' } },
+            { id: selfId, label: 'th@gogocash.co', role: 'superadmin' },
+            TH_ACCESS,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('refuses a non-HQ superadmin editing an HQ admin', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'viewer', email: 'hq@gogocash.co' }),
+        );
+
+        await expect(
+          service.update(
+            targetId,
+            { role: 'support' },
+            { id: 'th-admin', label: 'th@gogocash.co', role: 'superadmin' },
+            TH_ACCESS,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('refuses a region lead assigning a country outside its region', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'vn@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['VN'] },
+          }),
+        );
+
+        await expect(
+          service.update(
+            targetId,
+            {
+              role: 'viewer',
+              scope: { kind: 'country', countryCodes: ['PH'] },
+            },
+            { id: 'sea-lead', label: 'sea@gogocash.co', role: 'superadmin' },
+            SEA_ACCESS,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('lets a region lead move a country admin between countries in its region', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'vn@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['VN'] },
+          }),
+        );
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'vn@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+
+        await service.update(
+          targetId,
+          { role: 'viewer', scope: { kind: 'country', countryCodes: ['TH'] } },
+          { id: 'sea-lead', label: 'sea@gogocash.co', role: 'superadmin' },
+          SEA_ACCESS,
+        );
+
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: { scope: { kind: 'country', countryCodes: ['TH'] } } },
+          { returnDocument: 'after', session },
+        );
+      });
+
+      it('refuses a non-HQ superadmin deleting an HQ admin', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'viewer', email: 'hq@gogocash.co' }),
+        );
+
+        await expect(
+          service.remove(
+            targetId,
+            { id: 'th-admin', label: 'th@gogocash.co', role: 'superadmin' },
+            TH_ACCESS,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userAdminModel.findOneAndDelete).not.toHaveBeenCalled();
+      });
+    });
+
     it('refuses a role change from a session with no role, and writes nothing', async () => {
       const targetId = new Types.ObjectId().toString();
       userAdminModel.findById.mockReturnValue(
@@ -4427,6 +4558,51 @@ describe('AdminService', () => {
         (s: any) => s.$lookup && s.$lookup.from === 'users',
       ).$lookup;
       expect(userLookup.localField).toBe('user_id');
+    });
+
+    // The joined user used to be the raw users document (mobile, birthdate,
+    // provider ids, credit fields) for every member in every market, readable
+    // by any viewer. The sibling tracking-links list returns email only.
+    it('getDeepLinkList > joins only the member email, never the raw user document', async () => {
+      deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
+
+      await service.getDeepLinkList();
+
+      const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
+      const userLookup = pipeline.find(
+        (s: any) => s.$lookup && s.$lookup.from === 'users',
+      ).$lookup;
+      expect(userLookup.pipeline).toEqual([{ $project: { email: 1 } }]);
+    });
+
+    it('getDeepLinkList > given a TH token > then it joins only TH members', async () => {
+      deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
+
+      await service.getDeepLinkList({
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      });
+
+      const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
+      const userLookup = pipeline.find(
+        (s: any) => s.$lookup && s.$lookup.from === 'users',
+      ).$lookup;
+      expect(userLookup.pipeline).toEqual([
+        { $match: { market: { $in: ['TH', null] } } },
+        { $project: { email: 1 } },
+      ]);
+      // $unwind without preserveNullAndEmptyArrays drops out-of-scope rows.
+      expect(pipeline).toContainEqual({ $unwind: '$user' });
+    });
+
+    it('getDeepLinkList > given an empty country assignment > then it reads nothing', async () => {
+      const result = await service.getDeepLinkList({
+        scope: { kind: 'region', regionIds: ['missing-region'] },
+        countrySet: [],
+      });
+
+      expect(result).toEqual([]);
+      expect(deeplinkModel.aggregate).not.toHaveBeenCalled();
     });
   });
 
@@ -7702,50 +7878,73 @@ describe('AdminService', () => {
   });
 
   describe('updateUser', () => {
-    // Mobile numbers must be unique across users; reassigning one already owned by a
-    // DIFFERENT user must be rejected to prevent account-takeover via OTP collisions.
-    it('updateUser > given the mobile belongs to another user > then it throws HttpException 400', async () => {
-      const otherUserId = new Types.ObjectId();
-      userModel.findOne.mockReturnValue(
-        makeQuery({ _id: otherUserId, mobile: '0812345678' }),
+    // users.mobile is a phone sign-in identifier (findUserByPhone falls back to
+    // it), so an admin rewrite of it lets the admin sign in as the member.
+    // update-withdraw-user already refuses mobile changes until SMS proof
+    // exists; this route follows the same rule and the same geo and
+    // own-account checks.
+    const memberId = new Types.ObjectId();
+
+    it('updateUser > given a different mobile > then it refuses and writes nothing', async () => {
+      userModel.findById.mockReturnValue(
+        makeQuery({ _id: memberId, market: 'TH', mobile: '0811111111' }),
       );
 
       await expect(
-        service.updateUser(new Types.ObjectId().toString(), '0812345678'),
-      ).rejects.toMatchObject({ status: 400 });
+        service.updateUser(memberId.toHexString(), '0899999999'),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    // Re-saving the SAME user's own number must be allowed (idempotent edit), not
-    // falsely flagged as a collision.
-    it('updateUser > given the mobile belongs to the same user > then it persists the update', async () => {
-      const id = new Types.ObjectId();
-      userModel.findOne.mockReturnValue(makeQuery({ _id: id, mobile: '0812' }));
-      userModel.findByIdAndUpdate.mockReturnValue(
-        makeQuery({ _id: id, mobile: '0812' }),
+    it('updateUser > given the member is outside the admin geo scope > then it refuses with 403', async () => {
+      userModel.findById.mockReturnValue(
+        makeQuery({ _id: memberId, market: 'VN', mobile: '0811111111' }),
       );
 
-      await service.updateUser(id.toString(), '0812');
-
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
-        expect.any(Types.ObjectId),
-        { mobile: '0812' },
-        { returnDocument: 'after' },
-      );
+      await expect(
+        service.updateUser(memberId.toHexString(), '0811111111', {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('updateUser > given no user owns the mobile > then it persists the update', async () => {
-      const userId = new Types.ObjectId().toHexString();
-      userModel.findOne.mockReturnValue(makeQuery(null));
-      userModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: userId }));
-
-      await service.updateUser(userId, '0899999999');
-
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
-        expect.any(Types.ObjectId),
-        { mobile: '0899999999' },
-        { returnDocument: 'after' },
+    it('updateUser > given the admin edits their own member account > then it refuses with 403', async () => {
+      userModel.findById.mockReturnValue(
+        makeQuery({
+          _id: memberId,
+          market: 'TH',
+          mobile: '0811111111',
+          email: 'ops@gogocash.co',
+        }),
       );
+
+      await expect(
+        service.updateUser(memberId.toHexString(), '0811111111', HQ_ACCESS, {
+          id: 'admin-1',
+          label: 'ops@gogocash.co',
+          email: 'ops@gogocash.co',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('updateUser > given the member does not exist > then it throws 404', async () => {
+      userModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateUser(memberId.toHexString(), '0811111111'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('updateUser > given the same mobile > then it returns the member without a write', async () => {
+      const member = { _id: memberId, market: 'TH', mobile: '0811111111' };
+      userModel.findById.mockReturnValue(makeQuery(member));
+
+      await expect(
+        service.updateUser(memberId.toHexString(), ' 0811111111 '),
+      ).resolves.toEqual(member);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
   });
 

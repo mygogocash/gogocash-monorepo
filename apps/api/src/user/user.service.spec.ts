@@ -1176,6 +1176,29 @@ describe('UserService', () => {
         expect((filter.market as { $in: unknown[] }).$in).toContain(null);
       });
 
+      // An assignment that resolved to no countries (for example a region
+      // scope whose region record is missing) used to read every market here.
+      it('findAll > given an empty country assignment > then it returns an empty page', async () => {
+        const EMPTY_ACCESS = {
+          scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+          countrySet: [] as const,
+        };
+
+        const result = await service.findAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          EMPTY_ACCESS,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(find).not.toHaveBeenCalled();
+      });
+
       it('findAll > given HQ and market=VN > then the HQ filter is unchanged', async () => {
         await service.findAll(1, 10, undefined, 'VN');
 

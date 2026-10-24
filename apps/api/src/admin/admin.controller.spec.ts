@@ -894,35 +894,44 @@ describe('AdminController', () => {
   // ─── Admin record management ────────────────────────────────────────────
 
   describe('update', () => {
-    it('update > given id and dto > then it forwards the verified actor', () => {
+    it('update > given id and dto > then it forwards the verified actor and geo scope', async () => {
       const dto = { role: 'viewer' };
-      controller.update('admin-9', dto as never, adminRequest());
+      await controller.update('admin-9', dto as never, adminRequest());
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-9', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-9',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        HQ_ACCESS,
+      );
     });
   });
 
   describe('remove', () => {
-    it('remove > given an id > then it forwards the verified actor', () => {
-      controller.remove('admin-9', adminRequest());
+    it('remove > given an id > then it forwards the verified actor and geo scope', async () => {
+      await controller.remove('admin-9', adminRequest());
 
-      expect(adminService.remove).toHaveBeenCalledWith('admin-9', {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminService.remove).toHaveBeenCalledWith(
+        'admin-9',
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        HQ_ACCESS,
+      );
     });
   });
 
   describe('updateUser', () => {
-    it('updateUser > given an id and dto > then it forwards id and the mobile field only', () => {
-      controller.updateUser('user-7', { mobile: '0812345678' } as never);
+    it('updateUser > given an id and dto > then it forwards the mobile, geo scope and actor', async () => {
+      await controller.updateUser(
+        'user-7',
+        { mobile: '0812345678' } as never,
+        adminRequest(),
+      );
 
       expect(adminService.updateUser).toHaveBeenCalledWith(
         'user-7',
         '0812345678',
+        HQ_ACCESS,
+        expect.objectContaining({ id: 'admin-root' }),
       );
     });
   });
@@ -1709,9 +1718,20 @@ describe('AdminController', () => {
       expect(adminService.getAllBrandBanner).toHaveBeenCalledTimes(1);
     });
 
-    it('getDeepLinkList > then it delegates to the service', () => {
-      expect(controller.getDeepLinkList()).toBe(RETURN);
-      expect(adminService.getDeepLinkList).toHaveBeenCalledTimes(1);
+    it('getDeepLinkList > then it passes the resolved geo scope and records the read', async () => {
+      adminService.getDeepLinkList.mockResolvedValue([
+        { _id: 'dl-1', user_id: 'user-1', user: { email: 'a@example.com' } },
+      ]);
+
+      await controller.getDeepLinkList(adminRequest());
+
+      expect(adminService.getDeepLinkList).toHaveBeenCalledWith(HQ_ACCESS);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'tracking_link.list_viewed',
+          entity_type: 'tracking_link',
+        }),
+      );
     });
 
     it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', async () => {
@@ -1894,7 +1914,7 @@ describe('AdminController', () => {
       ).toEqual(['withdraw:manage']);
     });
 
-    it('update admin role > given an authenticated superadmin > then it forwards actor identity', () => {
+    it('update admin role > given an authenticated superadmin > then it forwards actor identity', async () => {
       const dto = { role: 'support' };
       const req = {
         user: {
@@ -1903,12 +1923,14 @@ describe('AdminController', () => {
         },
       } as unknown as Request;
 
-      controller.update('admin-target', dto as never, req);
+      await controller.update('admin-target', dto as never, req);
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-target', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-target',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        HQ_ACCESS,
+      );
     });
 
     it('create > given a create dto > then it delegates to AdminService.create', () => {
