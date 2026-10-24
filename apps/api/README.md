@@ -560,6 +560,7 @@ Important endpoints:
 - `GET /admin/conversion-all`
 - `POST /admin/getConversionInWithdraw`
 - `GET/PATCH /admin/get-fee-rate`, `/admin/update-fee-rate/:id`
+- `GET /admin/fee-rate-history` (fee changes, newest first; every fee save records who, when, old to new)
 - `PATCH /admin/update-request-withdraw` (with optional slip file)
 - `PATCH /admin/update-offer/:id` (asset uploads)
 - `PATCH /admin/update-category/:id` (image upload)

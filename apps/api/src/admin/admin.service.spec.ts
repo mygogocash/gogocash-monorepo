@@ -160,7 +160,11 @@ describe('AdminService', () => {
   };
   let policyMediaWrite: { execute: jest.Mock };
   let policyMediaRegistry: { touchAttachInSession: jest.Mock };
-  let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  let adminActivity: {
+    append: jest.Mock;
+    appendRequired: jest.Mock;
+    list: jest.Mock;
+  };
   /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
   let programmeRules: { assertGoLiveAllowed: jest.Mock };
   let analytics: { capture: jest.Mock };
@@ -227,6 +231,9 @@ describe('AdminService', () => {
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
       appendRequired: jest.fn().mockResolvedValue(undefined),
+      list: jest
+        .fn()
+        .mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 }),
     };
     analytics = {
       capture: jest.fn().mockResolvedValue(undefined),
@@ -4477,50 +4484,230 @@ describe('AdminService', () => {
   });
 
   describe('updateFeeRate', () => {
+    const feeActor = { id: 'admin-7', label: 'ploy.k', role: 'superadmin' };
+    const storedFee = (id: string) => ({
+      _id: id,
+      system: 30,
+      global_withdraw_fee: 20,
+      global_minimum_withdraw: 50,
+      global_withdraw_currency: 'THB',
+    });
+
     // An existing fee-rate row must be upserted in place (not duplicated), since the
     // service reads the single fee row everywhere for payout math.
-    it('updateFeeRate > given an existing fee rate > then it upserts the existing document', async () => {
+    it('updateFeeRate > given an existing fee rate > then it upserts the existing document inside the transaction', async () => {
       const feeId = new Types.ObjectId().toHexString();
-      const existing = { _id: feeId };
-      feeRateModel.findOne.mockReturnValue(makeQuery(existing));
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
       const updateQuery = makeQuery({ _id: feeId, system: 7 });
       feeRateModel.findOneAndUpdate.mockReturnValue(updateQuery);
 
-      await service.updateFeeRate({ system: 7 } as never, feeId);
+      const result = await service.updateFeeRate(
+        { system: 7 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
 
       expect(feeRateModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: expect.any(Types.ObjectId) },
         { $set: { system: 7 } },
-        { upsert: true, returnDocument: 'after' },
+        { upsert: true, returnDocument: 'after', session },
+      );
+      expect(session.withTransaction).toHaveBeenCalledTimes(1);
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ _id: feeId, system: 7 });
+    });
+
+    it('updateFeeRate > given a changed value > then it records who changed what, old to new, in the same transaction', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 28 }),
+      );
+
+      await service.updateFeeRate(
+        { system: 28, global_withdraw_fee: 20 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        {
+          actor_type: 'admin',
+          actor_id: 'admin-7',
+          actor_label: 'ploy.k',
+          action: 'fee_rate.updated',
+          entity_type: 'fee_rate',
+          entity_id: feeId,
+          summary: 'Fee structure: Cashback fee 30% → 28%',
+          metadata: {
+            actor_role: 'superadmin',
+            changes: [
+              {
+                field: 'system',
+                from: 30,
+                to: 28,
+                from_unit: '%',
+                to_unit: '%',
+              },
+            ],
+          },
+        },
+        session,
       );
     });
 
-    it('updateFeeRate > given no existing fee rate > then it constructs and saves a new document', async () => {
+    it('updateFeeRate > given a save that moves nothing > then it records nothing', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(storedFee(feeId)),
+      );
+
+      await service.updateFeeRate(
+        { system: 30 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('updateFeeRate > when the record cannot be written > then the save fails instead of reporting success', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 28 }),
+      );
+      adminActivity.appendRequired.mockRejectedValueOnce(
+        new Error('activity write failed'),
+      );
+
+      await expect(
+        service.updateFeeRate(
+          { system: 28 } as never,
+          feeId,
+          HQ_ACCESS,
+          feeActor,
+        ),
+      ).rejects.toThrow('activity write failed');
+      // The throw escapes withTransaction, which aborts the fee write too.
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('updateFeeRate > given no existing fee rate > then it saves a new document in the session and records every sent value', async () => {
       feeRateModel.findOne.mockReturnValue(makeQuery(null));
       const save = jest.fn().mockResolvedValue({ _id: 'new-fee' });
       // The service does `new this.feeRateModel(dto)`, so the model ctor must be callable.
-      (feeRateModel as jest.Mock).mockImplementation(() => ({ save }));
+      (feeRateModel as jest.Mock).mockImplementation(() => ({
+        _id: 'new-fee',
+        save,
+      }));
 
       const result = await service.updateFeeRate(
         { system: 3 } as never,
         new Types.ObjectId().toHexString(),
+        HQ_ACCESS,
+        feeActor,
       );
 
       expect(feeRateModel).toHaveBeenCalledWith({ system: 3 });
-      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith({ session });
       expect(result).toEqual({ _id: 'new-fee' });
+      expect(feeRateModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entity_id: 'new-fee',
+          metadata: expect.objectContaining({
+            changes: [
+              {
+                field: 'system',
+                from: null,
+                to: 3,
+                from_unit: '%',
+                to_unit: '%',
+              },
+            ],
+          }),
+        }),
+        session,
+      );
+    });
+
+    it('updateFeeRate > given no acting admin > then it refuses before writing', async () => {
+      await expect(
+        service.updateFeeRate(
+          { system: 7 } as never,
+          new Types.ObjectId().toHexString(),
+          HQ_ACCESS,
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(connection.startSession).not.toHaveBeenCalled();
       expect(feeRateModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('blocks a country team from changing the worldwide fee singleton', async () => {
       await expect(
-        service.updateFeeRate({ system: 7 } as never, 'fee-1', {
-          scope: { kind: 'country', countryCodes: ['TH'] },
-          countrySet: ['TH'],
-        }),
+        service.updateFeeRate(
+          { system: 7 } as never,
+          'fee-1',
+          {
+            scope: { kind: 'country', countryCodes: ['TH'] },
+            countrySet: ['TH'],
+          },
+          feeActor,
+        ),
       ).rejects.toThrow(
         'Country teams cannot change worldwide brand settings.',
       );
+      expect(connection.startSession).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getFeeRateHistory', () => {
+    it('reads fee changes from the activity log, newest first, mapped to who, when and what', async () => {
+      const occurred = new Date('2026-10-02T09:42:00.000Z');
+      adminActivity.list.mockResolvedValue({
+        data: [
+          {
+            _id: 'evt-1',
+            occurred_at: occurred,
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            action: 'fee_rate.updated',
+            metadata: {
+              actor_role: 'superadmin',
+              changes: [{ field: 'system', from: 30, to: 28 }],
+            },
+          },
+        ],
+        total: 11,
+        page: 2,
+        limit: 10,
+      });
+
+      const result = await service.getFeeRateHistory({ page: 2 });
+
+      expect(adminActivity.list).toHaveBeenCalledWith(
+        { action: 'fee_rate.updated', page: 2, limit: 10 },
+        HQ_ACCESS,
+      );
+      expect(result).toEqual({
+        data: [
+          {
+            id: 'evt-1',
+            occurred_at: '2026-10-02T09:42:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            changes: [{ field: 'system', from: 30, to: 28 }],
+          },
+        ],
+        total: 11,
+        page: 2,
+        limit: 10,
+      });
     });
   });
 
