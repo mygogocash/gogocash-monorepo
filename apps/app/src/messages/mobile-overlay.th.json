@@ -1837,6 +1837,7 @@
   "guideQuestTotal": "รวม",
   "guideQuestTotalPoints": "คะแนนสะสมทั้งหมด",
   "guideQuestWatchAds": "ดูโฆษณา รับคะแนน",
+  "guideQuestDoubleReward": "ดูโฆษณาเพื่อรับคะแนน 2 เท่า (+{points})",
   "guideQuestWayAds": "ดูโฆษณา",
   "guideQuestWayAdsLine": "+10 คะแนนต่อครั้ง",
   "guideQuestWayFirst": "ช้อปแบรนด์ในรายการครั้งแรก",

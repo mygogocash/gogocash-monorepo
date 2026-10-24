@@ -1837,6 +1837,7 @@
   "guideQuestTotal": "Total",
   "guideQuestTotalPoints": "Points so far",
   "guideQuestWatchAds": "Watch ads, get points",
+  "guideQuestDoubleReward": "Watch an ad to double it (+{points})",
   "guideQuestWayAds": "Watch ads",
   "guideQuestWayAdsLine": "+10 points each time",
   "guideQuestWayFirst": "Shop a listed brand for the first time",

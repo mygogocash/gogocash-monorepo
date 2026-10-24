@@ -17,10 +17,20 @@ import {
   isDailyBonusPlayable,
 } from "./dailyBonusSession";
 import { playRewardedAd } from "./playRewardedAd";
+import {
+  REWARDED_AD_DOUBLE_COPY,
+  doubleOfferKey,
+  grantRefOfOffer,
+} from "./rewardedAdDouble";
 import { RewardedAdError } from "./rewardedAdClient.types";
 import type { RewardedAdPlatformClient } from "./rewardedAdClient.types";
 import { resolvePlatformRewardedAdUnitId } from "./rewardedAdConfig";
-import { createRewardedAdsApi } from "./rewardedAdsApi";
+import {
+  REWARDED_ADS_DOUBLE_REWARD_PLACEMENT,
+  createRewardedAdsApi,
+  type RewardedAdsDoubleOffer,
+  type RewardedAdsStatusResponse,
+} from "./rewardedAdsApi";
 
 export type RewardedAdPlayOptions = {
   /**
@@ -35,6 +45,15 @@ export type RewardedAdPlayOptions = {
 export type RewardedAdPlayState = {
   /** The server's daily cap; 5 until the first status arrives. */
   dailyCap: number;
+  /**
+   * Grants the server says can be doubled today ("watch an ad to double it").
+   * Empty until the first status arrives, or while the server's double is off.
+   */
+  doubleOffers: readonly RewardedAdsDoubleOffer[];
+  /** Offers whose ad was watched and whose bonus the server has not shown yet. */
+  doublePendingKeys: ReadonlySet<string>;
+  /** The offer whose ad is loading or showing, by `doubleOfferKey`. */
+  doublePlayingKey: string | null;
   /** Signed in with an account id, so an ad can be credited. */
   playable: boolean;
   /** An ad is loading or showing. */
@@ -45,10 +64,42 @@ export type RewardedAdPlayState = {
   /** The server answered 404: rewarded ads are off server-side. */
   unavailable: boolean;
   watch: () => void;
+  /** Play the ad that doubles one offer. */
+  watchDouble: (offer: RewardedAdsDoubleOffer) => void;
 };
+
+/** Re-read the status once this long after a watched double whose bonus was not visible yet. */
+const DOUBLE_PENDING_RECHECK_MS = 5_000;
+const NO_PENDING: ReadonlySet<string> = new Set();
+const NO_OFFERS: readonly RewardedAdsDoubleOffer[] = [];
+
+function sameOffers(
+  a: readonly RewardedAdsDoubleOffer[],
+  b: readonly RewardedAdsDoubleOffer[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (offer, index) =>
+        doubleOfferKey(offer) === doubleOfferKey(b[index]) &&
+        offer.points === b[index].points,
+    )
+  );
+}
 
 function isAdsOffError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+function resolveAdUnitId(): string | null {
+  const env = getMobileEnv();
+  return resolvePlatformRewardedAdUnitId({
+    androidUnitId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID,
+    appEnv: env.appEnv,
+    iosUnitId: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID,
+    isProductionDestination: isProductionMobileEnv(env),
+    platformOS: Platform.OS,
+  });
 }
 
 /**
@@ -57,13 +108,35 @@ function isAdsOffError(error: unknown): boolean {
  * `playRewardedAd`, with the toasts for a cap, no fill and an error. Both
  * surfaces use the server's one `daily_bonus` placement, so they share one
  * daily allowance. Mount it only inside `RewardedAdsSurface`.
+ *
+ * It also plays "watch an ad to double it" (`watchDouble`) on the
+ * `double_reward` placement for the offers in the same status. A double uses
+ * the same daily allowance. Whether it paid is read from the next status (the
+ * offer is gone), never from the ad SDK.
  */
 export function useRewardedAdPlay(
   client: RewardedAdPlatformClient,
   { toastStatusErrors = true }: RewardedAdPlayOptions = {},
 ): RewardedAdPlayState {
-  const tc = useCopy();
-  const { show } = useToast();
+  // `tc` and `show` are read through refs so the callbacks below keep one
+  // identity for the hook's lifetime. `useCopy()` can hand back a new function
+  // on a re-render; a status load that depended on it re-ran after every state
+  // change, which only converged while every setter got an equal value, and a
+  // surface that publishes `watchDouble` upward would loop on it.
+  const tcLatest = useCopy();
+  const { show: showLatest } = useToast();
+  const tcRef = useRef(tcLatest);
+  tcRef.current = tcLatest;
+  const showRef = useRef(showLatest);
+  showRef.current = showLatest;
+  const tc = useCallback(
+    (...args: Parameters<typeof tcLatest>) => tcRef.current(...args),
+    [],
+  );
+  const show = useCallback(
+    (...args: Parameters<typeof showLatest>) => showRef.current(...args),
+    [],
+  );
   const session = useMobileSessionSnapshot();
   const identity = useMemo(
     () => resolveMobileSessionIdentity(session),
@@ -78,30 +151,41 @@ export function useRewardedAdPlay(
   const [dailyCap, setDailyCap] = useState(5);
   const [unavailable, setUnavailable] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [doubleOffers, setDoubleOffers] = useState<readonly RewardedAdsDoubleOffer[]>(NO_OFFERS);
+  const [doublePlayingKey, setDoublePlayingKey] = useState<string | null>(null);
+  const [doublePendingKeys, setDoublePendingKeys] = useState<ReadonlySet<string>>(NO_PENDING);
   const inFlight = useRef(false);
 
   const loadStatus = useCallback(
-    async (requestIdentity: MobileSessionIdentity, gen: number) => {
+    async (
+      requestIdentity: MobileSessionIdentity,
+      gen: number,
+    ): Promise<RewardedAdsStatusResponse | null> => {
       try {
         const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-        if (!apiClient || gen !== loadGen.current) return;
+        if (!apiClient || gen !== loadGen.current) return null;
         const next = await createRewardedAdsApi(
           apiClient,
           requestIdentity,
         ).getStatus();
-        if (gen !== loadGen.current) return;
+        if (gen !== loadGen.current) return null;
         setRemainingToday(next.remainingToday);
         setDailyCap(next.dailyCap);
+        const offers = next.double?.offers ?? NO_OFFERS;
+        // Same offers keep the same array, so a re-read changes nothing downstream.
+        setDoubleOffers((previous) => (sameOffers(previous, offers) ? previous : offers));
         setUnavailable(false);
+        return next;
       } catch (error) {
-        if (gen !== loadGen.current) return;
+        if (gen !== loadGen.current) return null;
         if (isAdsOffError(error)) {
           setUnavailable(true);
-          return;
+          return null;
         }
         if (toastStatusErrors) {
           show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
         }
+        return null;
       }
     },
     [show, tc, toastStatusErrors],
@@ -109,6 +193,9 @@ export function useRewardedAdPlay(
 
   useEffect(() => {
     const gen = ++loadGen.current;
+    // A new member (or none) never sees the last member's offers or pending state.
+    setDoubleOffers(NO_OFFERS);
+    setDoublePendingKeys(NO_PENDING);
     if (!playable) {
       setRemainingToday(null);
       setUnavailable(false);
@@ -118,17 +205,25 @@ export function useRewardedAdPlay(
     void loadStatus(identity, gen);
   }, [identity, loadStatus, playable]);
 
+  // A watched double whose bonus had not landed: look once more after a
+  // moment, then let the offer come back if the server still lists it.
+  useEffect(() => {
+    if (doublePendingKeys.size === 0 || !identity) return;
+    const started = identity;
+    const timer = setTimeout(() => {
+      void loadStatus(started, loadGen.current).then(() => {
+        if (isDailyBonusIdentityCurrent(identityRef.current, started)) {
+          setDoublePendingKeys(NO_PENDING);
+        }
+      });
+    }, DOUBLE_PENDING_RECHECK_MS);
+    return () => clearTimeout(timer);
+  }, [doublePendingKeys, identity, loadStatus]);
+
   const onWatch = useCallback(async () => {
     if (inFlight.current || !playable) return;
     const started = identity;
-    const env = getMobileEnv();
-    const adUnitId = resolvePlatformRewardedAdUnitId({
-      androidUnitId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID,
-      appEnv: env.appEnv,
-      iosUnitId: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID,
-      isProductionDestination: isProductionMobileEnv(env),
-      platformOS: Platform.OS,
-    });
+    const adUnitId = resolveAdUnitId();
     if (!adUnitId) {
       show(tc(DAILY_BONUS_COPY.unavailable), { variant: "error" });
       return;
@@ -138,7 +233,7 @@ export function useRewardedAdPlay(
     const stillOwner = () =>
       isDailyBonusIdentityCurrent(identityRef.current, started);
     try {
-      const apiClient = await getSharedMobileApiClient(env.apiUrl);
+      const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
       if (!apiClient) {
         if (stillOwner()) show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
         return;
@@ -175,17 +270,106 @@ export function useRewardedAdPlay(
     }
   }, [client, identity, loadStatus, playable, show, tc, userId]);
 
+  const onWatchDouble = useCallback(
+    async (offer: RewardedAdsDoubleOffer) => {
+      if (inFlight.current || !playable) return;
+      const started = identity;
+      const key = doubleOfferKey(offer);
+      const adUnitId = resolveAdUnitId();
+      if (!adUnitId) {
+        show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { variant: "info" });
+        return;
+      }
+      inFlight.current = true;
+      setPlaying(true);
+      setDoublePlayingKey(key);
+      const stillOwner = () =>
+        isDailyBonusIdentityCurrent(identityRef.current, started);
+      try {
+        const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+        if (!apiClient) {
+          if (stillOwner()) show(tc(REWARDED_AD_DOUBLE_COPY.error), { variant: "error" });
+          return;
+        }
+        const result = await playRewardedAd({
+          api: createRewardedAdsApi(apiClient, started),
+          adUnitId,
+          client,
+          userId,
+          placementId: REWARDED_ADS_DOUBLE_REWARD_PLACEMENT,
+          grant: grantRefOfOffer(offer),
+        });
+        if (!stillOwner()) return;
+        const next = await loadStatus(started, loadGen.current);
+        if (!stillOwner()) return;
+        const stillOffered =
+          next?.double?.offers.some((candidate) => doubleOfferKey(candidate) === key) ?? true;
+        if (!result.minted && result.reason === "no_fill") {
+          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { variant: "info" });
+        } else if (!result.minted && result.reason === "dismissed_early") {
+          show(tc(REWARDED_AD_DOUBLE_COPY.dismissed), { variant: "info" });
+        } else if (result.minted || !stillOffered) {
+          show(tc(REWARDED_AD_DOUBLE_COPY.granted, { points: offer.points }), {
+            variant: "success",
+          });
+        } else {
+          // Watched, but the server has not shown the bonus yet.
+          setDoublePendingKeys((previous) => new Set([...previous, key]));
+        }
+      } catch (error) {
+        if (!stillOwner()) return;
+        if (isAdsOffError(error)) {
+          setUnavailable(true);
+          return;
+        }
+        if (error instanceof ApiError && error.code === "REWARDED_ADS_DAILY_CAP") {
+          await loadStatus(started, loadGen.current);
+          if (stillOwner()) show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
+        } else if (
+          error instanceof ApiError &&
+          error.code === "REWARDED_ADS_DOUBLE_UNAVAILABLE"
+        ) {
+          // Already doubled, reversed or past its day: re-read the offers.
+          await loadStatus(started, loadGen.current);
+          if (stillOwner()) show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { variant: "info" });
+        } else if (error instanceof RewardedAdError && error.code === "no_fill") {
+          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { variant: "info" });
+        } else {
+          show(tc(REWARDED_AD_DOUBLE_COPY.error), { variant: "error" });
+        }
+      } finally {
+        inFlight.current = false;
+        if (stillOwner()) {
+          setPlaying(false);
+          setDoublePlayingKey(null);
+        }
+      }
+    },
+    [client, identity, loadStatus, playable, show, tc, userId],
+  );
+
   const watch = useCallback(() => {
     void onWatch();
   }, [onWatch]);
 
+  const watchDouble = useCallback(
+    (offer: RewardedAdsDoubleOffer) => {
+      void onWatchDouble(offer);
+    },
+    [onWatchDouble],
+  );
+
   return {
     dailyCap,
+    doubleOffers,
+    doublePendingKeys,
+    doublePlayingKey,
     playable,
     playing,
     remainingToday,
     signedIn: Boolean(identity),
     unavailable,
     watch,
+    watchDouble,
   };
 }
