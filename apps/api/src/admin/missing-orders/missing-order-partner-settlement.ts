@@ -247,7 +247,7 @@ export function settleConversions(
           .filter(Boolean),
       ),
     ].sort(),
-    updatedAt: updated.at(-1) ?? null,
+    updatedAt: updated.length > 0 ? updated[updated.length - 1] : null,
     cashback: cashbacks.every((value) => value !== null)
       ? cashbacks.reduce((sum, value) => sum + (value ?? 0), 0)
       : null,

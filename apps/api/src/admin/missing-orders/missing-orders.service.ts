@@ -682,7 +682,7 @@ export class MissingOrdersService {
     userMatch: Record<string, unknown>,
   ): Promise<{ paid: number; capped: boolean }> {
     if (!this.conversionModel) return { paid: 0, capped: false };
-    const approved = { ...userMatch, status: 'approved' };
+    const approved: Record<string, any> = { ...userMatch, status: 'approved' };
     const total = await this.missingOrderModel
       .countDocuments(mongoFilter(approved))
       .exec();
@@ -762,7 +762,7 @@ export class MissingOrdersService {
           source: pair.source,
           offer_id: pair.offer_id,
         })),
-      })
+      } as Record<string, unknown>)
       .select(
         'source offer_id max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
       )
