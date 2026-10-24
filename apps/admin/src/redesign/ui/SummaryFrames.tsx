@@ -21,10 +21,24 @@ export type SummaryTotal = {
   /** The breakdown on the number's line, e.g. "7 to send · 12 submitted". */
   sub?: ReactNode;
   /** What a screen reader reads for the bar, e.g. "To send 7, submitted 12". */
-  barLabel: string;
-  /** Each segment's width is its share of the segments' sum. */
-  segments: readonly { value: number; color: ChartColor }[];
+  barLabel?: string;
+  /**
+   * Each segment's width is its share of the segments' sum. Leave out for a
+   * frame with no bar (Page 2's Pending frame carries a `foot` line instead).
+   */
+  segments?: readonly { value: number; color: ChartColor }[];
+  /** One caption line under the number line, e.g. "Oldest waiting since …". */
+  foot?: ReactNode;
+  /**
+   * Page 2: the whole frame is a button that opens its filtered view (no
+   * action button). `label` names what a press does and is the frame's
+   * accessible name.
+   */
+  open?: FrameOpen;
 };
+
+/** A frame that opens a view instead of toggling a filter (Page 2). */
+export type FrameOpen = { label: string; onOpen: () => void };
 
 export type SummaryType = {
   key: string;
@@ -40,6 +54,11 @@ export type SummaryType = {
   title: string;
   /** The title when pressed: "Show all open claims". */
   pressedTitle: string;
+  /**
+   * Page 2: the frame opens a view rather than toggling a filter. It renders
+   * as a plain button named by `open.label`, never `aria-pressed`.
+   */
+  open?: FrameOpen;
 };
 
 type Props = {
@@ -56,6 +75,8 @@ type Props = {
 };
 
 const FRAME = "rounded-ggc-2xl border bg-ggc-surface min-w-0";
+const FRAME_BUTTON =
+  "font-ggc cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
 const TYPE_COLUMNS = {
   180: "grid-cols-[repeat(auto-fit,minmax(180px,1fr))]",
@@ -91,7 +112,7 @@ function NumberLine({
 function CompositionBar({
   label,
   segments,
-}: Pick<SummaryTotal, "segments"> & { label: string }) {
+}: Required<Pick<SummaryTotal, "segments">> & { label: string }) {
   const sum = segments.reduce((total, s) => total + Math.max(0, s.value), 0);
   return (
     <span
@@ -130,23 +151,49 @@ export default function SummaryFrames({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] items-stretch gap-4">
-        {totals.map((total) => (
-          <div
-            key={total.label}
-            className={`${FRAME} border-ggc-line flex flex-col gap-1.5 px-6 py-5`}
-          >
-            <span className="text-ggc-body text-ggc-ink-muted">
-              {total.label}
-            </span>
-            <NumberLine
-              value={total.value}
-              unit={total.unit}
-              sub={total.sub}
-              large
-            />
-            <CompositionBar label={total.barLabel} segments={total.segments} />
-          </div>
-        ))}
+        {totals.map((total) => {
+          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5`;
+          const body = (
+            <>
+              <span className="text-ggc-body text-ggc-ink-muted">
+                {total.label}
+              </span>
+              <NumberLine
+                value={total.value}
+                unit={total.unit}
+                sub={total.sub}
+                large
+              />
+              {total.foot ? (
+                <span className="text-ggc-caption text-ggc-ink-faint mt-2 tabular-nums">
+                  {total.foot}
+                </span>
+              ) : null}
+              {total.segments ? (
+                <CompositionBar
+                  label={total.barLabel ?? total.label}
+                  segments={total.segments}
+                />
+              ) : null}
+            </>
+          );
+          return total.open ? (
+            <button
+              key={total.label}
+              type="button"
+              aria-label={total.open.label}
+              title={total.open.label}
+              onClick={total.open.onOpen}
+              className={`${frame} ${FRAME_BUTTON}`}
+            >
+              {body}
+            </button>
+          ) : (
+            <div key={total.label} className={frame}>
+              {body}
+            </div>
+          );
+        })}
       </div>
       {types && types.length > 0 ? (
         <div
@@ -182,6 +229,20 @@ export default function SummaryFrames({
               </>
             );
             const frame = `${FRAME} ${look} text-ggc-ink flex items-start gap-3 px-5 py-4 text-left`;
+            if (type.open) {
+              return (
+                <button
+                  key={type.key}
+                  type="button"
+                  aria-label={type.open.label}
+                  title={type.open.label}
+                  onClick={type.open.onOpen}
+                  className={`${frame} ${FRAME_BUTTON}`}
+                >
+                  {body}
+                </button>
+              );
+            }
             return onToggle ? (
               <button
                 key={type.key}

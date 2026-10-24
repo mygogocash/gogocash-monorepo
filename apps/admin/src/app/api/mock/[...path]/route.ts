@@ -39,6 +39,7 @@ export function generateStaticParams() {
     add("offer", o._id);
   }
   add("admin", "withdraw-all");
+  add("admin", "withdraw-summary");
   add("admin", "created-conversions");
   add("admin", "conversion-all");
   add("admin", "get-fee-rate");

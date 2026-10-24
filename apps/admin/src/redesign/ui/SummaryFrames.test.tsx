@@ -144,4 +144,59 @@ describe("redesign SummaryFrames", () => {
     const pct = screen.getByText("42%");
     expect(pct.previousElementSibling?.textContent).toBe("Prize");
   });
+
+  describe("frames that open a view (Page 2)", () => {
+    it("given a total with open > then the whole frame is one button named by its label", () => {
+      const onOpen = vi.fn();
+      render(
+        <SummaryFrames
+          totals={[
+            {
+              label: "Pending",
+              value: 3,
+              unit: "requests",
+              sub: "≈ 7,095.00 THB to transfer",
+              foot: "Oldest waiting since 12/10/2026 · 21:33",
+              open: { label: "Open the pending requests", onOpen },
+            },
+          ]}
+        />,
+      );
+      const frame = screen.getByRole("button", {
+        name: "Open the pending requests",
+      });
+      expect(frame.getAttribute("aria-pressed")).toBeNull();
+      expect(frame.textContent).toContain(
+        "Oldest waiting since 12/10/2026 · 21:33",
+      );
+      // No segments: no bar.
+      expect(screen.queryByRole("img")).toBeNull();
+      fireEvent.click(frame);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it("given a state frame with open > then it is a plain button, never pressed, even beside onToggle", () => {
+      const onOpen = vi.fn();
+      const onToggle = vi.fn();
+      render(
+        <SummaryFrames
+          totals={totals}
+          types={[
+            {
+              ...types[0],
+              open: { label: "Open bank transfers", onOpen },
+            },
+          ]}
+          onToggle={onToggle}
+        />,
+      );
+      const frame = screen.getByRole("button", {
+        name: "Open bank transfers",
+      });
+      expect(frame.getAttribute("aria-pressed")).toBeNull();
+      fireEvent.click(frame);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+  });
 });

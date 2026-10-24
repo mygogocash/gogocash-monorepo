@@ -223,6 +223,34 @@ describe("DetailPanel", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
   });
 
+  it("a footer sits under the scrolling body, outside it (Page 2's Back / Yes, approve)", () => {
+    render(
+      <DetailPanel
+        open
+        title="Review withdrawal"
+        onClose={() => {}}
+        footer={<button type="button">Yes, approve</button>}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const body = screen.getByText("Body").parentElement as HTMLElement;
+    const confirm = screen.getByRole("button", { name: "Yes, approve" });
+    expect(body.className).toContain("overflow-y-auto");
+    expect(body.contains(confirm)).toBe(false);
+    expect(confirm.parentElement?.className).toContain("border-t");
+  });
+
+  it("no footer > no footer row", () => {
+    const { container } = render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    expect(container.querySelectorAll(".border-t")).toHaveLength(0);
+  });
+
   it("DetailPanelSection titles its block with an h3", () => {
     render(
       <DetailPanelSection

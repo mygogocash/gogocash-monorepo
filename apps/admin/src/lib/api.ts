@@ -68,6 +68,7 @@ import {
   SaveLandingRailsPayload,
   SaveLandingRailsResponse,
   WithdrawQuery,
+  WithdrawSummary,
   ResponseWithdraws,
   ConversionQuery,
   ResponseConversion,
@@ -2440,6 +2441,7 @@ class ApiClient {
     // rather than this method second-guessing it.
     if (query.excludeStatus)
       params.append("excludeStatus", query.excludeStatus);
+    if (query.sort) params.append("sort", query.sort);
 
     const queryString = params.toString();
     const endpoint = queryString
@@ -2449,6 +2451,18 @@ class ApiClient {
     return this.request<ResponseWithdraws>(endpoint, {
       method: "GET",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  /**
+   * `GET /admin/withdraw-summary` (#3523): the Withdraw overview frames,
+   * counted across every request in scope, not the loaded page. `market`
+   * narrows it the same way it narrows `getWithdraws`.
+   */
+  async getWithdrawSummary(market?: string): Promise<WithdrawSummary> {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<WithdrawSummary>(`/admin/withdraw-summary${query}`, {
+      method: "GET",
     });
   }
 

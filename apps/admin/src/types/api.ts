@@ -1171,6 +1171,38 @@ export interface WithdrawQuery {
    * more specific request.
    */
   excludeStatus?: string;
+  /**
+   * #3524 — `oldest` lists the longest-waiting request first (Page 2's
+   * "To review"). Absent means newest first, the API default.
+   */
+  sort?: "oldest" | "newest";
+}
+
+/** One method bucket of `GET /admin/withdraw-summary` (#3523). */
+export interface WithdrawSummaryMethod {
+  key: "bank" | "promptpay" | "crypto";
+  count: number;
+  /** THB; non-THB legs converted with the API FX module. */
+  totalThb: number;
+  /** True when any leg was converted, so the UI prefixes "≈". */
+  approx: boolean;
+}
+
+/**
+ * `GET /admin/withdraw-summary` (#3523): totals across the whole
+ * market-scoped dataset, not one page of rows. `byMethod` splits the
+ * transferred (settled) requests only.
+ */
+export interface WithdrawSummary {
+  pending: {
+    count: number;
+    totalThb: number;
+    approx: boolean;
+    /** ISO timestamp of the longest-waiting pending request. */
+    oldestAt: string | null;
+  };
+  transferred: { count: number; totalThb: number; approx: boolean };
+  byMethod: WithdrawSummaryMethod[];
 }
 
 export interface ConversionQuery {
@@ -1327,6 +1359,10 @@ export interface DataWithdrawsList {
   slip_file: string;
   payout_correction_fields?: string[];
   payout_correction_note?: string;
+  /** When an admin asked the member to fix their payout details. */
+  payout_correction_requested_at?: string | Date;
+  /** The admin's reason, on a rejected request. */
+  rejection_reason?: string;
   /**
    * #3113 — set when the bank sent a confirmed transfer back. Reason and
    * evidence are admin-only: the API returns them on the admin list only.
