@@ -1,0 +1,920 @@
+"use client";
+
+import { useState } from "react";
+
+import { formatDate } from "@/lib/dateFormat";
+import { formatPercentAmount, reversePlatformFee } from "@/lib/commissionFee";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { memberCashbackRate } from "@/lib/memberCashbackRate";
+import { offerToEditForm } from "@/lib/offerEditForm";
+import {
+  highestCashbackPercent,
+  productTypeDraftToEntry,
+  type ProductTypeDraft,
+} from "@/lib/productTypeDraft";
+import { isUpsizeActiveNow } from "@/lib/upsizeStatus";
+import type {
+  Offer,
+  OfferProductTypeEntry,
+  OfferRequestForm,
+} from "@/types/api";
+
+import { formatMoney } from "../../format";
+import Button from "../../ui/Button";
+import FormField from "../../ui/FormField";
+import KeyValueList from "../../ui/KeyValueList";
+import StatusPill from "../../ui/StatusPill";
+import { ErrorLine, SectionHead } from "../parts";
+import {
+  cashbackBody,
+  memberNet,
+  parseClock,
+  parseDisplayDate,
+  parseMoney,
+  parseRate,
+  upsizeBody,
+} from "./fields";
+import { patchOffer } from "./patchOffer";
+import SectionActions, { type SectionEdit } from "./SectionActions";
+
+const RATE_HELP = "Above 0, up to 100, up to 2 decimals.";
+const MONEY_HELP = "A number above 0, up to 2 decimals.";
+
+type FeeMode = "auto" | "manual";
+
+type CashDraft = {
+  allTypes: boolean;
+  feeMode: FeeMode;
+  rateText: string;
+  maxCap: string;
+  lines: OfferProductTypeEntry[];
+  insert: "type" | "tag";
+  newName: string;
+  newDesc: string;
+  newPay: "cashback" | "cash";
+  newVal: string;
+};
+
+type UpDraft = {
+  on: boolean;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  rate: string;
+  maxCap: string;
+  pick: string;
+  lineRate: string;
+  lines: OfferProductTypeEntry[];
+};
+
+function showDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const shown = formatDate(value, "");
+  return shown;
+}
+
+function percentText(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return "—";
+  return `${formatPercentAmount(value)}%`;
+}
+
+function hasUpsize(form: OfferRequestForm): boolean {
+  return Boolean(
+    form.upsize_start_date ||
+    form.upsize_end_date ||
+    form.upsize_special_commission != null ||
+    form.upsize_max_cap != null ||
+    (form.upsize_product_types?.length ?? 0) > 0,
+  );
+}
+
+function cashDraft(form: OfferRequestForm, feePercent: number): CashDraft {
+  const net = form.commission_store;
+  const partner =
+    net != null && net > 0
+      ? formatPercentAmount(reversePlatformFee(net, feePercent))
+      : "";
+  return {
+    allTypes: form.all_product_types,
+    feeMode: "auto",
+    rateText: partner,
+    maxCap:
+      form.max_cap != null && form.max_cap > 0 ? String(form.max_cap) : "",
+    lines: (form.product_types ?? []).map((row) => ({ ...row })),
+    insert: "type",
+    newName: "",
+    newDesc: "",
+    newPay: "cashback",
+    newVal: "",
+  };
+}
+
+function upsizeDraft(form: OfferRequestForm): UpDraft {
+  return {
+    on: hasUpsize(form),
+    startDate: showDate(form.upsize_start_date),
+    startTime: form.upsize_start_time ?? "",
+    endDate: showDate(form.upsize_end_date),
+    endTime: form.upsize_end_time ?? "",
+    rate:
+      form.upsize_special_commission != null
+        ? String(form.upsize_special_commission)
+        : "",
+    maxCap: form.upsize_max_cap != null ? String(form.upsize_max_cap) : "",
+    pick: "",
+    lineRate: "",
+    lines: (form.upsize_product_types ?? []).map((row) => ({ ...row })),
+  };
+}
+
+function lineNet(row: OfferProductTypeEntry): string {
+  if (row.is_tagline) return "";
+  if (row.pay_in === "cash") {
+    return row.amount != null
+      ? formatMoney(row.amount, row.currency || "THB")
+      : "—";
+  }
+  const text = row.commission_info?.replace(/%/g, "").trim();
+  return text ? `${text}%` : "—";
+}
+
+/**
+ * Cashback, with the upsize event in the same section. One of the two is
+ * open at a time. Both save through PATCH /admin/update-offer/:id.
+ * Called from ProgramPage.
+ */
+export default function CashbackSection({
+  offer,
+  feePercent,
+  feeIsFallback,
+  edit,
+  upsizeOpen,
+  onEditUpsize,
+}: {
+  offer: Offer;
+  feePercent: number;
+  feeIsFallback: boolean;
+  edit: SectionEdit;
+  upsizeOpen: boolean;
+  onEditUpsize: () => void;
+}) {
+  const form = offerToEditForm(offer);
+  const currency = offer.currency || "THB";
+  const [cash, setCash] = useState(() => cashDraft(form, feePercent));
+  const [up, setUp] = useState(() => upsizeDraft(form));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Captured when this section mounts. ProgramPage remounts it after a save.
+  const [now] = useState(() => Date.now());
+  const editing = edit.open || upsizeOpen;
+  const members = memberCashbackRate({
+    commission_store: offer.commission_store,
+    product_type: offer.product_types ?? offer.product_type,
+  });
+  const rows = form.product_types ?? [];
+  const topRate = highestCashbackPercent(rows);
+  const topLine =
+    topRate == null
+      ? null
+      : rows.find(
+          (row) =>
+            !row.is_tagline &&
+            row.pay_in !== "cash" &&
+            Number(row.commission_info.replace(/%/g, "")) === topRate,
+        );
+
+  const saveCash = async () => {
+    let commission = form.commission_store;
+    if (cash.allTypes && cash.rateText.trim()) {
+      const net = memberNet(cash.feeMode, cash.rateText, feePercent);
+      if (net == null) {
+        setError(RATE_HELP);
+        return;
+      }
+      commission = net;
+    }
+    if (!cash.allTypes) {
+      const highest = highestCashbackPercent(cash.lines);
+      if (highest != null) commission = highest;
+    }
+    let maxCap = form.max_cap;
+    if (cash.maxCap.trim()) {
+      const parsed = parseMoney(cash.maxCap);
+      if (parsed == null) {
+        setError(MONEY_HELP);
+        return;
+      }
+      maxCap = parsed;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await patchOffer(
+        offer._id,
+        cashbackBody({
+          commissionStore: commission,
+          maxCap,
+          allProductTypes: cash.allTypes,
+          productTypes: cash.lines,
+          competitorRates: form.competitor_rates,
+        }),
+      );
+      edit.onSaved("Cashback saved.");
+    } catch (failure) {
+      setError(getApiErrorMessage(failure, "Cashback could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addLine = () => {
+    const name = cash.newName.trim();
+    if (!name) {
+      setError("Type a name.");
+      return;
+    }
+    if (cash.insert === "tag") {
+      setCash((prev) => ({
+        ...prev,
+        newName: "",
+        lines: [
+          ...prev.lines,
+          {
+            name,
+            pay_in: "cashback",
+            commission_info: "",
+            is_tagline: true,
+            description: "",
+          },
+        ],
+      }));
+      setError(null);
+      return;
+    }
+    const draft: ProductTypeDraft = {
+      name,
+      description: cash.newDesc.trim(),
+      pay_in: cash.newPay,
+      commission_raw: cash.newVal,
+      amount: cash.newVal,
+      currency,
+      deeplink: "",
+    };
+    if (cash.newPay === "cashback") {
+      const net = memberNet(cash.feeMode, cash.newVal, feePercent);
+      if (net == null) {
+        setError(RATE_HELP);
+        return;
+      }
+      draft.commission_raw = cash.newVal.trim();
+    } else if (parseMoney(cash.newVal) == null) {
+      setError(MONEY_HELP);
+      return;
+    }
+    const entry = productTypeDraftToEntry(draft, feePercent);
+    if (cash.feeMode === "manual" && cash.newPay === "cashback") {
+      const net = memberNet("manual", cash.newVal, feePercent);
+      if (net != null) entry.commission_info = String(net);
+    }
+    setCash((prev) => ({
+      ...prev,
+      newName: "",
+      newDesc: "",
+      newVal: "",
+      lines: [...prev.lines, entry],
+    }));
+    setError(null);
+  };
+
+  const saveUpsize = async () => {
+    if (!up.on) {
+      setSaving(true);
+      setError(null);
+      try {
+        await patchOffer(
+          offer._id,
+          upsizeBody({
+            upsize_start_date: "",
+            upsize_end_date: "",
+            upsize_start_time: "",
+            upsize_end_time: "",
+            upsize_all_product_types: form.all_product_types,
+            upsize_special_commission: null,
+            upsize_max_cap: null,
+            upsize_product_types: [],
+          }),
+        );
+        edit.onSaved("Upsize event removed.");
+      } catch (failure) {
+        setError(
+          getApiErrorMessage(failure, "The upsize event could not be saved."),
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const start = parseDisplayDate(up.startDate);
+    const end = parseDisplayDate(up.endDate);
+    const startTime = parseClock(up.startTime);
+    const endTime = parseClock(up.endTime);
+    if (!start || !end || !startTime || !endTime) {
+      setError("Start and end use dd/mm/yyyy and 24-hour hh:mm.");
+      return;
+    }
+    if (
+      !(Date.parse(`${end}T${endTime}`) > Date.parse(`${start}T${startTime}`))
+    ) {
+      setError("The end is after the start.");
+      return;
+    }
+    let special = form.upsize_special_commission;
+    let lines = up.lines;
+    if (form.all_product_types) {
+      const net = parseRate(up.rate);
+      const base = form.commission_store ?? 0;
+      if (net == null || net <= base) {
+        setError(
+          `Higher than the GoGoCash rate, ${percentText(base)}. ${RATE_HELP}`,
+        );
+        return;
+      }
+      special = net;
+      lines = [];
+    } else if (lines.length === 0) {
+      setError("Add a product type to the upsize event.");
+      return;
+    }
+    let maxCap: number | null = null;
+    if (up.maxCap.trim()) {
+      const parsed = parseMoney(up.maxCap);
+      if (parsed == null) {
+        setError(MONEY_HELP);
+        return;
+      }
+      maxCap = parsed;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await patchOffer(
+        offer._id,
+        upsizeBody({
+          upsize_start_date: start,
+          upsize_end_date: end,
+          upsize_start_time: startTime,
+          upsize_end_time: endTime,
+          upsize_all_product_types: form.all_product_types,
+          upsize_special_commission: special,
+          upsize_max_cap: maxCap,
+          upsize_product_types: lines,
+        }),
+      );
+      edit.onSaved("Upsize event saved.");
+    } catch (failure) {
+      setError(
+        getApiErrorMessage(failure, "The upsize event could not be saved."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addUpsizeLine = () => {
+    const base = (form.product_types ?? []).find(
+      (row) => row.name === up.pick && !row.is_tagline,
+    );
+    if (!base) {
+      setError("Pick a product type.");
+      return;
+    }
+    const net = parseRate(up.lineRate);
+    const current = Number(base.commission_info.replace(/%/g, ""));
+    if (net == null || (Number.isFinite(current) && net <= current)) {
+      setError(`Higher than what members get now, ${lineNet(base)}.`);
+      return;
+    }
+    setUp((prev) => ({
+      ...prev,
+      pick: "",
+      lineRate: "",
+      lines: [
+        ...prev.lines.filter((row) => row.name !== base.name),
+        { ...base, commission_info: String(net), pay_in: "cashback" },
+      ],
+    }));
+    setError(null);
+  };
+
+  const planned = hasUpsize(form);
+  const liveNow = isUpsizeActiveNow(form, now);
+  const upsizeNames = new Set(
+    (form.upsize_product_types ?? []).map((row) => row.name),
+  );
+  const previewNet = cash.rateText.trim()
+    ? memberNet(cash.feeMode, cash.rateText, feePercent)
+    : null;
+  const defaultRate = form.all_product_types
+    ? form.commission_store != null && form.commission_store > 0
+      ? percentText(reversePlatformFee(form.commission_store, feePercent))
+      : "—"
+    : topLine
+      ? percentText(reversePlatformFee(topRate ?? 0, feePercent))
+      : "—";
+
+  return (
+    <section
+      aria-labelledby="program-cashback-title"
+      className="flex flex-col gap-3"
+    >
+      <SectionHead
+        id="program-cashback-title"
+        title="Cashback"
+        description="What members earn from this program on normal days."
+        actions={
+          <SectionActions
+            title="Cashback"
+            editing={editing}
+            canEdit={edit.canEdit}
+            blocked={edit.blocked && !editing}
+            saving={saving}
+            onEdit={edit.onEdit}
+            onCancel={edit.onClose}
+            onSave={() => void (upsizeOpen ? saveUpsize() : saveCash())}
+            leading={
+              <Button
+                variant="secondary"
+                size="header"
+                disabled={edit.blocked}
+                title={
+                  edit.blocked
+                    ? "Save or cancel the open section first."
+                    : undefined
+                }
+                onClick={onEditUpsize}
+              >
+                {planned ? "Edit upsize event" : "Plan an upsize event"}
+              </Button>
+            }
+          />
+        }
+      />
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+      {edit.open ? (
+        <div className="rounded-ggc-xl border-ggc-accent flex flex-col gap-4 border px-4 py-4">
+          <FormField
+            label="Rates"
+            as="select"
+            value={cash.allTypes ? "all" : "types"}
+            options={[
+              { value: "all", label: "All product types" },
+              { value: "types", label: "Product types" },
+            ]}
+            onChange={(event) =>
+              setCash((prev) => ({
+                ...prev,
+                allTypes: event.target.value === "all",
+              }))
+            }
+          />
+          <FormField
+            label="GoGoCash fee"
+            as="select"
+            value={cash.feeMode}
+            options={[
+              { value: "auto", label: `Auto · ${feePercent}%` },
+              { value: "manual", label: "Manual" },
+            ]}
+            onChange={(event) => {
+              const feeMode: FeeMode =
+                event.target.value === "manual" ? "manual" : "auto";
+              setCash((prev) => ({
+                ...prev,
+                feeMode,
+                rateText:
+                  feeMode === "manual" && form.commission_store
+                    ? formatPercentAmount(form.commission_store)
+                    : prev.rateText,
+              }));
+            }}
+            help={
+              cash.feeMode === "manual"
+                ? "Members get exactly the number you type."
+                : feeIsFallback
+                  ? "Fee structure has not loaded. 30% is used until it does."
+                  : "From Fee structure. Members get the value after the fee."
+            }
+          />
+          {cash.allTypes ? (
+            <FormField
+              label={cash.feeMode === "manual" ? "Members get" : "Partner rate"}
+              inputMode="decimal"
+              value={cash.rateText}
+              onChange={(event) =>
+                setCash((prev) => ({ ...prev, rateText: event.target.value }))
+              }
+              state={
+                cash.rateText.trim() && previewNet == null
+                  ? "invalid"
+                  : "default"
+              }
+              help={
+                cash.rateText.trim() && previewNet == null
+                  ? RATE_HELP
+                  : previewNet != null && cash.feeMode === "auto"
+                    ? `Members get ${percentText(previewNet)}.`
+                    : "What members get. Shown on the brand card."
+              }
+            />
+          ) : (
+            <p className="text-ggc-body text-ggc-ink m-0">
+              GoGoCash rate{" "}
+              <span className="font-bold tabular-nums">
+                {topLine ? percentText(topRate) : (members ?? "—")}
+              </span>
+            </p>
+          )}
+          <FormField
+            label="Max cap"
+            inputMode="decimal"
+            value={cash.maxCap}
+            onChange={(event) =>
+              setCash((prev) => ({ ...prev, maxCap: event.target.value }))
+            }
+            help={`Per purchase, after the fee, in ${currency}. An empty box keeps the saved cap.`}
+          />
+          {cash.allTypes ? null : (
+            <div className="border-ggc-line flex flex-col gap-3 border-t pt-3">
+              <p className="text-ggc-body text-ggc-ink m-0 font-bold">
+                Add to the list
+              </p>
+              <FormField
+                label="Insert"
+                as="select"
+                value={cash.insert}
+                options={[
+                  { value: "type", label: "Product type" },
+                  { value: "tag", label: "Tagline" },
+                ]}
+                onChange={(event) =>
+                  setCash((prev) => ({
+                    ...prev,
+                    insert: event.target.value === "tag" ? "tag" : "type",
+                  }))
+                }
+              />
+              <FormField
+                label={cash.insert === "tag" ? "Tagline" : "Product type name"}
+                value={cash.newName}
+                onChange={(event) =>
+                  setCash((prev) => ({ ...prev, newName: event.target.value }))
+                }
+              />
+              {cash.insert === "type" ? (
+                <>
+                  <FormField
+                    label="Description"
+                    optional
+                    value={cash.newDesc}
+                    onChange={(event) =>
+                      setCash((prev) => ({
+                        ...prev,
+                        newDesc: event.target.value,
+                      }))
+                    }
+                  />
+                  <FormField
+                    label="Pays in"
+                    as="select"
+                    value={cash.newPay}
+                    options={[
+                      { value: "cashback", label: "Cashback %" },
+                      { value: "cash", label: "Cash" },
+                    ]}
+                    onChange={(event) =>
+                      setCash((prev) => ({
+                        ...prev,
+                        newPay:
+                          event.target.value === "cash" ? "cash" : "cashback",
+                      }))
+                    }
+                  />
+                  <FormField
+                    label={
+                      cash.newPay === "cash"
+                        ? "Amount"
+                        : cash.feeMode === "manual"
+                          ? "Members get"
+                          : "Partner rate"
+                    }
+                    inputMode="decimal"
+                    value={cash.newVal}
+                    onChange={(event) =>
+                      setCash((prev) => ({
+                        ...prev,
+                        newVal: event.target.value,
+                      }))
+                    }
+                    help={
+                      cash.newPay === "cash"
+                        ? `${MONEY_HELP} ${currency}.`
+                        : RATE_HELP
+                    }
+                  />
+                </>
+              ) : null}
+              <Button variant="secondary" size="header" onClick={addLine}>
+                Add
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <KeyValueList
+          labelWidth={170}
+          parts={[
+            {
+              items: [
+                {
+                  label: "Rates",
+                  value: form.all_product_types
+                    ? "All product types"
+                    : "Product types",
+                },
+                { label: "Default rate", value: defaultRate },
+                { label: "GoGoCash fee", value: `Auto · ${feePercent}%` },
+                { label: "GoGoCash rate", value: members ?? "—" },
+                {
+                  label: "Max cap",
+                  value:
+                    form.max_cap != null && form.max_cap > 0
+                      ? formatMoney(form.max_cap, currency)
+                      : "No cap",
+                  tone:
+                    form.max_cap != null && form.max_cap > 0
+                      ? undefined
+                      : "muted",
+                },
+              ],
+            },
+          ]}
+        />
+      )}
+      {edit.open && !cash.allTypes ? (
+        <LinesTable
+          lines={cash.lines}
+          upsizeNames={upsizeNames}
+          onMove={(index, direction) =>
+            setCash((prev) => {
+              const next = [...prev.lines];
+              const swap = index + direction;
+              const row = next[index];
+              const other = next[swap];
+              if (!row || !other) return prev;
+              next[index] = other;
+              next[swap] = row;
+              return { ...prev, lines: next };
+            })
+          }
+          onRemove={(index) =>
+            setCash((prev) => ({
+              ...prev,
+              lines: prev.lines.filter((_, row) => row !== index),
+            }))
+          }
+        />
+      ) : null}
+      {!edit.open && !form.all_product_types ? (
+        <LinesTable lines={rows} upsizeNames={upsizeNames} />
+      ) : null}
+      {upsizeOpen ? (
+        <div className="rounded-ggc-xl border-ggc-info bg-ggc-info-soft flex flex-col gap-4 border px-4 py-4">
+          <FormField
+            label="Upsize event"
+            as="select"
+            value={up.on ? "on" : "off"}
+            options={[
+              { value: "on", label: "On" },
+              { value: "off", label: "Off" },
+            ]}
+            onChange={(event) =>
+              setUp((prev) => ({ ...prev, on: event.target.value === "on" }))
+            }
+            help={
+              up.on
+                ? "Members see it only between the start and the end."
+                : "Off removes the saved event."
+            }
+          />
+          {up.on ? (
+            <>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
+                <FormField
+                  label="Start date"
+                  value={up.startDate}
+                  placeholder="dd/mm/yyyy"
+                  onChange={(event) =>
+                    setUp((prev) => ({
+                      ...prev,
+                      startDate: event.target.value,
+                    }))
+                  }
+                />
+                <FormField
+                  label="Start time"
+                  value={up.startTime}
+                  placeholder="hh:mm"
+                  onChange={(event) =>
+                    setUp((prev) => ({
+                      ...prev,
+                      startTime: event.target.value,
+                    }))
+                  }
+                  help="24-hour."
+                />
+                <FormField
+                  label="End date"
+                  value={up.endDate}
+                  placeholder="dd/mm/yyyy"
+                  onChange={(event) =>
+                    setUp((prev) => ({ ...prev, endDate: event.target.value }))
+                  }
+                />
+                <FormField
+                  label="End time"
+                  value={up.endTime}
+                  placeholder="hh:mm"
+                  onChange={(event) =>
+                    setUp((prev) => ({ ...prev, endTime: event.target.value }))
+                  }
+                />
+              </div>
+              {form.all_product_types ? (
+                <FormField
+                  label="Members get"
+                  inputMode="decimal"
+                  value={up.rate}
+                  onChange={(event) =>
+                    setUp((prev) => ({ ...prev, rate: event.target.value }))
+                  }
+                  help="Higher than the GoGoCash rate."
+                />
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <FormField
+                    label="Product type"
+                    as="select"
+                    value={up.pick}
+                    options={[
+                      { value: "", label: "Pick a product type" },
+                      ...(form.product_types ?? [])
+                        .filter((row) => !row.is_tagline)
+                        .map((row) => ({ value: row.name, label: row.name })),
+                    ]}
+                    onChange={(event) =>
+                      setUp((prev) => ({ ...prev, pick: event.target.value }))
+                    }
+                  />
+                  <FormField
+                    label="Members get"
+                    inputMode="decimal"
+                    value={up.lineRate}
+                    onChange={(event) =>
+                      setUp((prev) => ({
+                        ...prev,
+                        lineRate: event.target.value,
+                      }))
+                    }
+                  />
+                  <Button
+                    variant="secondary"
+                    size="header"
+                    onClick={addUpsizeLine}
+                  >
+                    Add
+                  </Button>
+                </div>
+              )}
+              <FormField
+                label="Max cap"
+                optional
+                inputMode="decimal"
+                value={up.maxCap}
+                onChange={(event) =>
+                  setUp((prev) => ({ ...prev, maxCap: event.target.value }))
+                }
+                help={`In ${currency}, the program's currency.`}
+              />
+            </>
+          ) : null}
+        </div>
+      ) : planned ? (
+        <div className="rounded-ggc-xl border-ggc-info bg-ggc-info-soft flex flex-col gap-2 border px-4 py-4">
+          <StatusPill
+            {...(liveNow
+              ? { status: "Live" as const }
+              : { label: "Scheduled", tone: "info" as const })}
+          />
+          <p className="text-ggc-body text-ggc-ink m-0 tabular-nums">
+            {showDate(form.upsize_start_date) || "—"}
+            {form.upsize_start_time
+              ? ` · ${form.upsize_start_time}`
+              : ""} to {showDate(form.upsize_end_date) || "—"}
+            {form.upsize_end_time ? ` · ${form.upsize_end_time}` : ""}
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function LinesTable({
+  lines,
+  upsizeNames,
+  onMove,
+  onRemove,
+}: {
+  lines: readonly OfferProductTypeEntry[];
+  upsizeNames: ReadonlySet<string>;
+  onMove?: (index: number, direction: -1 | 1) => void;
+  onRemove?: (index: number) => void;
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <div className="rounded-ggc-xl border-ggc-line overflow-x-auto border">
+      <table className="w-full border-collapse text-left">
+        <thead>
+          <tr className="text-ggc-caption text-ggc-ink-muted">
+            <th className="px-3 py-2 font-medium">Product type</th>
+            <th className="px-3 py-2 font-medium">Pays in</th>
+            <th className="px-3 py-2 font-medium">Members get</th>
+            <th className="px-3 py-2 font-medium">On upsize</th>
+            {onMove ? <th className="px-3 py-2 font-medium">Order</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((row, index) => {
+            const raised = upsizeNames.has(row.name);
+            return (
+              <tr
+                key={`${row.name}-${index}`}
+                className={raised ? "bg-ggc-info-soft" : undefined}
+              >
+                <td className="text-ggc-body px-3 py-2">
+                  <span className="font-bold">{row.name}</span>
+                  {row.description ? (
+                    <span className="text-ggc-caption text-ggc-ink-muted block">
+                      {row.description}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="text-ggc-body px-3 py-2">
+                  {row.is_tagline
+                    ? "Tagline"
+                    : row.pay_in === "cash"
+                      ? "Cash"
+                      : "Cashback %"}
+                </td>
+                <td className="text-ggc-body px-3 py-2 tabular-nums">
+                  {row.is_tagline ? "" : lineNet(row)}
+                </td>
+                <td className="text-ggc-body px-3 py-2">
+                  {raised ? "On upsize" : ""}
+                </td>
+                {onMove ? (
+                  <td className="px-3 py-2">
+                    <span className="flex flex-wrap gap-2">
+                      <Button
+                        variant="text"
+                        onClick={() => onMove(index, -1)}
+                        disabled={index === 0}
+                      >
+                        Up
+                      </Button>
+                      <Button
+                        variant="text"
+                        onClick={() => onMove(index, 1)}
+                        disabled={index === lines.length - 1}
+                      >
+                        Down
+                      </Button>
+                      {onRemove ? (
+                        <Button
+                          variant="textDanger"
+                          onClick={() => onRemove(index)}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                    </span>
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
