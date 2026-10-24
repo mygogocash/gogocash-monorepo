@@ -129,3 +129,88 @@ export const ADMIN_STATUS_TAG_COLORS = [
   "success-600",
   "warning-600",
 ] as const;
+
+/**
+ * The October 2026 redesign keeps its own text tokens, and only inside its own
+ * folder.
+ *
+ * The redesign has its own approved guide (pages 1-5, approved 14-15 Oct 2026;
+ * docs/design/admin-redesign/canvas/project/ds/ggcadmin/tokens.json), with a
+ * different type scale and a palette built for it. Mixing the two would give a
+ * redesigned page two type scales and two greens. So the boundary runs both
+ * ways: a page under `src/redesign/` may use only the guide's tokens, and the
+ * set above (the eight roles, the twenty-five colours) stays out of it; outside
+ * that folder the guide's tokens are as off-set as any other value.
+ *
+ * Every entry is backed by a `--text-ggc-*` or `--color-ggc-*` token in
+ * globals.css. Light values only; dark mode is parked (owner, 14 Oct 2026).
+ */
+export const ADMIN_REDESIGN_DIR = "src/redesign/";
+
+/**
+ * One size per guide type style. Weights are not sizes: `body-strong`, `label`
+ * and `caption-strong` are `body` and `caption` with a `font-*` class.
+ */
+export const ADMIN_REDESIGN_TEXT_SIZES = [
+  // Every group carries `design-ok:`: these strings are the guide's classes
+  // being declared, and this file sits outside src/redesign/, where the gate
+  // would otherwise read them as off-set. Groups follow tokens.json.
+  // design-ok: Headings.
+  "text-ggc-page-title",
+  "text-ggc-section-title",
+  "text-ggc-card-title",
+  // design-ok: Text.
+  "text-ggc-body",
+  "text-ggc-caption",
+  // design-ok: Numbers.
+  "text-ggc-stat-large",
+  "text-ggc-stat",
+  // design-ok: Code.
+  "text-ggc-id",
+  "text-ggc-id-body",
+] as const;
+
+/** Every colour in the guide, by its exact name, as `text-<name>` takes it. */
+export const ADMIN_REDESIGN_TEXT_COLORS = [
+  "ggc-page",
+  "ggc-surface",
+  "ggc-surface-raised",
+  "ggc-field",
+  "ggc-subtle",
+  "ggc-line",
+  "ggc-line-strong",
+  "ggc-ink",
+  "ggc-ink-muted",
+  "ggc-ink-faint",
+  "ggc-ink-disabled",
+  "ggc-accent",
+  "ggc-accent-strong",
+  "ggc-on-accent",
+  "ggc-accent-tint",
+  "ggc-accent-tint-line",
+  "ggc-accent-soft",
+  "ggc-warning",
+  "ggc-warning-soft",
+  "ggc-notice",
+  "ggc-notice-line",
+  "ggc-notice-ink",
+  "ggc-danger",
+  "ggc-danger-strong",
+  "ggc-danger-soft",
+  "ggc-info",
+  "ggc-info-soft",
+  "ggc-gold",
+  "ggc-gold-soft",
+  "ggc-violet",
+  "ggc-violet-soft",
+  "ggc-plus",
+  "ggc-plus-soft",
+  "ggc-chart-green",
+  "ggc-chart-blue",
+  "ggc-chart-grey",
+  "ggc-chart-mint",
+  "ggc-chart-red",
+  "ggc-chart-gold",
+  "ggc-chart-violet",
+  "ggc-focus",
+] as const;

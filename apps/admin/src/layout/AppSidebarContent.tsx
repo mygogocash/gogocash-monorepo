@@ -565,6 +565,28 @@ export const navItems: NavItem[] = [
 /** Secondary sidebar group; keep empty until more items belong under "Others". */
 export const othersItems: NavItem[] = [];
 
+export type NavSubItem = NonNullable<NavItem["subItems"]>[number];
+
+/** Whether a sub-item's role gates admit this admin. The NEXT_PUBLIC_ENABLE_*
+ *  gates run after it, over the whole list (`filterHiddenAdminItems`). Shared
+ *  with the redesign frame's menu (`@/redesign/frame/frameNav`). */
+export function isNavSubItemVisible(
+  subItem: NavSubItem,
+  check: (permission: Permission) => boolean,
+  apiRole?: string | null,
+): boolean {
+  if (subItem.requireSuperadmin && apiRole !== "superadmin") {
+    return false;
+  }
+  if (subItem.apiRoleFloor) {
+    const permission = subItem.permission;
+    return meetsApiRoleFloor(apiRole, subItem.apiRoleFloor, () =>
+      permission ? check(permission) : false,
+    );
+  }
+  return !subItem.permission || check(subItem.permission);
+}
+
 /** Hide nav entries the current role can't view (subitems filtered first; a
  *  section with subitems disappears once none of them are visible). */
 function filterNav(
@@ -575,18 +597,9 @@ function filterNav(
   return (
     items
       .map((item) => {
-        const permitted = item.subItems?.filter((si) => {
-          if (si.requireSuperadmin && apiRole !== "superadmin") {
-            return false;
-          }
-          if (si.apiRoleFloor) {
-            const permission = si.permission;
-            return meetsApiRoleFloor(apiRole, si.apiRoleFloor, () =>
-              permission ? check(permission) : false,
-            );
-          }
-          return !si.permission || check(si.permission);
-        });
+        const permitted = item.subItems?.filter((si) =>
+          isNavSubItemVisible(si, check, apiRole),
+        );
         // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
         // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
         // flag is explicitly set. See @/config/featureFlags.
@@ -613,14 +626,12 @@ function filterNav(
   );
 }
 
-type SubItem = NonNullable<NavItem["subItems"]>[number];
-
 function SidebarSubmenuLink({
   subItem,
   active,
   closeMobileSidebar,
 }: {
-  subItem: SubItem;
+  subItem: NavSubItem;
   active: boolean;
   closeMobileSidebar: () => void;
 }) {

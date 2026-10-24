@@ -119,7 +119,74 @@ export const STATUS_TAG_COLORS = Object.freeze([
 
 export const STATUS_TAG_FILE = "src/components/ui/badge/Badge.tsx";
 
+/**
+ * The October 2026 redesign has its own approved guide. Inside this folder a
+ * text class may use only the guide's sizes and colours, and the set above stays
+ * out; outside it the guide's tokens are off-set like any other value.
+ */
+export const REDESIGN_DIR = "src/redesign/";
+
+export const REDESIGN_TEXT_SIZES = Object.freeze([
+  "text-ggc-page-title",
+  "text-ggc-section-title",
+  "text-ggc-card-title",
+  "text-ggc-body",
+  "text-ggc-caption",
+  "text-ggc-stat-large",
+  "text-ggc-stat",
+  "text-ggc-id",
+  "text-ggc-id-body",
+]);
+
+export const REDESIGN_TEXT_COLORS = Object.freeze([
+  "ggc-page",
+  "ggc-surface",
+  "ggc-surface-raised",
+  "ggc-field",
+  "ggc-subtle",
+  "ggc-line",
+  "ggc-line-strong",
+  "ggc-ink",
+  "ggc-ink-muted",
+  "ggc-ink-faint",
+  "ggc-ink-disabled",
+  "ggc-accent",
+  "ggc-accent-strong",
+  "ggc-on-accent",
+  "ggc-accent-tint",
+  "ggc-accent-tint-line",
+  "ggc-accent-soft",
+  "ggc-warning",
+  "ggc-warning-soft",
+  "ggc-notice",
+  "ggc-notice-line",
+  "ggc-notice-ink",
+  "ggc-danger",
+  "ggc-danger-strong",
+  "ggc-danger-soft",
+  "ggc-info",
+  "ggc-info-soft",
+  "ggc-gold",
+  "ggc-gold-soft",
+  "ggc-violet",
+  "ggc-violet-soft",
+  "ggc-plus",
+  "ggc-plus-soft",
+  "ggc-chart-green",
+  "ggc-chart-blue",
+  "ggc-chart-grey",
+  "ggc-chart-mint",
+  "ggc-chart-red",
+  "ggc-chart-gold",
+  "ggc-chart-violet",
+  "ggc-focus",
+]);
+
 const SET_COLORS = new Set(Object.values(COLOR_MEANINGS).flat());
+const REDESIGN_SIZES = new Set(REDESIGN_TEXT_SIZES);
+const REDESIGN_COLORS = new Set(REDESIGN_TEXT_COLORS);
+const GUIDE_SIZE = "a guide size (text-ggc-*)";
+const GUIDE_COLOR = "a guide colour (text-ggc-*)";
 
 /**
  * Which meaning an off-set family belongs to, so a replacement is suggested from
@@ -324,12 +391,41 @@ function judgeArbitrary(inner) {
 }
 
 /**
+ * How one class breaks the redesign guide, or null when it does not. Here the
+ * owner's roles and colours are findings too: the guide replaces the set inside
+ * the folder rather than adding to it.
+ */
+function redesignViolation(base) {
+  if (REDESIGN_SIZES.has(base)) return null;
+  const color = base.slice("text-".length);
+  if (REDESIGN_COLORS.has(color)) return null;
+
+  if (base in ROLE_CLASSES || base in OFF_SET_SIZES) {
+    return { rule: "size", use: GUIDE_SIZE };
+  }
+
+  const arbitrary = ARBITRARY.exec(base);
+  if (arbitrary) {
+    const { rule } = judgeArbitrary(arbitrary[1]);
+    return { rule, use: rule === "size" ? GUIDE_SIZE : GUIDE_COLOR };
+  }
+
+  // The same shape test the set applies below, so both judge the same words.
+  if (!/^[a-z-]+(?:-\d+)?$/.test(color)) return null;
+  return { rule: "color", use: GUIDE_COLOR };
+}
+
+/**
  * Every way this file's rules are broken inside one class chunk.
  * Returns `{ rule, token, use }` for each, where `use` is the replacement and
  * `token` is the class as written, minus only its variant prefixes.
  */
 export function designSetViolations(chunk, { file = "" } = {}) {
-  const inStatusTag = file.replace(/\\/g, "/").endsWith(STATUS_TAG_FILE);
+  const normalised = file.replace(/\\/g, "/");
+  const inStatusTag = normalised.endsWith(STATUS_TAG_FILE);
+  // Leading slash on both sides, so a relative `src/redesign/x.tsx` matches
+  // and a folder that merely ends in `src` (`mysrc/redesign/`) does not.
+  const inRedesign = `/${normalised}`.includes(`/${REDESIGN_DIR}`);
   const found = [];
 
   for (const raw of chunk.split(/\s+/)) {
@@ -337,6 +433,12 @@ export function designSetViolations(chunk, { file = "" } = {}) {
     const { token, base } = bareClass(raw);
     if (!base.startsWith("text-")) continue;
     if (NON_STYLE_TEXT.has(base) || base.startsWith(SHADOW_PREFIX)) continue;
+
+    if (inRedesign) {
+      const violation = redesignViolation(base);
+      if (violation) found.push({ ...violation, token });
+      continue;
+    }
 
     if (base in ROLE_CLASSES) continue;
 
