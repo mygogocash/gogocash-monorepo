@@ -13,7 +13,19 @@
 // as a DIRECT static property (see the note in ./featureFlags.ts). The
 // Dockerfile declares the ARG, or Railway's value never reaches the build.
 
-export const ADMIN_DESIGN_MIX_PIECES = ["frame"] as const;
+// One piece per redesigned page, registered together so the page builds never
+// collide on this list. A page piece is meant to run inside the frame; turning
+// one on without "frame" works, but mixes the two designs.
+export const ADMIN_DESIGN_MIX_PIECES = [
+  "frame", // Page 1, #3508
+  "withdraw", // Page 2, #3509
+  "member", // Page 3, #3510
+  "rewards", // Page 4, #3511
+  "missing", // Page 5, #3512
+  "brands", // Page 6, #3513
+  "dashboard", // tab 7, Platform dashboard
+  "fee", // tab 8, Fee structure
+] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
 

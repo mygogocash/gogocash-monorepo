@@ -39,6 +39,23 @@ describe("resolveAdminDesignMix", () => {
     expect([...mix]).toEqual(["frame"]);
   });
 
+  it("given the redesign's pages > then each has exactly one piece", () => {
+    expect([...ADMIN_DESIGN_MIX_PIECES]).toEqual([
+      "frame",
+      "withdraw",
+      "member",
+      "rewards",
+      "missing",
+      "brands",
+      "dashboard",
+      "fee",
+    ]);
+    expect([...resolveAdminDesignMix("frame, withdraw")]).toEqual([
+      "frame",
+      "withdraw",
+    ]);
+  });
+
   it("given only unknown names > then nothing is on", () => {
     expect(resolveAdminDesignMix("table,frames").size).toBe(0);
   });

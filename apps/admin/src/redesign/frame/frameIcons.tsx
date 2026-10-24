@@ -49,6 +49,19 @@ export const FRAME_ICON_PATHS = {
   bell: "M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6 6 18",
+  // Form field icons (guide FormField card): the Paid date calendar and the
+  // Member ID found, not-found and frozen-wallet states.
+  calendar: "M5 5h14v15H5zM5 9h14M9 3v4M15 3v4",
+  tickCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
+  crossCircle:
+    "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5l5 5M14.5 9.5l-5 5",
+  walletOff:
+    "M4 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zM4 7V6a2 2 0 0 1 2-2h9v3M15.5 13h1.5M3 3l18 18",
+  // Display kit (IdCopy and ProofPhoto cards): copy after an ID, save a proof
+  // photo, and the tick a copy button shows once it has copied.
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  check: "M5 12.5l4.5 4.5L19 7",
 } as const;
 
 export type FrameIconName = keyof typeof FRAME_ICON_PATHS;
