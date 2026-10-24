@@ -322,7 +322,18 @@ function Card({
   );
 }
 
-export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+export function OnboardingScreen({
+  onFinish,
+  onHowItWorks,
+}: {
+  onFinish: () => void;
+  /**
+   * The last card's "How it works" link (design C1). The route passes it only
+   * while `how-it-works-v1` is on; it finishes the intro like the CTA, then
+   * opens the page.
+   */
+  onHowItWorks?: () => void;
+}) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tc = useCopy();
@@ -454,6 +465,33 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
             {index >= last ? tc("Start earning") : tc("Next")}
           </Text>
         </MotionPressable>
+
+        {/*
+         * The slot is held on every card so the pager does not jump when the
+         * link appears on the last one; only the last card fills it.
+         */}
+        {onHowItWorks ? (
+          <View style={styles.secondarySlot}>
+            {index >= last ? (
+              <MotionPressable
+                accessibilityLabel={tc("How it works")}
+                accessibilityRole="button"
+                onPress={onHowItWorks}
+                pressScale={motion.scale.press}
+                style={styles.secondary}
+                testID="onboarding-how-it-works"
+              >
+                {/*
+                 * Dark ink, not white: down here the gradient reaches #20C7A1,
+                 * where white measures 2.15:1 and this ink 7.95:1.
+                 */}
+                <Text style={[styles.secondaryLabel, { color: colors.onPrimaryDark }]}>
+                  {tc("How it works")}
+                </Text>
+              </MotionPressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -562,6 +600,18 @@ const styles = StyleSheet.create({
   },
   pillImage: { height: "58%", width: "100%" },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
+  secondary: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  secondaryLabel: {
+    fontSize: typography.label,
+    fontWeight: "600",
+    textDecorationLine: "underline",
+  },
+  secondarySlot: { alignItems: "center", marginTop: -spacing.sm, minHeight: 44 },
   screen: { flex: 1 },
   skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   skipLabel: { fontSize: typography.label, fontWeight: "600" },
