@@ -377,7 +377,11 @@ export class RewardedAdsDoubleService {
     const prefix = `${identity}:epoch:`;
     const rows = (await this.pointModel
       .find({
-        idempotency_key: { $gte: prefix, $lt: `${prefix}\uffff`, $type: 'string' },
+        idempotency_key: {
+          $gte: prefix,
+          $lt: `${prefix}\uffff`,
+          $type: 'string',
+        },
         user_id: member,
       })
       .lean()
