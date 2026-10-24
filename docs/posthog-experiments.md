@@ -47,6 +47,17 @@ wired in the app. Activate `quest-history-empty-state-v1` (boolean 50/50) and
 `discover-brand-rail-density-v1` (control/test 50/50) in PostHog when ready to
 measure exposures.
 
+### Rollout switches (UI-only, non-money)
+
+| Flag key | Surface | Purpose | Safe default |
+| --- | --- | --- | --- |
+| `signin-shopping-country-chip-v1` | Sign-in page design B (`SignInGuide`) and first-launch onboarding | Shows the "Shopping in <country>" chip and its "Where do you shop?" sheet (`useUiFlag`, boolean) | `false` |
+
+Not yet created in PostHog: create it as a boolean flag and roll it out to turn
+the chip on. It only changes what the sign-in and onboarding pages show; the
+region it sets is the one the app already uses for the catalogue and for the
+market a new account registers with.
+
 ## Experiment design record: `gototrack-education-v1`
 
 **Status: running** — https://us.posthog.com/project/214303/experiments/390325

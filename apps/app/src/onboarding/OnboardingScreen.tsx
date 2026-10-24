@@ -24,6 +24,7 @@ import { OnboardingBackdrop } from "@mobile/onboarding/OnboardingBackdrop";
 import { mobileTabletHeaderGradientStops } from "@mobile/screens/home/homeAssets";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { ShoppingCountryChip } from "@mobile/screens/guide/signin/ShoppingCountryChip";
 import {
   ONBOARDING_CARDS,
   type OnboardingCard,
@@ -390,7 +391,9 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         stops={mobileTabletHeaderGradientStops}
       />
       <OnboardingBackdrop height={pageHeight} width={pageWidth} />
-      <View style={styles.skipRow}>
+      <View style={styles.skipRow} testID="onboarding-top-row">
+        {/* "Shopping in", opposite Skip (owner pick A1); flag-gated inside, white on the green ground. */}
+        <ShoppingCountryChip style={styles.shoppingCountry} tone="band" />
         <MotionPressable
           accessibilityLabel={tc("Skip")}
           accessibilityRole="button"
@@ -563,9 +566,11 @@ const styles = StyleSheet.create({
   pillImage: { height: "58%", width: "100%" },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
   screen: { flex: 1 },
-  skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  shoppingCountry: { marginLeft: spacing.sm, marginRight: spacing.sm },
+  // Skip keeps the right edge whether or not the chip is there.
+  skip: { marginLeft: "auto", paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   skipLabel: { fontSize: typography.label, fontWeight: "600" },
-  skipRow: { alignItems: "flex-end", paddingHorizontal: spacing.md },
+  skipRow: { alignItems: "center", flexDirection: "row", paddingHorizontal: spacing.md },
   stack: { gap: spacing.md },
   stage: { alignItems: "center", justifyContent: "center" },
   title: {

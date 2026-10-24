@@ -39,6 +39,7 @@ import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
 import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
 import { SignInResetStep, type SignInResetProps } from "./SignInResetStep";
 import { isSignInAgreed } from "./signInGuideModel";
+import { ShoppingCountryChip } from "./ShoppingCountryChip";
 
 /** Switch B (owner 2026-10-09): members sign in, new members sign up. */
 export type SignInTab = "member" | "new";
@@ -190,6 +191,8 @@ export function SignInGuide({
         ) : (
           <>
             <View style={styles.header}>
+              {/* "Shopping in": both tabs, never the code or reset step (owner pick A1); flag-gated inside. */}
+              <ShoppingCountryChip style={styles.shoppingCountry} />
               <Image
                 accessibilityIgnoresInvertColors
                 alt="GoGoCash"
@@ -463,6 +466,7 @@ const createStyles = (g: GuidePalette) =>
     otherWays: { gap: 16, marginTop: 24 },
     page: { paddingHorizontal: GUIDE_EDGE },
     root: { backgroundColor: g.page, flex: 1 },
+    shoppingCountry: { alignSelf: "flex-end", marginBottom: 16 },
     submit: { marginTop: 24 },
     submitAfterLink: { marginTop: 16 },
     switch: { alignSelf: "stretch", marginBottom: 24 },

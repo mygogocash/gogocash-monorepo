@@ -26,6 +26,8 @@ export type GuideSheetProps = {
   gap?: number;
   /** Handle to title row, when it differs from `gap` (the sign-in sheet: 12, then 0 below). */
   headGap?: number;
+  /** A tall sheet with a search: "handled" lets a row tapped while typing act at once. */
+  keyboardShouldPersistTaps?: "handled";
   testID?: string;
   onClose: () => void;
   /** The sheet has fully left the screen after `visible` went false (every platform). */
@@ -230,6 +232,7 @@ export function GuideSheet({
   fromTop,
   gap = 16,
   headGap,
+  keyboardShouldPersistTaps,
   onClose,
   onDismissed,
   paddingBottom = 32,
@@ -303,7 +306,12 @@ export function GuideSheet({
             <GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={onClose} />
           </View>
           {fromTop != null ? (
-            <ScrollView contentContainerStyle={{ gap, paddingBottom: paddingBottom + insets.bottom }} showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+            <ScrollView
+              contentContainerStyle={{ gap, paddingBottom: paddingBottom + insets.bottom }}
+              keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+              showsVerticalScrollIndicator={false}
+              style={{ flex: 1 }}
+            >
               {children}
             </ScrollView>
           ) : (
