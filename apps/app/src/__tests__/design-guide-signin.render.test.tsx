@@ -620,6 +620,10 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       /in (05:00|04:59)$/,
     );
 
+    // Same race as #2219: the sent step's button can still be settling when
+    // the click lands right after an async wait, and CI dropped it. Let React
+    // finish first; the assertion is unchanged.
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
