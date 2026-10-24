@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createServer } from "node:http";
 
 import {
   MAX_PROXY_BODY_BYTES,
@@ -13,6 +14,7 @@ import {
   resolveAdminRuntimeApiUrl,
   resolveUpstreamBaseUrl,
   sessionExpiredResponse,
+  upstreamMisconfiguredResponse,
 } from "./backendProxy";
 
 describe("resolveUpstreamBaseUrl", () => {
@@ -722,4 +724,255 @@ describe("proxyToBackend — admin forwarder (FE-1)", () => {
 
     expect(sent.get("x-admin-client-ip")).toBe("9.9.9.9");
   });
+});
+
+describe("BFF response privacy", () => {
+  const proxyArgs = {
+    method: "GET",
+    pathSegments: ["synthetic", "private"],
+    search: "",
+    requestHeaders: new Headers(),
+    body: null,
+    accessToken: "synthetic-server-jwt",
+    upstreamBase: "http://127.0.0.1:8080",
+  };
+
+  it.each([200, 401, 403, 503])(
+    "strips every upstream cookie and prevents private response caching at status %i",
+    async (status) => {
+      const headers = new Headers({
+        "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        "CDN-Cache-Control": "public, max-age=3600",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=3600",
+        "Surrogate-Control": "max-age=3600",
+        Expires: "Thu, 01 Jan 2099 00:00:00 GMT",
+        "Content-Type": "application/json",
+        "X-Request-Id": "synthetic-upstream-request",
+      });
+      headers.append("Set-Cookie", "admin_refresh_token=synthetic; HttpOnly");
+      headers.append(
+        "Set-Cookie",
+        "next-auth.session-token=synthetic; HttpOnly",
+      );
+      const fetchImpl = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ message: "synthetic private result" }), {
+          status,
+          headers,
+        }),
+      );
+      const response = await proxyToBackend({ ...proxyArgs, fetchImpl });
+
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual({
+        message: "synthetic private result",
+      });
+      expect(response.headers.get("Set-Cookie")).toBeNull();
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("CDN-Cache-Control")).toBe("no-store");
+      expect(
+        response.headers.get("Cloudflare-CDN-Cache-Control") ?? "",
+      ).not.toMatch(/public|max-age/);
+      expect(response.headers.get("Surrogate-Control") ?? "").not.toMatch(
+        /max-age/,
+      );
+      expect(response.headers.get("Expires")).toBeNull();
+      expect(response.headers.get("X-Request-Id")).toBe(
+        "synthetic-upstream-request",
+      );
+      expect(fetchImpl.mock.calls[0][1].cache).toBe("no-store");
+    },
+  );
+
+  it("keeps protected download bytes, range and disposition headers", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(new Uint8Array([83, 89, 78]), {
+        status: 206,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="synthetic.bin"',
+          "Content-Range": "bytes 0-2/10",
+          "Accept-Ranges": "bytes",
+          ETag: '"synthetic-revision"',
+        },
+      }),
+    );
+    const response = await proxyToBackend({ ...proxyArgs, fetchImpl });
+
+    expect(response.status).toBe(206);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      new Uint8Array([83, 89, 78]),
+    );
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="synthetic.bin"',
+    );
+    expect(response.headers.get("Content-Range")).toBe("bytes 0-2/10");
+    expect(response.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(response.headers.get("ETag")).toBe('"synthetic-revision"');
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("keeps public recovery token-less while stripping cookies and caching", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response("synthetic recovery", {
+        headers: {
+          "Set-Cookie": "synthetic=1",
+          "Cache-Control": "public, max-age=3600",
+        },
+      }),
+    );
+    const response = await proxyToBackend({
+      ...proxyArgs,
+      accessToken: null,
+      allowUnauthenticated: true,
+      pathSegments: ["admin", "reset-password"],
+      fetchImpl,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("synthetic recovery");
+    expect(
+      new Headers(fetchImpl.mock.calls[0][1].headers).get("Authorization"),
+    ).toBeNull();
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("prevents caching of locally generated session, upload and configuration errors", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const responses = [
+      sessionExpiredResponse(),
+      assertProxyBodyWithinLimit(
+        new Headers({ "Content-Length": String(MAX_PROXY_BODY_BYTES + 1) }),
+        null,
+      ),
+      assertProxyBodyWithinLimit(
+        new Headers({ "Content-Length": "10" }),
+        new ArrayBuffer(1),
+      ),
+      assertProxyBodyWithinLimit(
+        new Headers(),
+        new ArrayBuffer(MAX_PROXY_BODY_BYTES + 1),
+      ),
+      upstreamMisconfiguredResponse({
+        ok: false,
+        code: "ADMIN_UPSTREAM_MISSING",
+        reason: "synthetic configuration",
+      }),
+      rejectCrossSiteMutation(
+        "POST",
+        new Headers({ "Sec-Fetch-Site": "same-site" }),
+      ),
+    ];
+    expect(responses.map((r) => r?.status)).toEqual([
+      401, 413, 413, 413, 503, 403,
+    ]);
+    for (const response of responses)
+      expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
+    vi.restoreAllMocks();
+  });
+});
+
+describe("BFF request cancellation", () => {
+  const proxyArgs = {
+    method: "GET",
+    pathSegments: ["synthetic", "slow"],
+    search: "",
+    requestHeaders: new Headers(),
+    body: null,
+    accessToken: "synthetic-server-jwt",
+    upstreamBase: "http://127.0.0.1:8080",
+  };
+
+  it("does not start an upstream request after the caller has already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchImpl = vi.fn().mockResolvedValue(new Response("synthetic"));
+    await expect(
+      proxyToBackend({ ...proxyArgs, signal: controller.signal, fetchImpl }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "aborts a real local upstream connection and cleans up its work (headers sent: %s)",
+    async (headersSent) => {
+      const controller = new AbortController();
+      let markStarted!: () => void;
+      let markClosed!: () => void;
+      const started = new Promise<void>((r) => {
+        markStarted = r;
+      });
+      const closed = new Promise<void>((r) => {
+        markClosed = r;
+      });
+      let activeWork = 0,
+        attempts = 0;
+      const server = createServer((_req, res) => {
+        attempts++;
+        activeWork++;
+        // A real stream must stay abortable after proxyToBackend returns headers.
+        if (headersSent) {
+          res.writeHead(200);
+          res.write("synthetic first chunk");
+        }
+        res.on("close", () => {
+          activeWork--;
+          markClosed();
+        });
+        markStarted();
+      });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Synthetic HTTP server did not bind");
+      async function withinDeadline<T>(promise: Promise<T>): Promise<T> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            promise,
+            new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(
+                () =>
+                  reject(
+                    new Error(
+                      "Synthetic upstream cancellation did not complete",
+                    ),
+                  ),
+                1000,
+              );
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      try {
+        const pending = proxyToBackend({
+          ...proxyArgs,
+          upstreamBase: `http://127.0.0.1:${address.port}`,
+          signal: controller.signal,
+        });
+        const completed = headersSent
+          ? pending.then((response) => response.text())
+          : pending;
+        // Attach rejection handling before aborting to avoid unhandled rejections.
+        const outcome = completed.then(
+          () => null,
+          (error) => error,
+        );
+        await withinDeadline(started);
+        controller.abort();
+        expect(await withinDeadline(outcome)).toMatchObject({
+          name: "AbortError",
+        });
+        await withinDeadline(closed);
+        expect(activeWork).toBe(0);
+        expect(attempts).toBe(1);
+      } finally {
+        controller.abort();
+        server.closeAllConnections();
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    },
+  );
 });
