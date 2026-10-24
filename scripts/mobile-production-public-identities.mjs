@@ -7,6 +7,12 @@
  * public client configuration, not server credentials.
  */
 export const APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 = Object.freeze({
+  // Meta app "GoGoCash" (owner supplied 2026-10-24): native Facebook Login, 1.0.12+.
+  EXPO_PUBLIC_FACEBOOK_APP_ID:
+    "c99ca938cf05c5a7d7c17444f529d9e212dd83a4a8ba2805b765af82f919f6a9",
+  // DRAFT: the client token's digest is still to come from the owner
+  // (`printf '%s' '<token>' | shasum -a 256`). Until it is pinned the preflight
+  // fails closed on every production OTA, which is why this PR merges only with it.
   EXPO_PUBLIC_FIREBASE_API_KEY:
     "efc3be7732004db11590727a9b389de952acb581032eb272c8a4cf37ceb0b04c",
   EXPO_PUBLIC_FIREBASE_APP_ID:

@@ -436,6 +436,24 @@ mobile SDK identifiers; the Facebook App Secret must remain only in the
 provider consoles. The SDK/config plugin starts runtime `0.6.0`, so it requires
 a new native build and cannot be delivered to `0.5.x` binaries by OTA.
 
+**Production Facebook rollout (owner, 2026-10-24).** Production builds turn
+native Facebook on from app version **1.0.12**. Order matters, because a 1.0.11
+binary links the Meta SDK but lacks the plist/manifest keys:
+1. Ship pending JS to 1.0.11 by OTA first (done 2026-10-24, update group
+   `fa3f7087-…`): after 1.0.12 lands on main, OTAs target 1.0.12 only.
+2. The 1.0.12 PR puts `facebook` on the production allowlist in `eas.json`,
+   pins the App ID and client-token SHA-256 in
+   `scripts/mobile-production-public-identities.mjs`, and makes both required in
+   the OTA preflight (`EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` must be `line,facebook`).
+3. After merge, set the EAS **production** env: `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS`
+   `line,facebook`, `EXPO_PUBLIC_FACEBOOK_APP_ID`, `EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN`.
+   Setting a Meta value BEFORE its digest is pinned blocks every production OTA
+   (it did, 2026-10-24).
+4. Meta console: iOS bundle `co.gogocash.app`; Android package `co.gogocash.app`
+   with the Play app-signing key hash; app Live with Facebook Login on.
+5. Update the store declarations (`apps/app/store/{play,ios}`), then build and
+   submit 1.0.12 for iOS and Android.
+
 Android LINE Login uses `@xmartlabs/react-native-line` (LINE Android SDK
 5.12.0). The access token is exchanged by the existing `POST /auth/line-login`
 path — the same one LIFF uses on web. It is enabled only when

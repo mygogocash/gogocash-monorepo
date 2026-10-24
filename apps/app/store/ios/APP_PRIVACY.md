@@ -2,7 +2,8 @@
 
 Pinned to EAS `production` / `production-closed` store flags:
 `EXPO_PUBLIC_ENABLE_GOTOTRACK=0`, `EXPO_PUBLIC_ENABLE_GOGOPASS=0`,
-`SENTRY_DISABLE_AUTO_UPLOAD=true`. Re-derive from the exact IPA before submit.
+`SENTRY_DISABLE_AUTO_UPLOAD=true`, and from 1.0.12
+`EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS=line,facebook`. Re-derive from the exact IPA before submit.
 
 Bundle ID: `co.gogocash.app`  
 Privacy policy URL: `https://gogocash.co/privacy-notice`  
@@ -61,6 +62,21 @@ Answer **Yes, we collect data from this app** → then declare:
 - Browsing History
 - Purchases (no App Store IAP / GoGoPass is **off**)
 - Other Usage Data from installed apps — **GoGoTrack is off**; no Usage Access on iOS store path
+
+---
+
+## Facebook Login (1.0.12+) — DRAFT, owner review before submitting
+
+Native Facebook sign-in uses Meta's SDK with **Limited Login** on iOS: no
+tracking permission is requested and no Graph access token is used (the OIDC
+authentication token goes to Firebase Auth). Automatic app events, advertiser-ID
+collection and SDK auto-init are off; the SDK starts only after consent.
+
+- Email Address, Name and User ID above also cover Facebook sign-in; purposes
+  unchanged (App Functionality, Account Management), **not used for tracking**.
+- **Open before submit:** check the Facebook SDK's own privacy manifest
+  (`PrivacyInfo.xcprivacy` in the shipped FBSDK pods) for any data type it
+  declares that this table does not, and add it. Do not submit from this draft alone.
 
 ---
 

@@ -28,7 +28,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
     EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
-    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line,facebook",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
       "production-ios.apps.googleusercontent.com",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
@@ -109,30 +109,29 @@ test("production OTA preflight > accepts Android-only production-closed without 
   );
 });
 
-test("production OTA preflight > publishes without native Facebook config now that the button is withdrawn", () => {
-  // #1777 removed Facebook from native sign-in and stopped consulting
-  // nativeFacebookEnabled. The Meta SDK values were never provisioned in the EAS
-  // production environment and no fingerprint was ever pinned for them, so
-  // requiring them blocked every production OTA on credentials for a feature
-  // that no longer ships. Absent values must not fail the lane.
+test("production OTA preflight > rejects an update without the Meta values now that production builds carry Facebook", () => {
+  // 1.0.12 production binaries are built with native Facebook Login (owner,
+  // 2026-10-24). An update missing the App ID or client token would hide the
+  // button the binary was built for, so both are required again. They were
+  // optional while native Facebook was withdrawn (#1777).
   const env = validEnv({
     EXPO_PUBLIC_FACEBOOK_APP_ID: "",
     EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "",
   });
 
-  const result = validateProductionMobileOtaEnv({
-    env,
-    readAppConfig: () => validAppConfig(env),
-  });
-
-  assert.equal(result.channel, "production");
-  assert.equal(result.runtime, "0.6.0");
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_FACEBOOK_APP_ID is required[\s\S]*EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN is required/,
+  );
 });
 
 test("production OTA preflight > still rejects a Facebook identity that is set but unpinned", () => {
-  // Optional is not unchecked. Setting a Meta app id without an approved
-  // fingerprint is the one case where an unreviewed identity would otherwise
-  // ride into an update bundle unnoticed.
+  // A Meta app id that is not the approved one must never ride into an update
+  // bundle unnoticed.
   const env = validEnv({ EXPO_PUBLIC_FACEBOOK_APP_ID: "9999999999" });
 
   assert.throws(

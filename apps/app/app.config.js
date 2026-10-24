@@ -296,6 +296,14 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
+  // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
+  // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin
+  // write their Info.plist and manifest keys. A 1.0.11 binary links the Meta
+  // SDK (so the JS probe passes) but was built WITHOUT those keys, so JS that
+  // shows the Facebook button must never OTA onto it: it would render and then
+  // fault inside Meta's login. runtimeVersion follows appVersion, which keeps
+  // the two lineages apart. Ship today's work to 1.0.11 by OTA before this lands.
   // 1.0.11: Expo SDK 58 stable (58.0.0-preview.3 -> ~58.0.7), React Native
   // 0.88.0-rc.0 -> rc.4 and Sentry 7.11 -> 8.28, with the matching expo-*
   // native module bumps. iOS gains the native LINE Login and Facebook Limited
@@ -357,7 +365,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.11",
+  version: "1.0.12",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
