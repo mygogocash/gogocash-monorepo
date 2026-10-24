@@ -82,8 +82,8 @@ describe("expo-haptics import guard", () => {
 const ENGINE_MODULE = "src/lib/haptics";
 /** Files that may still drive the engine directly, each with its reason. */
 const ENGINE_ALLOWLIST = new Map<string, string>([
-  // Out of scope for the 2026-10-24 migration (other work in flight on this screen).
-  ["src/screens/CustomerWalletCouponsScreen.tsx", "migrated in a follow-up"],
+  // Empty since the Wallet coupon screen moved onto playHaptic (2026-10-24). A new
+  // entry needs a reason a moment in motion.haptic cannot serve.
 ]);
 /** Every module specifier a file names: static, side-effect, dynamic and require forms. */
 const MODULE_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
