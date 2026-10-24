@@ -111,4 +111,20 @@ describe("redesign page header", () => {
     expect(header?.className).not.toContain("border-b");
     expect(screen.getByRole("navigation").className).toContain("border-b");
   });
+  it("given media and pills > then the media replaces the icon tile and the pills follow the H1", () => {
+    const { container } = render(
+      <PageHeader
+        title="Shopee TH"
+        icon="store"
+        media={<span data-testid="brand-logo">SL</span>}
+        pills={<span>Live</span>}
+        sample
+      />,
+    );
+
+    expect(screen.getByTestId("brand-logo")).toBeInTheDocument();
+    expect(container.querySelector(".bg-ggc-accent-soft")).toBeNull();
+    const titleRow = screen.getByRole("heading", { level: 1 }).parentElement;
+    expect(titleRow?.textContent).toBe("Shopee THLiveSample data");
+  });
 });

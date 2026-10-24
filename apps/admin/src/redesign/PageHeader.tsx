@@ -39,6 +39,10 @@ type Props = {
   badge?: string;
   /** Buttons on the right of the header. The card keeps the header to tile, title, chip and subtitle; use sparingly. */
   actions?: ReactNode;
+  /** Replaces the icon tile, e.g. a brand's own logo on its page (Page 6). */
+  media?: ReactNode;
+  /** Status pills after the H1, before the chip: a brand's "Live" (Page 6). */
+  pills?: ReactNode;
   /** The page's view tabs; omit for a page without views. */
   tabs?: readonly PageHeaderTab[];
   tabsLabel?: string;
@@ -59,6 +63,8 @@ export default function PageHeader({
   sample = false,
   badge,
   actions,
+  media,
+  pills,
   tabs,
   tabsLabel,
 }: Props) {
@@ -72,17 +78,20 @@ export default function PageHeader({
           hasTabs ? "" : "border-ggc-line border-b"
         }`}
       >
-        <span
-          aria-hidden="true"
-          className={`rounded-ggc-lg flex h-10 w-10 flex-[0_0_40px] items-center justify-center ${TILE_CLASSES[tile]}`}
-        >
-          <FrameIcon name={icon} size={20} />
-        </span>
+        {media ?? (
+          <span
+            aria-hidden="true"
+            className={`rounded-ggc-lg flex h-10 w-10 flex-[0_0_40px] items-center justify-center ${TILE_CLASSES[tile]}`}
+          >
+            <FrameIcon name={icon} size={20} />
+          </span>
+        )}
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
               {title}
             </h1>
+            {pills}
             {chip ? (
               <span className="rounded-ggc-pill border-ggc-line-strong text-ggc-caption text-ggc-ink-muted border border-dashed px-2.5 py-0.5">
                 {chip}
