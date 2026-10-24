@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
@@ -39,6 +40,7 @@ import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
 import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
 import { SignInResetStep, type SignInResetProps } from "./SignInResetStep";
 import { isSignInAgreed } from "./signInGuideModel";
+import { SignInWelcomeBack, type SignInReturning } from "./SignInWelcomeBack";
 
 /** Switch B (owner 2026-10-09): members sign in, new members sign up. */
 export type SignInTab = "member" | "new";
@@ -97,6 +99,11 @@ export type SignInGuideProps = {
   pageScrollRef: RefObject<ScrollView | null>;
   /** Must render: native phone sign-in presents its reCAPTCHA through it. */
   recaptchaModal: ReactNode;
+  /**
+   * B1 (flag `signin-b1-v1`): the member this phone remembers. The Sign in tab
+   * opens on Welcome back; null or absent keeps today's form.
+   */
+  returning?: SignInReturning | null;
 };
 
 type Held =
@@ -124,6 +131,7 @@ export function SignInGuide({
   providers,
   recaptchaModal,
   reset,
+  returning = null,
   startTab,
   underDock = false,
 }: SignInGuideProps) {
@@ -148,6 +156,26 @@ export function SignInGuide({
   };
 
   const step = reset ? "reset" : phase;
+
+  // B1 Welcome back: the Sign in tab only, before the member has typed or
+  // chosen another way, and only with a way in this device still offers.
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const returningProvider =
+    returning && returning.method !== "phone" && returning.method !== "email"
+      ? (providers?.list.find((provider) => provider.id === returning.method) ??
+        null)
+      : null;
+  const welcome =
+    returning &&
+    !welcomeDismissed &&
+    tab === "member" &&
+    !byEmail &&
+    phone.value.length === 0 &&
+    (returningProvider !== null ||
+      returning.method === "phone" ||
+      returning.method === "email")
+      ? returning
+      : null;
 
   const run = (action: Held) => {
     if (action.kind === "phone") phone.onSubmit();
@@ -217,55 +245,104 @@ export function SignInGuide({
               </GText>
             </View>
             <AuthBannersV2 {...banners} />
-            {byEmail ? (
-              <SignInEmailFields email={email} />
-            ) : (
-              <PhoneField phone={phone} />
-            )}
-            <GuideButton
-              disabled={!(byEmail ? email.canSubmit : phone.canSubmit)}
-              label={verb}
-              loading={byEmail ? email.busy : phone.busy}
-              onPress={() => ask({ kind: byEmail ? "email" : "phone" })}
-              // As drawn: "Forgot password?" already spaces the sign-in button.
-              style={
-                byEmail && !signUp ? styles.submitAfterLink : styles.submit
-              }
-              testID="guide-signin-submit"
-            />
-            {agreed ? null : (
-              <GText color={g.ink3} size={12} style={styles.note}>
-                {tc("Next, we'll ask you to tick 2 terms to accept")}
-              </GText>
-            )}
-            <MotionPressable
-              hoverLift={false}
-              accessibilityRole="link"
-              disabled={byEmail ? email.disabled : phone.disabled}
-              onPress={() =>
-                byEmail ? email.onUsePhone() : phone.onEmailPress(signUp)
-              }
-              style={styles.emailLink}
-            >
-              <GText
-                bold
-                color={g.greenText}
-                size={14}
-                style={styles.underline}
-              >
-                {tc(byEmail ? "Use phone number instead" : "Use email instead")}
-              </GText>
-            </MotionPressable>
-            {providers ? (
-              <OtherWays
-                gap={byEmail ? 16 : 24}
-                dividerText={tc(
-                  webAuthPage.mobileSocialDividerByMode[TAB_MODE[tab]],
-                )}
-                onPress={(provider) => ask({ kind: "provider", provider })}
-                providers={providers}
+            {welcome ? (
+              <SignInWelcomeBack
+                agreed={agreed}
+                busy={
+                  returningProvider !== null &&
+                  providers?.busyProviderId === returningProvider.id
+                }
+                disabled={
+                  returningProvider
+                    ? Boolean(providers?.disabled)
+                    : phone.disabled
+                }
+                onAnotherWay={() => setWelcomeDismissed(true)}
+                onContinue={() => {
+                  if (returningProvider) {
+                    ask({ kind: "provider", provider: returningProvider });
+                    return;
+                  }
+                  setWelcomeDismissed(true);
+                  if (welcome.method === "email") phone.onEmailPress(false);
+                }}
+                onNotYou={() => {
+                  welcome.onForget();
+                  setWelcomeDismissed(true);
+                }}
+                provider={returningProvider}
+                returning={welcome}
               />
-            ) : null}
+            ) : (
+              <>
+                {byEmail ? (
+                  <SignInEmailFields email={email} />
+                ) : (
+                  <PhoneField phone={phone} />
+                )}
+                {/*
+                  "Did a friend invite you?" (owner, 2026-09-17/18): under the phone
+                  number, with the fields, on the Sign up tab only; never on the
+                  code step, which replaces this whole page. Its box takes this
+                  page's own 52 shape through `appearance`, as its rule asks.
+                */}
+                {signUp && !byEmail ? (
+                  <View style={styles.invite}>
+                    <InviteCodeField
+                      appearance={{
+                        input: styles.inviteInput,
+                        toggleMark: styles.inviteMark,
+                        toggleText: styles.inviteQuestion,
+                      }}
+                    />
+                  </View>
+                ) : null}
+                <GuideButton
+                  disabled={!(byEmail ? email.canSubmit : phone.canSubmit)}
+                  label={verb}
+                  loading={byEmail ? email.busy : phone.busy}
+                  onPress={() => ask({ kind: byEmail ? "email" : "phone" })}
+                  // As drawn: "Forgot password?" already spaces the sign-in button.
+                  style={
+                    byEmail && !signUp ? styles.submitAfterLink : styles.submit
+                  }
+                  testID="guide-signin-submit"
+                />
+                {agreed ? null : (
+                  <GText color={g.ink3} size={12} style={styles.note}>
+                    {tc("Next, we'll ask you to tick 2 terms to accept")}
+                  </GText>
+                )}
+                <MotionPressable
+                  hoverLift={false}
+                  accessibilityRole="link"
+                  disabled={byEmail ? email.disabled : phone.disabled}
+                  onPress={() =>
+                    byEmail ? email.onUsePhone() : phone.onEmailPress(signUp)
+                  }
+                  style={styles.emailLink}
+                >
+                  <GText
+                    bold
+                    color={g.greenText}
+                    size={14}
+                    style={styles.underline}
+                  >
+                    {tc(byEmail ? "Use phone number instead" : "Use email instead")}
+                  </GText>
+                </MotionPressable>
+                {providers ? (
+                  <OtherWays
+                    gap={byEmail ? 16 : 24}
+                    dividerText={tc(
+                      webAuthPage.mobileSocialDividerByMode[TAB_MODE[tab]],
+                    )}
+                    onPress={(provider) => ask({ kind: "provider", provider })}
+                    providers={providers}
+                  />
+                ) : null}
+              </>
+            )}
           </>
         )}
       </KeyboardAwareScreen>
@@ -327,14 +404,14 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
         </MotionPressable>
         <View style={styles.fieldRule} />
         <TextInput
-          accessibilityLabel={tc("Phone Number")}
+          accessibilityLabel={tc("Phone number")}
           editable={!phone.disabled}
           inputMode="tel"
           keyboardType="phone-pad"
           onBlur={phone.onBlur}
           onChangeText={phone.onChangeText}
           onFocus={phone.onFocus}
-          placeholder={tc("Phone Number")}
+          placeholder={tc("Phone number")}
           placeholderTextColor={g.ink3}
           // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
           style={[styles.input, { outlineStyle: "none" } as never]}
@@ -458,6 +535,21 @@ const createStyles = (g: GuidePalette) =>
       paddingLeft: 12,
       paddingRight: 16,
     },
+    invite: { marginTop: 12 },
+    /** The invite box in this page's own field shape: 52, radius 12 at 1px, as the phone box. */
+    inviteInput: {
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: 12,
+      borderWidth: 1,
+      color: g.ink,
+      fontSize: 16,
+      height: 52,
+      lineHeight: 22,
+      paddingHorizontal: 16,
+    },
+    inviteMark: { color: g.ink2 },
+    inviteQuestion: { color: g.ink, fontSize: 14, lineHeight: 20 },
     logo: { borderRadius: 16, height: 64, marginBottom: 24, width: 64 },
     note: { alignSelf: "center", marginTop: 12, textAlign: "center" },
     otherWays: { gap: 16, marginTop: 24 },
