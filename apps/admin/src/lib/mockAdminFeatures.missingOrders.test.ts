@@ -51,6 +51,15 @@ describe("mock missing-orders list (#3481)", () => {
     expect(list({ userId, status: "approved,rejected" })).toEqual([]);
   });
 
+  it("filters by partner and by frame (#3502)", () => {
+    expect(list({ partner: "involve" }).length).toBeGreaterThan(0);
+    expect(list({ partner: "impact" })).toEqual([]);
+    expect(
+      list({ stage: "to_send" }).every((row) => row.status === "pending"),
+    ).toBe(true);
+    expect(list({ stage: "paid" })).toEqual([]);
+  });
+
   it("submit moves a New claim to Submitted once, then refuses with 409 (#3503)", () => {
     const userId = mockUsers[3]._id;
     const [claim] = list({ userId, status: "pending" });

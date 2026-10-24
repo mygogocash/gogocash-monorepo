@@ -333,6 +333,29 @@ describe("adminModulesApi", () => {
     expect(options.params.get("status")).toBe("pending,under_review");
   });
 
+  it("getMissingOrders__given_a_partner_and_a_stage__then_forwards_both (#3502)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 20,
+      partner: "involve",
+      stage: "paid",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("partner")).toBe("involve");
+    expect(options.params.get("stage")).toBe("paid");
+  });
+
   it("getMissingOrders__given_offerId__then_forwards_it_as_a_query_param", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {

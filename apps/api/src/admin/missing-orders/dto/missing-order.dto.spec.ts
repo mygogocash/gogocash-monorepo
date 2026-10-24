@@ -37,6 +37,30 @@ describe('MissingOrderQueryDto (#3481)', () => {
     await expect(validate({ status })).resolves.toMatchObject({ status });
   });
 
+  it.each(['involve', 'impact'])(
+    'accepts partner=%s (#3502)',
+    async (partner) => {
+      await expect(validate({ partner })).resolves.toMatchObject({ partner });
+    },
+  );
+
+  it.each(['to_send', 'paid', 'approved'])(
+    'accepts stage=%s (#3502)',
+    async (stage) => {
+      await expect(validate({ stage })).resolves.toMatchObject({ stage });
+    },
+  );
+
+  it.each(['shopback', 'Paid'])('refuses partner=%s', async (partner) => {
+    await expect(validate({ partner })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('refuses an unknown stage', async () => {
+    await expect(validate({ stage: 'tracking' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   it.each([
     'paid',
     'pending,paid',

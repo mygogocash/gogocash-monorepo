@@ -1,5 +1,6 @@
 import {
   IsDateString,
+  IsIn,
   IsMongoId,
   IsNumberString,
   IsOptional,
@@ -63,6 +64,22 @@ export class MissingOrderQueryDto {
   @IsOptional()
   @IsString()
   offerId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Filter by partner network (#3502): involve, optimise, manual, accesstrade or impact.',
+  })
+  @IsOptional()
+  @IsIn(['involve', 'optimise', 'manual', 'accesstrade', 'impact'])
+  partner?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Frame (#3502): to_send, submitted, approved (not paid), paid, or rejected. Paid and approved both read stored approved claims, then the partner conversion decides.',
+  })
+  @IsOptional()
+  @IsIn(['to_send', 'submitted', 'approved', 'paid', 'rejected'])
+  stage?: string;
 }
 
 export class AddNoteDto {
