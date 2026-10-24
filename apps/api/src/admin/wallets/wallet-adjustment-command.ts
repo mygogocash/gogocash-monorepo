@@ -1,0 +1,155 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import type { ClientSession, Connection, Model } from 'mongoose';
+import { Types } from 'mongoose';
+
+import type {
+  AdminActivityService,
+  AppendActivityInput,
+} from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
+import type { RewardKind } from '../rewards/reward-record';
+import type { User } from 'src/user/schemas/user.schema';
+import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
+
+/**
+ * The one write path for a `walletadjustments` row (#3483).
+ *
+ * `POST /admin/wallets/:userId/adjust` and the Create Reward grant (once its
+ * switch is on) both land here, so a reward written by either route has the
+ * same shape, the same idempotency rule and the same audit row.
+ */
+
+export type WalletAdjustmentEffect = {
+  type: 'credit' | 'debit';
+  amount: number;
+  currency: 'THB' | 'USD';
+  reason: string;
+  reward_kind?: RewardKind;
+  reference?: string;
+};
+
+/**
+ * Hash binding an Idempotency-Key to one effect. A credit without reward
+ * fields hashes exactly as before #3483, so retrying a command staged by an
+ * older admin build still matches its first write. The admin computes the
+ * same string (walletAdjustmentCommandStorage.ts); keep the key order.
+ */
+function walletAdjustmentEffectHash(effect: WalletAdjustmentEffect): string {
+  const canonical = effect.reward_kind
+    ? {
+        amount: effect.amount,
+        currency: effect.currency,
+        reason: effect.reason,
+        reference: effect.reference ?? null,
+        reward_kind: effect.reward_kind,
+        type: effect.type,
+      }
+    : {
+        amount: effect.amount,
+        currency: effect.currency,
+        reason: effect.reason,
+        type: effect.type,
+      };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+export type WalletAdjustmentWriteDeps = {
+  userModel: Model<User>;
+  walletAdjustmentModel: Model<WalletAdjustment>;
+  connection: Connection;
+  adminActivity: Pick<AdminActivityService, 'appendRequired'>;
+};
+
+export type WalletAdjustmentWriteInput = {
+  userId: string;
+  effect: WalletAdjustmentEffect;
+  actor: AdminActor;
+  idempotencyKey: string;
+  /**
+   * Runs inside the transaction after the per-user lock and the replay check,
+   * before the row is written: the debit balance check, or a refusal when the
+   * key was already spent by another record type. Throw to write nothing.
+   */
+  beforeWrite?: (session: ClientSession) => Promise<void>;
+  activity: (adjustmentId: string) => AppendActivityInput;
+};
+
+export async function commitWalletAdjustment(
+  deps: WalletAdjustmentWriteDeps,
+  input: WalletAdjustmentWriteInput,
+): Promise<Record<string, unknown>> {
+  const { userId, effect, actor, idempotencyKey } = input;
+  const effectHash = walletAdjustmentEffectHash(effect);
+  const session = await deps.connection.startSession();
+  let adjustment: { toObject(): Record<string, unknown> } | undefined;
+  try {
+    await session.withTransaction(async () => {
+      adjustment = undefined;
+      // Same per-user serialization point as withdrawal creation: orders this
+      // write against every concurrent balance check and against a racing
+      // retry of the same command.
+      const user = await deps.userModel
+        .findOneAndUpdate(
+          { _id: new Types.ObjectId(userId) },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { returnDocument: 'after', session },
+        )
+        .lean()
+        .exec();
+      if (!user) {
+        throw new NotFoundException(`User ${userId} not found`);
+      }
+
+      const existing = await deps.walletAdjustmentModel
+        .findOne({
+          user_id: new Types.ObjectId(userId),
+          idempotency_key: idempotencyKey,
+        })
+        .session(session)
+        .exec();
+      if (existing) {
+        if (existing.idempotency_effect_hash !== effectHash) {
+          throw new ConflictException(
+            'This Idempotency-Key is already bound to a different wallet adjustment.',
+          );
+        }
+        adjustment = existing;
+        return;
+      }
+
+      await input.beforeWrite?.(session);
+
+      const [created] = await deps.walletAdjustmentModel.create(
+        [
+          {
+            user_id: new Types.ObjectId(userId),
+            type: effect.type,
+            amount: effect.amount,
+            currency: effect.currency,
+            reason: effect.reason,
+            ...(effect.reward_kind ? { reward_kind: effect.reward_kind } : {}),
+            ...(effect.reference ? { reference: effect.reference } : {}),
+            admin_id: actor.id,
+            admin_name: actor.label,
+            idempotency_key: idempotencyKey,
+            idempotency_effect_hash: effectHash,
+          },
+        ],
+        { session },
+      );
+      await deps.adminActivity.appendRequired(
+        input.activity(String((created as { _id?: unknown })._id)),
+        session,
+      );
+      adjustment = created;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!adjustment) {
+    throw new ConflictException('Wallet adjustment was not committed');
+  }
+  return adjustment.toObject();
+}

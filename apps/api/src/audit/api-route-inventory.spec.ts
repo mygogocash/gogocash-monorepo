@@ -746,12 +746,17 @@ describe('API route inventory', () => {
       // other wallet reads. Read only: one member's freeze and unfreeze rows.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
       // (#3477): MemberActivityController, described above.
-      total: 641,
-      controllers: 106,
-      paths: 554,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3483): RewardsController with GET /admin/rewards, `viewer`,
+      // geo-scoped like the wallet reads. Read only: the server-side Rewards
+      // and compensation history. Counts are origin/main after #3477
+      // (641/106/554/100/145/389) plus that one route.
+      total: 642,
+      controllers: 107,
+      paths: 555,
       public: 100,
       authenticated: 145,
-      role_gated: 389,
+      role_gated: 390,
       partner_scoped: 1,
       internal: 6,
     });

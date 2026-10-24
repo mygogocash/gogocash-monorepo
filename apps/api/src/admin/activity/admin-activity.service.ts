@@ -301,6 +301,37 @@ export class AdminActivityService {
     };
   }
 
+  /**
+   * Who performed `action` on each of these entities, from the audit log:
+   * entity id -> actor label (#3483: the admin name of an old reward
+   * conversion, which kept only the admin id). Served by the
+   * `entity_type, entity_id, occurred_at` index. Missing ids are absent.
+   */
+  async actorLabelsFor(input: {
+    entity_type: string;
+    entity_ids: readonly string[];
+    action: string;
+  }): Promise<Map<string, string>> {
+    const ids = [...new Set(input.entity_ids.filter(Boolean))];
+    const labels = new Map<string, string>();
+    if (ids.length === 0) return labels;
+    const rows = (await this.activityModel
+      .find({
+        entity_type: input.entity_type,
+        entity_id: { $in: ids },
+        action: input.action,
+      })
+      .select('entity_id actor_label')
+      .lean()
+      .exec()) as Array<{ entity_id?: string; actor_label?: string }>;
+    for (const row of rows) {
+      if (row.entity_id && row.actor_label && !labels.has(row.entity_id)) {
+        labels.set(row.entity_id, row.actor_label);
+      }
+    }
+    return labels;
+  }
+
   private redactMetadata(
     metadata: Record<string, unknown> | undefined | null,
   ): Record<string, unknown> {

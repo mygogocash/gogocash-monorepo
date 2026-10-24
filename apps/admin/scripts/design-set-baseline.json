@@ -6224,18 +6224,6 @@
     },
     {
       "file": "src/components/reward/CreateRewardForm.tsx",
-      "rule": "color",
-      "token": "text-warning-300",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/CreateRewardForm.tsx",
-      "rule": "color",
-      "token": "text-warning-700",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/CreateRewardForm.tsx",
       "rule": "size",
       "token": "text-base",
       "count": 1
@@ -6244,61 +6232,13 @@
       "file": "src/components/reward/CreateRewardForm.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 12
+      "count": 11
     },
     {
       "file": "src/components/reward/CreateRewardForm.tsx",
       "rule": "size",
       "token": "text-xs",
       "count": 1
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "color",
-      "token": "text-brand-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "color",
-      "token": "text-error-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "color",
-      "token": "text-error-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 7
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 4
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "size",
-      "token": "text-base",
-      "count": 1
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 8
-    },
-    {
-      "file": "src/components/reward/RewardTransactionSummaryTable.tsx",
-      "rule": "size",
-      "token": "text-xs",
-      "count": 8
     },
     {
       "file": "src/components/search-config/SearchConfigManagement.tsx",

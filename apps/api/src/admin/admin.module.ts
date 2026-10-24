@@ -48,6 +48,8 @@ import { TransactionsService } from './transactions/transactions.service';
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
+import { RewardsController } from './rewards/rewards.controller';
+import { RewardsService } from './rewards/rewards.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -438,6 +440,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     DashboardController,
     TransactionsController,
     WalletsController,
+    // #3483: the server-side Rewards and compensation history (read only).
+    RewardsController,
     MissingOrdersController,
     ReferralsController,
     ReferralAttributionRepairController,
@@ -485,6 +489,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     DashboardService,
     TransactionsService,
     WalletsService,
+    RewardsService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,

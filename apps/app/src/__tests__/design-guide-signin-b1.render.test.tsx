@@ -331,6 +331,8 @@ describe("Sign in B1 · Welcome back", () => {
     expect(screen.getByRole("link", { name: "Use another way" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Not Nida? Use another account" })).toBeTruthy();
     expect(screen.getByText(KEPT_LINE)).toBeTruthy();
+    // The header's small "Welcome back" line steps aside for the heading, so it is said once.
+    expect(screen.queryByText("Welcome back")).toBeNull();
     expect(screen.queryByText(/Face ID/)).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Phone number" })).toBeNull();
     expect(screen.queryByText("Other ways to sign in")).toBeNull();

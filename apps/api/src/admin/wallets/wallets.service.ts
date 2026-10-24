@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
@@ -33,6 +32,14 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import { requireTrimmedString } from 'src/common/mongo-query';
+import {
+  normalizeRewardFields,
+  requireRewardAmount,
+} from '../rewards/reward-record';
+import {
+  commitWalletAdjustment,
+  type WalletAdjustmentEffect,
+} from './wallet-adjustment-command';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -424,7 +431,25 @@ export class WalletsService {
     if (currency !== 'USD' && currency !== 'THB') {
       throw new BadRequestException('currency must be THB or USD');
     }
-    const reason = String(dto.reason ?? '').trim();
+    // #3483: a credit that names a reward_kind is the one reward record:
+    // type, free-text reason, optional reference (required for
+    // compensation), at most 2 decimals. Debits never carry reward fields.
+    const wantsReward =
+      dto.reward_kind !== undefined || dto.reference !== undefined;
+    if (wantsReward && type !== 'credit') {
+      throw new BadRequestException(
+        'reward_kind and reference apply to credits only',
+      );
+    }
+    const reward = wantsReward
+      ? normalizeRewardFields({
+          reward_kind: dto.reward_kind,
+          reason: dto.reason,
+          reference: dto.reference,
+        })
+      : undefined;
+    if (reward) requireRewardAmount(amount);
+    const reason = reward ? reward.reason : String(dto.reason ?? '').trim();
     if (!reason || reason.length > 500) {
       throw new BadRequestException(
         'reason must be between 1 and 500 characters',
@@ -440,9 +465,14 @@ export class WalletsService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
-    const idempotencyEffectHash = createHash('sha256')
-      .update(JSON.stringify({ amount, currency, reason, type }))
-      .digest('hex');
+    const effect: WalletAdjustmentEffect = {
+      type,
+      amount,
+      currency,
+      reason,
+      ...(reward ? { reward_kind: reward.reward_kind } : {}),
+      ...(reward?.reference ? { reference: reward.reference } : {}),
+    };
 
     const existing = await this.userModel.findById(userId).lean().exec();
     if (!existing) {
@@ -450,104 +480,58 @@ export class WalletsService {
     }
     assertInScope(marketCodesOf(existing), access.countrySet);
 
-    const session = await this.connection.startSession();
-    let adjustment:
-      | Awaited<ReturnType<Model<WalletAdjustment>['create']>>[number]
-      | undefined;
-    try {
-      await session.withTransaction(async () => {
-        // Use the same per-user serialization point as withdrawal creation.
-        // This orders a debit/credit against every concurrent balance check.
-        const user = await this.userModel
-          .findOneAndUpdate(
-            { _id: new Types.ObjectId(userId) },
-            { $inc: { withdraw_lock_seq: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean()
-          .exec();
-        if (!user) {
-          throw new NotFoundException(`User ${userId} not found`);
-        }
-
-        const existingCommand = await this.walletAdjustmentModel
-          .findOne({
-            user_id: new Types.ObjectId(userId),
-            idempotency_key: idempotencyKey,
-          })
-          .session(session)
-          .exec();
-        if (existingCommand) {
-          if (
-            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-          ) {
-            throw new ConflictException(
-              'This Idempotency-Key is already bound to a different wallet adjustment.',
-            );
-          }
-          adjustment = existingCommand;
-          return;
-        }
-
-        if (type === 'debit') {
-          const balance = await this.withdrawService.checkWithdraw(userId);
-          const available = Number(
-            currency === 'THB' ? balance.netAmountTHB : balance.netAmount,
-          );
-          if (!Number.isFinite(available) || amount > available + 1e-6) {
-            throw new ConflictException(
-              // #3106: the text prints the balance cut; the check is unchanged.
-              `Debit exceeds available balance (${cutMoney2(Math.max(0, available || 0)).toFixed(2)} ${currency})`,
-            );
-          }
-        }
-
-        [adjustment] = await this.walletAdjustmentModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(userId),
-              type,
-              amount,
-              currency,
-              reason,
-              admin_id: actor.id,
-              admin_name: actor.label,
-              idempotency_key: idempotencyKey,
-              idempotency_effect_hash: idempotencyEffectHash,
-            },
-          ],
-          { session },
-        );
-
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'wallet.adjusted',
-            entity_type: 'user',
-            entity_id: userId,
-            summary: `Wallet ${type} ${amount} ${currency}`,
-            metadata: {
-              adjustment_id: String(adjustment._id),
-              type,
-              amount,
-              currency,
-              reason,
-            },
+    return commitWalletAdjustment(
+      {
+        userModel: this.userModel,
+        walletAdjustmentModel: this.walletAdjustmentModel,
+        connection: this.connection,
+        adminActivity: this.adminActivity,
+      },
+      {
+        userId,
+        effect,
+        actor,
+        idempotencyKey,
+        beforeWrite:
+          type === 'debit'
+            ? async () => {
+                const balance =
+                  await this.withdrawService.checkWithdraw(userId);
+                const available = Number(
+                  currency === 'THB' ? balance.netAmountTHB : balance.netAmount,
+                );
+                if (!Number.isFinite(available) || amount > available + 1e-6) {
+                  throw new ConflictException(
+                    // #3106: the text prints the balance cut; the check is unchanged.
+                    `Debit exceeds available balance (${cutMoney2(Math.max(0, available || 0)).toFixed(2)} ${currency})`,
+                  );
+                }
+              }
+            : undefined,
+        activity: (adjustmentId) => ({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'wallet.adjusted',
+          entity_type: 'user',
+          entity_id: userId,
+          summary: `Wallet ${type} ${amount} ${currency}`,
+          metadata: {
+            adjustment_id: adjustmentId,
+            type,
+            amount,
+            currency,
+            reason,
+            ...(reward
+              ? {
+                  reward_kind: reward.reward_kind,
+                  reference: reward.reference ?? null,
+                }
+              : {}),
           },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
-
-    if (!adjustment) {
-      throw new ConflictException('Wallet adjustment was not committed');
-    }
-
-    return adjustment.toObject();
+        }),
+      },
+    );
   }
 
   /**

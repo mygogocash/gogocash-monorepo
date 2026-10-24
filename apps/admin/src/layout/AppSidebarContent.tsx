@@ -541,7 +541,7 @@ export const navItems: NavItem[] = [
     subItems: [
       { name: "Quest", path: "/quest", pro: false, permission: "quest:view" },
       {
-        name: "Create Reward",
+        name: "Rewards and compensation",
         path: "/reward",
         pro: false,
         permission: "quest:view",

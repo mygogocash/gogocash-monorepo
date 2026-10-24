@@ -193,7 +193,8 @@ export default async function SupportPage(props: DefaultAppPageProps) {
               <li>
                 Orders come only from partner records, so conversions cannot be
                 added by hand. To pay a member by hand, use{" "}
-                <strong>Create Reward</strong> under Quest Management.
+                <strong>Rewards and compensation</strong> under Quest
+                Management.
               </li>
             </ul>
           </section>
@@ -258,9 +259,9 @@ export default async function SupportPage(props: DefaultAppPageProps) {
                 logo per task, then save.
               </li>
               <li>
-                <strong>Create Reward</strong> — Create rewards that users can
-                claim (e.g. after completing a quest). Set reward name, amount,
-                currency, and target user.
+                <strong>Rewards and compensation</strong> — Create rewards that
+                users can claim (e.g. after completing a quest). Set reward
+                name, amount, currency, and target user.
               </li>
             </ul>
           </section>

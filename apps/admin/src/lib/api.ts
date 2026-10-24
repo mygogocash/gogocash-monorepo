@@ -2585,6 +2585,10 @@ class ApiClient {
       reward_amount: number;
       reward_currency: string;
       user: string;
+      // #3483: the one reward record (read by the API while its switch is on).
+      reward_kind?: "prize" | "giveaway" | "compensation";
+      reason?: string;
+      reference?: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,

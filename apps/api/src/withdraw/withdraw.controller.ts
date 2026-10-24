@@ -257,6 +257,8 @@ export class WithdrawController {
       userId,
       await this.resolveAccess(req),
       BALANCE_READ_FX,
+      // #3483: reward rows labelled for the member page (admin only).
+      { adminRewardRows: true },
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',

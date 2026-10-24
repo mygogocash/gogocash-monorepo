@@ -4,27 +4,30 @@ import React, { useState, useSyncExternalStore } from "react";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import Checkbox from "@/components/form/input/Checkbox";
-import { RewardTransactionSummaryTable } from "@/components/reward/RewardTransactionSummaryTable";
+import { RewardHistoryTable } from "@/components/reward/RewardHistoryTable";
 import { useSession } from "next-auth/react";
 import apiClient from "@/lib/api";
 import { parseAmount } from "@/lib/formValidation";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import {
-  appendRewardTransaction,
-  buildRewardTransactionRecord,
-} from "@/lib/rewardTransactionStorage";
 import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
   isValidRewardMemberId,
   readDurableRewardGrantCommand,
+  REWARD_KINDS,
   stageDurableRewardGrantCommand,
   type ConfirmedRewardGrantCommand,
+  type RewardKind,
   withRewardGrantCommandLock,
 } from "@/lib/rewardGrantCommand";
 
 const ALLOWED_CURRENCIES = new Set(["THB", "USD"]);
+const REWARD_KIND_LABEL: Record<RewardKind, string> = {
+  prize: "Prize",
+  giveaway: "Giveaway",
+  compensation: "Compensation",
+};
 const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
   "ADMIN_ACTOR_PRECONDITION_FAILED",
   "ADMIN_SESSION_IDENTITY_CHANGED",
@@ -119,18 +122,17 @@ function CreateRewardFormForOwner({
     serverReadySnapshot,
   );
   const confirmationSessionKey = `${clientReady}:${authenticated}:${ownerId}`;
-  const [rewardName, setRewardName] = useState("");
+  const [rewardKind, setRewardKind] = useState<RewardKind | "">("");
+  const [rewardReason, setRewardReason] = useState("");
+  const [rewardReference, setRewardReference] = useState("");
   const [rewardAmount, setRewardAmount] = useState("");
   const [rewardCurrency, setRewardCurrency] = useState("THB");
   const [rewardUser, setRewardUser] = useState("");
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
-  const [localReceiptWarning, setLocalReceiptWarning] = useState<string | null>(
-    null,
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [tableRefreshToken, setTableRefreshToken] = useState(0);
+  const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
   const [confirmation, setConfirmation] = useState<RestoredRewardConfirmation>(
     () =>
       restoreRewardConfirmation(
@@ -156,19 +158,33 @@ function CreateRewardFormForOwner({
 
     setSubmitError(null);
     setSubmitSuccess(null);
-    setLocalReceiptWarning(null);
 
-    const trimmedName = rewardName.trim();
+    const trimmedReason = rewardReason.trim();
+    const trimmedReference = rewardReference.trim();
     const trimmedUser = rewardUser.trim().toLowerCase();
     const currency = rewardCurrency.trim().toUpperCase();
     const amount = parseAmount(rewardAmount);
 
-    if (!trimmedName) {
-      setSubmitError("Reward name is required.");
+    if (!rewardKind) {
+      setSubmitError("Choose a type: prize, giveaway or compensation.");
+      return;
+    }
+    if (!trimmedReason) {
+      setSubmitError("A reason is required.");
+      return;
+    }
+    if (rewardKind === "compensation" && !trimmedReference) {
+      setSubmitError(
+        "A compensation needs a reference, for example the partner and order number.",
+      );
       return;
     }
     if (amount == null || amount <= 0) {
       setSubmitError("Enter a valid reward amount greater than zero.");
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(String(amount))) {
+      setSubmitError("Use at most 2 decimal places.");
       return;
     }
     if (!ALLOWED_CURRENCIES.has(currency)) {
@@ -181,21 +197,22 @@ function CreateRewardFormForOwner({
     }
 
     if (!authenticated) {
-      setSubmitError("You must be signed in to create a reward.");
+      setSubmitError("You must be signed in to give a reward.");
       return;
     }
 
     setIsSubmitting(true);
-    let apiSuccess = false;
-    let shouldRecordAttempt = false;
-    let errorMessage: string | undefined;
-
     try {
+      // `reward_type` carries the reason, so with the API's reward-record
+      // switch off the conversion it writes is named by the reason.
       const payload = {
-        reward_type: trimmedName,
+        reward_type: trimmedReason,
         reward_amount: amount,
         reward_currency: currency,
         user: trimmedUser,
+        reward_kind: rewardKind,
+        reason: trimmedReason,
+        ...(trimmedReference ? { reference: trimmedReference } : {}),
       };
       const result = await withRewardGrantCommandLock(async () => {
         const command = stageDurableRewardGrantCommand(
@@ -212,7 +229,6 @@ function CreateRewardFormForOwner({
           command: null,
           error: null,
         });
-        shouldRecordAttempt = true;
         let response: unknown;
         try {
           response = await apiClient.createConversionReward(
@@ -237,13 +253,11 @@ function CreateRewardFormForOwner({
           command,
           response,
         );
-        apiSuccess = true;
         return {
           command: confirmed,
           newlyConfirmed: true,
         } as const;
       });
-      apiSuccess = true;
       setConfirmation({
         sessionKey: confirmationSessionKey,
         command: result.command,
@@ -251,41 +265,13 @@ function CreateRewardFormForOwner({
       });
       setSubmitSuccess(
         result.newlyConfirmed
-          ? "Reward granted as an approved conversion. The server receipt is retained below until you acknowledge it."
+          ? "Reward given. The server receipt is kept below until you acknowledge it."
           : "This exact reward is already confirmed. It was not sent again.",
       );
       setReviewConfirmed(false);
+      setHistoryRefreshToken((value) => value + 1);
     } catch (error) {
-      errorMessage = getApiErrorMessage(error, "Failed to create reward");
-      setSubmitError(errorMessage);
-    }
-
-    if (shouldRecordAttempt) {
-      try {
-        appendRewardTransaction(
-          ownerId,
-          buildRewardTransactionRecord({
-            rewardName: trimmedName,
-            rewardAmount: amount,
-            rewardCurrency: currency,
-            rewardUser: trimmedUser,
-            // The API has no pending/scheduled state: a successful transaction
-            // persists an approved conversion, so the browser receipt must say
-            // Given. Unknown is an attempt record whose server outcome was not
-            // confirmed to this browser.
-            formStatus: apiSuccess ? "Given" : "Unknown",
-            apiSuccess,
-            errorMessage,
-          }),
-        );
-        setTableRefreshToken((value) => value + 1);
-      } catch {
-        setLocalReceiptWarning(
-          apiSuccess
-            ? "The local activity table could not be updated. The authoritative server confirmation remains saved below."
-            : "The failed attempt could not be added to the local activity table.",
-        );
-      }
+      setSubmitError(getApiErrorMessage(error, "Failed to give the reward"));
     }
 
     setIsSubmitting(false);
@@ -305,9 +291,10 @@ function CreateRewardFormForOwner({
         error: null,
       });
       setSubmitSuccess(null);
-      setLocalReceiptWarning(null);
       setReviewConfirmed(false);
-      setRewardName("");
+      setRewardKind("");
+      setRewardReason("");
+      setRewardReference("");
       setRewardAmount("");
       setRewardCurrency("THB");
       setRewardUser("");
@@ -322,11 +309,11 @@ function CreateRewardFormForOwner({
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="px-6 py-5">
         <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-          Create Reward
+          Rewards and compensation
         </h3>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Grant a reward to one member. A successful submission creates an
-          approved conversion immediately.
+          Give a prize, a giveaway or compensation to one member. A successful
+          submission credits the member&apos;s wallet immediately.
         </p>
       </div>
       <form
@@ -335,17 +322,55 @@ function CreateRewardFormForOwner({
       >
         <div className="max-w-md space-y-6">
           <div>
+            <Label htmlFor="reward-kind">
+              Type <span className="text-red-500">*</span>
+            </Label>
+            <select
+              id="reward-kind"
+              value={rewardKind}
+              onChange={(e) => setRewardKind(e.target.value as RewardKind | "")}
+              className="text-head-sm mt-2 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-gray-800 dark:border-gray-600 dark:text-white/90"
+            >
+              <option value="">Choose a type</option>
+              {REWARD_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {REWARD_KIND_LABEL[kind]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
             <Label>
-              Reward Name <span className="text-error-500">*</span>
+              Reason <span className="text-error-500">*</span>
             </Label>
             <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-              Display name for the reward (e.g. Quest 202602, Ang Pao 202602).
+              Why this member gets it. Shown on the member page.
             </p>
             <Input
-              placeholder="Ex.[Quest (202602), Ang Pao (202602), etc]"
+              placeholder="Ex. Quest (202602) winner, order not tracked"
               type="text"
-              value={rewardName}
-              onChange={(e) => setRewardName(e.target.value)}
+              value={rewardReason}
+              maxLength={500}
+              onChange={(e) => setRewardReason(e.target.value)}
+              className="mt-2"
+            />
+          </div>
+          <div>
+            <Label>
+              Reference
+              {rewardKind === "compensation" ? (
+                <span className="text-red-500"> *</span>
+              ) : null}
+            </Label>
+            <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
+              Optional. Required for compensation: the partner and order number.
+            </p>
+            <Input
+              placeholder="Ex. Shopee order number"
+              type="text"
+              value={rewardReference}
+              maxLength={200}
+              onChange={(e) => setRewardReference(e.target.value)}
               className="mt-2"
             />
           </div>
@@ -395,18 +420,19 @@ function CreateRewardFormForOwner({
             />
           </div>
           <div className="border-warning-200 bg-warning-50 text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-200 rounded-lg border p-4 text-sm">
-            <strong>Immediate effect:</strong> this creates an approved
-            conversion. It is not a pending request or a scheduled reward.
+            <strong>Immediate effect:</strong> this credits the member&apos;s
+            withdrawable balance now. It is not a pending request or a scheduled
+            reward.
           </div>
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
             <Checkbox
               id="reward-review-confirmed"
               checked={reviewConfirmed}
               onChange={setReviewConfirmed}
-              label="I reviewed this reward and understand it creates an approved, withdrawable conversion immediately"
+              label="I reviewed this reward and understand it credits the member's withdrawable balance immediately"
             />
             <p className="mt-2 pl-8 text-xs text-gray-500 dark:text-gray-400">
-              You must check this box before creating the reward.
+              You must check this box before giving the reward.
             </p>
           </div>
           {(submitError ?? confirmation.error) ? (
@@ -419,11 +445,6 @@ function CreateRewardFormForOwner({
               {submitSuccess}
             </p>
           ) : null}
-          {localReceiptWarning ? (
-            <p className="text-warning-700 dark:text-warning-300 text-sm">
-              {localReceiptWarning}
-            </p>
-          ) : null}
           {confirmedCommand ? (
             <div
               className="border-success-200 bg-success-50 text-success-800 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-200 rounded-lg border p-4 text-sm"
@@ -431,34 +452,25 @@ function CreateRewardFormForOwner({
             >
               <strong>Confirmed server receipt</strong>
               <dl className="mt-2 space-y-1 break-all">
-                <div>
-                  <dt className="inline font-medium">Idempotency key: </dt>
-                  <dd className="inline">{confirmedCommand.key}</dd>
-                </div>
-                {confirmedCommand.receipt.conversionId ? (
-                  <div>
-                    <dt className="inline font-medium">Conversion ID: </dt>
-                    <dd className="inline">
-                      {confirmedCommand.receipt.conversionId}
-                    </dd>
-                  </div>
-                ) : null}
-                {confirmedCommand.receipt.providerConversionId ? (
-                  <div>
-                    <dt className="inline font-medium">
-                      Provider conversion ID:{" "}
-                    </dt>
-                    <dd className="inline">
-                      {confirmedCommand.receipt.providerConversionId}
-                    </dd>
-                  </div>
-                ) : null}
-                <div>
-                  <dt className="inline font-medium">Confirmed at: </dt>
-                  <dd className="inline">
-                    {confirmedCommand.receipt.confirmedAt}
-                  </dd>
-                </div>
+                {[
+                  ["Idempotency key", confirmedCommand.key],
+                  ["Reward record ID", confirmedCommand.receipt.adjustmentId],
+                  ["Conversion ID", confirmedCommand.receipt.conversionId],
+                  [
+                    "Provider conversion ID",
+                    confirmedCommand.receipt.providerConversionId,
+                  ],
+                  ["Confirmed at", confirmedCommand.receipt.confirmedAt],
+                ]
+                  .filter((entry): entry is [string, string] =>
+                    Boolean(entry[1]),
+                  )
+                  .map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="inline font-medium">{label}: </dt>
+                      <dd className="inline">{value}</dd>
+                    </div>
+                  ))}
               </dl>
               <button
                 type="button"
@@ -474,14 +486,11 @@ function CreateRewardFormForOwner({
             disabled={!reviewConfirmed || isSubmitting}
             className="border-brand-500 bg-brand-500 shadow-theme-xs hover:bg-brand-600 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-600 rounded-lg border px-5 py-2.5 text-sm font-medium text-white disabled:pointer-events-none disabled:opacity-45"
           >
-            {isSubmitting ? "Creating…" : "Create Reward"}
+            {isSubmitting ? "Giving…" : "Give reward"}
           </button>
         </div>
       </form>
-      <RewardTransactionSummaryTable
-        ownerId={ownerId}
-        refreshToken={tableRefreshToken}
-      />
+      <RewardHistoryTable refreshToken={historyRefreshToken} />
     </div>
   );
 }

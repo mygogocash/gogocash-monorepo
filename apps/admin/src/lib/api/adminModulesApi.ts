@@ -1233,12 +1233,50 @@ export async function postWalletAdjust(
     amount: number;
     currency: WalletAdjustment["currency"];
     reason: string;
+    /** #3483: a credit with a type is the one reward record. */
+    reward_kind?: RewardHistoryKind;
+    reference?: string;
   },
   idempotencyKey: string,
 ) {
   const { data } = await client.post(`/admin/wallets/${userId}/adjust`, body, {
     headers: { "Idempotency-Key": idempotencyKey },
   });
+  return data;
+}
+
+/* Rewards and compensation (#3483) */
+export type RewardHistoryKind = "prize" | "giveaway" | "compensation";
+
+/** One row of `GET /admin/rewards`: any of the three reward record shapes. */
+export type RewardHistoryRow = {
+  given_at: string | null;
+  user_id: string | null;
+  username: string | null;
+  reward_kind: RewardHistoryKind | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  reference: string | null;
+  given_by: string | null;
+  source: "wallet_adjustment" | "reward_conversion";
+  source_id: string;
+};
+
+export async function getRewardHistory(
+  params: {
+    page?: number;
+    limit?: number;
+    user?: string;
+    kind?: RewardHistoryKind;
+    from?: string;
+    to?: string;
+  } = {},
+) {
+  const { data } = await client.get<{
+    data: RewardHistoryRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>("/admin/rewards", { params });
   return data;
 }
 

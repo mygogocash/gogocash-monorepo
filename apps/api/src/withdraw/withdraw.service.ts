@@ -164,6 +164,15 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
+import {
+  REWARD_CONVERSION_OFFER_NAME,
+  isRewardGrantToWalletAdjustmentEnabled,
+  normalizeRewardFields,
+  requireRewardAmount,
+  rewardRowFromAdjustment,
+  rewardRowFromConversion,
+} from 'src/admin/rewards/reward-record';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -2288,6 +2297,9 @@ export class WithdrawService {
     access: AdminGeoAccess = HQ_ACCESS,
     // #3928 — BALANCE_READ_FX from the wallet history and admin ledger reads.
     fx: FxReadOptions = {},
+    // #3483 — admin route only: label reward rows in allConversions. The
+    // customer `list-check` never sets it, so its response is unchanged.
+    options: { adminRewardRows?: boolean } = {},
   ) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException({ message: 'User not found' });
@@ -2819,7 +2831,12 @@ export class WithdrawService {
         pending: withdrawSumByCurrencyPending,
         approved: withdrawSumByCurrencyApproved,
       },
-      allConversions,
+      allConversions: options.adminRewardRows
+        ? await this.withAdminRewardRows(
+            allConversions,
+            walletAdjustments as unknown as Array<Record<string, unknown>>,
+          )
+        : allConversions,
       // Allowlisted projection — see `admin-user-summary.ts`. This used to be
       // `{ email, mobile }`, which left the admin page rendering an em dash for
       // every other field and let `Account created` fall through to the linked
@@ -2847,6 +2864,82 @@ export class WithdrawService {
         count: adjustmentAmounts.filter(({ amount }) => amount !== 0).length,
       },
     };
+  }
+
+  /**
+   * #3483 step 4 — the admin's All conversions with every reward labelled.
+   *
+   * - Old `reward_conversion_quest` rows are already in the list (and in the
+   *   status totals); they only gain labels. Given by comes from the grant's
+   *   audit row, because the conversion kept only the admin id.
+   * - `walletadjustments` credits — the new reward record and old "Add extra
+   *   cashback" credits — are appended as display rows. They are already in
+   *   the balance through `walletAdjustmentSumThb`, so they are deliberately
+   *   NOT added to `data` / `totalsByStatusAndCurrency`: nothing is counted
+   *   twice. Debits are not rewards and stay out.
+   *
+   * Runs after every total is computed and only for the admin route.
+   */
+  private async withAdminRewardRows(
+    conversions: Array<Record<string, unknown>>,
+    adjustments: Array<Record<string, unknown>>,
+  ): Promise<Array<Record<string, unknown>>> {
+    const rewardConversions = conversions.filter(
+      (row) => row.offer_name === REWARD_CONVERSION_OFFER_NAME,
+    );
+    const givenBy = rewardConversions.length
+      ? await this.adminActivity.actorLabelsFor({
+          entity_type: 'conversion',
+          entity_ids: rewardConversions.map((row) => String(row._id)),
+          action: 'conversion.reward_granted',
+        })
+      : new Map<string, string>();
+    const labelled = conversions.map((row) => {
+      if (row.offer_name !== REWARD_CONVERSION_OFFER_NAME) return row;
+      const reward = rewardRowFromConversion(
+        row,
+        givenBy.get(String(row._id)) ?? null,
+      );
+      return {
+        ...row,
+        row_kind: reward.row_kind,
+        reward_kind: reward.reward_kind,
+        reason: reward.reason,
+        reference: reward.reference,
+        given_by: reward.given_by,
+        given_at: reward.given_at,
+      };
+    });
+    const adjustmentRows = adjustments.flatMap((adjustment) => {
+      const reward = rewardRowFromAdjustment(adjustment);
+      if (!reward) return [];
+      return [
+        {
+          _id: reward.source_id,
+          row_kind: reward.row_kind,
+          reward_kind: reward.reward_kind,
+          reason: reward.reason,
+          reference: reward.reference,
+          given_by: reward.given_by,
+          given_at: reward.given_at,
+          source: reward.source,
+          offer_name: 'Wallet credit',
+          conversion_status: 'approved',
+          currency: reward.currency,
+          payout: reward.amount,
+          payoutNew: reward.amount,
+          sale_amount: 0,
+          datetime_conversion: reward.given_at,
+        },
+      ];
+    });
+    const time = (row: Record<string, unknown>) => {
+      const value = new Date(
+        row.datetime_conversion as string | Date,
+      ).getTime();
+      return Number.isFinite(value) ? value : 0;
+    };
+    return [...labelled, ...adjustmentRows].sort((a, b) => time(b) - time(a));
   }
 
   /**
@@ -6876,6 +6969,18 @@ export class WithdrawService {
       rewardCurrency: command.rewardCurrency,
       actorId: actor.id,
     };
+    // #3483 step 8: with the switch on, Create Reward writes the one reward
+    // record. Quest rank payouts keep the conversion path either way.
+    if (!questRank && isRewardGrantToWalletAdjustmentEnabled()) {
+      return this.grantRewardRecord(
+        payload,
+        command,
+        userId,
+        idempotencyKey,
+        actor,
+        expected,
+      );
+    }
     const session = await this.connection.startSession();
     let conversion: Record<string, unknown> | undefined;
     try {
@@ -6887,6 +6992,24 @@ export class WithdrawService {
         if (existing) {
           conversion = assertRewardCommandWinner(existing, expected);
           return;
+        }
+        // #3483: a key already spent on a reward record (switch on, then
+        // rolled back) must not pay a second time as a conversion.
+        if (!questRank) {
+          const spent = await this.walletAdjustmentModel
+            .findOne({
+              user_id: new Types.ObjectId(userId),
+              idempotency_key: idempotencyKey,
+            })
+            .session(session)
+            .exec();
+          if (spent) {
+            throw new ConflictException({
+              code: 'REWARD_KEY_ALREADY_GRANTED_AS_RECORD',
+              message:
+                'This reward was already given as a reward record. Nothing was credited a second time.',
+            });
+          }
         }
 
         [conversion] = (await this.conversionModel.create([data], {
@@ -6961,6 +7084,95 @@ export class WithdrawService {
       throw new ConflictException('Reward grant was not committed');
     }
     return conversion;
+  }
+
+  /**
+   * #3483: Create Reward as the one reward record — a `walletadjustments`
+   * credit with `reward_kind`, `reason` and `reference`, through the same
+   * writer as "Add extra cashback" (per-user lock, unique
+   * `user_id + idempotency_key`, effect-hash replay check, audit row in the
+   * same transaction). HQ-only, superadmin, Idempotency-Key and
+   * X-Expected-Admin-Id are already enforced by the caller.
+   *
+   * A key that already granted a conversion (switch flipped between a lost
+   * response and its retry) returns that conversion instead of paying twice.
+   */
+  private async grantRewardRecord(
+    payload: RequestCreateConversionReward,
+    command: NormalizedRewardCommand,
+    userId: string,
+    idempotencyKey: string,
+    actor: AdminActor,
+    expected: Parameters<typeof assertRewardCommandWinner>[1],
+  ): Promise<Record<string, unknown>> {
+    const fields = normalizeRewardFields({
+      reward_kind: payload?.reward_kind,
+      reason: payload?.reason,
+      reference: payload?.reference,
+    });
+    const amount = requireRewardAmount(command.rewardAmount);
+
+    const priorConversion = (await this.conversionModel
+      .findOne({ reward_idempotency_key: idempotencyKey })
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (priorConversion) {
+      return assertRewardCommandWinner(priorConversion, expected);
+    }
+
+    const adjustment = await commitWalletAdjustment(
+      {
+        userModel: this.userModel as never,
+        walletAdjustmentModel: this.walletAdjustmentModel as never,
+        connection: this.connection,
+        adminActivity: this.adminActivity,
+      },
+      {
+        userId,
+        effect: {
+          type: 'credit',
+          amount,
+          currency: command.rewardCurrency,
+          reason: fields.reason,
+          reward_kind: fields.reward_kind,
+          ...(fields.reference ? { reference: fields.reference } : {}),
+        },
+        actor,
+        idempotencyKey,
+        beforeWrite: async (session) => {
+          const racing = await this.conversionModel
+            .findOne({ reward_idempotency_key: idempotencyKey })
+            .session(session)
+            .exec();
+          if (racing) {
+            throw new ConflictException({
+              code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
+              message:
+                'This reward was already given as a conversion. Nothing was credited a second time.',
+            });
+          }
+        },
+        activity: (adjustmentId) => ({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.reward_granted',
+          entity_type: 'wallet_adjustment',
+          entity_id: adjustmentId,
+          summary: `Granted ${amount} ${command.rewardCurrency} ${fields.reward_kind}`,
+          metadata: {
+            record: 'wallet_adjustment',
+            adjustment_id: adjustmentId,
+            user_id: userId,
+            reward_kind: fields.reward_kind,
+            reason: fields.reason,
+            reference: fields.reference ?? null,
+            amount,
+            currency: command.rewardCurrency,
+          },
+        }),
+      },
+    );
+    return { ...adjustment, record: 'wallet_adjustment' };
   }
 
   async distributeQuestRank(

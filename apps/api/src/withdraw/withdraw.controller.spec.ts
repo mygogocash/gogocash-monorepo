@@ -426,10 +426,12 @@ describe('WithdrawController', () => {
         reqWithUser('admin-1'),
         'target-user',
       );
+      // #3483: only the admin route asks for labelled reward rows.
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
         BALANCE_READ_FX,
+        { adminRewardRows: true },
       );
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
         expect.objectContaining({
