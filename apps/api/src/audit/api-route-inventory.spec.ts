@@ -734,12 +734,15 @@ describe('API route inventory', () => {
       // (#3112 accept this list): PartnerListsController, described above.
       // -2 paths / -2 total / -2 role_gated 2026-10-24 (#3503): the
       // missing-order unsubmit and assign routes, described above.
-      total: 638,
+      // +1 path / +1 total / +1 role_gated 2026-10-24 (#3962): GET
+      // /admin/fee-rate-history, `viewer` like get-fee-rate. The fee change
+      // history, newest first, read from the admin activity log. Read only.
+      total: 639,
       controllers: 105,
-      paths: 551,
+      paths: 552,
       public: 100,
       authenticated: 145,
-      role_gated: 386,
+      role_gated: 387,
       partner_scoped: 1,
       internal: 6,
     });
