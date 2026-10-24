@@ -609,7 +609,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   pillImage: { height: "58%", width: "100%" },
-  pillWordmark: { fontSize: 24, fontWeight: "800", letterSpacing: -0.3 },
+  pillWordmark: { fontSize: 24, fontWeight: "800" },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
   secondary: {
     alignItems: "center",
