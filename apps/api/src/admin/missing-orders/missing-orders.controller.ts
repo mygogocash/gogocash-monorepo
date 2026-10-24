@@ -13,6 +13,7 @@ import {
 import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AdminMcpRead } from '../admin-mcp-write';
+import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
@@ -64,18 +65,8 @@ export class MissingOrdersController {
   // #3115 (owner decision 2 Oct 2026): there is no approve or reject route.
   // Admin never decides a claim; the partner's own record does, through
   // MissingOrderPartnerRecordSync.
-
-  @Roles('approver')
-  @RequirePermission('brands:manage')
-  @Put(':id/assign')
-  async assign(@Param('id') id: string, @Req() req: Request) {
-    const admin = req['user'] as { sub?: string } | undefined;
-    return this.missingOrdersService.assign(
-      id,
-      admin?.sub ?? '',
-      await this.resolveAccess(req),
-    );
-  }
+  // #3503 (owner decision 15 Oct 2026): there is no unsubmit or assign route.
+  // Submit is one-way, and nobody is assigned a claim.
 
   // Records that an admin sent the claim to the partner's own claim tool.
   // Case work like a note: nothing is paid, so support may do it.
@@ -83,24 +74,12 @@ export class MissingOrdersController {
   @RequirePermission('brands:manage')
   @Put(':id/submit')
   async submit(@Param('id') id: string, @Req() req: Request) {
-    const admin = req['user'] as
-      { sub?: string; username?: string; email?: string } | undefined;
+    // Fails closed on a session with no admin identity, and never records a
+    // blank submitter name (#3503).
+    const actor = requireAdminActor(req);
     return this.missingOrdersService.submit(
       id,
-      {
-        adminId: admin?.sub ?? '',
-        adminName: admin?.username ?? admin?.email ?? '',
-      },
-      await this.resolveAccess(req),
-    );
-  }
-
-  @Roles('support')
-  @RequirePermission('brands:manage')
-  @Put(':id/unsubmit')
-  async unsubmit(@Param('id') id: string, @Req() req: Request) {
-    return this.missingOrdersService.unsubmit(
-      id,
+      { adminId: actor.id, adminName: actor.label },
       await this.resolveAccess(req),
     );
   }
@@ -114,13 +93,11 @@ export class MissingOrdersController {
     @Body() dto: AddNoteDto,
     @Req() req: Request,
   ) {
-    const admin = req['user'] as any;
-    const adminId = admin?.sub ?? '';
-    const adminName = admin?.username ?? admin?.email ?? '';
+    const actor = requireAdminActor(req);
     return this.missingOrdersService.addNote(
       id,
-      adminId,
-      adminName,
+      actor.id,
+      actor.label,
       dto.text,
       await this.resolveAccess(req),
     );

@@ -234,17 +234,14 @@ function OrderDetails({ claim }: { claim: MissingOrderClaim }) {
 /**
  * Which partner and programme tracked the customer's last tap before the
  * purchase, the fields that partner's missing-conversion tool asks for, the
- * customer's own proof and note, and — once sent — who submitted it.
+ * customer's own proof and note, and — once sent — who submitted it. A send
+ * is one-way (#3503), so the frame offers no undo.
  */
 export default function PartnerTrackingFrame({
   claim,
-  onUndo,
-  undoPending,
   evidenceUploadsOff = false,
 }: {
   claim: MissingOrderClaim;
-  onUndo: () => void;
-  undoPending: boolean;
   /**
    * The API reported customer proof uploads switched off. An empty proof list
    * then means the customer could not attach any, not that they chose not to.
@@ -326,9 +323,6 @@ export default function PartnerTrackingFrame({
           <span className="text-gray-800 dark:text-gray-300">
             {submittedLine(claim)}
           </span>
-          <SecondaryButton onClick={onUndo} disabled={undoPending}>
-            Undo
-          </SecondaryButton>
         </div>
       ) : null}
     </section>

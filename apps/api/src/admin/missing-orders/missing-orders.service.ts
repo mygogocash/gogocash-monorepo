@@ -5,9 +5,10 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import {
   requireObjectId,
   mongoCaseInsensitiveRegex,
@@ -35,6 +36,10 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
+  AdminActivityService,
+  type AppendActivityInput,
+} from '../activity/admin-activity.service';
+import {
   toMissingOrderClaim,
   type MissingOrderClaimDto,
 } from './dto/missing-order.response.dto';
@@ -61,7 +66,52 @@ export class MissingOrdersService {
     @Optional()
     @InjectModel(Conversion.name)
     private readonly conversionModel?: Model<Conversion>,
+    // Optional only because the parameters before it are. Every write that
+    // must be recorded refuses without it (#3503), so a wiring gap fails
+    // closed instead of writing an unrecorded hand-off.
+    @Optional()
+    private readonly adminActivity?: AdminActivityService,
   ) {}
+
+  /**
+   * #3503 — run a claim write and its admin activity row in one transaction,
+   * so a hand-off is never saved without its record, or the record without
+   * the hand-off. Refuses before any write when there is nowhere to record.
+   */
+  private async writeWithActivity<T>(
+    write: (session: ClientSession) => Promise<T>,
+    activity: AppendActivityInput,
+  ): Promise<T> {
+    const recorder = this.adminActivity;
+    if (!recorder) {
+      throw new ServiceUnavailableException(
+        'Admin activity is unavailable, so this change cannot be recorded. Nothing was saved.',
+      );
+    }
+    const session = await this.missingOrderModel.db.startSession();
+    try {
+      let result!: T;
+      await session.withTransaction(async () => {
+        result = await write(session);
+        await recorder.appendRequired(activity, session);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  /** The claimant's market, or null when it is not known. */
+  private async claimMarket(userId: unknown): Promise<string | null> {
+    if (!this.userModel || !userId) return null;
+    const user = await this.userModel
+      .findById(userId)
+      .select('market')
+      .lean()
+      .exec();
+    const market = (user as { market?: unknown } | null)?.market;
+    return typeof market === 'string' && market.trim() ? market : null;
+  }
 
   private async userIdsInScope(
     access: AdminGeoAccess,
@@ -76,24 +126,36 @@ export class MissingOrdersService {
     return users.map((user) => user._id as Types.ObjectId);
   }
 
+  /**
+   * Refuses a claim outside a country admin's markets. Returns the claimant's
+   * market when it had to read it (country admin), null for HQ, which reads
+   * nothing.
+   */
   private async assertClaimInScope(
     userId: unknown,
     access: AdminGeoAccess,
-  ): Promise<void> {
-    if (isHqCountrySet(access.countrySet)) return;
+  ): Promise<string | null> {
+    if (isHqCountrySet(access.countrySet)) return null;
     if (!this.userModel || !userId) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    const user = await this.userModel
-      .findById(userId)
-      .select('market')
-      .lean()
-      .exec();
-    const market = (user as { market?: string } | null)?.market;
+    const market = await this.claimMarket(userId);
     if (!market) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
     assertInScope([market], access.countrySet);
+    return market;
+  }
+
+  /** The scope check, plus the claimant's market for the activity row. */
+  private async claimMarketInScope(
+    userId: unknown,
+    access: AdminGeoAccess,
+  ): Promise<string | null> {
+    return (
+      (await this.assertClaimInScope(userId, access)) ??
+      (await this.claimMarket(userId))
+    );
   }
 
   private emptyStats() {
@@ -432,46 +494,14 @@ export class MissingOrdersService {
     }));
   }
 
-  async assign(
-    id: string,
-    adminId: string,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
-    const orderId = requireObjectId(id, 'missing order id');
-    const existing = await this.missingOrderModel
-      .findById(orderId)
-      .lean()
-      .exec();
-    if (!existing) {
-      throw new NotFoundException(`Missing order ${id} not found`);
-    }
-    await this.assertClaimInScope(
-      (existing as { user_id?: unknown }).user_id,
-      access,
-    );
-
-    const order = await this.missingOrderModel
-      .findByIdAndUpdate(
-        orderId,
-        // Assigning is ownership only. `under_review` now means "submitted to
-        // the partner", which only submit() may set.
-        { $set: { assigned_to: adminId } },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!order) {
-      throw new NotFoundException(`Missing order ${id} not found`);
-    }
-
-    return toMissingOrderClaim(order as unknown as Record<string, unknown>);
-  }
-
   /**
    * An admin sent the claim to the partner's own claim tool: New → Submitted.
    * Guarded on the stored status so two admins cannot both submit, and a claim
    * the partner already answered cannot be pulled back into Submitted.
+   *
+   * #3503 (owner decision 15 Oct 2026): one-way. Nothing moves a submitted
+   * claim back to New, so who sent it and when stay on the claim, and the
+   * same transaction writes a `missing_order.submitted` admin activity row.
    */
   async submit(
     id: string,
@@ -486,10 +516,8 @@ export class MissingOrdersService {
     if (!existing) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
-    await this.assertClaimInScope(
-      (existing as { user_id?: unknown }).user_id,
-      access,
-    );
+    const userId = (existing as { user_id?: unknown }).user_id;
+    const market = await this.claimMarketInScope(userId, access);
     // #3094 — the partner rejects a claim for an order it already reported.
     const [tracked] = (await this.trackedConversionsFor(existing)) ?? [];
     if (tracked) {
@@ -500,66 +528,50 @@ export class MissingOrdersService {
     const tracking = this.partnerTracer
       ? await this.partnerTracer.traceClaim(existing)
       : null;
+    const partner = tracking?.partner ?? null;
+    // Never a blank name on the permanent record (#3503).
+    const adminName = admin.adminName.trim() || admin.adminId;
 
-    const order = await this.missingOrderModel
-      .findOneAndUpdate(
-        { _id: orderId, status: 'pending' },
-        {
-          $set: {
-            status: 'under_review',
-            partner_submitted_at: new Date(),
-            partner_submitted_by: admin.adminId,
-            partner_submitted_by_name: admin.adminName,
-            partner_submitted_to: tracking?.partner ?? null,
-          },
+    const order = await this.writeWithActivity(
+      async (session) => {
+        const updated = await this.missingOrderModel
+          .findOneAndUpdate(
+            { _id: orderId, status: 'pending' },
+            {
+              $set: {
+                status: 'under_review',
+                partner_submitted_at: new Date(),
+                partner_submitted_by: admin.adminId,
+                partner_submitted_by_name: adminName,
+                partner_submitted_to: partner,
+              },
+            },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec();
+        if (!updated) {
+          throw new ConflictException('Only a New claim can be submitted.');
+        }
+        return updated;
+      },
+      {
+        actor_type: 'admin',
+        actor_id: admin.adminId,
+        actor_label: adminName,
+        action: 'missing_order.submitted',
+        entity_type: 'missing_order',
+        entity_id: orderId.toHexString(),
+        summary: `Submitted missing-order claim ${orderId.toHexString()} to ${partner ?? 'the partner'}`,
+        // Ids only: no member name, email, phone or proof (never log PII).
+        metadata: {
+          order_id: claimOrderId(existing),
+          partner,
+          ...(market ? { market } : {}),
+          subject_ids: userId ? [String(userId)] : [],
         },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-    if (!order) {
-      throw new ConflictException('Only a New claim can be submitted.');
-    }
-    return toMissingOrderClaim(order as unknown as Record<string, unknown>);
-  }
-
-  /** Undo a submit made by mistake: Submitted → New. */
-  async unsubmit(
-    id: string,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<MissingOrderClaimDto> {
-    const orderId = requireObjectId(id, 'missing order id');
-    const existing = await this.missingOrderModel
-      .findById(orderId)
-      .lean()
-      .exec();
-    if (!existing) {
-      throw new NotFoundException(`Missing order ${id} not found`);
-    }
-    await this.assertClaimInScope(
-      (existing as { user_id?: unknown }).user_id,
-      access,
+      },
     );
-
-    const order = await this.missingOrderModel
-      .findOneAndUpdate(
-        { _id: orderId, status: 'under_review' },
-        {
-          $set: {
-            status: 'pending',
-            partner_submitted_at: null,
-            partner_submitted_by: null,
-            partner_submitted_by_name: null,
-            partner_submitted_to: null,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-    if (!order) {
-      throw new ConflictException('Only a Submitted claim can be undone.');
-    }
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
 
@@ -578,33 +590,55 @@ export class MissingOrdersService {
     if (!existing) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
-    await this.assertClaimInScope(
-      (existing as { user_id?: unknown }).user_id,
-      access,
-    );
+    const userId = (existing as { user_id?: unknown }).user_id;
+    const market = await this.claimMarketInScope(userId, access);
 
-    const order = await this.missingOrderModel
-      .findByIdAndUpdate(
-        orderId,
-        {
-          $push: {
-            notes: {
-              admin_id: adminId,
-              admin_name: adminName,
-              text,
-              created_at: new Date(),
+    const order = await this.writeWithActivity(
+      async (session) => {
+        const updated = await this.missingOrderModel
+          .findByIdAndUpdate(
+            orderId,
+            {
+              $push: {
+                notes: {
+                  admin_id: adminId,
+                  admin_name: adminName,
+                  text,
+                  created_at: new Date(),
+                },
+              },
             },
-          },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec();
+        if (!updated) {
+          throw new NotFoundException(`Missing order ${id} not found`);
+        }
+        return updated;
+      },
+      {
+        actor_type: 'admin',
+        actor_id: adminId,
+        actor_label: adminName,
+        action: 'missing_order.note_added',
+        entity_type: 'missing_order',
+        entity_id: orderId.toHexString(),
+        summary: `Added a note to missing-order claim ${orderId.toHexString()}`,
+        // The note text can carry member details, so it stays on the claim.
+        metadata: {
+          ...(market ? { market } : {}),
+          subject_ids: userId ? [String(userId)] : [],
         },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!order) {
-      throw new NotFoundException(`Missing order ${id} not found`);
-    }
+      },
+    );
 
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
+}
+
+/** The merchant order number as the claim shows it (canonical or legacy). */
+function claimOrderId(row: unknown): string {
+  const claim = row as { order_id?: unknown; orderId?: unknown };
+  return String(claim.order_id ?? claim.orderId ?? '');
 }

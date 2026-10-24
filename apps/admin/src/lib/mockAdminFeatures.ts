@@ -1428,13 +1428,6 @@ export function tryMockAdminFeaturesRequest(
       const c = missingClaims.find((x) => x.id === path[2]);
       return c ? ok(c) : jsonErr(404, { message: "Not found" });
     }
-    if (m === "PUT" && path[2] && path[3] === "assign") {
-      const b = body as { assignee?: string };
-      missingClaims = missingClaims.map((c) =>
-        c.id === path[2] ? { ...c, assignedTo: String(b.assignee ?? "a1") } : c,
-      );
-      return ok({ success: true });
-    }
     if (m === "POST" && path[2] && path[3] === "notes") {
       const b = body as { note?: string; adminId?: string; adminName?: string };
       missingClaims = missingClaims.map((c) =>
