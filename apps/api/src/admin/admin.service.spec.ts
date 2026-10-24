@@ -4665,6 +4665,64 @@ describe('AdminService', () => {
       );
       expect(connection.startSession).not.toHaveBeenCalled();
     });
+
+    it('updateFeeRate > given more than 2 decimal places > then it refuses before writing', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+
+      await expect(
+        service.updateFeeRate(
+          { system: 30.125 } as never,
+          feeId,
+          HQ_ACCESS,
+          feeActor,
+        ),
+      ).rejects.toThrow(/system fee must have at most 2 decimal places/);
+      expect(feeRateModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('updateFeeRate > given a minimum at or below the fee > then it refuses before writing', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+
+      await expect(
+        service.updateFeeRate(
+          { global_minimum_withdraw: 20 } as never,
+          feeId,
+          HQ_ACCESS,
+          feeActor,
+        ),
+      ).rejects.toThrow(/global withdrawal minimum must be more than the fee/);
+      expect(feeRateModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('updateFeeRate > given an untouched fee with more than 2 decimals > then another field can still change', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({
+          ...storedFee(feeId),
+          global_withdraw_fee: 20.005,
+        }),
+      );
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 7 }),
+      );
+
+      await service.updateFeeRate(
+        { system: 7, global_withdraw_fee: 20.005 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(feeRateModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: expect.any(Types.ObjectId) },
+        { $set: { system: 7, global_withdraw_fee: 20.005 } },
+        { upsert: true, returnDocument: 'after', session },
+      );
+    });
   });
 
   describe('getFeeRateHistory', () => {
