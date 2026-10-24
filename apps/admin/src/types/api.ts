@@ -1171,6 +1171,38 @@ export interface WithdrawQuery {
    * more specific request.
    */
   excludeStatus?: string;
+  /**
+   * #3524 — `oldest` lists the longest-waiting request first (Page 2's
+   * "To review"). Absent means newest first, the API default.
+   */
+  sort?: "oldest" | "newest";
+}
+
+/** One method bucket of `GET /admin/withdraw-summary` (#3523). */
+export interface WithdrawSummaryMethod {
+  key: "bank" | "promptpay" | "crypto";
+  count: number;
+  /** THB; non-THB legs converted with the API FX module. */
+  totalThb: number;
+  /** True when any leg was converted, so the UI prefixes "≈". */
+  approx: boolean;
+}
+
+/**
+ * `GET /admin/withdraw-summary` (#3523): totals across the whole
+ * market-scoped dataset, not one page of rows. `byMethod` splits the
+ * transferred (settled) requests only.
+ */
+export interface WithdrawSummary {
+  pending: {
+    count: number;
+    totalThb: number;
+    approx: boolean;
+    /** ISO timestamp of the longest-waiting pending request. */
+    oldestAt: string | null;
+  };
+  transferred: { count: number; totalThb: number; approx: boolean };
+  byMethod: WithdrawSummaryMethod[];
 }
 
 export interface ConversionQuery {
@@ -1327,6 +1359,10 @@ export interface DataWithdrawsList {
   slip_file: string;
   payout_correction_fields?: string[];
   payout_correction_note?: string;
+  /** When an admin asked the member to fix their payout details. */
+  payout_correction_requested_at?: string | Date;
+  /** The admin's reason, on a rejected request. */
+  rejection_reason?: string;
   /**
    * #3113 — set when the bank sent a confirmed transfer back. Reason and
    * evidence are admin-only: the API returns them on the admin list only.
@@ -1540,4 +1576,52 @@ export interface FeeSettingsForm {
   global_withdraw_currency: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent: number;
+}
+
+/**
+ * A partial `PATCH /admin/update-fee-rate/:id` body. The redesigned Fee
+ * structure page saves one section at a time and sends only that section's
+ * fields, so a save never rewrites values another section owns.
+ */
+export type FeeRatePatch = Partial<
+  Omit<FeeSettingsForm, "id" | "referral_bonus_percent">
+>;
+
+/** A country row as a fee change records it when it is added or removed. */
+export interface FeeRegionSnapshot {
+  currency: string;
+  feeWithdraw: number;
+  minimumWithdraw: number;
+}
+
+/**
+ * One value an admin moved (#3962). `field` is the stored path: a top-level
+ * fee field (`system`, `global_withdraw_fee`, ...), `withdraw_regions` for a
+ * country row added (`from` null) or removed (`to` null), or
+ * `withdraw_regions.<key>` for one value of the row named by `country`.
+ * Units are `%` or a currency code, per side.
+ */
+export interface FeeRateChange {
+  field: string;
+  country?: string;
+  from: number | string | null | FeeRegionSnapshot;
+  to: number | string | null | FeeRegionSnapshot;
+  from_unit?: string;
+  to_unit?: string;
+}
+
+/** One saved fee change: who, when, and every value it moved. */
+export interface FeeRateHistoryEntry {
+  id: string;
+  occurred_at: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  changes: FeeRateChange[];
+}
+
+/** `GET /admin/fee-rate-history`: one page, newest first. */
+export interface FeeRateHistoryResponse {
+  data: FeeRateHistoryEntry[];
+  total: number;
+  page: number;
+  limit: number;
 }

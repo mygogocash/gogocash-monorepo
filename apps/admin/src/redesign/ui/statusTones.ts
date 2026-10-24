@@ -1,9 +1,9 @@
 /**
  * Every pill in the guide's status language
- * (docs/design/admin-redesign/guide/status-language.md, Pages 1-5), mapped to
+ * (docs/design/admin-redesign/guide/status-language.md, Pages 1-6), mapped to
  * its token pair. A pill always says its state in words; the tone only
- * supports them. The Brands (Page 6) pills are a draft (#3513) and are left
- * out until that page is approved.
+ * supports them. The Brands (Page 6) pills joined once that page was approved
+ * (23 Oct 2026, #3513).
  *
  * Where two approved pages draw a pill differently, the guide lists an open
  * question in #3507; the pick for each is commented on its line.
@@ -23,6 +23,8 @@ export const STATUS_TONE_CLASSES = {
   gold: "bg-ggc-gold-soft text-ggc-gold",
   violet: "bg-ggc-violet-soft text-ggc-violet",
   plus: "bg-ggc-plus-soft text-ggc-plus",
+  /** Main link (Page 6): a dark tag, `ink` filled with white text. */
+  dark: "bg-ggc-ink text-ggc-on-accent",
 } as const;
 
 export type StatusTone = keyof typeof STATUS_TONE_CLASSES;
@@ -90,6 +92,19 @@ export const STATUS_TONES = {
   Monthly: "neutral",
   "From the last tap": "neutral",
   Undone: "neutral",
+
+  // Brands (Page 6), approved 23 Oct 2026. Owner, 22 Oct: Paused replaces the
+  // draft's Hidden by partner, and a programme that can't go live (cashback
+  // not allowed, not approved by the partner, switched off) is Inactive with
+  // the reason on the line under it.
+  Live: "positive",
+  Inactive: "neutral",
+  "Waiting for review": "info",
+  Paused: "warning",
+  "Not chosen yet": "warning",
+  "Main link": "dark",
+  // A category tag on the brand's logo cell, never a state.
+  "Top brand": "gold",
 } as const satisfies Record<string, StatusTone>;
 
 /** A pill the guide names. Free-text neutral pills take `tone` instead. */

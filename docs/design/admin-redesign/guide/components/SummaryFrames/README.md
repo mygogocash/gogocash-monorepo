@@ -36,7 +36,7 @@ Do not use them for:
 
 - Default: no small frame is pressed. The list shows every open claim.
 - Pressed: one small frame has `aria-pressed="true"`. Its `title` becomes "Show all open claims", and its visible name does not change. Pressing it again clears the filter.
-- Big frames have no interactive state.
+- Big frames have no interactive state, except on Page 2 (Withdraw): there every frame opens its filtered view, so the whole frame is one button (`open`: its label is the accessible name and the title), with no action button and no pressed state. A big frame may carry one caption line under its number line instead of a bar (`foot`, e.g. "Oldest waiting since 12/10/2026 · 21:33").
 
 ## Do / Don't
 

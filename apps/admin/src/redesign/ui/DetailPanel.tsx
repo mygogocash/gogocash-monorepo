@@ -23,6 +23,11 @@ type Props = {
   recordId?: string;
   /** The sections, in order: Progress, details, the action, Partner's answer, Member, Partner tracking, Admin notes. */
   children: ReactNode;
+  /**
+   * Pinned under the scrolling body, over a hairline: the panel's own
+   * Back / confirm buttons (Page 2's "Back / Yes, approve").
+   */
+  footer?: ReactNode;
 };
 
 /**
@@ -41,6 +46,7 @@ export default function DetailPanel({
   closeLabel = "Close",
   recordId,
   children,
+  footer,
 }: Props) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -114,6 +120,11 @@ export default function DetailPanel({
       <div className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto px-5 pt-4 pb-6">
         {children}
       </div>
+      {footer ? (
+        <div className="border-ggc-line flex flex-col gap-2.5 border-t px-5 py-4">
+          {footer}
+        </div>
+      ) : null}
     </div>
   );
 }

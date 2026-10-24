@@ -1157,13 +1157,52 @@ export async function getWalletAdjustments(userId: string) {
   return data.data;
 }
 
-export async function putWalletFreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {});
+/** #3479: freezing or unfreezing needs a stated reason (5-500 characters). */
+export async function putWalletFreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {
+    reason,
+  });
   return data;
 }
 
-export async function putWalletUnfreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {});
+export async function putWalletUnfreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {
+    reason,
+  });
+  return data;
+}
+
+/** One row of a member's freeze log (#3479). Older rows carry no reason or role. */
+export type WalletFreezeLogRow = {
+  occurred_at: string;
+  action: "wallet.frozen" | "wallet.unfrozen";
+  reason: string | null;
+  actor_label: string | null;
+  actor_role: string | null;
+};
+
+export async function getWalletFreezeLog(
+  userId: string,
+  params: { page?: number; limit?: number } = {},
+) {
+  const { data } = await client.get<{
+    data: WalletFreezeLogRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>(`/admin/wallets/${userId}/freeze-log`, {
+    params: { page: params.page ?? 1, limit: params.limit ?? 20 },
+  });
   return data;
 }
 

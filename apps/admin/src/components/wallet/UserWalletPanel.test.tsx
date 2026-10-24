@@ -7,6 +7,7 @@ import { walletAdjustmentEffectHash } from "@/lib/walletAdjustmentCommandStorage
 
 const adminModulesApi = vi.hoisted(() => ({
   getWalletDetail: vi.fn(),
+  getWalletFreezeLog: vi.fn(),
   postWalletAdjust: vi.fn(),
   putWalletFreeze: vi.fn(),
   putWalletUnfreeze: vi.fn(),
@@ -65,11 +66,81 @@ describe("UserWalletPanel durable adjustment commands", () => {
       },
       recentTransactions: [],
     });
+    adminModulesApi.getWalletFreezeLog.mockResolvedValue({
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    });
   });
 
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("blocks Save on a freeze change until a 5-500 character reason is typed, then sends it (#3479)", async () => {
+    adminModulesApi.putWalletFreeze.mockResolvedValue({ wallet_frozen: true });
+    renderPanel();
+    const user = userEvent.setup();
+    await screen.findByText("Add extra cashback");
+
+    await user.click(screen.getByRole("switch", { name: "Freeze wallet" }));
+    const reason = screen.getByLabelText("Reason for freezing (required)");
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    await user.type(reason, "  abcd  ");
+    expect(save).toBeDisabled();
+
+    await user.clear(reason);
+    await user.type(reason, "  Chargeback dispute  ");
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(adminModulesApi.putWalletFreeze).toHaveBeenCalledTimes(1),
+    );
+    expect(adminModulesApi.putWalletFreeze.mock.calls[0]?.[0]).toEqual({
+      userId: "user-1",
+      reason: "Chargeback dispute",
+    });
+    expect(adminModulesApi.putWalletUnfreeze).not.toHaveBeenCalled();
+  });
+
+  it("asks for an unfreeze reason when a frozen wallet is switched back on (#3479)", async () => {
+    adminModulesApi.getWalletDetail.mockResolvedValue({
+      wallet: {
+        userId: "user-1",
+        userName: "Customer",
+        email: "customer@example.com",
+        ggcBalance: 0,
+        cashbackBalance: 100,
+        pointsBalance: 0,
+        status: "frozen",
+        lastActivity: "2026-07-18T00:00:00.000Z",
+      },
+      recentTransactions: [],
+    });
+    adminModulesApi.putWalletUnfreeze.mockResolvedValue({
+      wallet_frozen: false,
+    });
+    renderPanel();
+    const user = userEvent.setup();
+    await screen.findByText("Add extra cashback");
+
+    await user.click(screen.getByRole("switch", { name: "Freeze wallet" }));
+    await user.type(
+      screen.getByLabelText("Reason for unfreezing (required)"),
+      "Identity confirmed",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(adminModulesApi.putWalletUnfreeze).toHaveBeenCalledTimes(1),
+    );
+    expect(adminModulesApi.putWalletUnfreeze.mock.calls[0]?.[0]).toEqual({
+      userId: "user-1",
+      reason: "Identity confirmed",
+    });
   });
 
   it("reuses the durable key after a lost response and panel remount", async () => {

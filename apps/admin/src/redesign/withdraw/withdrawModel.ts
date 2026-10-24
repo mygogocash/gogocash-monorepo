@@ -1,0 +1,316 @@
+/**
+ * Pure reading of one withdrawal row for the Page 2 build (#3509): its pill,
+ * payout kind, amount lines and payout destination. No React, no network.
+ *
+ * The amounts come from `resolveWithdrawAmountBreakdown`, the same cut-not-
+ * rounded arithmetic the old page, the API summary and the SLA reminder use
+ * (#3106), so the figure an admin pastes into the bank app is the same
+ * everywhere.
+ */
+import {
+  normalizeManualWithdrawCurrency,
+  parseBilingualAccountName,
+  sumMoneyLines,
+} from "@gogocash/contracts";
+
+import {
+  formatWithdrawTransferCopyAmount,
+  resolveWithdrawAmountBreakdown,
+} from "@/components/withdraw/withdrawAmountBreakdown";
+import type { DataWithdrawsList } from "@/types/api";
+
+import { EMPTY_VALUE, formatMoney } from "../format";
+import type { StatusName, StatusTone } from "../ui/statusTones";
+
+export type WithdrawPill =
+  { status: StatusName } | { label: string; tone: StatusTone };
+
+/** Stored status -> the guide's Withdraw pill (status-language.md). */
+const PILLS: Record<string, StatusName> = {
+  pending: "Pending",
+  awaiting_payout_details: "Awaiting details",
+  approved: "Approved",
+  paid: "Paid",
+  // Legacy spelling of a settled payout (#1351): read as paid.
+  completed: "Paid",
+  rejected: "Rejected",
+  returned: "Returned",
+  expired: "Expired",
+};
+
+export function canonicalStatus(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+/** An unknown status keeps its own words on the neutral pill, never a settled colour. */
+export function withdrawPill(raw: unknown): WithdrawPill {
+  const status = PILLS[canonicalStatus(raw)];
+  if (status) return { status };
+  const text = typeof raw === "string" ? raw.trim().replace(/_/g, " ") : "";
+  return {
+    label: text ? text.charAt(0).toUpperCase() + text.slice(1) : "No status",
+    tone: "neutral",
+  };
+}
+
+/** The member's display name: accounts have no full name yet (#3667). */
+export function memberName(row: Pick<DataWithdrawsList, "user_id">): string {
+  return (
+    row.user_id?.username?.trim() ||
+    row.user_id?.email?.trim() ||
+    "Unknown member"
+  );
+}
+
+/** Pending and Awaiting details are the only states a decision can change. */
+export function isOpenRequest(raw: unknown): boolean {
+  const status = canonicalStatus(raw);
+  return status === "pending" || status === "awaiting_payout_details";
+}
+
+export type PayoutKind = "bank" | "promptpay" | "crypto";
+
+/**
+ * The API's method groups (#3523, #3524): PromptPay is a bank transfer whose
+ * bank name starts with "PromptPay"; every other method is crypto.
+ */
+export function payoutKind(
+  row: Pick<DataWithdrawsList, "method" | "bank_name">,
+): PayoutKind {
+  if (row.method !== "bank_transfer") return "crypto";
+  return /^PromptPay/i.test(String(row.bank_name ?? "").trim())
+    ? "promptpay"
+    : "bank";
+}
+
+export function isBankTransfer(row: Pick<DataWithdrawsList, "method">) {
+  return row.method === "bank_transfer";
+}
+
+/** The currency code printed after an amount. A bank transfer with none is THB. */
+function rowCurrency(
+  row: Pick<DataWithdrawsList, "currency" | "method">,
+): string {
+  const code = String(row.currency ?? "").trim();
+  if (code) return normalizeManualWithdrawCurrency(code) ?? code;
+  return row.method === "bank_transfer" ? "THB" : "";
+}
+
+function money(amount: number, currency: string): string {
+  return formatMoney(amount, currency).trimEnd();
+}
+
+/** Two decimals with commas and no code, for the breakdown line. */
+function figure(amount: number): string {
+  return formatMoney(amount, "").trimEnd();
+}
+
+export type AmountLines = {
+  /** "1,980.00 THB": what the member receives (the bank-app paste). */
+  transfer: string;
+  /** The bare `1980.00` for the clipboard: grouped figures fail in bank apps. */
+  transferCopy: string;
+  /** "GGC 1,500.00 · MCB 500.00 · Fee 20.00" */
+  breakdown: string;
+  /** "2,000.00 THB": GGC + MCB, what left the member's wallet. */
+  deducted: string;
+  /** "GGC 1,500.00 + MCB 500.00" */
+  deductedFrom: string;
+  /** "− 20.00 THB" */
+  fee: string;
+  /** "30.00 fee − 10.00 coupon WDFEE10", or "" without a coupon. */
+  feeWorking: string;
+};
+
+export function amountLines(row: DataWithdrawsList): AmountLines {
+  const { ggc, mcb, fee, total } = resolveWithdrawAmountBreakdown(row);
+  const currency = rowCurrency(row);
+  const legs = [`GGC ${figure(ggc)}`];
+  if (mcb !== null) legs.push(`MCB ${figure(mcb)}`);
+  const discount = Number(row.withdraw_fee_discount);
+  const base = Number(row.withdraw_fee_base);
+  const coupon = String(row.coupon_code ?? "").trim();
+  const feeWorking =
+    Number.isFinite(discount) && discount > 0 && Number.isFinite(base)
+      ? `${figure(base)} fee − ${figure(discount)} coupon${coupon ? ` ${coupon}` : ""}`
+      : "";
+  return {
+    transfer: money(total, currency),
+    transferCopy: formatWithdrawTransferCopyAmount(total),
+    breakdown: [...legs, `Fee ${figure(fee)}`].join(" · "),
+    deducted: money(sumMoneyLines([ggc, mcb ?? 0]), currency),
+    deductedFrom: legs.join(" + "),
+    fee: `− ${money(fee, currency)}`,
+    feeWorking,
+  };
+}
+
+/** "0x7a3f…2c91e": a wallet that fits a table cell; the copy button keeps it whole. */
+function shortWallet(address: string): string {
+  const trimmed = address.trim();
+  return trimmed.length > 14
+    ? `${trimmed.slice(0, 6)}…${trimmed.slice(-5)}`
+    : trimmed;
+}
+
+export type PayToLine = {
+  label: string;
+  value: string;
+  mono?: boolean;
+  copyLabel: string;
+};
+
+/**
+ * The "Pay to" frame. A bank transfer gets bank, account number and the
+ * account name; a joined "Thai | English" name is split so each half can be
+ * pasted into a mobile-banking form. Crypto gets network, token and wallet.
+ */
+export function payToLines(row: DataWithdrawsList): PayToLine[] {
+  if (isBankTransfer(row)) {
+    const lines: PayToLine[] = [
+      {
+        label: "Bank name",
+        value: row.bank_name?.trim() || EMPTY_VALUE,
+        copyLabel: "Copy bank name",
+      },
+      {
+        label: "Account number",
+        value: row.account_number?.trim() || EMPTY_VALUE,
+        mono: true,
+        copyLabel: "Copy account number",
+      },
+    ];
+    const raw = row.account_name?.trim() ?? "";
+    const { thaiName, englishName } = raw
+      ? parseBilingualAccountName(raw)
+      : { thaiName: "", englishName: "" };
+    const thai = thaiName.trim();
+    const english = englishName.trim();
+    if (thai && english) {
+      lines.push(
+        {
+          label: "Account name (TH)",
+          value: thai,
+          copyLabel: "Copy account name (TH)",
+        },
+        {
+          label: "Account name (EN)",
+          value: english,
+          copyLabel: "Copy account name (EN)",
+        },
+      );
+    } else {
+      lines.push({
+        label: "Account name",
+        value: thai || english || raw || EMPTY_VALUE,
+        copyLabel: "Copy account name",
+      });
+    }
+    return lines;
+  }
+  const lines: PayToLine[] = [];
+  const chain = String(row.chain ?? "")
+    .trim()
+    .toUpperCase();
+  if (chain) {
+    lines.push({ label: "Network", value: chain, copyLabel: "Copy network" });
+  }
+  const token = rowCurrency(row);
+  if (token) {
+    lines.push({ label: "Token", value: token, copyLabel: "Copy token" });
+  }
+  lines.push({
+    label: "Recipient wallet",
+    value: row.address?.trim() || EMPTY_VALUE,
+    mono: true,
+    copyLabel: "Copy recipient wallet",
+  });
+  return lines;
+}
+
+/** The table's "Pay to" cell: the destination name over its reference. */
+export function payToSummary(row: DataWithdrawsList): {
+  name: string;
+  reference: string;
+  /** The full value behind the reference, for its copy button. */
+  copyValue: string;
+  manual: boolean;
+} {
+  if (isBankTransfer(row)) {
+    const account = row.account_number?.trim() ?? "";
+    return {
+      name: row.bank_name?.trim() || EMPTY_VALUE,
+      reference: account || EMPTY_VALUE,
+      copyValue: account,
+      manual: false,
+    };
+  }
+  const token = rowCurrency(row);
+  const chain = String(row.chain ?? "")
+    .trim()
+    .toUpperCase();
+  const address = row.address?.trim() ?? "";
+  return {
+    name: [token, chain].filter(Boolean).join(" on ") || row.method || "Crypto",
+    reference: address ? shortWallet(address) : EMPTY_VALUE,
+    copyValue: address,
+    manual: row.withdraw_mode === "manual",
+  };
+}
+
+/** The payout correction fields, as the member sees them. */
+const CORRECTION_FIELD_LABELS: Record<string, string> = {
+  account_number: "Account number",
+  account_name: "Account name",
+  bank_name: "Bank name",
+};
+
+export function correctionFieldsText(fields: readonly string[] | undefined) {
+  const labels = (fields ?? [])
+    .map((field) => CORRECTION_FIELD_LABELS[field] ?? field)
+    .filter(Boolean);
+  return labels.length ? labels.join(", ") : EMPTY_VALUE;
+}
+
+/**
+ * The exact payout tuple a manual (MiniPay) withdrawal is marked paid
+ * against, built the way `ManualWithdrawMarkPaid` builds it: the server
+ * compares this acknowledgement with the pending record before it accepts a
+ * tx hash. `null` when the record cannot be paid as it stands.
+ */
+export type ManualPayoutTuple = {
+  chain: "CELO";
+  currency: "USDT" | "USDC" | "cUSD";
+  amount: number;
+  recipient: string;
+};
+
+export function manualPayoutTuple(
+  row: DataWithdrawsList,
+): ManualPayoutTuple | null {
+  const currency = normalizeManualWithdrawCurrency(row.currency);
+  const amount = Number(row.amount_net);
+  const recipient = String(row.address ?? "")
+    .trim()
+    .toLowerCase();
+  const chain = String(row.chain ?? "")
+    .trim()
+    .toUpperCase();
+  if (
+    chain !== "CELO" ||
+    currency === null ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !/^0x[0-9a-f]{40}$/.test(recipient)
+  ) {
+    return null;
+  }
+  return { chain: "CELO", currency, amount, recipient };
+}
+
+/** Only a pending manual payout is marked paid; every other row has no such action. */
+export function isManualPayoutDue(row: DataWithdrawsList): boolean {
+  return (
+    row.withdraw_mode === "manual" && canonicalStatus(row.status) === "pending"
+  );
+}

@@ -11,7 +11,12 @@ import {
   clearConfirmedWalletAdjustmentCommand,
   getOrCreatePendingWalletAdjustmentCommand,
 } from "@/lib/walletAdjustmentCommandStorage";
-import { isValidCashbackAddition } from "@/lib/walletAdjustment";
+import {
+  WALLET_FREEZE_REASON_MAX,
+  isValidCashbackAddition,
+  isValidWalletFreezeReason,
+} from "@/lib/walletAdjustment";
+import WalletFreezeLog from "./WalletFreezeLog";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import Switch from "@/components/form/switch/Switch";
 import Input from "@/components/form/input/InputField";
@@ -44,6 +49,8 @@ export default function UserWalletPanel({
   // Pending Freeze/Unfreeze choice — applied on Save, not immediately.
   // `null` means "follow the loaded wallet status" (no change yet).
   const [freezeChecked, setFreezeChecked] = useState<boolean | null>(null);
+  // #3479: a freeze or unfreeze must say why (5-500 characters).
+  const [freezeReason, setFreezeReason] = useState("");
   // The recorded reason: the chosen preset, or the typed text when "Others".
   const effectiveReason =
     adj.reason === "Others" ? adj.otherReason : adj.reason;
@@ -111,6 +118,9 @@ export default function UserWalletPanel({
   const frozen = detailQ.data.wallet.status === "frozen";
   // The Freeze toggle and the cashback form are both committed by Save.
   const freezeChanged = freezeChecked !== null && freezeChecked !== frozen;
+  const freezeReasonValid = isValidWalletFreezeReason(freezeReason);
+  // A freeze change without a valid reason blocks Save entirely.
+  const freezeBlocked = freezeChanged && !freezeReasonValid;
   const validCashback = isValidCashbackAddition(adj.amount, effectiveReason);
   // Partially-typed cashback (an amount or reason, but not a valid pair) — block
   // Save so a half-entered cashback request isn't silently dropped.
@@ -123,11 +133,21 @@ export default function UserWalletPanel({
       toast.error("Enter a positive amount and a reason, or clear the fields");
       return;
     }
+    if (freezeBlocked) {
+      toast.error(
+        "Enter a reason of 5 to 500 characters for the freeze change",
+      );
+      return;
+    }
     if (!freezeChanged && !validCashback) return;
     if (!confirm("Save changes to this user's wallet?")) return;
     try {
       if (freezeChanged) {
-        await (freezeChecked ? freeze : unfreeze).mutateAsync(userId);
+        await (freezeChecked ? freeze : unfreeze).mutateAsync({
+          userId,
+          reason: freezeReason.trim(),
+        });
+        setFreezeReason("");
       }
       if (validCashback) {
         // addCashback.onSuccess resets the form, refreshes, and closes.
@@ -157,6 +177,26 @@ export default function UserWalletPanel({
           disabled={isSaving}
           onChange={setFreezeChecked}
         />
+        {freezeChanged && (
+          <Input
+            className="mt-2"
+            disabled={isSaving}
+            ariaLabel={
+              freezeChecked
+                ? "Reason for freezing (required)"
+                : "Reason for unfreezing (required)"
+            }
+            placeholder={
+              freezeChecked
+                ? "Reason for freezing (required, 5-500 characters)"
+                : "Reason for unfreezing (required, 5-500 characters)"
+            }
+            maxLength={WALLET_FREEZE_REASON_MAX}
+            value={freezeReason}
+            error={freezeReason !== "" && !freezeReasonValid}
+            onChange={(e) => setFreezeReason(e.target.value)}
+          />
+        )}
         <div className="mt-4 flex flex-wrap items-baseline gap-2">
           <p className="font-medium text-gray-900 dark:text-white">
             Add extra cashback
@@ -204,6 +244,7 @@ export default function UserWalletPanel({
             onClick={() => {
               setAdj({ amount: "", reason: "", otherReason: "" });
               setFreezeChecked(null);
+              setFreezeReason("");
               onClose?.();
             }}
           >
@@ -211,12 +252,15 @@ export default function UserWalletPanel({
           </SecondaryButton>
           <SecondaryButton
             variant="blue"
-            disabled={isSaving || !(freezeChanged || validCashback)}
+            disabled={
+              isSaving || freezeBlocked || !(freezeChanged || validCashback)
+            }
             onClick={() => void handleSave()}
           >
             Save
           </SecondaryButton>
         </div>
+        <WalletFreezeLog userId={userId} frozen={frozen} />
       </div>
     </div>
   );

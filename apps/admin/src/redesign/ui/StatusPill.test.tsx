@@ -86,18 +86,26 @@ describe("redesign status tones", () => {
     expect(STATUS_TONES.Referral).toBe("plus");
   });
 
-  it("leaves out the Brands (Page 6) draft pills", () => {
-    for (const draft of [
-      "Live",
-      "Inactive",
-      "Waiting for review",
-      "Hidden by partner",
-      "Cashback not allowed",
-      "Not chosen yet",
-      "Main link",
-    ]) {
-      expect(Object.keys(STATUS_TONES)).not.toContain(draft);
-    }
+  it("draws the approved Brands (Page 6) pills", () => {
+    const tones = STATUS_TONES as Record<string, string | undefined>;
+    expect(tones.Live).toBe("positive");
+    expect(tones.Inactive).toBe("neutral");
+    expect(tones["Waiting for review"]).toBe("info");
+    expect(tones.Paused).toBe("warning");
+    expect(tones["Not chosen yet"]).toBe("warning");
+    expect(tones["Main link"]).toBe("dark");
+    expect(tones["Top brand"]).toBe("gold");
+    // The dark tag is `ink` filled with white text, not a soft pair.
+    expect((STATUS_TONE_CLASSES as Record<string, string>).dark).toBe(
+      "bg-ggc-ink text-ggc-on-accent",
+    );
+  });
+
+  it("folds the draft's Hidden by partner and Cashback not allowed into Paused and Inactive", () => {
+    // Owner, 22 Oct 2026: Paused replaces Hidden by partner, and a programme
+    // that can't go live is Inactive with the reason on the line under it.
+    expect(Object.keys(STATUS_TONES)).not.toContain("Hidden by partner");
+    expect(Object.keys(STATUS_TONES)).not.toContain("Cashback not allowed");
   });
 
   it("only ever names guide tokens", () => {

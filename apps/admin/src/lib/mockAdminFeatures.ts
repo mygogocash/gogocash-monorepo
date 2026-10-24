@@ -539,6 +539,18 @@ const walletAdjustments: Record<
   }[]
 > = {};
 
+/** #3479: per-member freeze log, newest first, like the API's freeze-log. */
+const walletFreezeLog: Record<
+  string,
+  {
+    occurred_at: string;
+    action: "wallet.frozen" | "wallet.unfrozen";
+    reason: string | null;
+    actor_label: string | null;
+    actor_role: string | null;
+  }[]
+> = {};
+
 type TxRow = {
   id: string;
   userId: string;
@@ -1486,6 +1498,13 @@ export function tryMockAdminFeaturesRequest(
     if (m === "GET" && path[2] && path[3] === "adjustments") {
       return ok({ data: walletAdjustments[path[2]] ?? [] });
     }
+    if (m === "GET" && path[2] && path[3] === "freeze-log") {
+      const rows = walletFreezeLog[path[2]] ?? [];
+      return ok({
+        data: rows,
+        meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+      });
+    }
     if (m === "GET" && path[2]) {
       const w = wallets.find((x) => x.userId === path[2]);
       if (!w) return jsonErr(404, { message: "Not found" });
@@ -1494,17 +1513,47 @@ export function tryMockAdminFeaturesRequest(
         .slice(0, 20);
       return ok({ wallet: w, recentTransactions: recentTx });
     }
-    if (m === "PUT" && path[3] === "freeze" && path[2]) {
-      wallets = wallets.map((w) =>
-        w.userId === path[2] ? { ...w, status: "frozen" as const } : w,
+    if (m === "PUT" && (path[3] === "freeze" || path[3] === "unfreeze")) {
+      // #3479: mirror the API — a 5-500 character reason, and a 409 when the
+      // wallet is already in the requested state.
+      const uid = path[2];
+      const freezing = path[3] === "freeze";
+      const reason = String(
+        (body as { reason?: unknown })?.reason ?? "",
+      ).trim();
+      if (reason.length < 5 || reason.length > 500) {
+        return jsonErr(400, {
+          message: "reason must be between 5 and 500 characters",
+        });
+      }
+      const w = wallets.find((x) => x.userId === uid);
+      if (!w) return jsonErr(404, { message: "Not found" });
+      if ((w.status === "frozen") === freezing) {
+        return jsonErr(409, {
+          message: freezing
+            ? "This wallet is already frozen. Nothing was changed."
+            : "This wallet is not frozen. Nothing was changed.",
+        });
+      }
+      wallets = wallets.map((x) =>
+        x.userId === uid
+          ? {
+              ...x,
+              status: freezing ? ("frozen" as const) : ("active" as const),
+            }
+          : x,
       );
-      return ok({ success: true });
-    }
-    if (m === "PUT" && path[3] === "unfreeze" && path[2]) {
-      wallets = wallets.map((w) =>
-        w.userId === path[2] ? { ...w, status: "active" as const } : w,
-      );
-      return ok({ success: true });
+      walletFreezeLog[uid] = [
+        {
+          occurred_at: new Date().toISOString(),
+          action: freezing ? "wallet.frozen" : "wallet.unfrozen",
+          reason,
+          actor_label: "verified-admin",
+          actor_role: "superadmin",
+        },
+        ...(walletFreezeLog[uid] ?? []),
+      ];
+      return ok({ _id: uid, wallet_frozen: freezing });
     }
     if (m === "POST" && path[3] === "adjust" && path[2]) {
       const b = body as {

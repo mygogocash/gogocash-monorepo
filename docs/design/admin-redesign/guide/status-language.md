@@ -71,17 +71,16 @@ Giveaway is the one reward type drawn in a state colour (`accent-strong`). The b
 | From the last tap | `ink-muted` on `subtle` | Where a claim's partner came from, in the claim panel. |
 | Undone | `ink-muted` on `subtle` | An invite change that was undone. |
 
-## Brands (Page 6): draft, not approved yet
+## Brands (Page 6)
 
-These pills come from the Brands draft, which is in review (#3513). Don't build them until Page 6 is approved.
+Approved on 23 October 2026 (#3513). The owner's 22 October changes replace the draft: Paused replaces "Hidden by partner", and a program that can't go live is Inactive with its reason on the line under the pill, so "Cashback not allowed" and "Rejected" are no longer pills of their own here.
 
-| Pill | Colours | Meaning |
-|---|---|---|
-| Live | `accent-strong` on `accent-soft` | The brand or programme is on, and members see it. |
-| Inactive | `ink-muted` on `subtle` | Switched off, or approved but not switched on ("Approved · not switched on"). |
-| Waiting for review | `info` on `info-soft` | A programme waits for review. Sub line: "Added dd/mm/yyyy". |
-| Hidden by partner | `warning` on `warning-soft` | The partner turned the programme off. Sub line: "Since dd/mm/yyyy". |
-| Cashback not allowed | `danger-strong` on `danger-soft` | The partner's rule forbids cashback, so the programme can't go live. |
-| Rejected | `danger-strong` on `danger-soft` | The reviewer rejected the programme, with a reason. |
-| Not chosen yet | `warning` on `warning-soft` | No main link is picked for the brand yet. Sub line: "Pick one of N programmes", or "No live programme yet". |
-| Main link | `#1F2421` fill with `#FFFFFF` text (a dark tag, not a token pair) | Marks the programme that members see as the brand's main link. |
+| Pill | Colours | Line under it | Meaning |
+|---|---|---|---|
+| Live | `accent-strong` on `accent-soft` | none | The partner approved GoGoCash and allows cashback, and the program is switched on. A brand is Live while it has a live program. |
+| Inactive | `ink-muted` on `subtle` | the reason: "Switched off", "Cashback not allowed", "Not approved by the partner"; on a brand row, "No live program" | Members don't see it. |
+| Waiting for review | `info` on `info-soft` | "Applied dd/mm/yyyy" when the date is known | GoGoCash applied and the partner has not answered yet. |
+| Paused | `warning` on `warning-soft` | "Since dd/mm/yyyy" when the date is known | The partner stopped promoting the program. |
+| Not chosen yet | `warning` on `warning-soft` | "Pick one of N programs" | The brand has two or more live programs in this country and none is the main link yet. With no live program the Main link cell shows "—" and "No live program" instead. |
+| Main link | `ink` fill with `on-accent` text (a dark tag, not a soft pair) | none | The program whose rate members see for the brand in that country. |
+| Top brand | `gold` on `gold-soft` | none | A category tag under the brand's name, never a state. |
