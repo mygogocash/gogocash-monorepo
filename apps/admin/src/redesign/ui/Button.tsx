@@ -1,0 +1,219 @@
+import Link from "next/link";
+import type {
+  AnchorHTMLAttributes,
+  ComponentPropsWithRef,
+  ReactNode,
+} from "react";
+
+import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+
+/**
+ * The looks on the Button card (docs/design/admin-redesign/guide/components/
+ * Button). `text` is "View all", `textStrong` is "+ Add email" (700),
+ * `textDanger` is "Delete personal data", `dangerOutline` is the edit row's
+ * "Remove". The disabled primary is a state, not a look: pass `disabled`.
+ */
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "danger"
+  | "dangerOutline"
+  | "text"
+  | "textStrong"
+  | "textDanger";
+
+/**
+ * `md` is the form and filter-row size (40px), `header` the page and section
+ * header action (36px), `sm` the table row, pager and block-head size (32px).
+ * Text looks have no height and ignore it.
+ */
+export type ButtonSize = "md" | "header" | "sm";
+
+// The redesign guide's own ladder (tokens.json `control-height` 40px,
+// `control-height-sm` 32px, header actions 36px), not the legacy ladder.
+// control-ok: guide sizes, see above.
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  md: "h-10 px-4",
+  header: "h-9 px-3.5",
+  sm: "h-8 px-3",
+};
+
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+
+const BOXED =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ggc-md border font-ggc text-ggc-body font-medium disabled:cursor-not-allowed";
+
+const FILLED_DISABLED =
+  "disabled:border-ggc-ink-disabled disabled:bg-ggc-ink-disabled disabled:text-ggc-on-accent";
+
+const TEXT =
+  "inline-flex items-center gap-0.5 border-0 bg-transparent font-ggc text-ggc-body disabled:cursor-not-allowed disabled:text-ggc-ink-disabled";
+
+const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+  primary: `${BOXED} ${FILLED_DISABLED} border-ggc-accent bg-ggc-accent text-ggc-on-accent`,
+  secondary: `${BOXED} border-ggc-line bg-ggc-surface-raised text-ggc-ink disabled:text-ggc-ink-disabled`,
+  danger: `${BOXED} ${FILLED_DISABLED} border-ggc-danger bg-ggc-danger text-ggc-on-accent`,
+  // The card mixes `danger` 30% into `surface` because the light red line has
+  // no token yet; swap for `border-ggc-danger-line` once tokens.json adds one.
+  dangerOutline: `${BOXED} border-[color-mix(in_srgb,var(--color-ggc-danger)_30%,var(--color-ggc-surface))] bg-ggc-surface-raised text-ggc-danger disabled:text-ggc-ink-disabled`,
+  text: `${TEXT} py-1 font-medium text-ggc-accent`,
+  textStrong: `${TEXT} py-1 font-bold text-ggc-accent`,
+  textDanger: `${TEXT} p-0 font-medium text-ggc-danger`,
+};
+
+function isTextVariant(variant: ButtonVariant) {
+  return variant.startsWith("text");
+}
+
+/** The class string for a look and size, for the rare control that is not a Button. */
+export function buttonClasses(
+  variant: ButtonVariant = "primary",
+  size: ButtonSize = "md",
+): string {
+  return isTextVariant(variant)
+    ? `${VARIANT_CLASSES[variant]} ${FOCUS}`
+    : `${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${FOCUS}`;
+}
+
+type LookProps = {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** A 16px line icon before the label. */
+  icon?: FrameIconName;
+  /** A 16px line icon after the label: "View all" takes `chevronRight`. */
+  trailingIcon?: FrameIconName;
+  children: ReactNode;
+};
+
+function Inner({
+  icon,
+  trailingIcon,
+  children,
+}: Pick<LookProps, "icon" | "trailingIcon" | "children">) {
+  return (
+    <>
+      {icon ? <FrameIcon name={icon} size={16} strokeWidth={2} /> : null}
+      {children}
+      {trailingIcon ? (
+        <FrameIcon name={trailingIcon} size={16} strokeWidth={2} />
+      ) : null}
+    </>
+  );
+}
+
+export type ButtonProps = LookProps &
+  Omit<ComponentPropsWithRef<"button">, "children">;
+
+/**
+ * The Button card: a sentence-case label that names the result. Renders a
+ * `<button type="button">` unless `type` says otherwise; every native prop is
+ * forwarded. Gate a one-way action by keeping it `disabled` until its tick.
+ */
+export default function Button({
+  variant = "primary",
+  size = "md",
+  icon,
+  trailingIcon,
+  children,
+  className,
+  type = "button",
+  ...rest
+}: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`${buttonClasses(variant, size)}${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      <Inner icon={icon} trailingIcon={trailingIcon}>
+        {children}
+      </Inner>
+    </button>
+  );
+}
+
+export type ButtonLinkProps = LookProps &
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "children" | "href"> & {
+    href: string;
+  };
+
+/** The same looks as a Next `Link`, for actions that navigate ("View all"). */
+export function ButtonLink({
+  variant = "secondary",
+  size = "md",
+  icon,
+  trailingIcon,
+  children,
+  className,
+  href,
+  ...rest
+}: ButtonLinkProps) {
+  return (
+    <Link
+      href={href}
+      className={`${buttonClasses(variant, size)}${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      <Inner icon={icon} trailingIcon={trailingIcon}>
+        {children}
+      </Inner>
+    </Link>
+  );
+}
+
+/**
+ * Icon-only sizes from the card: 28 is the copy button after an ID (14px
+ * icon, `radius-sm`), 32 the remove in a review card (16px), 36 an action or
+ * close (18px).
+ */
+export type IconButtonSize = 28 | 32 | 36;
+
+const ICON_BUTTON_CLASSES: Record<IconButtonSize, string> = {
+  28: "h-7 w-7 rounded-ggc-sm",
+  32: "h-8 w-8 rounded-ggc-md",
+  36: "h-9 w-9 rounded-ggc-md",
+};
+
+const ICON_SIZE: Record<IconButtonSize, number> = { 28: 14, 32: 16, 36: 18 };
+
+export type IconButtonProps = Omit<
+  ComponentPropsWithRef<"button">,
+  "children" | "aria-label" | "title"
+> & {
+  /** Becomes both `aria-label` and `title`, as the card requires. */
+  label: string;
+  icon: FrameIconName;
+  size?: IconButtonSize;
+  /** The More actions look: `line` border on `surface-raised`, `ink` icon. */
+  bordered?: boolean;
+  /** Stroke width; More actions uses 2.5 for its dots. */
+  strokeWidth?: number;
+};
+
+/** An icon-only button. The label is required and is both name and tooltip. */
+export function IconButton({
+  label,
+  icon,
+  size = 36,
+  bordered = false,
+  strokeWidth = 2,
+  className,
+  type = "button",
+  ...rest
+}: IconButtonProps) {
+  const look = bordered
+    ? "border border-ggc-line bg-ggc-surface-raised text-ggc-ink"
+    : "border-0 bg-transparent text-ggc-ink-muted";
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={`disabled:text-ggc-ink-disabled inline-flex shrink-0 items-center justify-center p-0 disabled:cursor-not-allowed ${ICON_BUTTON_CLASSES[size]} ${look} ${FOCUS}${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      <FrameIcon name={icon} size={ICON_SIZE[size]} strokeWidth={strokeWidth} />
+    </button>
+  );
+}

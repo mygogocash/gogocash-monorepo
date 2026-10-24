@@ -71,13 +71,7 @@ const failed = {
 };
 
 function renderFrame(partnerTracking: MissingOrderPartnerTracking) {
-  render(
-    <PartnerTrackingFrame
-      claim={{ ...claim, partnerTracking }}
-      onUndo={vi.fn()}
-      undoPending={false}
-    />,
-  );
+  render(<PartnerTrackingFrame claim={{ ...claim, partnerTracking }} />);
   return screen.getByRole("region", { name: "Partner tracking" });
 }
 

@@ -1,0 +1,52 @@
+// Admin design mix: the per-page flag for the October 2026 admin redesign
+// (epic #3506; Page 1, the new frame, is #3508). Same shape as the customer
+// app's design mix (apps/app/src/design/designMix.ts): the old admin is the
+// base and the redesign is borrowed piece by piece. NEXT_PUBLIC_ADMIN_DESIGN_MIX
+// is "all" or a comma list of pieces; whitespace and case are tolerated and
+// unknown names are ignored.
+//
+// Unlike the app, the mix FAILS CLOSED, like NEXT_PUBLIC_ENABLE_WEBMCP: unset,
+// empty or "none" turns nothing on, and "none" wins over anything listed with
+// it. Every lane stays on the old design until the owner turns a piece on.
+//
+// NEXT_PUBLIC_* is inlined at build time, so the accessor below reads the env
+// as a DIRECT static property (see the note in ./featureFlags.ts). The
+// Dockerfile declares the ARG, or Railway's value never reaches the build.
+
+// One piece per redesigned page, registered together so the page builds never
+// collide on this list. A page piece is meant to run inside the frame; turning
+// one on without "frame" works, but mixes the two designs.
+export const ADMIN_DESIGN_MIX_PIECES = [
+  "frame", // Page 1, #3508
+  "withdraw", // Page 2, #3509
+  "member", // Page 3, #3510
+  "rewards", // Page 4, #3511
+  "missing", // Page 5, #3512
+  "brands", // Page 6, #3513
+  "dashboard", // tab 7, Platform dashboard
+  "fee", // tab 8, Fee structure
+] as const;
+
+export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
+
+const KNOWN_PIECES: ReadonlySet<string> = new Set(ADMIN_DESIGN_MIX_PIECES);
+
+export function resolveAdminDesignMix(
+  value: string | undefined,
+): ReadonlySet<AdminDesignMixPiece> {
+  const names = (value ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+  if (names.length === 0 || names.includes("none")) return new Set();
+  if (names.includes("all")) return new Set(ADMIN_DESIGN_MIX_PIECES);
+  return new Set(
+    names.filter((name): name is AdminDesignMixPiece => KNOWN_PIECES.has(name)),
+  );
+}
+
+export function isAdminDesignMixOn(piece: AdminDesignMixPiece): boolean {
+  return resolveAdminDesignMix(process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX).has(
+    piece,
+  );
+}

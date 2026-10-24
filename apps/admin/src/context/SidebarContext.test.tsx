@@ -91,9 +91,12 @@ describe("SidebarContext", () => {
     expect(document.body.style.overflow).toBe("hidden");
 
     setViewportWidth(1100);
+    // The scroll lock is released by a passive effect, which can flush after
+    // the commit that shows the closed overlay; CI caught the gap (#3961).
+    // Wait for both, not one then the other.
     await waitFor(() => {
       expect(screen.getByTestId("overlay-open")).toHaveTextContent("false");
+      expect(document.body.style.overflow).not.toBe("hidden");
     });
-    expect(document.body.style.overflow).not.toBe("hidden");
   });
 });

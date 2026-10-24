@@ -48,12 +48,6 @@ export class MissingOrderQueryDto {
   offerId?: string;
 }
 
-export class AssignDto {
-  @ApiProperty({ description: 'Admin ID to assign to' })
-  @IsString()
-  admin_id: string;
-}
-
 export class AddNoteDto {
   @ApiProperty({ description: 'Note text' })
   @IsString()

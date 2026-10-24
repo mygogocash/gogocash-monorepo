@@ -116,6 +116,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       (MissingOrdersController.prototype as unknown as Record<string, unknown>)
         .reject,
     ).toBeUndefined();
+    // #3503: Submit is one-way and nobody is assigned a claim, so neither the
+    // undo nor the assign route exists to guard.
+    for (const method of ['unsubmit', 'assign']) {
+      expect(
+        (
+          MissingOrdersController.prototype as unknown as Record<
+            string,
+            unknown
+          >
+        )[method],
+      ).toBeUndefined();
+    }
     /*
      * ReferralsController's `approve` and `updateConfig` are gone (#2604). Both
      * were dead: approve acted on a Point row nothing creates any more, and the
@@ -332,16 +344,15 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(rolesOnMethod(MissingOrdersController, 'addNote')).toContain(
       'support',
     );
-    // Marking a claim as sent to the partner (and undoing it) is case work,
-    // like a note: support and up, never a read-only viewer.
-    for (const method of ['submit', 'unsubmit']) {
-      expect(rolesOnMethod(MissingOrdersController, method)).toContain(
-        'support',
-      );
-      expect(permissionsOnMethod(MissingOrdersController, method)).toContain(
-        'brands:manage',
-      );
-    }
+    // Marking a claim as sent to the partner is case work, like a note:
+    // support and up, never a read-only viewer. It is one-way (#3503), so
+    // there is no undo route to guard.
+    expect(rolesOnMethod(MissingOrdersController, 'submit')).toContain(
+      'support',
+    );
+    expect(permissionsOnMethod(MissingOrdersController, 'submit')).toContain(
+      'brands:manage',
+    );
     // Dead create() stub — guarded so it cannot be silently implemented open.
     expect(rolesOnMethod(AdminController, 'create')).toContain('superadmin');
   });

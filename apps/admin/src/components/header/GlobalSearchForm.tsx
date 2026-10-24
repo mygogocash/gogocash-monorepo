@@ -58,6 +58,11 @@ export type GlobalSearchFormProps = {
     universal: UniversalSearchResult | null;
   };
   onSubmit: (e: FormEvent) => void;
+  /**
+   * Replaces the variant's input class and the ⌘K hint's class, for a header
+   * with its own look (the redesign frame). The dropdown keeps its own.
+   */
+  classNames?: { input?: string; shortcut?: string };
 };
 
 export function GlobalSearchForm({
@@ -70,6 +75,7 @@ export function GlobalSearchForm({
   searchLoading,
   previewResults,
   onSubmit,
+  classNames,
 }: GlobalSearchFormProps) {
   const universal = previewResults.universal;
   const hasUniversal = hasUniversalResults(universal);
@@ -82,9 +88,10 @@ export function GlobalSearchForm({
     hasUniversal;
 
   const inputClassName =
-    variant === "desktop"
+    classNames?.input ??
+    (variant === "desktop"
       ? "dark:bg-dark-900 shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 h-11 w-full min-w-0 max-w-full rounded-lg border border-gray-200 bg-transparent py-2.5 pr-14 pl-12 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden xl:max-w-[600px] 2xl:max-w-[720px] dark:border-gray-800 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
-      : "dark:bg-dark-900 shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent py-2.5 pl-12 pr-3 text-base text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-800 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 sm:text-sm";
+      : "dark:bg-dark-900 shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent py-2.5 pl-12 pr-3 text-base text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-800 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 sm:text-sm");
 
   const dropdownClassName =
     variant === "desktop"
@@ -130,7 +137,12 @@ export function GlobalSearchForm({
         />
 
         {variant === "desktop" ? (
-          <span className="pointer-events-none absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs -tracking-[0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400">
+          <span
+            className={
+              classNames?.shortcut ??
+              "pointer-events-none absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs -tracking-[0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400"
+            }
+          >
             <span aria-hidden>⌘</span>
             <span>K</span>
           </span>
