@@ -35,7 +35,7 @@ const CLAIM_BADGE_COLORS: Record<string, BadgeColor> = {
   rejected: "error",
 };
 
-export function memberClaimsQueryKey(userId: string, statuses: string) {
+function memberClaimsQueryKey(userId: string, statuses: string) {
   return ["admin", "mo", "member", userId, statuses] as const;
 }
 
