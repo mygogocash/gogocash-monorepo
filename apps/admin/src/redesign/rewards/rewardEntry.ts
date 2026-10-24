@@ -27,7 +27,7 @@ export const REWARD_CURRENCIES = ["THB", "USD"] as const;
  * apps/api/src/common/admin-money-amount.ts. Kept here so a typed amount the
  * route will refuse never leaves the form.
  */
-export const MAX_REWARD_AMOUNT = 100_000_000;
+const MAX_REWARD_AMOUNT = 100_000_000;
 
 /** The approved board's amount rule. Two places is inside the route's six. */
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
