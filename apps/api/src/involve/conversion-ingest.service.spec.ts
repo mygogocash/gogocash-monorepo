@@ -239,6 +239,38 @@ describe('ConversionIngestService', () => {
       );
     });
 
+    it('keeps the ingest service silent on conversion_recorded when the legacy lifecycle path applies (#3923)', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'legacy_applied' }),
+      };
+      const legacyService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await legacyService.upsertFromPostback(postback());
+      await legacyService.upsertConversion({
+        conversion_id: 9102,
+        conversion_status: 'pending',
+        offer_id: 100,
+        payout: 42,
+        aff_sub1: `user_id:${HEX24}`,
+        source: 'involve',
+      });
+
+      expect(lifecycle.ingest).toHaveBeenCalled();
+      expect(analytics.capture).not.toHaveBeenCalledWith(
+        'conversion_recorded',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it('still emits conversion_orphaned when lifecycle is wired and aff_sub is unresolvable', async () => {
       const lifecycle = {
         ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),

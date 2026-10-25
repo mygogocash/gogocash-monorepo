@@ -135,6 +135,22 @@ export type ConversionLifecycleOutcome = {
 };
 
 /**
+ * One status transition as the analytics builder needs it. The journal path
+ * fills it from the applied outcome. The legacy path has no journal event, so
+ * it sends no `eventType` and keys its `insertKey` on the conversion id.
+ */
+type LifecycleAnalyticsTransition = {
+  fromStatus: string | undefined;
+  toStatus: string;
+  /** Hashed into the insertId, so a replay of the same key dedupes. */
+  insertKey: string | undefined;
+  occurredAt: Date | undefined;
+  eventType?: string;
+  /** Used for conversion_id_hash only when the row carries no conversion_id. */
+  conversionIdFallback?: string;
+};
+
+/**
  * #3107 — reason on the `quest_conversion_quarantine` record of a partner
  * notice or re-read that was not written because it would have moved a final
  * conversion back to an open status, or (legacy path) because a notice that is
@@ -586,6 +602,24 @@ export class QuestConversionLifecycleService {
         existing && fromStatus === toStatus
           ? { outcome: 'duplicate' }
           : { outcome: 'legacy_applied' };
+      if (legacyOutcome.outcome === 'legacy_applied') {
+        // #3923: emitted before the audit callback below. The row has already
+        // moved, so a throwing callback must not also lose the analytics event.
+        this.emitConversionLifecycleEvent(
+          conversion,
+          {
+            fromStatus,
+            toStatus,
+            insertKey: `legacy:${String(canonicalConversion.conversion_id)}:${toStatus}`,
+            occurredAt:
+              conversion.datetime_conversion instanceof Date &&
+              !Number.isNaN(conversion.datetime_conversion.getTime())
+                ? conversion.datetime_conversion
+                : undefined,
+          },
+          options,
+        );
+      }
       if (
         options.afterApplyInTransaction &&
         legacyOutcome.outcome === 'legacy_applied'
@@ -674,10 +708,34 @@ export class QuestConversionLifecycleService {
     outcome: ConversionLifecycleOutcome,
     options: ConversionLifecycleOptions,
   ): void {
-    if (!this.analytics || outcome.outcome !== 'applied') return;
-    const fromStatus = outcome.from_status;
     const toStatus = outcome.to_status;
-    if (!toStatus) return;
+    if (outcome.outcome !== 'applied' || !toStatus) return;
+    this.emitConversionLifecycleEvent(
+      conversion,
+      {
+        fromStatus: outcome.from_status,
+        toStatus,
+        insertKey: outcome.source_event_id,
+        occurredAt: outcome.conversion_at,
+        eventType: outcome.event_type,
+        conversionIdFallback: outcome.source_event_id,
+      },
+      options,
+    );
+  }
+
+  /**
+   * #3923: the single builder for lifecycle analytics. The journal path above
+   * and the pre-task-v2 legacy path both call it, so both emit the same event
+   * names and property keys.
+   */
+  private emitConversionLifecycleEvent(
+    conversion: Record<string, unknown>,
+    transition: LifecycleAnalyticsTransition,
+    options: ConversionLifecycleOptions,
+  ): void {
+    if (!this.analytics) return;
+    const { fromStatus, toStatus } = transition;
 
     const affSub =
       typeof conversion.aff_sub1 === 'string' ? conversion.aff_sub1 : undefined;
@@ -694,13 +752,13 @@ export class QuestConversionLifecycleService {
     const amount =
       typeof conversion.payout === 'number' ? conversion.payout : undefined;
     const mode = ingestMode(options.adapter);
-    const occurredAtIso = outcome.conversion_at?.toISOString();
-    // source_event_id is already unique-per-transition (never reused across
-    // replays of the same version), so HMAC-ing it gives PostHog a
-    // deterministic, non-guessable $insert_id for outbox/SDK dedup without
-    // exposing the readable provider identity string itself.
-    const insertId = outcome.source_event_id
-      ? hashAnalyticsId('conversion', outcome.source_event_id)
+    const occurredAtIso = transition.occurredAt?.toISOString();
+    // insertKey is unique per transition (v2: source_event_id, never reused
+    // across replays of the same version; legacy: conversion id and status).
+    // HMAC-ing it gives PostHog a deterministic, non-guessable $insert_id for
+    // outbox/SDK dedup without exposing the readable identity string itself.
+    const insertId = transition.insertKey
+      ? hashAnalyticsId('conversion', transition.insertKey)
       : undefined;
     // Pseudonymizes the conversion's own identity (stable across every
     // status transition it goes through) — distinct from `insertId`, which
@@ -708,7 +766,7 @@ export class QuestConversionLifecycleService {
     const rawConversionId =
       conversion.conversion_id != null
         ? String(conversion.conversion_id)
-        : outcome.source_event_id;
+        : transition.conversionIdFallback;
     const conversionIdHash = rawConversionId
       ? hashAnalyticsId('conversion', rawConversionId)
       : undefined;
@@ -748,7 +806,7 @@ export class QuestConversionLifecycleService {
           {
             from_status: fromStatus,
             to_status: toStatus,
-            reason: outcome.event_type,
+            reason: transition.eventType,
             amount_band: amountBand(amount),
             ingest_mode: mode,
             ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
@@ -775,7 +833,7 @@ export class QuestConversionLifecycleService {
           {
             brand_id: brandId,
             network,
-            rejection_reason: outcome.event_type ?? toStatus,
+            rejection_reason: transition.eventType ?? toStatus,
             amount_band: amountBand(
               typeof conversion.payout === 'number'
                 ? conversion.payout

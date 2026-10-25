@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { merchantOrderClaim } from './merchant-order-claim';
@@ -578,6 +579,97 @@ describe('QuestConversionLifecycleService', () => {
     await expect(
       mocks.service.ingest(conversion({ conversion_status: 'approved' })),
     ).resolves.toEqual({ outcome: 'legacy_applied' });
+  });
+
+  it('emits exactly one conversion_recorded for a first legacy write (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(mocks.service.ingest(conversion())).resolves.toEqual({
+      outcome: 'legacy_applied',
+    });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        status: 'pending',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+  });
+
+  it('emits no conversion analytics for an identical legacy retry (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'approved',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'duplicate' });
+
+    expect(mocks.analytics.capture).not.toHaveBeenCalled();
+  });
+
+  it('emits exactly one conversion_status_changed and no conversion_recorded for a legacy status change (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        from_status: 'pending',
+        to_status: 'approved',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('keys the legacy insertId on conversion id and status so a replayed transition dedupes (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await mocks.service.ingest(conversion({ conversion_status: 'approved' }));
+
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.anything(),
+      expect.objectContaining({
+        insertId: hashAnalyticsId('conversion', 'legacy:9001:approved'),
+      }),
+    );
   });
 
   it('atomically backfills first manual attribution on a legacy conversion', async () => {
