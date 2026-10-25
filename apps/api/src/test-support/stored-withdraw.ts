@@ -112,7 +112,7 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
  * reasons for a refusal or a return, the coupon on the payout, and the account
  * details the member had before a correction (founder decision, 2026-10-25).
  */
-export const PDPA_DISCLOSED_WITHDRAW_FIELDS = [
+const PDPA_DISCLOSED_WITHDRAW_FIELDS = [
   'rejection_reason',
   'return_reason',
   'coupon_code',
