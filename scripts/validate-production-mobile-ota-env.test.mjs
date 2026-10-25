@@ -5,6 +5,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 
 import { validateProductionMobileOtaEnv as validateProductionMobileOtaEnvRaw } from "./validate-production-mobile-ota-env.mjs";
+import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
 import { validateProductionMobileOtaChannel } from "./validate-production-mobile-ota-channel.mjs";
 
 function validEnv(overrides = {}) {
@@ -193,6 +194,37 @@ test("production OTA preflight > requires approved Meta identity fingerprints", 
         /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN approved production identity fingerprint is required/,
       );
       assert.doesNotMatch(error.message, /public-client-token|1234567890/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > pins the Facebook client token as a SHA-256 digest", () => {
+  assert.match(
+    APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN,
+    /^[a-f0-9]{64}$/,
+  );
+});
+
+test("production OTA preflight > rejects a synthetic wrong client token against the real pin", () => {
+  // Uses the committed pinned map (no test override) and a synthetic token, so
+  // the production pin is exercised without touching the real value.
+  const env = validEnv({
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "synthetic-wrong-client-token",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnvRaw({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN must match the approved production identity/,
+      );
+      assert.doesNotMatch(error.message, /synthetic-wrong-client-token/);
       return true;
     },
   );
