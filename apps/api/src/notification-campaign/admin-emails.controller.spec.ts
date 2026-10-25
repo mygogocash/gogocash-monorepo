@@ -59,6 +59,33 @@ describe('AdminEmailsController wiring', () => {
   );
 });
 
+const HQ = { scope: { kind: 'hq' }, countrySet: 'all' };
+
+describe('AdminEmailsController members geo scope', () => {
+  it('passes the requesting admin geo scope to the member list', async () => {
+    const access = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const listMembers = jest.fn().mockResolvedValue({
+      members: [],
+      pagination: { page: 1, limit: 50, total: 0 },
+    });
+    const resolveFromRequest = jest.fn().mockResolvedValue(access);
+    const req = { user: { sub: 'admin-1', email: 'vn@gogocash.com' } };
+    const controller = new AdminEmailsController(
+      { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
+      { appendRead: jest.fn().mockResolvedValue(undefined) } as never,
+      { resolveFromRequest } as never,
+    );
+
+    await controller.members(undefined, 1, 50, req as never);
+
+    expect(resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(listMembers).toHaveBeenCalledWith(undefined, 1, 50, access);
+  });
+});
+
 describe('AdminEmailsController members audit', () => {
   it('writes a notification.email_list_viewed row without the email addresses in metadata', async () => {
     const listMembers = jest.fn().mockResolvedValue({
@@ -71,6 +98,7 @@ describe('AdminEmailsController members audit', () => {
     const controller = new AdminEmailsController(
       { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
       { appendRead } as never,
+      { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
     );
     const req = {
       user: { sub: 'admin-1', email: 'ops@gogocash.com' },
@@ -103,6 +131,7 @@ describe('AdminEmailsController members audit', () => {
         opsRouting: jest.fn(),
       } as never,
       { appendRead } as never,
+      { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
     );
 
     await expect(

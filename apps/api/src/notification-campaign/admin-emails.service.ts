@@ -9,6 +9,13 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
 import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
@@ -48,15 +55,30 @@ export class AdminEmailsService {
     market?: string,
     page = 1,
     limit = DEFAULT_LIMIT,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AdminEmailMemberListResponse> {
-    const registered = await this.countries.listIso2Codes();
-    const parsed = requireAdminCmsMarket(market, registered);
-    const scope = parsed.kind === 'market' ? parsed.code : 'TH';
     const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
     const safeLimit = Math.min(
       MAX_LIMIT,
       Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : DEFAULT_LIMIT,
     );
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        members: [],
+        pagination: { page: safePage, limit: safeLimit, total: 0 },
+      };
+    }
+    const registered = await this.countries.listIso2Codes();
+    const parsed = requireAdminCmsMarket(market, registered);
+    // A non-HQ admin reads only its own markets: an explicit market must be in
+    // scope, and no market means its first one rather than TH.
+    const scope =
+      parsed.kind === 'market'
+        ? parsed.code
+        : isHqCountrySet(access.countrySet)
+          ? 'TH'
+          : access.countrySet[0];
+    assertInScope([scope], access.countrySet);
     const filter = {
       ...buildCampaignAudienceFilter(scope, {}),
       ...emailDeliverableUserMatch(),
