@@ -14,6 +14,12 @@ import { isAdminSessionOrigin } from './admin-session-origin';
  */
 describe('admin session origin policy', () => {
   /**
+   * Every case names its environment. The function defaults to process.env,
+   * so a case without one would follow whatever NODE_ENV the test run has.
+   */
+  const LOCAL = { NODE_ENV: 'development' };
+
+  /**
    * The production API shares one credentialed CORS allowlist with every
    * environment, and admin-staging / admin-preview / admin-ai-test are the
    * same site as api.gogocash.co, so the Strict refresh cookie rides their
@@ -47,13 +53,32 @@ describe('admin session origin policy', () => {
     });
   });
 
+  /**
+   * Preview and staging deployments run with NODE_ENV=production too. Their
+   * Railway environment name keeps them off the production pin, so each still
+   * accepts its own admin origin.
+   */
+  describe('on a preview or staging deployment', () => {
+    it.each([
+      ['preview', 'https://admin-preview.gogocash.co'],
+      ['staging', 'https://admin-staging.gogocash.co'],
+    ])('on %s, allows %s', (railwayEnvironment, origin) => {
+      expect(
+        isAdminSessionOrigin(origin, {
+          NODE_ENV: 'production',
+          RAILWAY_ENVIRONMENT_NAME: railwayEnvironment,
+        }),
+      ).toBe(true);
+    });
+  });
+
   it.each([
     ['https://admin.gogocash.co'],
     ['https://admin-staging.gogocash.co'],
     ['https://admin-preview.gogocash.co'],
     ['https://admin-ai-test.gogocash.co'],
   ])('allows the admin surface: %s', (origin) => {
-    expect(isAdminSessionOrigin(origin)).toBe(true);
+    expect(isAdminSessionOrigin(origin, LOCAL)).toBe(true);
   });
 
   it.each([
@@ -62,7 +87,7 @@ describe('admin session origin policy', () => {
     ['https://gogocash.co'],
     ['https://gogocash-staging-637d5.web.app'],
   ])('refuses the customer surface: %s', (origin) => {
-    expect(isAdminSessionOrigin(origin)).toBe(false);
+    expect(isAdminSessionOrigin(origin, LOCAL)).toBe(false);
   });
 
   /**
@@ -71,8 +96,8 @@ describe('admin session origin policy', () => {
    * has no business exchanging a browser cookie.
    */
   it('refuses a request with no Origin header', () => {
-    expect(isAdminSessionOrigin(undefined)).toBe(false);
-    expect(isAdminSessionOrigin('')).toBe(false);
+    expect(isAdminSessionOrigin(undefined, LOCAL)).toBe(false);
+    expect(isAdminSessionOrigin('', LOCAL)).toBe(false);
   });
 
   /**
@@ -80,22 +105,24 @@ describe('admin session origin policy', () => {
    * `admin.gogocash.co.evil.example` must not pass.
    */
   it('refuses a lookalike host that merely contains the admin name', () => {
-    expect(isAdminSessionOrigin('https://admin.gogocash.co.evil.example')).toBe(
+    expect(
+      isAdminSessionOrigin('https://admin.gogocash.co.evil.example', LOCAL),
+    ).toBe(false);
+    expect(
+      isAdminSessionOrigin('https://evil.example/admin.gogocash.co', LOCAL),
+    ).toBe(false);
+    expect(isAdminSessionOrigin('https://notadmin.gogocash.co', LOCAL)).toBe(
       false,
     );
-    expect(isAdminSessionOrigin('https://evil.example/admin.gogocash.co')).toBe(
-      false,
-    );
-    expect(isAdminSessionOrigin('https://notadmin.gogocash.co')).toBe(false);
   });
 
   it('allows localhost for local development', () => {
-    expect(isAdminSessionOrigin('http://localhost:3000')).toBe(true);
-    expect(isAdminSessionOrigin('http://127.0.0.1:3000')).toBe(true);
+    expect(isAdminSessionOrigin('http://localhost:3000', LOCAL)).toBe(true);
+    expect(isAdminSessionOrigin('http://127.0.0.1:3000', LOCAL)).toBe(true);
   });
 
   it('refuses malformed input rather than throwing', () => {
-    expect(isAdminSessionOrigin('not a url')).toBe(false);
-    expect(isAdminSessionOrigin('null')).toBe(false);
+    expect(isAdminSessionOrigin('not a url', LOCAL)).toBe(false);
+    expect(isAdminSessionOrigin('null', LOCAL)).toBe(false);
   });
 });

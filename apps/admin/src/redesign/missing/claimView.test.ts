@@ -8,6 +8,7 @@ import {
   failedTapsText,
   fileTickText,
   partnerAnswer,
+  proofUrl,
   purchaseDay,
   statusSub,
   submittedLine,
@@ -355,5 +356,27 @@ describe("partnerAnswer", () => {
       status: "Approved",
       dateLabel: "Converted",
     });
+  });
+});
+
+describe("proofUrl", () => {
+  // Claims filed before uploads moved to object storage hold bare Google
+  // Drive file ids. The admin stream refuses those, so they show as the Drive
+  // thumbnail, the way withdraw slips do.
+  it("given a bare legacy Drive id > then its Drive thumbnail", () => {
+    expect(proofUrl("1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh")).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+    );
+  });
+
+  it("given a stored-media ref > then the admin's private media stream", () => {
+    expect(
+      proofUrl("https://media.gogocash.co/missing-orders/abc/slip.webp"),
+    ).toBe(
+      "/api/backend/admin/stored-media/stream?ref=https%3A%2F%2Fmedia.gogocash.co%2Fmissing-orders%2Fabc%2Fslip.webp",
+    );
+    expect(proofUrl("missing-orders/abc/slip.webp")).toBe(
+      "/api/backend/admin/stored-media/stream?ref=missing-orders%2Fabc%2Fslip.webp",
+    );
   });
 });

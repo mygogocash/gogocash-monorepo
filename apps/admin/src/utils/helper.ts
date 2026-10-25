@@ -193,6 +193,20 @@ function isPrivateStoredMediaUrl(url: string): boolean {
   return /(^|\/)(withdraw-slips|missing-orders)\//.test(pathname);
 }
 
+/**
+ * A private upload (missing-order evidence) loads through the authenticated
+ * admin media stream. A bare legacy Drive id, the ref uploads stored before
+ * the move to object storage, maps to its Drive thumbnail instead, as in
+ * `pathImage`, because the admin stream refuses Drive ids.
+ */
+export function privateMediaUrl(ref: string): string {
+  const trimmed = ref.trim();
+  if (looksLikeGoogleDriveFileId(trimmed)) {
+    return googleDriveThumbnailUrl(trimmed, "square");
+  }
+  return storedMediaStreamUrl(ref);
+}
+
 /** #3106: cut to 2 decimals, never rounded (24.958 is "24.95"). */
 export const formatPrice = (price?: number) => {
   if (price == null || Number.isNaN(price)) return "N/A";

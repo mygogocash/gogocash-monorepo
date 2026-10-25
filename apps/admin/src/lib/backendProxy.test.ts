@@ -679,6 +679,21 @@ describe("rejectCrossSiteMutation", () => {
     expect(rejectCrossSiteMutation("GET", headers({}))).toBeNull();
   });
 
+  it("given a HEAD > applies the same read check as GET", () => {
+    expect(
+      rejectCrossSiteMutation(
+        "HEAD",
+        headers({ "sec-fetch-site": "cross-site" }),
+      )?.status,
+    ).toBe(403);
+    expect(
+      rejectCrossSiteMutation(
+        "HEAD",
+        headers({ "sec-fetch-site": "same-origin" }),
+      ),
+    ).toBeNull();
+  });
+
   it("given an OPTIONS preflight from another site > lets it through", () => {
     expect(
       rejectCrossSiteMutation(

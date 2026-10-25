@@ -18,6 +18,8 @@ import type {
   MissingOrderTrackedConversion,
 } from "@gogocash/contracts";
 
+import { privateMediaUrl } from "@/utils/helper";
+
 import { formatDateTimeLine, formatDateTimeParts } from "../format";
 import type { ProgressStep, StepState } from "../ui/ProgressSteps";
 import { CLAIM_STEP_TITLES } from "../ui/ProgressSteps";
@@ -285,7 +287,10 @@ export function memberTag(claim: MissingOrderClaim): string {
   return `user_id:${claim.userId.trim()}`;
 }
 
-/** Proof refs are private uploads, read through the admin's media stream. */
+/**
+ * Proof refs are private uploads, read through the admin's media stream; a
+ * legacy bare Drive id shows as its Drive thumbnail.
+ */
 export function proofUrl(ref: string): string {
-  return `/api/backend/admin/stored-media/stream?ref=${encodeURIComponent(ref)}`;
+  return privateMediaUrl(ref);
 }
