@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -14,11 +15,16 @@ import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
-import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
+import {
+  ADMIN_READ_OPERATION_KEY,
+  AuthAdminGuard,
+} from './jwt-auth-admin.guard';
+import { RolesGuard } from './roles.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
-import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 import { markMoneyApprover } from './money-approval';
 
@@ -1961,5 +1967,39 @@ describe('AdminController', () => {
       controller.create(dto as never);
       expect(adminService.create).toHaveBeenCalledWith(dto);
     });
+  });
+});
+
+/**
+ * Security decision 05 (2026-10-25). The four pre-auth admin routes run
+ * AdminForwarderGuard first, so a refused request never reaches the Mongo-backed
+ * RateLimitGuard. Read as guard metadata: the guard's own behaviour is pinned in
+ * admin-forwarder.guard.spec.ts.
+ */
+describe('AdminController pre-auth route guards (decision 05)', () => {
+  it.each([
+    'login',
+    'acceptInvite',
+    'forgotPassword',
+    'resetPassword',
+  ] as const)(
+    '%s > given a pre-auth route > then AdminForwarderGuard runs before RateLimitGuard',
+    (handler) => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          AdminController.prototype[handler],
+        ),
+      ).toEqual([AdminForwarderGuard, RateLimitGuard]);
+    },
+  );
+
+  it('inviteClosedBeta > given a superadmin bearer route > then keeps its guards', () => {
+    expect(
+      Reflect.getMetadata(
+        GUARDS_METADATA,
+        AdminController.prototype.inviteClosedBeta,
+      ),
+    ).toEqual([RateLimitGuard, AuthAdminGuard, RolesGuard]);
   });
 });

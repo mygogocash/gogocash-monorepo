@@ -170,7 +170,8 @@ See [railway-mongo-replica-set.md](railway-mongo-replica-set.md). Summary: stop 
 | ID  | Criterion                      | Verify                                                                              | Expected                                            |
 | --- | ------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
 | A1  | DB route returns data          | `curl -sS $API/gototrack/merchants`                                                 | 200 + JSON array (`[]`+200 still proves DB up)      |
-| A2  | Admin login mints token        | `curl -i -X POST $API/admin/login -d '{"email","password"}'`                        | 200 + non-empty `token`; needs admin doc in Mongo   |
+| A2a | Direct API login refused       | `POST $API/admin/login`, JSON from stdin, no x-admin-forwarder header               | 403 + `ADMIN_FORWARDER_REQUIRED`, no `token`        |
+| A2b | Admin sign-in via admin host   | `POST $ADMIN/api/auth/callback/credentials` with CF Access config on stdin          | `next-auth.session-token` set (SKIP w/o Access)     |
 | A3  | Admin bundle calls prod API    | inspect `/env-manifest.json` and built chunks                                       | only `https://api.gogocash.co`                      |
 | B1  | `rs.status()` PRIMARY          | `rs.status().set` / `members[].stateStr` / `rs.conf().members[0].host`              | `rs0` / `PRIMARY` / exact host from API `MONGO_URI` |
 | B2  | Transaction commits in mongosh | startSession→txn→commit (snippet in mongo doc)                                      | `2`, no RS error                                    |

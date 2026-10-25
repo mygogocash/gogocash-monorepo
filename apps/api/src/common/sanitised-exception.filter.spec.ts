@@ -89,6 +89,17 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.message).toBe('boom');
   });
 
+  it('given the admin forwarder refusal > then surfaces the ADMIN_FORWARDER_REQUIRED code', () => {
+    const { status, body } = invoke(
+      new ForbiddenException({
+        code: 'ADMIN_FORWARDER_REQUIRED',
+        message: 'm',
+      }),
+    );
+    expect(status).toBe(403);
+    expect(body.code).toBe('ADMIN_FORWARDER_REQUIRED');
+  });
+
   it('given the POLICY_CATEGORY_REFERENCED conflict > then surfaces code + numeric reference_counts', () => {
     const { status, body } = invoke(
       new ConflictException({

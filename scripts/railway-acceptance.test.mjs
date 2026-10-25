@@ -163,3 +163,42 @@ test("railway-acceptance > admin probes present the Access config, generic probe
     "http_status must feed any credentials via --config - on stdin",
   );
 });
+
+test("railway-acceptance > A2 proves the admin forwarder gate and signs in through the admin host", () => {
+  assert.match(
+    script,
+    /ADMIN_FORWARDER_REQUIRED/,
+    "A2a must expect the forwarder refusal code, not a token",
+  );
+  assert.match(
+    script,
+    /--data-binary @-/,
+    "A2a must pipe its JSON body on stdin, never on the command line",
+  );
+  assert.match(
+    script,
+    /api\/auth\/callback\/credentials/,
+    "A2b must sign in through the admin host's NextAuth credentials callback",
+  );
+  assert.match(
+    script,
+    /data-urlencode = "password=/,
+    "A2b must hand the password to curl through the stdin config",
+  );
+  assert.doesNotMatch(
+    script,
+    /-d "\{\\"email/,
+    "the old command-line credential body must be gone",
+  );
+  const start = script.indexOf("# A2a:");
+  const end = script.indexOf("Admin login skipped");
+  assert.ok(
+    start >= 0 && end > start,
+    "A2 must be a bounded block so its checks can be scoped to it",
+  );
+  assert.doesNotMatch(
+    script.slice(start, end),
+    /body\[0:120\]|head -c 120/,
+    "A2 must not print a response body preview",
+  );
+});
