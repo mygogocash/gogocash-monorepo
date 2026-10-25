@@ -1461,6 +1461,127 @@ describe('QuestConversionLifecycleService', () => {
       expect(ignoredNoticeRecord(mocks)).toBeUndefined();
     });
 
+    /**
+     * A partner notice carries no provider update time, so on the legacy path
+     * a stale "approved" redelivered after a newer "rejected" looked exactly
+     * like a re-approval and won by arriving last, putting the order back into
+     * the withdrawable balance. Only an authoritative source may re-approve.
+     */
+    describe('a rejected row is re-approved only by an authoritative source', () => {
+      function writtenStatus(mocks: ReturnType<typeof makeService>) {
+        const [, update] = mocks.conversionModel.findOneAndUpdate.mock
+          .calls[0] as [unknown, { $set: { conversion_status?: string } }];
+        return update.$set.conversion_status;
+      }
+
+      it.each([
+        ['rejected', 'approved'],
+        ['reversed', 'approved'],
+        ['cancelled', 'approved'],
+        ['declined', 'approved'],
+        ['rejected', 'paid'],
+      ])(
+        'ignores a postback moving a %s row to %s on the legacy path and records it',
+        async (storedStatus, incomingStatus) => {
+          const mocks = legacyService(storedStatus);
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: incomingStatus, payout: 9 }),
+              { adapter: 'postback', authoritative: false },
+            ),
+          ).resolves.toMatchObject({
+            outcome: 'ignored_regression',
+            from_status: storedStatus,
+            to_status: 'approved',
+            ignore_reason: 'status_regression_ignored',
+          });
+          expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+          const record = ignoredNoticeRecord(mocks);
+          expect(record).toBeDefined();
+          expect(record![1].$setOnInsert).toMatchObject({
+            source: 'involve',
+            provider_conversion_id: '9001',
+            reason: 'status_regression_ignored',
+            status: 'dismissed',
+            payload: {
+              from_status: storedStatus,
+              to_status: 'approved',
+              adapter: 'postback',
+              conversion_id: 9001,
+            },
+          });
+        },
+      );
+
+      it('treats a notice not marked authoritative as a postback', async () => {
+        const mocks = legacyService('rejected');
+
+        await expect(
+          mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+        ).resolves.toMatchObject({ outcome: 'ignored_regression' });
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['authoritative_pull' as const],
+        ['reconciliation' as const],
+        ['admin' as const],
+      ])(
+        'lets an authoritative %s write re-approve a rejected row',
+        async (adapter) => {
+          const mocks = legacyService('rejected');
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: 'approved' }),
+              { adapter, authoritative: true },
+            ),
+          ).resolves.toEqual({ outcome: 'legacy_applied' });
+          expect(writtenStatus(mocks)).toBe('approved');
+          expect(ignoredNoticeRecord(mocks)).toBeUndefined();
+        },
+      );
+
+      it.each([['approved'], ['paid']])(
+        'still lets a postback move a %s row to rejected',
+        async (storedStatus) => {
+          const mocks = legacyService(storedStatus);
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: 'rejected' }),
+              { adapter: 'postback', authoritative: false },
+            ),
+          ).resolves.toEqual({ outcome: 'legacy_applied' });
+          expect(writtenStatus(mocks)).toBe('rejected');
+          expect(ignoredNoticeRecord(mocks)).toBeUndefined();
+        },
+      );
+
+      it('still lets a postback approve a pending row and repeat a rejection', async () => {
+        const pending = legacyService('pending');
+        await expect(
+          pending.service.ingest(
+            conversion({ conversion_status: 'approved' }),
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).resolves.toEqual({ outcome: 'legacy_applied' });
+        expect(writtenStatus(pending)).toBe('approved');
+
+        const repeated = legacyService('rejected');
+        await expect(
+          repeated.service.ingest(
+            conversion({ conversion_status: 'rejected' }),
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).resolves.toEqual({ outcome: 'duplicate' });
+        expect(ignoredNoticeRecord(pending)).toBeUndefined();
+        expect(ignoredNoticeRecord(repeated)).toBeUndefined();
+      });
+    });
+
     it('ignores a newer pending notice after approved on the durable path', async () => {
       const mocks = makeService(
         current({
