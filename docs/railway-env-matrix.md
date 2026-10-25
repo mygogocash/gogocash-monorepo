@@ -24,8 +24,10 @@ Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-
 port binds. **Already set** on `gogocash-api` to `${{MongoDB.MONGO_URL}}`. Everything else in the API is
 constructed defensively (JWT/PostHog/Firebase/R2/ethers are all lazy) and will NOT crash boot.
 
-⇒ The API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`. Auth/email/etc. need their
-secrets to _function_, but not to boot.
+⇒ Outside production and off Railway, the API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`.
+On Railway or in production it also needs `ADMIN_FORWARDER_SECRET`: without it `/health` answers 503, the
+healthcheck fails, and Railway keeps the previous deployment serving. Other auth/email/etc. secrets need to be set
+to _function_, but not to boot.
 
 ## gogocash-api — ready-to-paste
 
@@ -466,7 +468,7 @@ railway variables --set 'ADMIN_FORWARDER_SECRET=<SET_ME: same value as gogocash-
 | `NEXTAUTH_URL`           | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash                                                        |
 | `CF_ACCESS_TEAM_DOMAIN`  | `https://gogocash.cloudflareaccess.com`     | `https://gogocash.cloudflareaccess.com`     | Runtime — Access gate, fail-closed                                                           |
 | `CF_ACCESS_AUD`          | AUD of the staging/preview Access app       | AUD of the `admin.gogocash.co` Access app   | Runtime — comma-separated, 64-hex each                                                       |
-| `ADMIN_FORWARDER_SECRET` | secret, same as `gogocash-api`              | secret, same as `gogocash-api`              | Runtime: REQUIRED, gates admin login, invites and resets (05); per-client rate limits (FE-1) |
+| `ADMIN_FORWARDER_SECRET` | secret, same as `gogocash-api`              | secret, same as `gogocash-api`              | Runtime: REQUIRED, gates admin login, invites and resets (05); per-client rate limits (FE-1). Unset on Railway, the API's `/health` (also in production) and the admin's `/api/health` return 503, so the deploy fails its healthcheck. |
 
 **Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
 That path was the residual #407 admin-beta failure mode after Atlas integrity was

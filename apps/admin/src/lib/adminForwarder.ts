@@ -1,3 +1,5 @@
+import { isRailwayRuntime } from "@/lib/adminUpstreamSafety";
+
 /**
  * FE-1: tell the API who is signing in.
  *
@@ -50,4 +52,14 @@ export function adminForwarderHeaders(
     headers[ADMIN_CLIENT_IP_HEADER] = realIp;
   }
   return headers;
+}
+
+/**
+ * True on Railway when `ADMIN_FORWARDER_SECRET` is unset or blank. The admin then
+ * sends no `x-admin-forwarder` header, so the API refuses every sign-in while the
+ * admin's health check would stay green; the health route reports it instead.
+ * Railway only, not NODE_ENV: `next start` runs in production mode locally.
+ */
+export function adminForwarderMisconfigured(): boolean {
+  return isRailwayRuntime() && !process.env.ADMIN_FORWARDER_SECRET?.trim();
 }

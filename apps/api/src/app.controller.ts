@@ -2,12 +2,14 @@ import {
   Controller,
   Get,
   Header,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 
 import { AppService } from './app.service';
+import { adminForwarderSecretProblem } from './auth/admin-forwarder.guard';
 
 /** Cap on the readiness ping so a dead Mongo fails fast instead of hanging. */
 const READINESS_PING_TIMEOUT_MS = 2_000;
@@ -22,6 +24,9 @@ export const API_ROBOTS_TXT =
 
 @Controller()
 export class AppController {
+  private readonly logger = new Logger(AppController.name);
+  private forwarderProblemLogged = false;
+
   constructor(
     private readonly appService: AppService,
     @InjectConnection() private readonly connection: Connection,
@@ -42,12 +47,24 @@ export class AppController {
     return API_ROBOTS_TXT;
   }
 
-  // Liveness probe for the platform (Railway healthcheck). Deliberately does
-  // NOT touch Mongo: the connection is lazy (see app.module.ts), so the app
-  // binds the port before the first DB handshake. A DB-touching probe would
-  // 503 during cold start and fail the healthcheck.
+  // Liveness probe for the platform (Railway healthcheck). It still never touches
+  // Mongo: the connection is lazy (see app.module.ts), so the app binds the port
+  // before the first DB handshake. A DB-touching probe would 503 during cold start
+  // and fail the healthcheck. On Railway or in production a missing forwarder
+  // secret makes it 503, the same fail-closed pattern as the admin's /api/health
+  // (which checks the Cloudflare Access settings), so a deploy without the secret
+  // fails its healthcheck and Railway keeps the previous deployment. The worker
+  // has no HTTP listener, so it is unaffected.
   @Get('health')
   getHealth(): { status: 'ok' } {
+    const problem = adminForwarderSecretProblem();
+    if (problem) {
+      if (!this.forwarderProblemLogged) {
+        this.forwarderProblemLogged = true;
+        this.logger.error(`/health is failing: ${problem}`);
+      }
+      throw new ServiceUnavailableException({ status: 'error' });
+    }
     return { status: 'ok' };
   }
 

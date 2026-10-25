@@ -48,6 +48,19 @@ function adminForwarderMayBeUnset(
 }
 
 /**
+ * Why this deploy cannot safely serve admin sign-in: on Railway or in
+ * production the forwarder secret is required. Null when the secret is set, or
+ * when it may be unset (local development, unit tests). Never includes a value.
+ */
+export function adminForwarderSecretProblem(
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  if (env.ADMIN_FORWARDER_SECRET?.trim()) return null;
+  if (adminForwarderMayBeUnset(env)) return null;
+  return 'ADMIN_FORWARDER_SECRET is not set';
+}
+
+/**
  * Layer 0 on the four pre-auth admin routes (decision 05): POST /admin/login,
  * /admin/accept-invite, /admin/forgot-password and /admin/reset-password. It
  * runs before RateLimitGuard, so a refused call never touches the Mongo-backed

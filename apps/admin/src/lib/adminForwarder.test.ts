@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_CLIENT_IP_HEADER,
   ADMIN_FORWARDER_HEADER,
   adminForwarderHeaders,
+  adminForwarderMisconfigured,
 } from "./adminForwarder";
 
 /**
@@ -73,5 +74,56 @@ describe("adminForwarderHeaders", () => {
     // @ts-expect-error simulate the browser bundle
     globalThis.window = {};
     expect(adminForwarderHeaders({ "x-real-ip": "203.0.113.7" })).toEqual({});
+  });
+});
+
+describe("adminForwarderMisconfigured", () => {
+  const KEYS = [
+    "ADMIN_FORWARDER_SECRET",
+    "RAILWAY_ENVIRONMENT",
+    "RAILWAY_ENVIRONMENT_NAME",
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_SERVICE_NAME",
+  ] as const;
+  const ORIGINAL = Object.fromEntries(
+    KEYS.map((key) => [key, process.env[key]]),
+  );
+
+  beforeEach(() => {
+    for (const key of KEYS) delete process.env[key];
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const key of KEYS) {
+      if (ORIGINAL[key] === undefined) delete process.env[key];
+      else process.env[key] = ORIGINAL[key];
+    }
+  });
+
+  it("given Railway and no secret > then is misconfigured", () => {
+    process.env.RAILWAY_ENVIRONMENT = "production";
+
+    expect(adminForwarderMisconfigured()).toBe(true);
+  });
+
+  it("given Railway and a blank secret > then is misconfigured", () => {
+    process.env.RAILWAY_SERVICE_NAME = "gogocash-admin";
+    process.env.ADMIN_FORWARDER_SECRET = "   ";
+
+    expect(adminForwarderMisconfigured()).toBe(true);
+  });
+
+  it("given Railway and the secret > then is not misconfigured", () => {
+    process.env.RAILWAY_PROJECT_ID = "project-id";
+    process.env.ADMIN_FORWARDER_SECRET = "forwarder-secret";
+
+    expect(adminForwarderMisconfigured()).toBe(false);
+  });
+
+  it("given off Railway with no secret > then is not misconfigured, even in NODE_ENV production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(adminForwarderMisconfigured()).toBe(false);
   });
 });

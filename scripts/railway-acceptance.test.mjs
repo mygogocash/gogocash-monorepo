@@ -202,3 +202,109 @@ test("railway-acceptance > A2 proves the admin forwarder gate and signs in throu
     "A2 must not print a response body preview",
   );
 });
+
+test("railway-acceptance > A2a runs only when ADMIN_FORWARDER_PROBE=1, with a fixed dummy identity and no admin credentials", () => {
+  const start = script.indexOf("# A2a:");
+  const end = script.indexOf("# A2b:");
+  assert.ok(start >= 0 && end > start, "A2a must be a bounded block before A2b");
+  const a2a = script.slice(start, end);
+  assert.match(
+    a2a,
+    /if \[ "\$\{ADMIN_FORWARDER_PROBE:-\}" = "1" \]; then/,
+    "A2a must run only when ADMIN_FORWARDER_PROBE=1",
+  );
+  assert.doesNotMatch(
+    a2a,
+    /ADMIN_EMAIL|ADMIN_PASSWORD/,
+    "A2a must not read the admin credentials",
+  );
+  assert.match(
+    a2a,
+    /forwarder-probe@invalid\.example/,
+    "A2a must send the fixed dummy identity",
+  );
+  assert.match(
+    a2a,
+    /forwarder-probe-not-a-password/,
+    "A2a must send the fixed dummy password",
+  );
+  assert.match(a2a, /--data-binary @-/, "A2a must pipe its body on stdin");
+});
+
+test("railway-acceptance > A2b refuses control characters before any request or curl config is built", () => {
+  const start = script.indexOf("# A2b:");
+  const end = script.indexOf("Admin login skipped");
+  assert.ok(start >= 0 && end > start, "A2b must be a bounded block");
+  const a2b = script.slice(start, end);
+  const check = a2b.indexOf("[[:cntrl:]]");
+  assert.ok(
+    check >= 0,
+    "A2b must test ADMIN_EMAIL and ADMIN_PASSWORD for control characters",
+  );
+  assert.ok(
+    check < a2b.indexOf("api/auth/csrf"),
+    "the control-character check must run before the csrf request",
+  );
+  assert.ok(
+    check < a2b.indexOf('data-urlencode = "email='),
+    "the control-character check must run before the curl config is printed",
+  );
+  assert.match(
+    script,
+    /A2b refused: ADMIN_EMAIL or ADMIN_PASSWORD contains a control character/,
+    "the refusal must name the cause and never print a value",
+  );
+});
+
+test("railway-acceptance > A2b refuses a csrf token outside [A-Za-z0-9._-] before the sign-in POST", () => {
+  const start = script.indexOf("# A2b:");
+  const end = script.indexOf("Admin login skipped");
+  assert.ok(start >= 0 && end > start, "A2b must be a bounded block");
+  const a2b = script.slice(start, end);
+  assert.match(
+    a2b,
+    /\[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789\._-\]/,
+    "A2b must test the csrf token against the [A-Za-z0-9._-] alphabet",
+  );
+  const refusal = a2b.indexOf(
+    "A2b refused: unexpected characters in the csrf token",
+  );
+  assert.ok(refusal >= 0, "A2b must refuse an unexpected csrf token");
+  assert.ok(
+    refusal < a2b.indexOf("api/auth/callback/credentials"),
+    "the csrf check must run before the sign-in POST",
+  );
+});
+
+test("railway-acceptance > removes its A2 temp files on EXIT, INT and TERM", () => {
+  assert.match(
+    script,
+    /^a2a_body=""$/m,
+    "a2a_body must start empty so a trap before the probe cannot touch a stale path",
+  );
+  assert.match(
+    script,
+    /^a2b_jar=""$/m,
+    "a2b_jar must start empty so a trap before the probe cannot touch a stale path",
+  );
+  assert.match(script, /^trap cleanup EXIT$/m, "EXIT must run cleanup");
+  assert.match(
+    script,
+    /^trap 'cleanup; exit 130' INT$/m,
+    "INT must run cleanup and exit 130",
+  );
+  assert.match(
+    script,
+    /^trap 'cleanup; exit 143' TERM$/m,
+    "TERM must run cleanup and exit 143",
+  );
+});
+
+test("railway-acceptance > the header documents the ADMIN_FORWARDER_PROBE=1 switch", () => {
+  const header = script.slice(0, script.indexOf("set -uo pipefail"));
+  assert.match(
+    header,
+    /ADMIN_FORWARDER_PROBE=1/,
+    "the header must document the A2a switch",
+  );
+});

@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Connection } from 'mongoose';
@@ -55,6 +55,96 @@ describe('AppController', () => {
 
       expect(appController.getHealth()).toEqual({ status: 'ok' });
       expect(ping).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getHealth', () => {
+    const KEYS = [
+      'ADMIN_FORWARDER_SECRET',
+      'NODE_ENV',
+      'RAILWAY_ENVIRONMENT',
+      'RAILWAY_ENVIRONMENT_NAME',
+      'RAILWAY_SERVICE_NAME',
+      'RAILWAY_PROJECT_ID',
+    ] as const;
+    const ORIGINAL = Object.fromEntries(
+      KEYS.map((key) => [key, process.env[key]]),
+    );
+
+    beforeEach(() => {
+      for (const key of KEYS) delete process.env[key];
+      process.env.NODE_ENV = 'test';
+    });
+
+    afterEach(() => {
+      for (const key of KEYS) {
+        if (ORIGINAL[key] === undefined) delete process.env[key];
+        else process.env[key] = ORIGINAL[key];
+      }
+      jest.restoreAllMocks();
+    });
+
+    const refusalOf = (run: () => unknown): ServiceUnavailableException => {
+      try {
+        run();
+      } catch (error) {
+        return error as ServiceUnavailableException;
+      }
+      throw new Error('expected getHealth to refuse the request');
+    };
+
+    it('given Railway with the secret unset > then 503s with exactly { status: "error" } and no secret detail', async () => {
+      process.env.RAILWAY_ENVIRONMENT = 'production';
+      const appController = await createController(createConnectionStub());
+
+      const refusal = refusalOf(() => appController.getHealth());
+
+      expect(refusal).toBeInstanceOf(ServiceUnavailableException);
+      expect(refusal.getStatus()).toBe(503);
+      expect(refusal.getResponse()).toStrictEqual({ status: 'error' });
+      expect(JSON.stringify(refusal.getResponse())).not.toMatch(
+        /ADMIN_FORWARDER|SECRET/,
+      );
+    });
+
+    it('given NODE_ENV=production with a blank secret > then 503s', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.ADMIN_FORWARDER_SECRET = '   ';
+      const appController = await createController(createConnectionStub());
+
+      expect(refusalOf(() => appController.getHealth())).toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('given Railway with the secret set > then reports ok', async () => {
+      process.env.RAILWAY_ENVIRONMENT = 'production';
+      process.env.ADMIN_FORWARDER_SECRET = 'forwarder-secret';
+      const appController = await createController(createConnectionStub());
+
+      expect(appController.getHealth()).toStrictEqual({ status: 'ok' });
+    });
+
+    it('given NODE_ENV=test with no Railway marker and the secret unset > then reports ok', async () => {
+      const appController = await createController(createConnectionStub());
+
+      expect(appController.getHealth()).toStrictEqual({ status: 'ok' });
+    });
+
+    it('given two failing calls > then logs the reason once', async () => {
+      process.env.RAILWAY_ENVIRONMENT = 'production';
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const appController = await createController(createConnectionStub());
+
+      refusalOf(() => appController.getHealth());
+      refusalOf(() => appController.getHealth());
+
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('ADMIN_FORWARDER_SECRET is not set'),
+      );
     });
   });
 

@@ -1,6 +1,16 @@
 import { ExecutionContext, ForbiddenException, Logger } from '@nestjs/common';
+import { timingSafeEqual } from 'crypto';
 
-import { AdminForwarderGuard } from './admin-forwarder.guard';
+import {
+  AdminForwarderGuard,
+  adminForwarderSecretProblem,
+  presentsAdminForwarderSecret,
+} from './admin-forwarder.guard';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 /**
  * Security decision 05 (2026-10-25). The four pre-auth admin routes answer only
@@ -139,5 +149,71 @@ describe('AdminForwarderGuard', () => {
     delete process.env.ADMIN_FORWARDER_SECRET;
 
     expect(new AdminForwarderGuard().canActivate(ctx())).toBe(true);
+  });
+});
+
+describe('adminForwarderSecretProblem', () => {
+  it('given Railway with the secret unset > then returns a non-empty reason', () => {
+    expect(
+      adminForwarderSecretProblem({ RAILWAY_ENVIRONMENT: 'production' }),
+    ).toEqual(expect.stringMatching(/\S/));
+  });
+
+  it('given the secret set > then returns null', () => {
+    expect(
+      adminForwarderSecretProblem({
+        ADMIN_FORWARDER_SECRET: 's',
+        RAILWAY_ENVIRONMENT: 'production',
+      }),
+    ).toBeNull();
+  });
+
+  it("given NODE_ENV='test' with no Railway marker and the secret unset > then returns null", () => {
+    expect(adminForwarderSecretProblem({ NODE_ENV: 'test' })).toBeNull();
+  });
+
+  it("given NODE_ENV='production' with a blank secret > then returns a reason", () => {
+    expect(
+      adminForwarderSecretProblem({
+        NODE_ENV: 'production',
+        ADMIN_FORWARDER_SECRET: '   ',
+      }),
+    ).toEqual(expect.stringMatching(/\S/));
+  });
+});
+
+describe('presentsAdminForwarderSecret constant-time comparison', () => {
+  beforeEach(() => {
+    jest.mocked(timingSafeEqual).mockClear();
+  });
+
+  const expectOneComparisonOfTwoDigests = (): void => {
+    const calls = jest.mocked(timingSafeEqual).mock.calls;
+    expect(calls).toHaveLength(1);
+    const [left, right] = calls[0];
+    expect(Buffer.isBuffer(left)).toBe(true);
+    expect(Buffer.isBuffer(right)).toBe(true);
+    expect(left).toHaveLength(32);
+    expect(right).toHaveLength(32);
+  };
+
+  it('given the exact secret > then returns true after one comparison of two 32-byte digests', () => {
+    expect(
+      presentsAdminForwarderSecret(
+        { 'x-admin-forwarder': 's' },
+        { ADMIN_FORWARDER_SECRET: 's' },
+      ),
+    ).toBe(true);
+    expectOneComparisonOfTwoDigests();
+  });
+
+  it("given 'guess', a different length > then returns false after one comparison of two 32-byte digests", () => {
+    expect(
+      presentsAdminForwarderSecret(
+        { 'x-admin-forwarder': 'guess' },
+        { ADMIN_FORWARDER_SECRET: 's' },
+      ),
+    ).toBe(false);
+    expectOneComparisonOfTwoDigests();
   });
 });

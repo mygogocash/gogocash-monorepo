@@ -494,9 +494,14 @@ jobs:
           # Per railway-acceptance.sh: the API host that belongs to the OTHER
           # environment, so the cross-env build-reuse guard (#646) can fail closed.
           FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
-          # A2 admin-login check, preview lane only: a dedicated low-privilege
-          # acceptance account. Empty on production, so A2 SKIPs there — the
-          # smoke stays GET-only against the canonical hosts.
+          # A2a, the admin forwarder refusal probe, runs on every lane in this
+          # workflow: its dummy body is refused at AdminForwarderGuard and writes
+          # nothing. The twice-daily production and staging smokes do not set it,
+          # so they stay GET-only.
+          ADMIN_FORWARDER_PROBE: "1"
+          # A2b, a real admin sign-in, stays preview-only: it needs the dedicated
+          # low-privilege acceptance account below plus the Access token. Empty on
+          # production, so A2b SKIPs there.
           ADMIN_EMAIL: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_EMAIL || '' }}
           ADMIN_PASSWORD: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_PASSWORD || '' }}
           # Cloudflare Access service token (gogocash-ci-acceptance): the Access

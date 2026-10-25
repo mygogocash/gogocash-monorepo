@@ -19,7 +19,10 @@
 # Optional (enables the cron force-trigger / break-glass check, D2):
 #   ADMIN_JWT=<a valid admin Bearer token>   ./scripts/railway-acceptance.sh
 #
-# Optional admin login probes (A2a, A2b). A2b also needs the Access config below:
+# Optional admin login probes. A2a (the forwarder refusal probe) runs only with
+# ADMIN_FORWARDER_PROBE=1 and sends a fixed dummy body. A2b signs in and needs
+# ADMIN_EMAIL and ADMIN_PASSWORD plus the Access config below:
+#   ADMIN_FORWARDER_PROBE=1 ./scripts/railway-acceptance.sh
 #   ADMIN_EMAIL=... ADMIN_PASSWORD=... ./scripts/railway-acceptance.sh
 #
 # Optional authenticated customer data probe:
@@ -34,11 +37,12 @@
 # Values are fed to curl via a stdin config, never argv, and never printed.
 #
 # This script is read-only against platform DATA. It performs HTTP GETs, with
-# two exceptions when ADMIN_EMAIL/ADMIN_PASSWORD are set. A2a POSTs the login to
-# the API, which refuses it at AdminForwarderGuard, so nothing is written. A2b
-# signs in through the admin host, which writes only a session record. The admin
-# /tasks/* routes it can call are idempotent re-syncs (guarded by
-# add_point/conversion_status idempotency in the controller).
+# two exceptions. A2a (only with ADMIN_FORWARDER_PROBE=1) POSTs a fixed dummy
+# login body to the API, which refuses it at AdminForwarderGuard, so nothing is
+# written. A2b (only with ADMIN_EMAIL and ADMIN_PASSWORD) signs in through the
+# admin host, which writes only a session record. The admin /tasks/* routes it
+# can call are idempotent re-syncs (guarded by add_point/conversion_status
+# idempotency in the controller).
 
 set -uo pipefail
 
@@ -117,6 +121,18 @@ c_green() { printf '\033[0;32m%s\033[0m' "$1"; }
 c_red()   { printf '\033[0;31m%s\033[0m' "$1"; }
 c_yellow(){ printf '\033[0;33m%s\033[0m' "$1"; }
 c_dim()   { printf '\033[2m%s\033[0m' "$1"; }
+
+# Temp files for the A2 probes. Every exit path removes them, including Ctrl-C
+# and SIGTERM, so a request body or cookie jar never outlives the run.
+a2a_body=""
+a2b_jar=""
+cleanup() {
+  if [ -n "$a2a_body" ]; then rm -f "$a2a_body"; a2a_body=""; fi
+  if [ -n "$a2b_jar" ]; then rm -f "$a2b_jar"; a2b_jar=""; fi
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 pass() {
   PASS_COUNT=$((PASS_COUNT + 1))
@@ -458,20 +474,16 @@ dq_escape() {
 # A2a: a direct login must be refused. Only the admin server may reach
 # /admin/login, and it proves that with x-admin-forwarder, which this probe never
 # sends. AdminForwarderGuard refuses before the rate limiter or the lockout, so
-# nothing is written. The JSON body is piped on stdin.
-#
-# A2b: sign in through the admin host, the way a person does. It needs the Access
-# config too, or the host answers with its login redirect. The GET and the POST
-# both carry the config on stdin.
-if [ -n "${ADMIN_EMAIL:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ]; then
+# nothing is written. The body is a fixed dummy identity, never a real credential,
+# piped on stdin. Runs only when ADMIN_FORWARDER_PROBE=1.
+if [ "${ADMIN_FORWARDER_PROBE:-}" = "1" ]; then
   a2a_body="$(mktemp)"
-  a2a_status="$(printf '{"email":"%s","password":"%s"}' \
-      "$(dq_escape "$ADMIN_EMAIL")" "$(dq_escape "$ADMIN_PASSWORD")" \
-    | curl -s -o "$a2a_body" -w '%{http_code}' \
-        --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
-        -X POST "$API_URL/admin/login" \
-        -H 'Content-Type: application/json' \
-        --data-binary @- 2>/dev/null || true)"
+  a2a_status="$(printf '%s' '{"email":"forwarder-probe@invalid.example","password":"forwarder-probe-not-a-password"}' \
+      | curl -s -o "$a2a_body" -w '%{http_code}' \
+          --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+          -X POST "$API_URL/admin/login" \
+          -H 'Content-Type: application/json' \
+          --data-binary @- 2>/dev/null || true)"
   if [ "$a2a_status" = "403" ] \
     && grep -q '"code":"ADMIN_FORWARDER_REQUIRED"' "$a2a_body" \
     && ! grep -q '"token"' "$a2a_body"; then
@@ -480,34 +492,58 @@ if [ -n "${ADMIN_EMAIL:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ]; then
     fail "Direct POST /admin/login was not refused by the admin forwarder gate (A2a)" "status=$a2a_status"
   fi
   rm -f "$a2a_body"
+  a2a_body=""
+else
+  printf '[%s] Forwarder probe skipped (set ADMIN_FORWARDER_PROBE=1 for A2a)\n' "$(c_dim SKIP)"
+fi
 
+# A2b: sign in through the admin host, the way a person does. It needs the Access
+# config too, or the host answers with its login redirect. The GET and the POST
+# both carry the config on stdin, so credentials never reach argv.
+if [ -n "${ADMIN_EMAIL:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ]; then
   if [ -n "$ACCESS_CURL_CONFIG" ]; then
-    a2b_jar="$(mktemp)"
-    a2b_csrf="$(printf '%s' "$ACCESS_CURL_CONFIG" \
-      | curl -s -c "$a2b_jar" --config - \
-          --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
-          "$ADMIN_URL/api/auth/csrf" 2>/dev/null \
-      | sed -n 's/.*"csrfToken":"\([^"]*\)".*/\1/p')"
-    if [ -n "$a2b_csrf" ]; then
-      printf '%s\ndata-urlencode = "csrfToken=%s"\ndata-urlencode = "email=%s"\ndata-urlencode = "password=%s"\ndata = "json=true"\n' \
-        "$ACCESS_CURL_CONFIG" "$(dq_escape "$a2b_csrf")" \
-        "$(dq_escape "$ADMIN_EMAIL")" "$(dq_escape "$ADMIN_PASSWORD")" \
-        | curl -s -o /dev/null -b "$a2b_jar" -c "$a2b_jar" --config - \
-            --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
-            -X POST "$ADMIN_URL/api/auth/callback/credentials" 2>/dev/null || true
-    fi
-    if [ -n "$a2b_csrf" ] && grep -q 'next-auth.session-token' "$a2b_jar" 2>/dev/null; then
-      pass "Admin sign-in through the admin host sets a session (A2b)"
-    else
-      fail "Admin sign-in through the admin host set no session (A2b)" \
-        "csrf=$([ -n "$a2b_csrf" ] && echo present || echo missing)"
-    fi
-    rm -f "$a2b_jar"
+    # Refused before any request is built, so no value is sent or printed.
+    case "$ADMIN_EMAIL$ADMIN_PASSWORD" in
+      *[[:cntrl:]]*)
+        fail "A2b refused: ADMIN_EMAIL or ADMIN_PASSWORD contains a control character"
+        ;;
+      *)
+        a2b_jar="$(mktemp)"
+        a2b_csrf="$(printf '%s' "$ACCESS_CURL_CONFIG" \
+          | curl -s -c "$a2b_jar" --config - \
+              --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+              "$ADMIN_URL/api/auth/csrf" 2>/dev/null \
+          | sed -n 's/.*"csrfToken":"\([^"]*\)".*/\1/p')"
+        case "$a2b_csrf" in
+          "")
+            fail "Admin sign-in through the admin host set no session (A2b)" "csrf=missing"
+            ;;
+          *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)
+            fail "A2b refused: unexpected characters in the csrf token"
+            ;;
+          *)
+            printf '%s\ndata-urlencode = "csrfToken=%s"\ndata-urlencode = "email=%s"\ndata-urlencode = "password=%s"\ndata = "json=true"\n' \
+              "$ACCESS_CURL_CONFIG" "$(dq_escape "$a2b_csrf")" \
+              "$(dq_escape "$ADMIN_EMAIL")" "$(dq_escape "$ADMIN_PASSWORD")" \
+              | curl -s -o /dev/null -b "$a2b_jar" -c "$a2b_jar" --config - \
+                  --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+                  -X POST "$ADMIN_URL/api/auth/callback/credentials" 2>/dev/null || true
+            if grep -q 'next-auth.session-token' "$a2b_jar" 2>/dev/null; then
+              pass "Admin sign-in through the admin host sets a session (A2b)"
+            else
+              fail "Admin sign-in through the admin host set no session (A2b)" "csrf=present"
+            fi
+            ;;
+        esac
+        rm -f "$a2b_jar"
+        a2b_jar=""
+        ;;
+    esac
   else
     printf '[%s] Admin sign-in via the admin host skipped (set CF_ACCESS_CLIENT_ID + CF_ACCESS_CLIENT_SECRET for A2b)\n' "$(c_dim SKIP)"
   fi
 else
-  printf '[%s] Admin login skipped (set ADMIN_EMAIL + ADMIN_PASSWORD for A2)\n' "$(c_dim SKIP)"
+  printf '[%s] Admin login skipped (set ADMIN_EMAIL + ADMIN_PASSWORD for A2b)\n' "$(c_dim SKIP)"
 fi
 
 if [ -n "$ADMIN_JWT" ]; then

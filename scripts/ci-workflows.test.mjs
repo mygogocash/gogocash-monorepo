@@ -1110,6 +1110,24 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
 });
 
+test('pre-deploy-verify enables the A2a forwarder probe on its acceptance step, and the twice-daily smokes stay GET-only', () => {
+  const v = read(VERIFY);
+  const start = v.indexOf('id: acceptance');
+  const end = v.indexOf('run: bash scripts/railway-acceptance.sh', start);
+  assert.ok(start > 0 && end > start, 'the acceptance step must be locatable');
+  assert.match(
+    v.slice(start, end),
+    /ADMIN_FORWARDER_PROBE: "1"/,
+    'the acceptance step must set ADMIN_FORWARDER_PROBE to "1" so A2a runs on every lane',
+  );
+  for (const rel of [
+    '.depot/workflows/production-smoke.yml',
+    '.depot/workflows/staging-smoke.yml',
+  ]) {
+    assert.doesNotMatch(read(rel), /ADMIN_FORWARDER_PROBE/, `${rel} must stay GET-only`);
+  }
+});
+
 test('pre-deploy-verify passes the CF Access service token to the acceptance smoke', () => {
   const v = read(VERIFY);
   assert.match(
