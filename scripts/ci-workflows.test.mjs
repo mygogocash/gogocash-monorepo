@@ -291,6 +291,29 @@ test('api runtime image ships no TypeScript compiler (its Go binary carries stdl
   );
 });
 
+test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () => {
+  /*
+   * 2026-10-25: the gogocash-api candidate scan failed on HIGH CVE-2026-115895
+   * in app/node_modules/happy-dom (20.14.6), which blocked every preview app
+   * repin. happy-dom is the vitest DOM for render tests: a devDependency of the
+   * root, apps/admin and apps/app that the wholesale node_modules copy carries
+   * in. Nothing under apps/api imports it and no runtime package depends on it,
+   * so the runtime deletes it, the same surgical way it deletes TypeScript.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/happy-dom/,
+    'apps/api runtime must delete node_modules/happy-dom (test-only DOM, HIGH CVE-2026-115895)',
+  );
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/happy-dom/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+});
+
 test('the iOS lane lets a new dispatch supersede a stuck one', () => {
   /*
    * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
@@ -1623,12 +1646,9 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * 1.14 line is pinned to 1.14.5 in the root overrides block). Each statement
  * in .trivyignore.yaml carries its own remove-or-re-review instruction.
  *
- * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) added, expiring 2026-11-01.
- * Its only fix, 21.0.4, is a major bump held by min-release-age=7 until
- * 2026-10-27T18:05:53Z. happy-dom is the vitest DOM for render tests and no
- * runtime imports it, but the gogocash-api image carries it with the build
- * stage's node_modules, and that image finding blocked every preview app repin.
- * Replace it with the ^21.0.4 bump once the release ages in.
+ * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) was added by #4051 and
+ * retired the same day: the api runtime now deletes node_modules/happy-dom, so
+ * no scanned image carries the version the waiver covered.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
@@ -1637,7 +1657,6 @@ const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-111181', purls: ['pkg:npm/body-parser@2.3.0'] },
   { id: 'CVE-2026-113872', purls: ['pkg:npm/multer@2.4.0'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
-  { id: 'CVE-2026-115895', purls: ['pkg:npm/happy-dom@20.14.6'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {

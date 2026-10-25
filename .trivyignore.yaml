@@ -103,25 +103,13 @@ vulnerabilities:
       caller's own session. Residual risk accepted: a tooling or MCP process
       slowed by its own caller. Re-review by 2026-11-24, or immediately when
       @expo/cli moves to zod 4; replace this entry with an override then.
-  - id: CVE-2026-115895
-    purls:
-      - "pkg:npm/happy-dom@20.14.6"
-    expired_at: 2026-11-01
-    statement: >-
-      Security/CTO reviewed 2026-10-25: happy-dom can run code through an
-      unvalidated ECMAScript module import alias when it evaluates a page's
-      scripts. The only fix is 21.0.4 (published 2026-10-20T18:05:53Z), a
-      major bump that min-release-age=7 holds until 2026-10-27T18:05:53Z. The
-      single root 20.14.6 copy is a devDependency of the root, apps/admin and
-      apps/app, used only as the vitest DOM environment for render tests over
-      repository fixtures. No API, admin or app runtime code imports it. It is
-      in the gogocash-api runtime image only because that image copies the
-      build stage's node_modules, which installs dev dependencies to compile.
-      Residual risk accepted: a malicious module in a test fixture could run
-      code inside a local or CI test process. Re-review by 2026-11-01; once
-      21.0.4 clears min-release-age=7, replace this entry with the ^21.0.4
-      bump (fixing any render test it breaks), do not extend it.
 
+# CVE-2026-115895 (happy-dom 20.14.6) retired 2026-10-25, the day #4051 added
+# it. The api runtime now deletes node_modules/happy-dom (see apps/api/Dockerfile
+# and ci-workflows.test.mjs), so no scanned image carries it, and filesystem
+# scanning never reports it because it is a devDependency. The 21.x bump that
+# the waiver deferred is now ordinary test-tooling hygiene, not a deadline.
+#
 # CVE-2025-71329 / CVE-2025-71330 (image-size 1.2.1) retired 2026-09-09 with
 # Expo SDK 57.0.19. metro@0.84.5 dropped the image-size dependency; the
 # lockfile has zero image-size copies. The waiver's own statement said

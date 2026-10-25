@@ -117,6 +117,14 @@ COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
 RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
            ./apps/api/node_modules/@typescript ./apps/api/node_modules/typescript
 
+# Drop happy-dom from the runtime as well. It is the vitest DOM for render
+# tests, a devDependency the wholesale copy above carries in, and Trivy reported
+# HIGH CVE-2026-115895 in it on this image (app/node_modules/happy-dom), which
+# blocked the preview app repin. Nothing under apps/api imports it and no
+# runtime package depends on it. Same surgical rule as TypeScript: delete the
+# one package that carries the finding, not every devDependency.
+RUN rm -rf ./node_modules/happy-dom ./apps/api/node_modules/happy-dom
+
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
 # the api package only; without a root copy, boot dies with MODULE_NOT_FOUND
