@@ -11,9 +11,7 @@ import { Model, Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
-  assertInScope,
   isEmptyCountryAssignment,
-  isHqCountrySet,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
@@ -22,11 +20,11 @@ import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { User } from 'src/user/schemas/user.schema';
-import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
 import {
   buildCampaignAudienceFilter,
   emailDeliverableUserMatch,
+  scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -69,16 +67,9 @@ export class AdminEmailsService {
       };
     }
     const registered = await this.countries.listIso2Codes();
-    const parsed = requireAdminCmsMarket(market, registered);
-    // A non-HQ admin reads only its own markets: an explicit market must be in
-    // scope, and no market means its first one rather than TH.
-    const scope =
-      parsed.kind === 'market'
-        ? parsed.code
-        : isHqCountrySet(access.countrySet)
-          ? 'TH'
-          : access.countrySet[0];
-    assertInScope([scope], access.countrySet);
+    // A non-HQ admin reads only its own markets: an explicit market, TH
+    // included, must be in scope, and no market means TH only when TH is.
+    const scope = scopedAdminCampaignMarket(market, registered, access);
     const filter = {
       ...buildCampaignAudienceFilter(scope, {}),
       ...emailDeliverableUserMatch(),

@@ -1,11 +1,16 @@
 import 'reflect-metadata';
 
-import { ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, ValidationPipe } from '@nestjs/common';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import {
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
+import type { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { ApproveNotificationCampaignDto } from './dto/notification-campaign.dto';
@@ -113,28 +118,103 @@ describe('NotificationCampaignAdminController wiring', () => {
   });
 });
 
+/** Stands in for AdminScopeService; resolves every request to `access`. */
+function scopeResolving(access: AdminGeoAccess = HQ_ACCESS) {
+  return {
+    resolveFromRequest: jest.fn().mockResolvedValue(access),
+  } as unknown as AdminScopeService;
+}
+
 describe('NotificationCampaignAdminController delegation', () => {
-  function controllerWith(overrides: Record<string, jest.Mock>) {
-    return new NotificationCampaignAdminController({
-      list: jest.fn().mockResolvedValue({ campaigns: [] }),
-      get: jest.fn().mockResolvedValue({ id: 'c1' }),
-      previewAudience: jest.fn().mockResolvedValue({
-        recipient_count: 0,
-        reachable_count: 0,
-        email_reachable_count: 0,
-      }),
-      create: jest.fn().mockResolvedValue({ id: 'c1' }),
-      update: jest.fn().mockResolvedValue({ id: 'c1' }),
-      send: jest.fn().mockResolvedValue({ id: 'c1' }),
-      cancel: jest.fn().mockResolvedValue({ id: 'c1' }),
-      ...overrides,
-    } as unknown as NotificationCampaignService);
+  function controllerWith(
+    overrides: Record<string, jest.Mock>,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return new NotificationCampaignAdminController(
+      {
+        list: jest.fn().mockResolvedValue({ campaigns: [] }),
+        get: jest.fn().mockResolvedValue({ id: 'c1' }),
+        previewAudience: jest.fn().mockResolvedValue({
+          recipient_count: 0,
+          reachable_count: 0,
+          email_reachable_count: 0,
+        }),
+        create: jest.fn().mockResolvedValue({ id: 'c1' }),
+        update: jest.fn().mockResolvedValue({ id: 'c1' }),
+        send: jest.fn().mockResolvedValue({ id: 'c1' }),
+        cancel: jest.fn().mockResolvedValue({ id: 'c1' }),
+        ...overrides,
+      } as unknown as NotificationCampaignService,
+      scopeResolving(access),
+    );
   }
 
   it('passes the market scope through on reads', async () => {
     const list = jest.fn().mockResolvedValue({ campaigns: [] });
     await controllerWith({ list }).list('VN');
-    expect(list).toHaveBeenCalledWith('VN');
+    expect(list).toHaveBeenCalledWith('VN', HQ_ACCESS);
+  });
+
+  // The reads are viewer-rank and the preview lists member emails, so each
+  // one must carry the admin's markets down to the service that clamps them.
+  describe('admin geo scope on reads', () => {
+    const TH_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const req = { user: { sub: 'admin-5' } } as never;
+
+    it('passes the admin scope to the campaign list and the single read', async () => {
+      const list = jest.fn().mockResolvedValue({ campaigns: [] });
+      const get = jest.fn().mockResolvedValue({ id: 'c1' });
+      const controller = controllerWith({ list, get }, TH_ONLY);
+
+      await controller.list('VN', req);
+      await controller.get('c1', 'VN', req);
+
+      expect(list).toHaveBeenCalledWith('VN', TH_ONLY);
+      expect(get).toHaveBeenCalledWith('c1', 'VN', TH_ONLY);
+    });
+
+    it('passes the admin scope to the audience preview', async () => {
+      const previewAudience = jest.fn().mockResolvedValue({
+        recipient_count: 0,
+        reachable_count: 0,
+        email_reachable_count: 0,
+      });
+      await controllerWith({ previewAudience }, TH_ONLY).preview(
+        { audience: {}, list_emails: true } as never,
+        'VN',
+        req,
+      );
+      expect(previewAudience).toHaveBeenCalledWith(
+        {},
+        'VN',
+        { listEmails: true, emailsCursor: undefined },
+        TH_ONLY,
+      );
+    });
+
+    it('writes no access-log row when the preview is refused', async () => {
+      const previewAudience = jest
+        .fn()
+        .mockRejectedValue(new ForbiddenException());
+      const appendRead = jest.fn();
+      const controller = new NotificationCampaignAdminController(
+        { previewAudience } as unknown as NotificationCampaignService,
+        scopeResolving(TH_ONLY),
+        { appendRead } as never,
+      );
+
+      await expect(
+        controller.preview(
+          { audience: {}, list_emails: true } as never,
+          'VN',
+          req,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(appendRead).not.toHaveBeenCalled();
+    });
   });
 
   it('forwards only the audience to the dry run', async () => {
@@ -146,10 +226,12 @@ describe('NotificationCampaignAdminController delegation', () => {
     await expect(
       controllerWith({ previewAudience }).preview(dto, 'TH'),
     ).resolves.toEqual({ recipient_count: 7, reachable_count: 2 });
-    expect(previewAudience).toHaveBeenCalledWith({ countries: ['TH'] }, 'TH', {
-      listEmails: false,
-      emailsCursor: undefined,
-    });
+    expect(previewAudience).toHaveBeenCalledWith(
+      { countries: ['TH'] },
+      'TH',
+      { listEmails: false, emailsCursor: undefined },
+      HQ_ACCESS,
+    );
   });
 
   it('access-logs listed preview emails without putting addresses in metadata', async () => {
@@ -162,7 +244,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     const appendRead = jest.fn().mockResolvedValue(undefined);
     const controller = new NotificationCampaignAdminController(
       { previewAudience } as unknown as NotificationCampaignService,
-      undefined,
+      scopeResolving(),
       { appendRead } as never,
     );
 
@@ -199,7 +281,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     expect(send).toHaveBeenCalledWith(
       'c1',
       { expected_recipient_count: 12 },
-      undefined,
+      HQ_ACCESS,
       'TH',
       'admin-1',
     );
@@ -240,14 +322,14 @@ describe('NotificationCampaignAdminController delegation', () => {
 
     expect(create).toHaveBeenCalledWith(
       { name: 'x' },
-      undefined,
+      HQ_ACCESS,
       'TH',
       'admin-2',
     );
     expect(update).toHaveBeenCalledWith(
       'c1',
       { name: 'x' },
-      undefined,
+      HQ_ACCESS,
       'TH',
       'admin-2',
     );
@@ -260,7 +342,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     const append = jest.fn().mockResolvedValue(undefined);
     const controller = new NotificationCampaignAdminController(
       { approve } as unknown as NotificationCampaignService,
-      undefined,
+      scopeResolving(),
       { append } as never,
     );
 
@@ -273,7 +355,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     expect(approve).toHaveBeenCalledWith(
       'c1',
       'admin-3',
-      undefined,
+      HQ_ACCESS,
       'TH',
       undefined,
     );
@@ -292,9 +374,10 @@ describe('NotificationCampaignAdminController delegation', () => {
     const approve = jest
       .fn()
       .mockResolvedValue({ campaign: { id: 'c1' }, changed: true });
-    const controller = new NotificationCampaignAdminController({
-      approve,
-    } as unknown as NotificationCampaignService);
+    const controller = new NotificationCampaignAdminController(
+      { approve } as unknown as NotificationCampaignService,
+      scopeResolving(),
+    );
 
     await controller.approve(
       'c1',
@@ -306,7 +389,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     expect(approve).toHaveBeenCalledWith(
       'c1',
       'admin-3',
-      undefined,
+      HQ_ACCESS,
       'TH',
       '2026-09-27T02:00:00.000Z',
     );
@@ -319,7 +402,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     const append = jest.fn().mockResolvedValue(undefined);
     const controller = new NotificationCampaignAdminController(
       { retract } as unknown as NotificationCampaignService,
-      undefined,
+      scopeResolving(),
       { append } as never,
     );
 
@@ -334,7 +417,7 @@ describe('NotificationCampaignAdminController delegation', () => {
       'c1',
       'Wrong shop list for member 0812345678',
       'admin-4',
-      undefined,
+      HQ_ACCESS,
       'TH',
     );
     expect(append).toHaveBeenCalledWith(
@@ -353,7 +436,7 @@ describe('NotificationCampaignAdminController delegation', () => {
     const append = jest.fn();
     const controller = new NotificationCampaignAdminController(
       { retract } as unknown as NotificationCampaignService,
-      undefined,
+      scopeResolving(),
       { append } as never,
     );
 

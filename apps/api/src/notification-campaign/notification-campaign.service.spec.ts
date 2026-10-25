@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 import { campaignApprovalHash } from './campaign-inbox-rules';
@@ -308,6 +310,216 @@ describe('audience scoping', () => {
     await expect(
       h.service.previewAudience({ countries: ['ZZ'] }, 'TH'),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+/**
+ * The reads are open to viewer rank, and the preview can list deliverable
+ * member emails page by page. A country-scoped admin used to read any market
+ * by naming it in `?market`; the reads now stay inside the admin's markets.
+ */
+describe('admin geo scope on reads', () => {
+  const TH_ONLY = {
+    scope: { kind: 'country' as const, countryCodes: ['TH'] },
+    countrySet: ['TH'] as const,
+  };
+  const VN_ONLY = {
+    scope: { kind: 'country' as const, countryCodes: ['VN'] },
+    countrySet: ['VN'] as const,
+  };
+  const VN_TH = {
+    scope: { kind: 'country' as const, countryCodes: ['VN', 'TH'] },
+    countrySet: ['VN', 'TH'] as const,
+  };
+  const EMPTY = {
+    scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+    countrySet: [] as const,
+  };
+
+  it('refuses a preview email list for a market outside the admin scope before any read', async () => {
+    const h = harness({ userCount: 5 });
+    await expect(
+      h.service.previewAudience({}, 'VN', { listEmails: true }, TH_ONLY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+    expect(h.userModel.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('refuses an explicit TH preview for an admin without TH', async () => {
+    const h = harness({ userCount: 5 });
+    await expect(
+      h.service.previewAudience({}, 'TH', {}, VN_ONLY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+  });
+
+  it('previews an in-scope market as before', async () => {
+    const h = harness({ userCount: 3 });
+    await h.service.previewAudience({}, 'TH', {}, VN_TH);
+    expect(h.countCalls[0]).toEqual(buildCampaignAudienceFilter('TH', {}));
+  });
+
+  it('defaults a preview with no market to the admin market, not TH', async () => {
+    const h = harness({ userCount: 0 });
+    await h.service.previewAudience({}, undefined, {}, VN_ONLY);
+    expect(h.countCalls[0]).toEqual(buildCampaignAudienceFilter('VN', {}));
+  });
+
+  it('keeps TH as the no-market default when TH is in scope', async () => {
+    const h = harness({ userCount: 0 });
+    await h.service.previewAudience({}, undefined, {}, VN_TH);
+    expect(h.countCalls[0]).toEqual(buildCampaignAudienceFilter('TH', {}));
+  });
+
+  it('refuses a preview for an empty country assignment before any read', async () => {
+    const h = harness({ userCount: 5 });
+    await expect(
+      h.service.previewAudience({}, undefined, { listEmails: true }, EMPTY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+    expect(h.userModel.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a campaign list for a market outside the admin scope before any read', async () => {
+    const h = harness();
+    await expect(h.service.list('VN', TH_ONLY)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(h.campaignModel.find).not.toHaveBeenCalled();
+  });
+
+  it('lists the admin market when no market is given', async () => {
+    const h = harness();
+    await h.service.list(undefined, VN_ONLY);
+    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+  });
+
+  it('lists nothing for an empty country assignment', async () => {
+    const h = harness();
+    await expect(h.service.list(undefined, EMPTY)).resolves.toMatchObject({
+      campaigns: [],
+    });
+    expect(h.campaignModel.find).not.toHaveBeenCalled();
+  });
+
+  it('refuses one campaign from a market outside the admin scope before any read', async () => {
+    const h = harness({ campaign: { market: 'VN' } });
+    await expect(
+      h.service.get(String(CAMPAIGN_ID), 'VN', TH_ONLY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('leaves HQ reading any market', async () => {
+    const h = harness();
+    await h.service.list('VN', HQ_ACCESS);
+    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+  });
+});
+
+/**
+ * Writes take the same market clamp as the reads. A region lead may act on a
+ * campaign only in one of its own markets, so naming another market is refused
+ * before any campaign is read or changed.
+ */
+describe('admin geo scope on writes', () => {
+  const REGION_TH_LA = {
+    scope: { kind: 'region' as const, regionIds: ['sea'] },
+    countrySet: ['TH', 'LA'] as const,
+  };
+  const dto = { expected_recipient_count: 3 };
+
+  beforeEach(() => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+  });
+
+  it('refuses a send to a market outside the region before any campaign is read', async () => {
+    const h = harness({ userCount: 3 });
+    await expect(
+      h.service.send(String(CAMPAIGN_ID), dto, REGION_TH_LA, 'VN', 'sender-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('refuses a cancel of a campaign in a market outside the region', async () => {
+    const h = harness({ campaign: { market: 'VN', status: 'sending' } });
+    await expect(
+      h.service.cancel(String(CAMPAIGN_ID), REGION_TH_LA, 'VN'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.outboxModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses an approval of a campaign in a market outside the region', async () => {
+    const h = harness({ campaign: { market: 'VN' } });
+    await expect(
+      h.service.approve(String(CAMPAIGN_ID), 'approver-1', REGION_TH_LA, 'VN'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a retraction of a campaign in a market outside the region', async () => {
+    const h = harness({ campaign: { market: 'VN', status: 'sent' } });
+    await expect(
+      h.service.retract(
+        String(CAMPAIGN_ID),
+        'Wrong list',
+        'admin-1',
+        REGION_TH_LA,
+        'VN',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('still lets the region cancel a campaign in its own market', async () => {
+    const h = harness({ campaign: { status: 'sending' } });
+    await expect(
+      h.service.cancel(String(CAMPAIGN_ID), REGION_TH_LA, 'TH'),
+    ).resolves.toMatchObject({ status: 'cancelled' });
+  });
+
+  it('refuses a create in a market outside the region before anything is written', async () => {
+    const h = harness();
+    await expect(
+      h.service.create(
+        {
+          name: 'Update',
+          copy: { en: { title: 'News', body: 'Body' } },
+          audience: {},
+          channels: ['inbox'],
+          category: 'service',
+        } as never,
+        REGION_TH_LA,
+        'VN',
+        'creator-1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an update of a campaign in a market outside the region', async () => {
+    const h = harness({ campaign: { market: 'VN' } });
+    await expect(
+      h.service.update(
+        String(CAMPAIGN_ID),
+        {
+          name: 'Edited',
+          copy: { en: { title: 'News', body: 'Body' } },
+          audience: {},
+          channels: ['inbox'],
+          category: 'service',
+        } as never,
+        REGION_TH_LA,
+        'VN',
+        'editor-1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
 
