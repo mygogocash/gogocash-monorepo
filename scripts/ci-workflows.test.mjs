@@ -1622,6 +1622,13 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * whose advisories are server-side behaviours no workspace exercises (the
  * 1.14 line is pinned to 1.14.5 in the root overrides block). Each statement
  * in .trivyignore.yaml carries its own remove-or-re-review instruction.
+ *
+ * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) added, expiring 2026-11-01.
+ * Its only fix, 21.0.4, is a major bump held by min-release-age=7 until
+ * 2026-10-27T18:05:53Z. happy-dom is the vitest DOM for render tests and no
+ * runtime imports it, but the gogocash-api image carries it with the build
+ * stage's node_modules, and that image finding blocked every preview app repin.
+ * Replace it with the ^21.0.4 bump once the release ages in.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
@@ -1630,6 +1637,7 @@ const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-111181', purls: ['pkg:npm/body-parser@2.3.0'] },
   { id: 'CVE-2026-113872', purls: ['pkg:npm/multer@2.4.0'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
+  { id: 'CVE-2026-115895', purls: ['pkg:npm/happy-dom@20.14.6'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
