@@ -249,8 +249,7 @@ export class PdpaGatherService {
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
-      // return_reason is select:false, so the export opts in to it here.
-      this.withdrawModel.find({ user_id: oid }).select('+return_reason').lean(),
+      this.withdrawModel.find({ user_id: oid }).lean(),
       this.favoriteOfferModel.find({ user_id: oid }).lean(),
       this.missionOrderModel.find({ user_id: oid }).lean(),
       this.pointModel.find({ user_id: oid }).lean(),
@@ -307,10 +306,10 @@ export class PdpaGatherService {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
       withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
-      // The PDPA export's superset (founder decision, 2026-10-25): the member's
-      // own payout facts and former bank details. Staff ids, staff notes, fraud
-      // flags and signing internals never reach it, like commerce `admin_note`
-      // below.
+      // The PDPA export's superset (founder decision 2026-10-25, revised the same
+      // day): the member's own payout facts and former bank details. Staff ids,
+      // staff notes, the operator's rejection and return reasons, fraud flags and
+      // signing internals never reach it, like commerce `admin_note` below.
       withdrawals: withdrawals.map(
         (row) => toPdpaWithdraw(row) as Record<string, unknown>,
       ),

@@ -746,18 +746,19 @@ describe('PdpaGatherService', () => {
 
 /**
  * The withdrawals in the export go through `toPdpaWithdraw`: the app allowlist
- * plus the member's own payout facts (the bank's reasons, the coupon and the
- * former bank details). Staff ids, staff notes, fraud flags, signing and
+ * plus the member's own payout facts (the coupon and the former bank details).
+ * Staff ids, staff notes, the operator's rejection and return reasons (founder
+ * decision 2026-10-25, revised the same day), fraud flags, signing and
  * idempotency internals, the payout slip and the return evidence stay out. The
- * query opts in to the `select: false` `return_reason` and nothing else. Staff
- * commentary about a member is disclosable through a reviewed rights process,
- * like commerce `admin_note`, not in this bundle.
+ * query selects the default fields only. Staff commentary about a member is
+ * disclosable through a reviewed rights process, like commerce `admin_note`, not
+ * in this bundle.
  */
 describe('PdpaGatherService > withdrawals', () => {
   it('gatherForUser > given a withdraw row with staff notes and admin ids > then none of them reach the bundle', async () => {
-    // `return_evidence_file` is select:false, so Mongo leaves it out already;
-    // the row keeps it so the test does not depend on that. `return_reason` is
-    // opted in and disclosed to its owner by design, so it is not checked here.
+    // `return_reason` and `return_evidence_file` are select:false, so Mongo
+    // leaves them out already; the row keeps them so the test does not depend on
+    // that.
     const { service, withdrawModel } = makeService({
       withdrawRows: [
         pdpaStoredWithdraw({ user_id: new Types.ObjectId(USER_ID) }),
@@ -823,8 +824,6 @@ describe('PdpaGatherService > withdrawals', () => {
         withdraw_fee_discount: 20,
         withdraw_fee_final: 0,
         coupon_code: 'FREEFEE',
-        rejection_reason: 'Name did not match',
-        return_reason: 'Account closed',
         percent_fee: 0,
         approved_at: new Date('2026-10-04T01:00:00.000Z'),
         conversion_id: [101, 102],
@@ -836,13 +835,14 @@ describe('PdpaGatherService > withdrawals', () => {
     ]);
   });
 
-  it('gatherForUser > given withdrawals > then the query opts in to return_reason only', async () => {
+  it('gatherForUser > given withdrawals > then the query never opts in to a select:false return field', async () => {
     const { service, withdrawModel } = makeService();
 
     await service.gatherForUser(USER_ID);
 
-    expect(withdrawModel.select).toHaveBeenCalledWith('+return_reason');
+    expect(withdrawModel.select).not.toHaveBeenCalledWith('+return_reason');
     for (const args of withdrawModel.select.mock.calls) {
+      expect(JSON.stringify(args)).not.toContain('return_reason');
       expect(JSON.stringify(args)).not.toContain('return_evidence_file');
     }
   });

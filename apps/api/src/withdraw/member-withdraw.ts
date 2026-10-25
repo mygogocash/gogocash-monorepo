@@ -108,8 +108,6 @@ export const PDPA_WITHDRAW_EXPORT_FIELDS = [
   'withdraw_fee_discount',
   'withdraw_fee_final',
   'coupon_code',
-  'rejection_reason',
-  'return_reason',
   'percent_fee',
   'approved_at',
   'returned_at',
@@ -130,11 +128,12 @@ export type PdpaWithdraw = Partial<
 >;
 
 /**
- * Allowlist projection for the PDPA data export (founder decision, 2026-10-25).
- * It is the export's superset: the member's own payout facts and former bank
- * details, never staff ids, staff notes, fraud flags or signing and idempotency
- * internals. The gather must opt in to the `select: false` `return_reason`, or
- * the export silently omits it.
+ * Allowlist projection for the PDPA data export. It is the export's superset:
+ * the member's own payout facts and former bank details, never staff ids, staff
+ * notes, fraud flags or signing and idempotency internals. The rejection and
+ * return reasons are operator notes written in the admin and are not disclosed
+ * (founder decision 2026-10-25, revised the same day); the member already sees
+ * the status. The gather does not select the `select: false` `return_reason`.
  *
  * Values are copied as stored, as in `toMemberWithdraw`: a field absent on the
  * row stays absent.

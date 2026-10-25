@@ -108,13 +108,12 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * The staff-only fields the PDPA export discloses to their owner: the bank's
- * reasons for a refusal or a return, the coupon on the payout, and the account
- * details the member had before a correction (founder decision, 2026-10-25).
+ * The staff-only fields the PDPA export discloses to their owner: the coupon on
+ * the payout and the account details the member had before a correction. The
+ * rejection and return reasons are operator notes written in the admin, so they
+ * are not disclosed (founder decision 2026-10-25, revised the same day).
  */
 const PDPA_DISCLOSED_WITHDRAW_FIELDS = [
-  'rejection_reason',
-  'return_reason',
   'coupon_code',
   'payout_correction_previous_account_number',
   'payout_correction_previous_account_name',
@@ -128,9 +127,10 @@ export const PDPA_FORBIDDEN_WITHDRAW_FIELDS: readonly string[] =
   STAFF_ONLY_WITHDRAW_FIELDS.filter((field) => !disclosed.includes(field));
 
 /**
- * A withdraw row for the PDPA export tests. The six disclosed fields carry
- * plain values, so a test can assert that they reach the owner, while every
- * other staff marker stays set and must not.
+ * A withdraw row for the PDPA export tests. The four disclosed fields carry
+ * plain values, so a test can assert that they reach the owner. The two
+ * operator notes carry plain values too, so a test can assert that they do not,
+ * while every other staff marker stays set and must not.
  */
 export function pdpaStoredWithdraw(o: Record<string, unknown> = {}) {
   return storedWithdraw({

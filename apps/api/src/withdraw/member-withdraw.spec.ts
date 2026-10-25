@@ -1,5 +1,6 @@
 import {
   MEMBER_WITHDRAW_FIELDS,
+  PDPA_WITHDRAW_EXPORT_FIELDS,
   toMemberListCheck,
   toMemberWithdraw,
   toMemberWithdrawCommand,
@@ -288,7 +289,8 @@ describe('toMemberWithdrawCommand', () => {
   });
 });
 
-// The PDPA data export's withdrawal projection (founder decision, 2026-10-25).
+// The PDPA data export's withdrawal projection (founder decision 2026-10-25,
+// revised the same day): the operator's rejection and return reasons stay out.
 describe('toPdpaWithdraw', () => {
   // A literal, sorted list owned by this test. The expectation must not come
   // from the production constant that the tests check.
@@ -321,9 +323,7 @@ describe('toPdpaWithdraw', () => {
     'payout_correction_requested_at',
     'percent_fee',
     'rate',
-    'rejection_reason',
     'return_fixed_at',
-    'return_reason',
     'returned_at',
     'status',
     'tx_hash',
@@ -406,6 +406,65 @@ describe('toPdpaWithdraw', () => {
     );
 
     expect(projected).not.toHaveProperty('future_internal_field');
+  });
+
+  it('given the operator rejection and return notes > then neither reaches the export', () => {
+    const projected = toPdpaWithdraw(pdpaStoredWithdraw());
+
+    expect(projected).not.toHaveProperty('rejection_reason');
+    expect(projected).not.toHaveProperty('return_reason');
+    expect(JSON.stringify(projected)).not.toContain('Name did not match');
+    expect(JSON.stringify(projected)).not.toContain('Account closed');
+  });
+
+  it('the PDPA forbidden list names both operator notes', () => {
+    expect(PDPA_FORBIDDEN_WITHDRAW_FIELDS).toEqual(
+      expect.arrayContaining(['rejection_reason', 'return_reason']),
+    );
+  });
+
+  // The production allowlist, written out here. A field added to
+  // PDPA_WITHDRAW_EXPORT_FIELDS fails this test until the list is updated on
+  // purpose, even when no fixture sets that field.
+  it('the PDPA export allowlist is exactly the literal list', () => {
+    expect([...PDPA_WITHDRAW_EXPORT_FIELDS]).toEqual([
+      '_id',
+      'status',
+      'method',
+      'currency',
+      'amount_net',
+      'amount_total',
+      'bank_name',
+      'account_number',
+      'account_name',
+      'payout_correction_fields',
+      'payout_correction_note',
+      'return_fixed_at',
+      'createdAt',
+      'updatedAt',
+      'tx_hash',
+      'chain',
+      'address',
+      'paid_at',
+      'rate',
+      'market',
+      'withdraw_fee_base',
+      'withdraw_fee_discount',
+      'withdraw_fee_final',
+      'coupon_code',
+      'percent_fee',
+      'approved_at',
+      'returned_at',
+      'gogopass_fee_waiver',
+      'gogopass_benefit_period_start',
+      'gogopass_benefit_period_end',
+      'payout_correction_requested_at',
+      'payout_correction_corrected_at',
+      'conversion_id',
+      'payout_correction_previous_account_number',
+      'payout_correction_previous_account_name',
+      'payout_correction_previous_bank_name',
+    ]);
   });
 
   it('every exported field is a Withdraw schema path', () => {
