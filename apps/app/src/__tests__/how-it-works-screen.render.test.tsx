@@ -181,13 +181,13 @@ describe("How GoGoCash works · the page", () => {
 
   it("payouts > given bank and crypto rails > then the line matches the onboarding payouts card", () => {
     renderPage();
-    expect(screen.getByText("Then withdraw by bank transfer, LINE Pay or a crypto wallet.")).toBeTruthy();
+    expect(screen.getByText("Then withdraw by bank transfer, PromptPay or a crypto wallet.")).toBeTruthy();
   });
 
   it("payouts > given a build that hides crypto > then the line drops it", () => {
     state.tabs = ["promptpay", "bank"];
     renderPage();
-    expect(screen.getByText("Then withdraw by bank transfer or LINE Pay.")).toBeTruthy();
+    expect(screen.getByText("Then withdraw by bank transfer or PromptPay.")).toBeTruthy();
     expect(screen.queryByText(/crypto/i)).toBeNull();
   });
 

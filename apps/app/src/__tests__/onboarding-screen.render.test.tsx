@@ -33,6 +33,18 @@ vi.mock("@mobile/onboarding/onboardingCards", async () => {
                 y: 0,
                 scale: 1,
               },
+              ...(card.id === "payouts"
+                ? [
+                    {
+                      id: "payouts-wordmark",
+                      wordmark: "PromptPay",
+                      label: "PromptPay",
+                      x: 0,
+                      y: 0,
+                      scale: 1,
+                    },
+                  ]
+                : []),
             ],
     })),
   };
@@ -78,6 +90,12 @@ describe("OnboardingScreen", () => {
     render(<OnboardingScreen onFinish={vi.fn()} />);
     expect(screen.getByTestId("onboarding-logo-brands-one")).toBeTruthy();
     expect(screen.getByTestId("onboarding-logo-payouts-one")).toBeTruthy();
+  });
+
+  it("given a payout rail with no bundled mark > then its pill spells the name out", () => {
+    // PromptPay has no licensed logo in the bundle, so the pill is typeset.
+    render(<OnboardingScreen onFinish={vi.fn()} />);
+    expect(screen.getByTestId("onboarding-logo-payouts-wordmark").textContent).toBe("PromptPay");
   });
 
   it("given the GoGoLink card > then it shows a tracked result instead of a logo cloud", () => {
