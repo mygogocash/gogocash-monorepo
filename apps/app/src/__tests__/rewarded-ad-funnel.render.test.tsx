@@ -22,7 +22,12 @@ const ads = vi.hoisted(() => ({
 }));
 
 const api = vi.hoisted(() => ({
-  status: { remainingToday: 3, dailyCap: 5, lastGrantAt: null as string | null },
+  status: {
+    remainingToday: 3,
+    dailyCap: 5,
+    lastGrantAt: null as string | null,
+    double: undefined as { maxPoints: number; offers: unknown[] } | undefined,
+  },
   permitError: null as unknown,
   get: vi.fn(),
   post: vi.fn(),
@@ -30,6 +35,14 @@ const api = vi.hoisted(() => ({
 
 const auth = vi.hoisted(() => ({
   session: { _id: "member-1", access_token: "test-token" } as Record<string, unknown> | null,
+}));
+
+const flags = vi.hoisted(() => ({ double: false }));
+
+vi.mock("@mobile/analytics/uiFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/uiFlags")>()),
+  useUiFlag: <T,>(key: string, safeDefault: T) =>
+    (key === "rewarded-ad-double-v1" ? flags.double : safeDefault) as T,
 }));
 
 vi.mock("@mobile/analytics/bus", async (importOriginal) => ({
@@ -56,7 +69,9 @@ import { ApiError } from "@mobile/api/client";
 import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
 import { RewardedAdError } from "@mobile/ads/rewardedAdClient.types";
 import { ToastProvider } from "@mobile/components/Toast";
+import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 import { QuestTasksSheet } from "@mobile/screens/guide/quest/QuestGuideTasks";
+import type { QuestGuideTask } from "@mobile/screens/guide/quest/questGuideModel";
 
 const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
@@ -68,7 +83,21 @@ function withProviders(child: ReturnType<typeof createElement>) {
   return render(createElement(QueryClientProvider, { client: queryClient }, createElement(ToastProvider, {}, child)));
 }
 
-const renderQuest = () => withProviders(createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] }));
+const renderQuest = (tasks: QuestGuideTask[] = []) =>
+  withProviders(createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks }));
+
+const QUEST = "65c000000000000000000003";
+const DOUBLE_OFFER = { source: "quest_task", questId: QUEST, taskKey: "task_alpha", points: 30 };
+const doneTask: QuestGuideTask = {
+  action: "shop",
+  brand: "Shopee",
+  done: true,
+  key: `${QUEST}:task_alpha`,
+  once: false,
+  points: 30,
+  title: "Shop Shopee for the first time",
+  row: { questId: QUEST, taskKey: "task_alpha" } as unknown as QuestTaskRow,
+};
 const renderHome = () => withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
 
 /** The rewarded-ad events sent so far, in order. */
@@ -104,8 +133,9 @@ beforeEach(() => {
     mintOnShow();
     return { outcome: "rewarded" as const, grantId: "grant-1" };
   });
-  api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null };
+  api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, double: undefined };
   api.permitError = null;
+  flags.double = false;
   api.get.mockReset();
   api.get.mockImplementation(async (path: string) => {
     if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
@@ -150,6 +180,26 @@ describe("rewarded-ad funnel > Quest tab", () => {
       ["rewarded_ad_finished", { ...section, show_outcome: "rewarded" }],
       ["rewarded_ad_outcome", { ...section, outcome: "points_paid" }],
     ]);
+  });
+
+  it("given a watch-to-double play on a task > then it adds no funnel step and card shown is not sent again", async () => {
+    // The double shares the hook (and the daily allowance) but is not part of
+    // this funnel yet: only the Watch ads card's own play is counted.
+    flags.double = true;
+    api.status = { ...api.status, double: { maxPoints: 50, offers: [DOUBLE_OFFER] } };
+    renderQuest([doneTask]);
+    const offer = await screen.findByTestId(`guide-quest-task-double-${QUEST}:task_alpha`);
+    await act(async () => {});
+    fireEvent.click(offer);
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(1));
+    expect(api.post).toHaveBeenCalledWith(
+      PERMIT_PATH,
+      expect.objectContaining({ placementId: "double_reward" }),
+      undefined,
+      expect.anything(),
+    );
+    for (let tick = 0; tick < 3; tick += 1) await act(async () => {});
+    expect(names()).toEqual(["rewarded_ad_card_shown"]);
   });
 
   it("given the card cannot show (signed out, ads off, web) > then nothing is sent", async () => {

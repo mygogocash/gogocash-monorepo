@@ -53,11 +53,16 @@ measure exposures.
 | Flag key | Surface | Purpose | Safe default |
 | --- | --- | --- | --- |
 | `signin-shopping-country-chip-v1` | Sign-in page design B (`SignInGuide`) and first-launch onboarding | Shows the "Shopping in <country>" chip and its "Where do you shop?" sheet (`useUiFlag`, boolean) | `false` |
+| `rewarded-ad-double-v1` | Quest tab task rows (`QuestGuideTasks`) and the Daily Rewards card boost (`HomeV2DailyRewardsCard`) | Shows "Watch an ad to double it (+N)" on a reward that landed today (`useUiFlag`, boolean). What a double pays, and whether one may be paid at all, is the server's (`REWARDED_ADS_DOUBLE_ENABLED`, `REWARDED_ADS_DOUBLE_MAX_POINTS`) | `false` |
 
-Not yet created in PostHog: create it as a boolean flag and roll it out to turn
-the chip on. It only changes what the sign-in and onboarding pages show; the
-region it sets is the one the app already uses for the catalogue and for the
-market a new account registers with.
+`signin-shopping-country-chip-v1` is not yet created in PostHog: create it as a
+boolean flag and roll it out to turn the chip on. It only changes what the
+sign-in and onboarding pages show; the region it sets is the one the app
+already uses for the catalogue and for the market a new account registers with.
+
+`rewarded-ad-double-v1` is not yet created in PostHog either: create it as a
+boolean flag to show the offer. It only shows or hides the offer; the server's
+`REWARDED_ADS_DOUBLE_ENABLED` must also be `1` before anything is paid.
 
 ## Experiment design record: `gototrack-education-v1`
 

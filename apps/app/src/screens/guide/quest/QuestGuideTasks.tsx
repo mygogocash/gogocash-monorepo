@@ -1,12 +1,21 @@
 import { useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import { Image, Share, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 
 import { DAILY_BONUS_COPY } from "@mobile/ads/dailyBonusCopy";
 import { RewardedAdsSurface } from "@mobile/ads/RewardedAdsSurface";
+import {
+  REWARDED_AD_DOUBLE_COPY,
+  REWARDED_AD_DOUBLE_UI_FLAG,
+  doubleOfferKey,
+  findQuestTaskDoubleOffer,
+} from "@mobile/ads/rewardedAdDouble";
 import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
 import type { RewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient.types";
+import type { RewardedAdsDoubleOffer } from "@mobile/ads/rewardedAdsApi";
 import { useRewardedAdPlay } from "@mobile/ads/useRewardedAdPlay";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
 import { motion } from "@mobile/theme/motion";
@@ -160,11 +169,74 @@ function TaskPoints({ once, points }: { once: boolean; points: number }) {
   );
 }
 
-function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideTask) => void; task: QuestGuideTask }) {
+/**
+ * "Watch an ad to double it": what the task rows need from the Watch ads host.
+ * Null whenever no offer may show (UI flag off, ads off or unsupported, signed
+ * out, none left today, or the status not loaded yet).
+ */
+type QuestDoubleBinding = {
+  offers: readonly RewardedAdsDoubleOffer[];
+  pendingKeys: ReadonlySet<string>;
+  playing: boolean;
+  playingKey: string | null;
+  watch: (offer: RewardedAdsDoubleOffer) => void;
+};
+
+/**
+ * The double offer under a done task whose reward landed today: the server
+ * lists the task in `double.offers` with what the double pays. After the ad,
+ * the row says the bonus is being confirmed until the server shows it.
+ */
+function TaskDoubleOffer({ double, offer, taskKey }: { double: QuestDoubleBinding; offer: RewardedAdsDoubleOffer; taskKey: string }) {
+  const g = useGuide();
+  const tc = useCopy();
+  const key = doubleOfferKey(offer);
+  if (double.pendingKeys.has(key)) {
+    return (
+      <GText color={g.ink3} size={12} style={{ marginTop: 6 }}>
+        {tc(REWARDED_AD_DOUBLE_COPY.pending)}
+      </GText>
+    );
+  }
+  const busy = double.playingKey === key;
+  const label = busy ? tc(REWARDED_AD_DOUBLE_COPY.busy) : tc(REWARDED_AD_DOUBLE_COPY.offer, { points: offer.points });
+  return (
+    <MotionPressable
+      hoverLift={false}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ busy, disabled: double.playing }}
+      disabled={double.playing}
+      hitSlop={{ bottom: 6, top: 6 }}
+      {...(double.playing ? {} : { onPress: () => double.watch(offer) })}
+      pressedTint={g.greenPressed}
+      style={{ alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 4, marginTop: 6 }}
+      testID={`guide-quest-task-double-${taskKey}`}
+    >
+      <PlayCircle color={g.greenText} size={16} />
+      <GText bold color={g.greenText} size={12}>
+        {label}
+      </GText>
+    </MotionPressable>
+  );
+}
+
+function TaskRow({
+  double,
+  last,
+  onGo,
+  task,
+}: {
+  double: QuestDoubleBinding | null;
+  last: boolean;
+  onGo: (task: QuestGuideTask) => void;
+  task: QuestGuideTask;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const title = task.title ?? (task.brand === "LINE" ? tc("Add LINE GoGoCash as a friend") : tc("Shop {brand} for the first time", { brand: task.brand }));
   const goLabel = task.action === "addFriend" ? tc("Add friend") : task.action === "invite" ? tc("Invite friends") : tc("Go shop");
+  const doubleOffer = task.done && double ? findQuestTaskDoubleOffer(double.offers, task.row?.questId, task.row?.taskKey) : null;
   return (
     <View
       style={{ alignItems: "center", borderBottomColor: g.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingVertical: 12 }}
@@ -176,6 +248,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           {title}
         </GText>
         <TaskPoints once={task.once} points={task.points} />
+        {doubleOffer && double ? <TaskDoubleOffer double={double} offer={doubleOffer} taskKey={task.key} /> : null}
       </View>
       {task.done ? (
         <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 }}>
@@ -218,17 +291,37 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
  * the member is signed in, and the server has answered with today's allowance
  * (a 404 means ads are off server-side, and the card goes away).
  */
-function QuestWatchAdsCard() {
+function QuestWatchAdsCard({ onDouble }: { onDouble: (binding: QuestDoubleBinding | null) => void }) {
   return (
     <RewardedAdsSurface client={rewardedAdPlatformClient} enabled={isRewardedAdsEnabled()}>
-      <QuestWatchAdsHost client={rewardedAdPlatformClient} />
+      <QuestWatchAdsHost client={rewardedAdPlatformClient} onDouble={onDouble} />
     </RewardedAdsSurface>
   );
 }
 
-function QuestWatchAdsHost({ client }: { client: RewardedAdPlatformClient }) {
+function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformClient; onDouble: (binding: QuestDoubleBinding | null) => void }) {
   // Hidden until the status arrives, so a failed load has nothing to report.
   const ad = useRewardedAdPlay(client, { sourceSection: "quest_tasks", toastStatusErrors: false });
+  const doubleFlag = useUiFlag(REWARDED_AD_DOUBLE_UI_FLAG, false, [false, true]);
+  // One status read serves both this card and the task rows' double offers.
+  const doubleOn = doubleFlag && ad.playable && !ad.unavailable && ad.remainingToday !== null && ad.remainingToday > 0;
+  const binding = useMemo<QuestDoubleBinding | null>(
+    () =>
+      doubleOn
+        ? {
+            offers: ad.doubleOffers,
+            pendingKeys: ad.doublePendingKeys,
+            playing: ad.playing,
+            playingKey: ad.doublePlayingKey,
+            watch: ad.watchDouble,
+          }
+        : null,
+    [ad.doubleOffers, ad.doublePendingKeys, ad.doublePlayingKey, ad.playing, ad.watchDouble, doubleOn],
+  );
+  useEffect(() => {
+    onDouble(binding);
+  }, [binding, onDouble]);
+  useEffect(() => () => onDouble(null), [onDouble]);
   if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
   return <WatchAdsCard onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
 }
@@ -460,6 +553,7 @@ export function QuestTasksSheet({
 }) {
   const g = useGuide();
   const tc = useCopy();
+  const [double, setDouble] = useState<QuestDoubleBinding | null>(null);
   return (
     <GuideSection title={tc("This month's tasks")}>
       <View style={{ alignItems: "flex-start", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
@@ -470,11 +564,11 @@ export function QuestTasksSheet({
       </View>
       <View style={{ marginTop: 4 }}>
         {tasks.map((task, index) => (
-          <TaskRow key={task.key} last={index === tasks.length - 1} onGo={onGo} task={task} />
+          <TaskRow double={double} key={task.key} last={index === tasks.length - 1} onGo={onGo} task={task} />
         ))}
       </View>
       <View style={{ gap: 12, marginTop: 16 }}>
-        <QuestWatchAdsCard />
+        <QuestWatchAdsCard onDouble={setDouble} />
         <InviteCard onShare={onInviteShare} sampleFaces={sample} />
       </View>
     </GuideSection>
