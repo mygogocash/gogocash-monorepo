@@ -276,7 +276,9 @@ describe("onboarding copy", () => {
         /require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g,
       ),
     ].map((match) => match[1]);
-    expect(requires.length).toBeGreaterThanOrEqual(14);
+    // 9 brands + 4 payout marks. The PromptPay pill is typeset (`wordmark`),
+    // so it bundles nothing and cannot leave a hole either.
+    expect(requires.length).toBeGreaterThanOrEqual(13);
     for (const file of requires) {
       expect(existsSync(resolve(appRoot, "assets/onboarding", file))).toBe(
         true,

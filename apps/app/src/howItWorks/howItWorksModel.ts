@@ -63,14 +63,14 @@ export const HOW_IT_WORKS_COPY = {
 
 /**
  * Step three's payout sentence, worded like the onboarding payouts card
- * ("Bank transfer, LINE Pay or a crypto wallet") but only naming the rails this
+ * ("Bank transfer, PromptPay or a crypto wallet") but only naming the rails this
  * build and market offer, as the Add payout method screen decides them
  * (`resolvePayoutMethodTabs`): the real app hides the crypto wallet outside
  * MiniPay, and a stablecoin-only market offers the crypto wallet alone.
  */
 export const HOW_IT_WORKS_PAYOUT_COPY = {
-  all: "Then withdraw by bank transfer, LINE Pay or a crypto wallet.",
-  noCrypto: "Then withdraw by bank transfer or LINE Pay.",
+  all: "Then withdraw by bank transfer, PromptPay or a crypto wallet.",
+  noCrypto: "Then withdraw by bank transfer or PromptPay.",
   cryptoOnly: "Then withdraw to a crypto wallet.",
 } as const;
 

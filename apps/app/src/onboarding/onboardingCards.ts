@@ -15,8 +15,16 @@ import {
 export type OnboardingLogo = {
   /** Stable id: the testID suffix and the React key. */
   readonly id: string;
-  /** Brand or payout mark, trimmed to its ink and bundled as WebP. */
-  readonly source: ImageSourcePropType;
+  /**
+   * Brand or payout mark, trimmed to its ink and bundled as WebP. Absent on a
+   * payout pill that is typeset instead (see `wordmark`).
+   */
+  readonly source?: ImageSourcePropType;
+  /**
+   * Payout pills only: the rail's name, drawn as text where no licensed mark
+   * is bundled. PromptPay is the one case today.
+   */
+  readonly wordmark?: string;
   /** Announced by screen readers; the mark itself carries no text. */
   readonly label: string;
   /** Position inside the collage, as a fraction of the stage (0-1). */
@@ -123,9 +131,11 @@ const BRAND_LOGOS: readonly OnboardingLogo[] = [
 
 const PAYOUT_LOGOS: readonly OnboardingLogo[] = [
   {
-    id: "linepay",
-    source: require("../../assets/onboarding/payout-linepay.webp"),
-    label: "LINE Pay",
+    // The rail Thai members actually withdraw to (`resolvePayoutMethodTabs`).
+    // No licensed PromptPay mark is bundled, so the pill spells the name.
+    id: "promptpay",
+    wordmark: "PromptPay",
+    label: "PromptPay",
     x: 0.04,
     y: 0.04,
     scale: 1.05,
