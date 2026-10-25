@@ -2928,6 +2928,70 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
+    // --- sign out everywhere (SEC-7) -----------------------------------------
+    // initData stays acceptable for TELEGRAM_INITDATA_MAX_AGE_SECONDS (24 h by
+    // default), and the app skips the exchange when a session is already
+    // stored, so a launch's initData can sit unredeemed past a sign out
+    // everywhere. Its auth_date is compared with sessions_revoked_at the same
+    // way a Firebase auth_time is.
+    describe('given the account signed out everywhere', () => {
+      const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+      const initDataSignedAt = (authDate: number) =>
+        signMiniAppInitData(
+          {
+            query_id: 'AAETEST',
+            user: TG_USER_JSON,
+            auth_date: String(authDate),
+          },
+          MINI_BOT_TOKEN,
+        );
+
+      const serviceWithRevokedAccount = (revokedAt: Date) => {
+        const existing = {
+          ...makeUser({ id_telegram: String(TG_ID), provider: 'telegram' }),
+          sessions_revoked_at: revokedAt,
+        };
+        return makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+            countBy: jest.fn().mockResolvedValue(1),
+          },
+        });
+      };
+
+      it('signInTelegramMiniApp > given initData signed before the revocation > then it cannot mint a session and is refused before any write', async () => {
+        process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+        const { service, userService, jwtService, telegramAuthReplayModel } =
+          serviceWithRevokedAccount(new Date((nowSeconds() - 60) * 1000));
+
+        await expect(
+          service.signInTelegramMiniApp(initDataSignedAt(nowSeconds() - 3600)),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SESSION_REVOKED' }),
+        });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('signInTelegramMiniApp > given initData signed after the revocation > then it signs in', async () => {
+        process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+        const { service, jwtService } = serviceWithRevokedAccount(
+          new Date((nowSeconds() - 3600) * 1000),
+        );
+
+        await expect(
+          service.signInTelegramMiniApp(initDataSignedAt(nowSeconds() - 10)),
+        ).resolves.toMatchObject({
+          token: 'signed.jwt.token',
+          auth_flow: 'login',
+        });
+        expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      });
+    });
+
     // --- single-use replay protection (#620B) -------------------------------
     // initData's default acceptance window is 24 HOURS, so a captured launch
     // payload stayed redeemable all day. Replay protection matters more here
