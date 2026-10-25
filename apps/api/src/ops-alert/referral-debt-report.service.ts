@@ -29,6 +29,8 @@ const PROJECTION = {
   referral_bonus_dispatch_outcome: 1,
   referral_bonus_dispatch_next_attempt_at: 1,
   referral_bonus_dispatch_percent: 1,
+  // A purchase reversed after its bonus was marked is no debt.
+  conversion_status: 1,
   payout: 1,
   datetime_conversion: 1,
   // SEC-9: the cap formula judges an undated row by when it was stored.

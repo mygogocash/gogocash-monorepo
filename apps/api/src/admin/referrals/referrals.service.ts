@@ -255,6 +255,8 @@ export class ReferralsService {
             'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
             'referral_bonus_dispatch_next_attempt_at ' +
             'referral_bonus_dispatch_percent createdAt updatedAt ' +
+            // A purchase reversed after its bonus was marked is no debt.
+            'conversion_status ' +
             // Which catalogue row owns the friend's Max cap (#2847).
             CONVERSION_CAP_IDENTITY_FIELDS.join(' ') +
             ' ' +

@@ -336,8 +336,8 @@ export class StoredMediaService {
    * Deletes `stored` only when it is an R2 or local-media object this service
    * owns inside `folder`, and returns false, deleting nothing, for any other
    * ref. Unlike `deleteStored`, a provider failure escapes, so a caller that
-   * must not lose the object (account erasure) can retry. It does not purge
-   * the edge cache.
+   * must not lose the object (account erasure) can retry. An R2 delete is
+   * followed by an edge purge of the exact URL, as in `deleteCommandOwnedStrict`.
    */
   async deleteStoredInFolderStrict(
     stored: unknown,
@@ -359,6 +359,10 @@ export class StoredMediaService {
         this.r2ObjectStorage.getBucketName(),
         objectKey,
       );
+      // Avatars are served with a 1-year max-age, so without this a photo
+      // fetched during the grace window keeps serving from the edge after
+      // erasure. Best-effort: the authoritative delete already succeeded.
+      await this.cdnCachePurge.purgeUrls([trimmed]).catch(() => undefined);
     } else {
       await deleteLocalMediaRef(trimmed);
     }

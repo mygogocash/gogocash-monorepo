@@ -576,6 +576,29 @@ describe('StoredMediaService', () => {
           folder,
         ),
       ).rejects.toThrow('r2 unreachable');
+      expect(cdnCachePurge.purgeUrls).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given the R2 delete succeeds > then purges that exact URL from the edge, after the delete', async () => {
+      const url = `${BASE}/profile-avatars/1700000000000-me.webp`;
+
+      await service.deleteStoredInFolderStrict(` ${url} `, folder);
+
+      expect(cdnCachePurge.purgeUrls).toHaveBeenCalledWith([url]);
+      expect(
+        r2ObjectStorage.deleteObjectStrict.mock.invocationCallOrder[0],
+      ).toBeLessThan(cdnCachePurge.purgeUrls.mock.invocationCallOrder[0]);
+    });
+
+    it('deleteStoredInFolderStrict > given the purge fails > then the delete still counts', async () => {
+      cdnCachePurge.purgeUrls.mockRejectedValueOnce(new Error('cf down'));
+
+      await expect(
+        service.deleteStoredInFolderStrict(
+          `${BASE}/profile-avatars/1700000000000-me.webp`,
+          folder,
+        ),
+      ).resolves.toBe(true);
     });
   });
 

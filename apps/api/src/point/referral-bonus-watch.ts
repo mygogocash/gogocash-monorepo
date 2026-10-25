@@ -12,6 +12,10 @@ import {
   type PurchaseTermsFields,
 } from 'src/withdraw/withdraw-conversion-cap';
 import { referralBonusSatang } from './referral-bonus';
+import {
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+  foldPaidToApproved,
+} from 'src/common/conversion-status';
 
 /**
  * Deciding which unpaid inviter bonuses are actually money owed.
@@ -46,6 +50,15 @@ export type BonusDebt = {
   reason: string;
 };
 
+/** Absent means the caller did not read it, so the row is judged as before. */
+function sourceNoLongerApproved(conversionStatus: string | undefined): boolean {
+  if (typeof conversionStatus !== 'string') return false;
+  return (
+    foldPaidToApproved(conversionStatus.trim().toLowerCase()) !==
+    CANONICAL_APPROVED_CONVERSION_STATUS
+  );
+}
+
 export function classifyBonusDebt(
   row: {
     referral_bonus_dispatch_status?: string;
@@ -54,11 +67,23 @@ export function classifyBonusDebt(
     updatedAt?: Date;
     /** The friend's cashback. What tells a rounded-away zero from a real one. */
     netCashback?: number;
+    /** The purchase's stored status. Absent when the caller did not read it. */
+    conversion_status?: string;
   },
   now: Date,
 ): BonusDebt {
   const status = row.referral_bonus_dispatch_status;
   const outcome = row.referral_bonus_dispatch_outcome;
+  /*
+   * The partner reversed the purchase after its bonus was marked. The sweep
+   * only retries a bonus whose purchase is still approved, so this row never
+   * moves again, and its clock alone would report it as stuck debt every
+   * night. Nothing is owed on a rejected purchase. A settled bonus is judged
+   * on its settlement below: clawing one back is a separate question.
+   */
+  if (status !== 'settled' && sourceNoLongerApproved(row.conversion_status)) {
+    return { verdict: 'no_debt', reason: 'source_not_approved' };
+  }
   /*
    * Gave up. Eight nights of failures and the retry has stopped, so nothing
    * will heal this on its own. The outcome was never written — a failure
@@ -203,6 +228,8 @@ export type BonusDebtRow = {
    * belongs with the payment engine, not with the watcher.
    */
   netCashback?: number;
+  /** The purchase's stored status, so a reversed purchase is not read as debt. */
+  conversion_status?: string;
 };
 
 export type BonusDebtSummary = {
@@ -297,6 +324,7 @@ export function bonusDebtRowFrom(
       referral_bonus_dispatch_next_attempt_at?: Date;
       referral_bonus_dispatch_percent?: number;
       updatedAt?: Date;
+      conversion_status?: string;
     },
   offerMaxCaps: OfferMaxCapIndex,
 ): BonusDebtRow {
@@ -307,6 +335,7 @@ export function bonusDebtRowFrom(
       doc.referral_bonus_dispatch_next_attempt_at,
     referral_bonus_dispatch_percent: doc.referral_bonus_dispatch_percent,
     updatedAt: doc.updatedAt,
+    conversion_status: doc.conversion_status,
     netCashback: friendNetCashbackFrom(fee, {
       // Missing payout reads as zero here exactly as it does in the payout
       // writer, so the report cannot disagree with the payment about it.
