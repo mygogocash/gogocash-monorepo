@@ -36,7 +36,23 @@ type Props<Row> = {
   /** The table scrolls sideways inside its frame below this. Page 5: 1000. */
   minWidth?: number;
   pager?: DataTablePagerProps;
+  /**
+   * `list` (the list pages): 12px row padding, cells to the top. `compact`
+   * (the dashboard's Top brands and By partner): 10px, cells centred.
+   */
+  density?: "list" | "compact";
+  /** Grow the frame to the height its column gives it (tables side by side). */
+  fill?: boolean;
 };
+
+const STACK = "flex min-w-0 flex-col gap-2.5";
+const FRAME =
+  "rounded-ggc-xl border-ggc-line bg-ggc-surface overflow-x-auto border";
+
+const ROW_DENSITY = {
+  list: "items-start py-3",
+  compact: "items-center py-2.5",
+} as const;
 
 const CELL = "flex min-w-0 flex-col items-start gap-0.5";
 
@@ -55,11 +71,17 @@ export default function DataTable<Row>({
   isHighlighted,
   minWidth = 1000,
   pager,
+  density = "list",
+  fill = false,
 }: Props<Row>) {
   const tracks = columns.map((column) => column.width).join(" ");
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
-      <div className="rounded-ggc-xl border-ggc-line bg-ggc-surface overflow-x-auto border">
+    <div
+      className={[STACK, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
+    >
+      <div
+        className={[FRAME, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
+      >
         <table
           role="table"
           aria-label={title}
@@ -98,7 +120,7 @@ export default function DataTable<Row>({
                   key={key}
                   role="row"
                   aria-current={selected ? "true" : undefined}
-                  className={`border-ggc-line grid items-start gap-3 border-t px-4 py-3 ${
+                  className={`border-ggc-line grid gap-3 border-t px-4 ${ROW_DENSITY[density]} ${
                     tinted ? "bg-ggc-accent-tint" : "bg-transparent"
                   }`}
                   style={{ gridTemplateColumns: tracks }}

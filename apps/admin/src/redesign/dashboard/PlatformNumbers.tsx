@@ -21,43 +21,54 @@ const DELTA_INK: Record<Delta["direction"], string> = {
 const FRAME =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5";
 
+/**
+ * The board's four number frames: one row of four, each at least as wide as
+ * its own number, one height. That row needs about 960px; with less room
+ * (a narrow window) they sit two to a row instead of running off the edge.
+ * The wrapper is the container the row measures.
+ */
+const KPI_GRID =
+  "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]";
+
 /** The four number frames, one height per row. */
 export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] items-stretch gap-4">
-      {frames.map((frame) => (
-        <div key={frame.key} className={FRAME}>
-          <span className="text-ggc-body text-ggc-ink-muted">
-            {frame.label}
-          </span>
-          {frame.value === null ? (
-            <span className="text-ggc-stat text-ggc-ink-faint font-bold">
-              {NOT_AVAILABLE}
+    <div className="@container">
+      <div className={KPI_GRID}>
+        {frames.map((frame) => (
+          <div key={frame.key} className={FRAME}>
+            <span className="text-ggc-body text-ggc-ink-muted">
+              {frame.label}
             </span>
-          ) : (
-            <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 tabular-nums">
-              <span className="text-ggc-stat-large text-ggc-ink font-bold">
-                {frame.value}
+            {frame.value === null ? (
+              <span className="text-ggc-stat text-ggc-ink-faint font-bold">
+                {NOT_AVAILABLE}
               </span>
-              <span className="text-ggc-body text-ggc-ink-muted">
-                {frame.unit}
+            ) : (
+              <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 tabular-nums">
+                <span className="text-ggc-stat-large text-ggc-ink font-bold">
+                  {frame.value}
+                </span>
+                <span className="text-ggc-body text-ggc-ink-muted">
+                  {frame.unit}
+                </span>
               </span>
-            </span>
-          )}
-          {frame.delta ? (
-            <span
-              className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[frame.delta.direction]}`}
-            >
-              <DashboardIcon
-                name={frame.delta.direction}
-                size={14}
-                strokeWidth={2.25}
-              />
-              {frame.delta.text}
-            </span>
-          ) : null}
-        </div>
-      ))}
+            )}
+            {frame.delta ? (
+              <span
+                className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[frame.delta.direction]}`}
+              >
+                <DashboardIcon
+                  name={frame.delta.direction}
+                  size={14}
+                  strokeWidth={2.25}
+                />
+                {frame.delta.text}
+              </span>
+            ) : null}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -65,18 +76,17 @@ export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
 /** The frames' place while the numbers load: same shape, no motion. */
 export function KpiFramesLoading() {
   return (
-    <div
-      role="status"
-      className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] items-stretch gap-4"
-    >
-      <span className="sr-only">Loading the platform numbers</span>
-      {[0, 1, 2, 3].map((n) => (
-        <div key={n} aria-hidden="true" className={FRAME}>
-          <span className="rounded-ggc-sm bg-ggc-subtle h-5 w-28" />
-          <span className="rounded-ggc-sm bg-ggc-subtle h-9 w-36" />
-          <span className="rounded-ggc-sm bg-ggc-subtle h-4 w-20" />
-        </div>
-      ))}
+    <div className="@container">
+      <div role="status" className={KPI_GRID}>
+        <span className="sr-only">Loading the platform numbers</span>
+        {[0, 1, 2, 3].map((n) => (
+          <div key={n} aria-hidden="true" className={FRAME}>
+            <span className="rounded-ggc-sm bg-ggc-subtle h-5 w-28" />
+            <span className="rounded-ggc-sm bg-ggc-subtle h-9 w-36" />
+            <span className="rounded-ggc-sm bg-ggc-subtle h-4 w-20" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -90,8 +100,6 @@ type Props = {
   allCountriesLabel: string;
   /** "Last 30 days, … against the 30 days before."; empty until loaded. */
   sentence: string;
-  /** Says when sales and payout leave money out (#3679). */
-  moneyNote: string | null;
   children: ReactNode;
 };
 
@@ -107,7 +115,6 @@ export default function PlatformNumbers({
   countries,
   allCountriesLabel,
   sentence,
-  moneyNote,
   children,
 }: Props) {
   const countryName =
@@ -128,11 +135,6 @@ export default function PlatformNumbers({
           {sentence ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
               {countryName ? `${countryName} · ${sentence}` : sentence}
-            </p>
-          ) : null}
-          {moneyNote ? (
-            <p className="text-ggc-caption text-ggc-ink-faint m-0">
-              {moneyNote}
             </p>
           ) : null}
         </div>

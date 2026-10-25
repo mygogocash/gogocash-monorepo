@@ -5,6 +5,7 @@ import type { Permission } from "@/lib/rbac";
 
 import {
   FRAME_SECTIONS,
+  frameBreadcrumbTrail,
   resolveFrameLocation,
   visibleFrameSections,
   type FrameNavSection,
@@ -143,6 +144,29 @@ describe("resolveFrameLocation", () => {
     expect(where("/brandsx")).toBeNull();
     expect(where("/")).toBeNull();
     expect(where("/nowhere/at/all")).toBeNull();
+  });
+});
+
+describe("frameBreadcrumbTrail", () => {
+  it("given a group named like its section > then the crumb shows once (Overview › Platform dashboard)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/dashboard", "");
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Overview",
+      "Platform dashboard",
+    ]);
+  });
+
+  it("given a group with its own name > then section, group and page (Money › Payouts › Withdraw)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/withdraw", "");
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Money",
+      "Payouts",
+      "Withdraw",
+    ]);
+  });
+
+  it("given no menu location > then no crumbs", () => {
+    expect(frameBreadcrumbTrail(null)).toEqual([]);
   });
 });
 

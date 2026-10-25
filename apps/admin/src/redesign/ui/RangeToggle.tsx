@@ -80,7 +80,9 @@ export default function RangeToggle<T extends string>({
             aria-checked={selected}
             tabIndex={index === tabStop ? 0 : -1}
             onClick={() => pick(index)}
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-7 min-w-11 border-0 px-2.5 ${
+            // control-ok: our guide's segmented control, 30px options in a
+            // 2px track with a 1px border, 36px overall (22 Oct 2026).
+            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 ${
               selected
                 ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
                 : "text-ggc-ink-muted bg-transparent font-medium"

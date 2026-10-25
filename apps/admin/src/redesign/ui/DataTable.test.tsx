@@ -202,6 +202,31 @@ describe("redesign DataTable", () => {
     expect(first.className).toContain("bg-ggc-accent-tint");
     expect(first.getAttribute("aria-current")).toBeNull();
   });
+
+  it("given the list density > then rows are 12px tall-padded and top-aligned, as on the list pages", () => {
+    renderTable();
+    const [, first] = screen.getAllByRole("row");
+    expect(first.className).toContain("py-3");
+    expect(first.className).toContain("items-start");
+  });
+
+  it("given the compact density > then rows are 10px tall-padded and centred, as on the dashboard tables", () => {
+    renderTable({ density: "compact" });
+    const [, first] = screen.getAllByRole("row");
+    expect(first.className).toContain("py-2.5");
+    expect(first.className).toContain("items-center");
+  });
+
+  it("given fill > then the frame grows to the height its column gives it and keeps its border", () => {
+    renderTable({ fill: true });
+    const frame = screen.getByRole("table").parentElement;
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    expect(classes(frame)).toContain("flex-auto");
+    expect(classes(frame)).toContain("border");
+    expect(classes(frame?.parentElement)).toContain("flex-auto");
+    expect(classes(frame?.parentElement)).toContain("gap-2.5");
+  });
 });
 
 describe("redesign DataTable pager", () => {

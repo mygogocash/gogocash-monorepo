@@ -3,33 +3,41 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { GlobalSearchForm } from "@/components/header/GlobalSearchForm";
-import NotificationDropdown from "@/components/header/NotificationDropdown";
 import UserDropdown from "@/components/header/UserDropdown";
 import { useGlobalAdminSearch } from "@/hooks/useGlobalAdminSearch";
-import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
-import { formatAdminScopeLabel } from "@/lib/rbac/geoScope";
 
 import { FrameIcon } from "./frameIcons";
 
 /**
  * The search box keeps today's search (members, MyCashBack accounts, brands,
- * withdrawals, partner records); only its look follows the board: 36px, the
- * hairline border and the ⌘K hint.
+ * withdrawals, partner records); only its look follows the board, to the
+ * pixel: 36px with a hairline border, the 16px icon 12px inside the border,
+ * the text 2px after the icon's 8px gap (the board's input keeps the
+ * browser's 2px), the browser's own placeholder grey, and "⌘K" as one word
+ * 8px inside the border. Placeholder "Search members, orders" (owner's pick
+ * on the AdminShell card).
  */
 const SEARCH_CLASSES = {
+  // design-ok: #757575 is the placeholder grey the board renders (it sets none).
   input:
-    "h-9 w-full min-w-0 rounded-ggc-md border border-ggc-line bg-ggc-surface pr-12 pl-11 text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint focus:border-ggc-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent",
+    "h-9 w-full min-w-0 rounded-ggc-md border border-ggc-line bg-ggc-field pr-12 pl-[38px] text-ggc-body text-ggc-ink placeholder:text-[#757575] focus:border-ggc-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent",
   shortcut:
-    "pointer-events-none absolute top-1/2 right-2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-ggc-sm border border-ggc-line bg-ggc-subtle px-1.5 py-0.5 text-ggc-caption text-ggc-ink-muted",
+    "pointer-events-none absolute top-1/2 right-[9px] inline-flex -translate-y-1/2 items-center rounded-ggc-sm border border-ggc-line bg-ggc-subtle px-1.5 py-0.5 text-ggc-caption text-ggc-ink-muted",
+  icon: "pointer-events-none absolute top-1/2 left-[13px] flex -translate-y-1/2 text-ggc-ink-faint",
 };
+
+const SEARCH_PLACEHOLDER = "Search members, orders";
 
 type Props = {
   breadcrumb: ReactNode;
   onOpenMenu: () => void;
 };
 
-/** Breadcrumb, the admin's market scope, global search, alerts and account. */
+/**
+ * Breadcrumb, global search and the account button, as the page boards draw
+ * the bar (owner's pick A, 25 Oct 2026: no market label, no alerts bell).
+ */
 export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
   const {
     searchQuery,
@@ -43,8 +51,6 @@ export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
   } = useGlobalAdminSearch();
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLElement>(null);
-  const { scope, countrySet } = usePermissions();
-  const scopeLabel = formatAdminScopeLabel({ scope, countrySet });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -89,20 +95,10 @@ export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
       >
         <FrameIcon name="menu" size={18} />
       </button>
-      <div className="min-w-0 flex-1 basis-56">{breadcrumb}</div>
-      <span
-        title={scopeLabel}
-        className="rounded-ggc-pill border-ggc-line text-ggc-body text-ggc-ink hidden h-9 max-w-64 items-center gap-2 border px-3 sm:flex"
-      >
-        <span
-          className="rounded-ggc-pill bg-ggc-accent h-2 w-2 shrink-0"
-          aria-hidden="true"
-        />
-        <span className="truncate">{scopeLabel}</span>
-      </span>
+      <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>
       <div
         ref={boundaryRef}
-        className="w-full min-w-44 sm:w-auto sm:flex-[0_1_300px]"
+        className="w-full min-w-45 sm:w-auto sm:flex-[0_1_300px]"
       >
         <GlobalSearchForm
           variant="desktop"
@@ -115,12 +111,11 @@ export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
           previewResults={previewResults}
           onSubmit={onSubmit}
           classNames={SEARCH_CLASSES}
+          placeholder={SEARCH_PLACEHOLDER}
+          icon={<FrameIcon name="search" size={16} strokeWidth={2} />}
         />
       </div>
-      <div className="flex items-center gap-2">
-        <NotificationDropdown />
-        <UserDropdown compact />
-      </div>
+      <UserDropdown look="frame" />
     </header>
   );
 }

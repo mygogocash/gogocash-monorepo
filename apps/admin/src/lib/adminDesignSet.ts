@@ -168,6 +168,8 @@ export const ADMIN_REDESIGN_TEXT_SIZES = [
   // design-ok: Code.
   "text-ggc-id",
   "text-ggc-id-body",
+  // design-ok: Controls, the 32px small button's text (guide, 24 Oct 2026).
+  "text-ggc-control-sm",
 ] as const;
 
 /** Every colour in the guide, by its exact name, as `text-<name>` takes it. */

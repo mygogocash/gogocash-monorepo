@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, ReactNode, RefObject } from "react";
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
 import {
   myCashbackSearchLabel,
@@ -62,7 +62,11 @@ export type GlobalSearchFormProps = {
    * Replaces the variant's input class and the ⌘K hint's class, for a header
    * with its own look (the redesign frame). The dropdown keeps its own.
    */
-  classNames?: { input?: string; shortcut?: string };
+  classNames?: { input?: string; shortcut?: string; icon?: string };
+  /** The box's placeholder; the redesign frame's board says "Search members, orders". */
+  placeholder?: string;
+  /** Replaces the 20px search glyph, for a header with its own icon set. */
+  icon?: ReactNode;
 };
 
 export function GlobalSearchForm({
@@ -76,6 +80,8 @@ export function GlobalSearchForm({
   previewResults,
   onSubmit,
   classNames,
+  placeholder = "Order, partner record, claim, or member…",
+  icon,
 }: GlobalSearchFormProps) {
   const universal = previewResults.universal;
   const hasUniversal = hasUniversalResults(universal);
@@ -101,21 +107,28 @@ export function GlobalSearchForm({
   return (
     <form onSubmit={onSubmit}>
       <div className="relative">
-        <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2">
-          <svg
-            className="fill-gray-500 dark:fill-gray-400"
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              fillRule="evenodd"
-              clipRule="evenodd"
-              d="M3.04175 9.37363C3.04175 5.87693 5.87711 3.04199 9.37508 3.04199C12.8731 3.04199 15.7084 5.87693 15.7084 9.37363C15.7084 12.8703 12.8731 15.7053 9.37508 15.7053C5.87711 15.7053 3.04175 12.8703 3.04175 9.37363ZM9.37508 1.54199C5.04902 1.54199 1.54175 5.04817 1.54175 9.37363C1.54175 13.6991 5.04902 17.2053 9.37508 17.2053C11.2674 17.2053 13.003 16.5344 14.357 15.4176L17.177 18.238C17.4699 18.5309 17.9448 18.5309 18.2377 18.238C18.5306 17.9451 18.5306 17.4703 18.2377 17.1774L15.418 14.3573C16.5365 13.0033 17.2084 11.2669 17.2084 9.37363C17.2084 5.04817 13.7011 1.54199 9.37508 1.54199Z"
-            />
-          </svg>
+        <span
+          className={
+            classNames?.icon ??
+            "pointer-events-none absolute top-1/2 left-4 -translate-y-1/2"
+          }
+        >
+          {icon ?? (
+            <svg
+              className="fill-gray-500 dark:fill-gray-400"
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                fillRule="evenodd"
+                clipRule="evenodd"
+                d="M3.04175 9.37363C3.04175 5.87693 5.87711 3.04199 9.37508 3.04199C12.8731 3.04199 15.7084 5.87693 15.7084 9.37363C15.7084 12.8703 12.8731 15.7053 9.37508 15.7053C5.87711 15.7053 3.04175 12.8703 3.04175 9.37363ZM9.37508 1.54199C5.04902 1.54199 1.54175 5.04817 1.54175 9.37363C1.54175 13.6991 5.04902 17.2053 9.37508 17.2053C11.2674 17.2053 13.003 16.5344 14.357 15.4176L17.177 18.238C17.4699 18.5309 17.9448 18.5309 18.2377 18.238C18.5306 17.9451 18.5306 17.4703 18.2377 17.1774L15.418 14.3573C16.5365 13.0033 17.2084 11.2669 17.2084 9.37363C17.2084 5.04817 13.7011 1.54199 9.37508 1.54199Z"
+              />
+            </svg>
+          )}
         </span>
         <input
           ref={inputRef}
@@ -132,7 +145,7 @@ export function GlobalSearchForm({
           value={searchQuery}
           onChange={(e) => onSearchQueryChange(e.target.value)}
           onFocus={() => searchQuery.trim() && onPreviewOpenChange(true)}
-          placeholder="Order, partner record, claim, or member…"
+          placeholder={placeholder}
           className={inputClassName}
         />
 

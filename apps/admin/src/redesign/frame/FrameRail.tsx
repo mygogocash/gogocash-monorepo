@@ -5,12 +5,20 @@ import Link from "next/link";
 import { FrameIcon } from "./frameIcons";
 import type { FrameNavSection, FrameSectionKey } from "./frameNav";
 
+/**
+ * The owner's GoGoCash logo files (25 Oct 2026), shown as drawn: the green
+ * tile in light mode, the white tile in dark mode.
+ */
+const LOGO_LIGHT_SRC = "/images/logo/gogocash-mark-green.svg";
+const LOGO_DARK_SRC = "/images/logo/gogocash-mark-white.svg";
+
 /** Settings sits under a divider at the foot of the rail, as on the board. */
 const FOOT_SECTION: FrameSectionKey = "settings";
 
 const RAIL_BUTTON =
   "flex h-11 w-11 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
-const RAIL_BUTTON_ON = "bg-ggc-accent-soft text-ggc-accent";
+/** The pressed section: the board's two greens swapped (owner, 25 Oct 2026). */
+const RAIL_BUTTON_ON = "bg-ggc-accent text-ggc-accent-soft";
 const RAIL_BUTTON_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
 
 type Props = {
@@ -62,9 +70,28 @@ export default function FrameRail({
         href="/dashboard"
         onClick={onNavigate}
         aria-label="GoGoCash admin home"
-        className="rounded-ggc-lg bg-ggc-accent text-ggc-caption text-ggc-on-accent mb-3.5 flex h-9 w-9 items-center justify-center font-bold"
+        className="rounded-ggc-lg mb-3.5 flex h-9 w-9 shrink-0"
       >
-        GO
+        {/* Plain <img> files, not inline SVG: the rail is drawn twice (pane
+            and phone drawer), and two inline copies would share filter ids. */}
+        <img
+          src={LOGO_LIGHT_SRC}
+          alt=""
+          width={36}
+          height={36}
+          draggable={false}
+          decoding="async"
+          className="block h-full w-full dark:hidden"
+        />
+        <img
+          src={LOGO_DARK_SRC}
+          alt=""
+          width={36}
+          height={36}
+          draggable={false}
+          decoding="async"
+          className="hidden h-full w-full dark:block"
+        />
       </Link>
       {top.map(railButton)}
       {foot.length > 0 ? (

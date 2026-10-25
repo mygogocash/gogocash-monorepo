@@ -18,6 +18,7 @@ import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { FrameIcon } from "./frameIcons";
 import {
+  frameBreadcrumbTrail,
   resolveFrameLocation,
   visibleFrameSections,
   type FrameNavSection,
@@ -104,8 +105,17 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh">
-      <div ref={paneRef} className="sticky top-0 hidden h-dvh shrink-0 lg:flex">
+    // The boards set equal-width digits on the whole page, not per number.
+    <div className="bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh tabular-nums">
+      {/* The boards share the width 1 to 999 between the menu (304px) and the
+          page (560px), so the menu takes a sliver of any spare width, exactly
+          as on the canvas. Collapsed, the rail keeps its 64px. */}
+      <div
+        ref={paneRef}
+        className={`sticky top-0 hidden h-dvh lg:flex ${
+          menuCollapsed ? "shrink-0" : "min-w-0 flex-[1_1_304px]"
+        }`}
+      >
         {pane(undefined, menuCollapsed)}
       </div>
 
@@ -136,7 +146,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
         </div>
       ) : null}
 
-      <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-1 flex-col overflow-clip border">
+      <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border">
         <FrameTopBar
           onOpenMenu={() => setDrawerOpenedOn(pathname)}
           breadcrumb={
@@ -156,7 +166,9 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
             </Suspense>
           }
         />
-        <div className="w-full min-w-0 px-4 pt-6 pb-12 sm:px-6">
+        {/* The boards' content column: up to 1088px with its 24px sides, from
+            the panel's left edge, not centred. */}
+        <div className="w-full max-w-[1088px] min-w-0 px-4 pt-6 pb-12 sm:px-6">
           <RoutePermissionGuard>
             <PageTransition>{children}</PageTransition>
           </RoutePermissionGuard>
@@ -210,7 +222,7 @@ function FrameNavPane({
   const shown = sections.find((s) => s.key === shownKey) ?? null;
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 min-w-0 flex-1">
       <FrameRail
         sections={sections}
         shownSection={menuCollapsed ? null : shownKey}
@@ -249,9 +261,8 @@ function FrameBreadcrumbFor({
   pathname,
   search,
 }: BreadcrumbForProps) {
-  const location = resolveFrameLocation(sections, pathname, search);
-  const trail = location
-    ? [location.section.label, location.group.title, location.item.label]
-    : [];
+  const trail = frameBreadcrumbTrail(
+    resolveFrameLocation(sections, pathname, search),
+  );
   return <FrameBreadcrumb trail={trail} />;
 }

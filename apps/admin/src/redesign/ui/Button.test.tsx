@@ -62,10 +62,17 @@ describe("redesign Button", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("maps the card's sizes: form 40px, header 36px, table row 32px", () => {
-    expect(buttonClasses("primary", "md")).toContain("h-10 px-4");
+  it("maps our guide's sizes: form 36px, header 36px, small 32px", () => {
+    expect(buttonClasses("primary", "md")).toContain("h-9 px-4");
     expect(buttonClasses("secondary", "header")).toContain("h-9 px-3.5");
     expect(buttonClasses("primary", "sm")).toContain("h-8 px-3");
+  });
+
+  it("given the small size > then its text is 13/18, the other sizes keep body", () => {
+    expect(buttonClasses("primary", "sm")).toContain("text-ggc-control-sm");
+    expect(buttonClasses("primary", "sm")).not.toContain("text-ggc-body");
+    expect(buttonClasses("secondary", "md")).toContain("text-ggc-body");
+    expect(buttonClasses("secondary", "header")).toContain("text-ggc-body");
   });
 
   it("maps the card's looks to guide tokens", () => {

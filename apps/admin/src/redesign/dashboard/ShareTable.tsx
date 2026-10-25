@@ -6,13 +6,15 @@ import { ButtonLink } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import { NOT_AVAILABLE, type LogoTone, type ShareRow } from "./dashboardModel";
 
+// Fill, ink and the board's own light line per tone (Dashboard.dc.html LOGO).
+// Four of the lines have no token yet, so they are the board's hex values.
 const TONE: Record<LogoTone, string> = {
-  warm: "bg-ggc-warning-soft text-ggc-warning",
-  blue: "bg-ggc-info-soft text-ggc-info",
-  violet: "bg-ggc-violet-soft text-ggc-violet",
-  plus: "bg-ggc-plus-soft text-ggc-plus",
-  gold: "bg-ggc-gold-soft text-ggc-gold",
-  plain: "bg-ggc-subtle text-ggc-ink-muted",
+  warm: "border-ggc-notice-line bg-ggc-warning-soft text-ggc-warning",
+  blue: "border-[#C9D8F5] bg-ggc-info-soft text-ggc-info",
+  violet: "border-[#DDD3F3] bg-ggc-violet-soft text-ggc-violet",
+  plus: "border-[#F5C7DC] bg-ggc-plus-soft text-ggc-plus",
+  gold: "border-[#EDDFA6] bg-ggc-gold-soft text-ggc-gold",
+  plain: "border-ggc-line bg-ggc-subtle text-ggc-ink-muted",
 };
 
 /** The brand's own logo, or its letters when it has none or it fails to load. */
@@ -22,8 +24,8 @@ function LogoTile({ logo }: { logo: ShareRow["logo"] }) {
   return (
     <span
       aria-hidden="true"
-      className={`rounded-ggc-md border-ggc-line text-ggc-caption flex h-8 w-8 flex-[0_0_32px] items-center justify-center overflow-hidden border font-bold ${
-        showImage ? "bg-ggc-surface" : TONE[logo.tone]
+      className={`rounded-ggc-md text-ggc-caption flex h-8 w-8 flex-[0_0_32px] items-center justify-center overflow-hidden border font-bold ${
+        showImage ? "border-ggc-line bg-ggc-surface" : TONE[logo.tone]
       }`}
     >
       {showImage ? (
@@ -147,6 +149,8 @@ export default function ShareTable({
           rows={rows}
           rowKey={(row) => row.key}
           minWidth={380}
+          density="compact"
+          fill
         />
       ) : (
         <p className="rounded-ggc-xl border-ggc-line bg-ggc-surface text-ggc-body text-ggc-ink-muted m-0 border px-4 py-6">

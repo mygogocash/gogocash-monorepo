@@ -1689,3 +1689,25 @@ describe("mock notification bell — offers awaiting review", () => {
     for (const id of advertised) expect(ids.has(id)).toBe(true);
   });
 });
+
+describe("held conversions (money operations)", () => {
+  it("GET /admin/money-operations/held-conversions > then the list the dashboard's Needs you today reads", async () => {
+    const res = await call("GET", [
+      "admin",
+      "money-operations",
+      "held-conversions",
+    ]);
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      rows: { held_since: string | null; currency: string | null }[];
+      total: number;
+      truncated: boolean;
+      payout_by_currency: Record<string, string>;
+    };
+    expect(body.total).toBe(body.rows.length);
+    expect(body.total).toBeGreaterThan(0);
+    expect(body.truncated).toBe(false);
+    for (const row of body.rows) expect(row.held_since).toMatch(/^\d{4}-/);
+    expect(Object.keys(body.payout_by_currency)).toEqual(["THB"]);
+  });
+});

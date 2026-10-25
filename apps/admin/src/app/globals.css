@@ -189,9 +189,8 @@
   /* The admin redesign guide (October 2026), namespaced `ggc`. Source of truth:
      docs/design/admin-redesign/canvas/project/ds/ggcadmin/tokens.json, names kept
      exactly. LIGHT values only; dark mode is parked (owner, 14 Oct 2026). Pages
-     under src/redesign/ use these and nothing else; see src/lib/adminDesignSet.ts. */
-  --font-ggc:
-    var(--font-customer-app), system-ui, -apple-system, "Segoe UI", sans-serif;
+     under src/redesign/ use these and nothing else; see src/lib/adminDesignSet.ts.
+     --font-ggc is in the `@theme inline` block below. */
   --font-ggc-mono: ui-monospace, Menlo, Consolas, monospace;
 
   --text-ggc-page-title: 28px;
@@ -212,6 +211,8 @@
   --text-ggc-id--line-height: 16px;
   --text-ggc-id-body: 14px;
   --text-ggc-id-body--line-height: 20px;
+  --text-ggc-control-sm: 13px;
+  --text-ggc-control-sm--line-height: 18px;
 
   --color-ggc-page: #f4f6f5;
   --color-ggc-surface: #ffffff;
@@ -266,6 +267,14 @@
   --shadow-ggc-panel: -12px 0 32px rgba(31, 36, 33, 0.1);
   --shadow-ggc-dialog: 0 24px 64px rgba(31, 36, 33, 0.25);
   --shadow-ggc-selected: 0 1px 2px rgba(31, 36, 33, 0.12);
+}
+
+/* Inline, so `font-ggc` reads --font-ggc-face on the element (next/font sets
+   it on <body>) instead of on :root, where it does not exist and every
+   redesigned page fell back to the old admin's Outfit. */
+@theme inline {
+  --font-ggc:
+    var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 /*

@@ -17,7 +17,7 @@ export type PageHeaderTile =
   "accent" | "info" | "warning" | "danger" | "gold" | "violet" | "plus";
 
 const TILE_CLASSES: Record<PageHeaderTile, string> = {
-  accent: "bg-ggc-accent-soft text-ggc-accent",
+  accent: "bg-ggc-accent-soft text-ggc-accent-strong",
   info: "bg-ggc-info-soft text-ggc-info",
   warning: "bg-ggc-warning-soft text-ggc-warning",
   danger: "bg-ggc-danger-soft text-ggc-danger",

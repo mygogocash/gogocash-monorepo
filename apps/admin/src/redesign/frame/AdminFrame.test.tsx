@@ -133,6 +133,43 @@ describe("admin frame > the open page", () => {
     expect(screen.getByText("Page body")).toBeTruthy();
   });
 
+  it("given the top bar > then it holds the breadcrumb, search and account only, as the page boards draw it (owner, 25 Oct 2026)", () => {
+    renderFrame();
+
+    const bar = screen.getByRole("banner");
+    expect(
+      within(bar).getByRole("navigation", { name: "Breadcrumb" }),
+    ).toBeTruthy();
+    expect(within(bar).getByRole("searchbox")).toBeTruthy();
+    expect(within(bar).queryByText("All markets")).toBeNull();
+    expect(
+      within(bar).queryByRole("button", { name: "Notifications" }),
+    ).toBeNull();
+  });
+
+  it("given the frame > then it sets the boards' face, size and equal-width digits for every page in it", () => {
+    const { container } = renderFrame();
+    const root = (container.firstElementChild?.className ?? "").split(/\s+/);
+    expect(root).toEqual(
+      expect.arrayContaining([
+        "font-ggc",
+        "text-ggc-body",
+        "text-ggc-ink",
+        "tabular-nums",
+      ]),
+    );
+  });
+
+  it("given the open menu > then the menu and the page share the width as the boards do (1 to 999 over 304px and 560px)", () => {
+    const { container } = renderFrame();
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    const main = container.querySelector("main");
+    expect(classes(main)).toContain("flex-[999_1_560px]");
+    const pane = main?.previousElementSibling ?? null;
+    expect(classes(pane)).toContain("flex-[1_1_304px]");
+  });
+
   it("given a tab in the query > then the tab's own menu item is current", () => {
     nav.pathname = "/brands";
     nav.search = "tab=commission";
@@ -165,6 +202,46 @@ describe("admin frame > the open page", () => {
 });
 
 describe("admin frame > the rail", () => {
+  it("given the home tile > then it shows the owner's logo as drawn: green tile in light mode, white tile in dark mode, at the board's 36px (owner, 25 Oct 2026)", () => {
+    renderFrame();
+
+    const home = pane().getByRole("link", { name: "GoGoCash admin home" });
+    const logos = [...home.querySelectorAll("img")];
+    const classes = (el: Element | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    const light = logos.find(
+      (img) =>
+        img.getAttribute("src") === "/images/logo/gogocash-mark-green.svg",
+    );
+    const dark = logos.find(
+      (img) =>
+        img.getAttribute("src") === "/images/logo/gogocash-mark-white.svg",
+    );
+
+    expect(logos).toHaveLength(2);
+    expect(classes(light)).toContain("dark:hidden");
+    expect(classes(dark)).toEqual(
+      expect.arrayContaining(["hidden", "dark:block"]),
+    );
+    expect(logos.every((img) => img.getAttribute("alt") === "")).toBe(true);
+    expect(home.textContent).toBe("");
+    expect(classes(home)).toEqual(expect.arrayContaining(["h-9", "w-9"]));
+  });
+
+  it("given the pressed rail section > then its colours are swapped: green tile, light-green icon (owner, 25 Oct 2026)", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    const classes = (name: string) =>
+      pane().getByRole("button", { name }).className.split(/\s+/);
+    expect(classes("Members")).toEqual(
+      expect.arrayContaining(["bg-ggc-accent", "text-ggc-accent-soft"]),
+    );
+    expect(classes("Members")).not.toContain("bg-ggc-accent-soft");
+    expect(classes("Money")).not.toContain("bg-ggc-accent");
+  });
+
   it("given a rail pick > then that section's menu shows and nothing navigates", () => {
     renderFrame();
 

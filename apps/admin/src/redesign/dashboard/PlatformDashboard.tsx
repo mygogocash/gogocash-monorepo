@@ -33,7 +33,6 @@ import {
   buildTasks,
   countryOptions,
   moneyCoverage,
-  moneyCoverageNote,
   pageSubtitle,
   rangeSentence,
   toInsightRange,
@@ -180,7 +179,7 @@ export default function PlatformDashboard() {
       <>
         <KpiFrames frames={buildKpiFrames(data.kpis, range, coverage)} />
         <ConversionsChart points={daily.points} average={daily.average} />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-start gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
           <ShareTable
             title="Top brands"
             first="Brand"
@@ -246,7 +245,6 @@ export default function PlatformDashboard() {
           isHqCountrySet(countrySet) ? "All countries" : "All your countries"
         }
         sentence={data ? rangeSentence(range, data.period) : ""}
-        moneyNote={coverage ? moneyCoverageNote(coverage) : null}
       >
         {numbers}
       </PlatformNumbers>

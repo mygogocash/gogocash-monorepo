@@ -409,3 +409,16 @@ export function resolveFrameLocation(
   }
   return best ? best.location : null;
 }
+
+/**
+ * The breadcrumb for a menu location: section, group, then the page. A group
+ * named like its section shows once, as on the dashboard board ("Overview ›
+ * Platform dashboard").
+ */
+export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+  if (!location) return [];
+  const { section, group, item } = location;
+  return group.title === section.label
+    ? [section.label, item.label]
+    : [section.label, group.title, item.label];
+}

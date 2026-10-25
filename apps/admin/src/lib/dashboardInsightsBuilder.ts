@@ -616,14 +616,26 @@ function buildKpiBlock(
       : filterConversions(conversionsAll, win.current.from, win.current.to);
   const curS = sumConversions(curConv);
 
+  const newUsersBetween = (from: Date, to: Date) =>
+    mockUsers.filter((u) => {
+      const d = toDate(u.createdAt);
+      return d && d >= from && d <= to;
+    }).length;
+  const newUsersInPeriod = newUsersBetween(periodStart, win.current.to);
+
   let prior: DashboardKpiSnapshot | null = null;
+  let priorNewUsersInPeriod: number | null = null;
   if (win.prior) {
     const pConv = filterConversions(
       conversionsAll,
       win.prior.from,
       win.prior.to,
     );
-    const pS = sumConversions(pConv);
+    // The mock's rows are all recent. With nothing before the window, the
+    // period before is modelled on the dashboard board's changes, so the
+    // preview shows each frame's line as the real API's history does.
+    const pS =
+      pConv.length > 0 ? sumConversions(pConv) : modelPriorFromBoard(curS);
     prior = {
       gogocashUsers: countCreatedAsOf(mockUsers, win.prior.to),
       mycashbackUsers: countCreatedAsOf(mockMyCashback, win.prior.to),
@@ -631,12 +643,12 @@ function buildKpiBlock(
       conversionTotalPayout: Math.round(pS.payout * 100) / 100,
       conversionTotalSaleAmount: Math.round(pS.sale * 100) / 100,
     };
+    const priorUsers = newUsersBetween(win.prior.from, win.prior.to);
+    priorNewUsersInPeriod =
+      priorUsers > 0
+        ? priorUsers
+        : Math.round(newUsersInPeriod / BOARD_CHANGE.newMembers);
   }
-
-  const newUsersInPeriod = mockUsers.filter((u) => {
-    const d = toDate(u.createdAt);
-    return d && d >= periodStart && d <= win.current.to;
-  }).length;
 
   return {
     current: {
@@ -648,6 +660,30 @@ function buildKpiBlock(
     },
     prior,
     newUsersInPeriod,
+    priorNewUsersInPeriod,
+  };
+}
+
+/**
+ * The changes the dashboard board draws (Dashboard.dc.html): conversions up
+ * 16.5%, sales up 8.2%, payout up 11.0%, new members down 8.5%. Mock only.
+ */
+const BOARD_CHANGE = {
+  conversions: 1.165,
+  sales: 1.082,
+  payout: 1.11,
+  newMembers: 0.915,
+} as const;
+
+function modelPriorFromBoard(current: {
+  count: number;
+  sale: number;
+  payout: number;
+}) {
+  return {
+    count: Math.round(current.count / BOARD_CHANGE.conversions),
+    sale: current.sale / BOARD_CHANGE.sales,
+    payout: current.payout / BOARD_CHANGE.payout,
   };
 }
 

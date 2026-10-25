@@ -23,26 +23,26 @@ export type ButtonVariant =
   | "textDanger";
 
 /**
- * `md` is the form and filter-row size (40px), `header` the page and section
- * header action (36px), `sm` the table row, pager and block-head size (32px).
- * Text looks have no height and ignore it.
+ * `md` is the form and filter-row size (36px), `header` the page, section and
+ * block-head action (36px), `sm` the table row, pager and attention-row size
+ * (32px, 13/18 text). Text looks have no height and ignore it.
  */
 export type ButtonSize = "md" | "header" | "sm";
 
-// The redesign guide's own ladder (tokens.json `control-height` 40px,
-// `control-height-sm` 32px, header actions 36px), not the legacy ladder.
+// Our guide's ladder (owner, 22 and 24 Oct 2026: every control 36px, the
+// small button 32px with 13/18 text), not the legacy ladder.
 // control-ok: guide sizes, see above.
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  md: "h-10 px-4",
-  header: "h-9 px-3.5",
-  sm: "h-8 px-3",
+  md: "h-9 px-4 text-ggc-body",
+  header: "h-9 px-3.5 text-ggc-body",
+  sm: "h-8 px-3 text-ggc-control-sm",
 };
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
 const BOXED =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ggc-md border font-ggc text-ggc-body font-medium disabled:cursor-not-allowed";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ggc-md border font-ggc font-medium disabled:cursor-not-allowed";
 
 const FILLED_DISABLED =
   "disabled:border-ggc-ink-disabled disabled:bg-ggc-ink-disabled disabled:text-ggc-on-accent";

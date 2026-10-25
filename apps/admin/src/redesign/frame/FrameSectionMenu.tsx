@@ -21,7 +21,7 @@ export default function FrameSectionMenu({
   return (
     <nav
       aria-label={`${section.label} pages`}
-      className="flex w-60 min-w-0 flex-col gap-5 overflow-y-auto pt-5 pr-3 pb-6 pl-3.5"
+      className="flex w-60 min-w-0 flex-auto flex-col gap-5 overflow-y-auto pt-5 pr-3 pb-6 pl-3.5"
     >
       <div className="text-ggc-card-title text-ggc-ink px-2 font-bold">
         {section.label}
