@@ -96,7 +96,7 @@ export default function FrameRail({
       {top.map(railButton)}
       {foot.length > 0 ? (
         <>
-          <div className="bg-ggc-line my-2 h-px w-6" aria-hidden="true" />
+          <div className="bg-ggc-line my-2 h-px w-8" aria-hidden="true" />
           {foot.map(railButton)}
         </>
       ) : null}

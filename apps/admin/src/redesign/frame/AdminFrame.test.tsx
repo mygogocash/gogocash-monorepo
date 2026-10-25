@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe("admin frame > the open page", () => {
-  it("given /withdraw > then Money is pressed, Withdraw is current and the breadcrumb reads the trail", () => {
+  it("given /withdraw > then Money is pressed, Withdraw requests is current and the breadcrumb reads the trail", () => {
     renderFrame();
 
     expect(
@@ -121,14 +121,16 @@ describe("admin frame > the open page", () => {
     const menu = pane().getByRole("navigation", { name: "Money pages" });
     expect(
       within(menu)
-        .getByRole("link", { name: "Withdraw" })
+        .getByRole("link", { name: "Withdraw requests" })
         .getAttribute("aria-current"),
     ).toBe("page");
 
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(crumbs.textContent).toBe("MoneyPayoutsWithdraw");
+    expect(crumbs.textContent).toBe("MoneyMoney outWithdraw requests");
     expect(
-      within(crumbs).getByText("Withdraw").getAttribute("aria-current"),
+      within(crumbs)
+        .getByText("Withdraw requests")
+        .getAttribute("aria-current"),
     ).toBe("page");
     expect(screen.getByText("Page body")).toBeTruthy();
   });
@@ -175,9 +177,7 @@ describe("admin frame > the open page", () => {
     nav.search = "tab=commission";
     renderFrame();
 
-    const menu = pane().getByRole("navigation", {
-      name: "Brands and catalog pages",
-    });
+    const menu = pane().getByRole("navigation", { name: "Partners pages" });
     expect(
       within(menu)
         .getByRole("link", { name: "Commission" })
@@ -185,19 +185,45 @@ describe("admin frame > the open page", () => {
     ).toBe("page");
     expect(
       within(menu)
-        .getByRole("link", { name: "Brands" })
+        .getByRole("link", { name: "Terms by category" })
         .getAttribute("aria-current"),
     ).toBeNull();
   });
 
-  it("given a page the menu does not list > then there is no breadcrumb and Overview shows", () => {
+  it("given a page the menu does not list > then there is no breadcrumb and Home shows", () => {
     nav.pathname = "/profile";
     renderFrame();
 
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    expect(pane().getByRole("navigation", { name: "Home pages" })).toBeTruthy();
+  });
+});
+
+describe("admin frame > the section menu", () => {
+  it("given a section whose pages the drawing leaves untitled > then no group caption shows, only the pages", () => {
+    nav.pathname = "/dashboard";
+    renderFrame();
+
+    const menu = pane().getByRole("navigation", { name: "Home pages" });
+    expect(menu.textContent).toBe(
+      "HomePlatform dashboardExecutive overviewPlatform activity",
+    );
+    // No empty caption box above the first page either: it would add the
+    // caption's 6px gap the drawing does not have.
     expect(
-      pane().getByRole("navigation", { name: "Overview pages" }),
-    ).toBeTruthy();
+      within(menu).getByRole("link", { name: "Platform dashboard" })
+        .previousElementSibling,
+    ).toBeNull();
+  });
+
+  it("given a section with titled groups > then each group's caption sits above its pages", () => {
+    renderFrame();
+
+    const menu = pane().getByRole("navigation", { name: "Money pages" });
+    expect(menu.textContent).toBe(
+      "MoneyMoney outWithdraw requestsReferral payoutsGive rewardsMyCashback contested" +
+        "Records and feesCash flowTransactionsFee structure",
+    );
   });
 });
 
@@ -226,6 +252,36 @@ describe("admin frame > the rail", () => {
     expect(logos.every((img) => img.getAttribute("alt") === "")).toBe(true);
     expect(home.textContent).toBe("");
     expect(classes(home)).toEqual(expect.arrayContaining(["h-9", "w-9"]));
+  });
+
+  it("given the rail > then it shows the drawing's eleven sections in order, Settings under a 32px divider", () => {
+    renderFrame();
+
+    const rail = pane()
+      .getByRole("link", { name: "GoGoCash admin home" })
+      .closest("div");
+    const sections = within(rail as HTMLElement)
+      .getAllByRole("button")
+      .filter((b) => b.hasAttribute("aria-pressed"))
+      .map((b) => b.getAttribute("aria-label"));
+    expect(sections).toEqual([
+      "Home",
+      "Inbox",
+      "Money",
+      "Conversions",
+      "Members",
+      "Brands",
+      "Partners",
+      "Marketing",
+      "Quest",
+      "Store",
+      "Settings",
+    ]);
+    const settings = pane().getByRole("button", { name: "Settings" });
+    const divider = settings.previousElementSibling;
+    expect((divider?.className ?? "").split(/\s+/)).toEqual(
+      expect.arrayContaining(["w-8", "h-px", "my-2"]),
+    );
   });
 
   it("given the pressed rail section > then its colours are swapped: green tile, light-green icon (owner, 25 Oct 2026)", () => {
@@ -277,9 +333,9 @@ describe("admin frame > the rail", () => {
         .getAttribute("aria-pressed"),
     ).toBe("false");
 
-    fireEvent.click(pane().getByRole("button", { name: "Growth" }));
+    fireEvent.click(pane().getByRole("button", { name: "Marketing" }));
     expect(
-      pane().getByRole("navigation", { name: "Growth pages" }),
+      pane().getByRole("navigation", { name: "Marketing pages" }),
     ).toBeTruthy();
     expect(
       pane()
@@ -290,14 +346,16 @@ describe("admin frame > the rail", () => {
 });
 
 describe("admin frame > permissions", () => {
-  it("given an admin without withdraw:view > then Withdraw is not offered", () => {
+  it("given an admin without withdraw:view > then Withdraw requests is not offered", () => {
     nav.pathname = "/dashboard";
     permissions.can = (p) => p !== "withdraw:view";
     renderFrame();
 
     fireEvent.click(pane().getByRole("button", { name: "Money" }));
     const menu = pane().getByRole("navigation", { name: "Money pages" });
-    expect(within(menu).queryByRole("link", { name: "Withdraw" })).toBeNull();
+    expect(
+      within(menu).queryByRole("link", { name: "Withdraw requests" }),
+    ).toBeNull();
     expect(
       within(menu).getByRole("link", { name: "Transactions" }),
     ).toBeTruthy();

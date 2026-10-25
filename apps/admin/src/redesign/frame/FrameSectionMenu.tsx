@@ -27,10 +27,12 @@ export default function FrameSectionMenu({
         {section.label}
       </div>
       {section.groups.map((group) => (
-        <div key={group.title} className="flex flex-col gap-0.5">
-          <div className="text-ggc-caption text-ggc-ink-muted px-2 pb-1.5">
-            {group.title}
-          </div>
+        <div key={group.title ?? ""} className="flex flex-col gap-0.5">
+          {group.title ? (
+            <div className="text-ggc-caption text-ggc-ink-muted px-2 pb-1.5">
+              {group.title}
+            </div>
+          ) : null}
           {group.items.map((item) => {
             const current = item.path === currentPath;
             return (
