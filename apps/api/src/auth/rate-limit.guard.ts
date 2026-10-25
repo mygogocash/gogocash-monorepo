@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { presentsAdminForwarderSecret } from './admin-forwarder.guard';
 import {
   isThenable,
   rateLimitStoreFor,
@@ -72,9 +73,7 @@ export interface RateLimitOptions {
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
 
-/** Proves a request came from our admin server (FE-1). */
-const ADMIN_FORWARDER_HEADER = 'x-admin-forwarder';
-/** Client IP the admin server observed; trusted only with the header above. */
+/** Client IP the admin server observed; trusted only with x-admin-forwarder. */
 const ADMIN_CLIENT_IP_HEADER = 'x-admin-client-ip';
 /** Longest subject value worth hashing; anything longer is not an email. */
 const MAX_SUBJECT_LENGTH = 320;
@@ -342,15 +341,11 @@ export function rateLimitClientKey(
     return (Array.isArray(v) ? v[0] : v)?.toString();
   };
 
-  const forwarderSecret = process.env.ADMIN_FORWARDER_SECRET?.trim();
-  if (forwarderSecret) {
-    const presented = header(ADMIN_FORWARDER_HEADER)?.trim();
-    if (presented && secretsMatch(presented, forwarderSecret)) {
-      const forwardedIp = header(ADMIN_CLIENT_IP_HEADER)?.trim().toLowerCase();
-      return forwardedIp && isIP(forwardedIp)
-        ? `fwd:${groupedClientIp(forwardedIp)}`
-        : 'forwarded-unknown';
-    }
+  if (presentsAdminForwarderSecret(req?.headers)) {
+    const forwardedIp = header(ADMIN_CLIENT_IP_HEADER)?.trim().toLowerCase();
+    return forwardedIp && isIP(forwardedIp)
+      ? `fwd:${groupedClientIp(forwardedIp)}`
+      : 'forwarded-unknown';
   }
 
   const cfIp = header('cf-connecting-ip')?.trim();

@@ -3,7 +3,9 @@ import path from 'node:path';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminForwarderGuard } from '../auth/admin-forwarder.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
+import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
 import { DEPLOYMENT_REVISION_HEADER } from '../offer/deployment-proof';
 import {
@@ -751,14 +753,18 @@ describe('API route inventory', () => {
       // geo-scoped like the wallet reads. Read only: the server-side Rewards
       // and compensation history. Counts are origin/main after #3477
       // (641/106/554/100/145/389) plus that one route.
+      // -4 public / +4 internal 2026-10-25 (security decision 05): POST
+      // /admin/login, /admin/accept-invite, /admin/forgot-password and
+      // /admin/reset-password carry AdminForwarderGuard, so they classify as
+      // internal, not public. Total, paths and controllers do not move.
       total: 642,
       controllers: 107,
       paths: 555,
-      public: 100,
+      public: 96,
       authenticated: 145,
       role_gated: 390,
       partner_scoped: 1,
-      internal: 6,
+      internal: 10,
     });
 
     const keys = inventory.routes.map(
@@ -776,6 +782,53 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // Security decision 05 (2026-10-25): the four pre-auth admin routes stay
+  // reachable without a bearer, but only the admin server may call them, so
+  // they classify as internal (an internal secret), not public.
+  it('classifies the four pre-auth admin routes as internal', () => {
+    for (const [method, path] of [
+      ['POST', '/admin/login'],
+      ['POST', '/admin/accept-invite'],
+      ['POST', '/admin/forgot-password'],
+      ['POST', '/admin/reset-password'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'internal',
+        guards: [
+          'AuthAdminGuard',
+          'RolesGuard',
+          'AdminForwarderGuard',
+          'RateLimitGuard',
+        ],
+        roles: [],
+      });
+    }
+  });
+
+  it('classifies a public route that carries AdminForwarderGuard as internal', () => {
+    expect(
+      classifyRouteSecurity({
+        guardMetadata: [
+          AuthAdminGuard,
+          RolesGuard,
+          AdminForwarderGuard,
+          RateLimitGuard,
+        ],
+        rolesMetadata: undefined,
+        isPublic: true,
+      }),
+    ).toEqual({
+      classification: 'internal',
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'AdminForwarderGuard',
+        'RateLimitGuard',
+      ],
+      roles: [],
+    });
   });
 
   // #2889: the eight money-operation routes counted above. The held list is
@@ -1182,8 +1235,15 @@ describe('API route inventory', () => {
       classification: 'public',
       roles: [],
     });
+    // Decision 05 (2026-10-25): /admin/login sits behind AdminForwarderGuard.
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
-      classification: 'public',
+      classification: 'internal',
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'AdminForwarderGuard',
+        'RateLimitGuard',
+      ],
       roles: [],
     });
     expect(findRoute(inventory, 'GET', '/admin/regions')).toMatchObject({

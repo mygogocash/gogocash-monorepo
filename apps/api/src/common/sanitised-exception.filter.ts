@@ -124,6 +124,9 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // hides the offer), 409 when another rewarded ad is starting (retry).
   'REWARDED_ADS_DOUBLE_UNAVAILABLE',
   'REWARDED_ADS_PERMIT_BUSY',
+  // Admin pre-auth routes (login, invites, password resets) refuse a caller
+  // that is not the admin server (security decision 05). Only the code passes.
+  'ADMIN_FORWARDER_REQUIRED',
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
@@ -172,6 +175,8 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,
+  // Sign-in refuses a staging-project Firebase token it cannot bind to an account (security decision 15). Only the code passes.
+  'APP_UPDATE_REQUIRED',
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

@@ -89,6 +89,17 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.message).toBe('boom');
   });
 
+  it('given the admin forwarder refusal > then surfaces the ADMIN_FORWARDER_REQUIRED code', () => {
+    const { status, body } = invoke(
+      new ForbiddenException({
+        code: 'ADMIN_FORWARDER_REQUIRED',
+        message: 'm',
+      }),
+    );
+    expect(status).toBe(403);
+    expect(body.code).toBe('ADMIN_FORWARDER_REQUIRED');
+  });
+
   it('given the POLICY_CATEGORY_REFERENCED conflict > then surfaces code + numeric reference_counts', () => {
     const { status, body } = invoke(
       new ConflictException({
@@ -127,6 +138,22 @@ describe('SanitisedExceptionFilter', () => {
       new UnprocessableEntityException({ statusCode: 422, code }),
     );
     expect(body.code).toBe(code);
+  });
+
+  it('given the app update refusal > then keeps 401, the stable code and the message', () => {
+    // Sign-in refuses a staging-project token with this code, and the app asks
+    // for an update. The code must survive the sanitiser, or the app cannot
+    // tell this refusal from a generic 401.
+    const { status, body } = invoke(
+      new UnauthorizedException({
+        code: 'APP_UPDATE_REQUIRED',
+        message: 'm',
+      }),
+    );
+
+    expect(status).toBe(401);
+    expect(body.code).toBe('APP_UPDATE_REQUIRED');
+    expect(body.message).toBe('m');
   });
 
   it('given an allowlisted code with a non-numeric reference_counts > then omits the tampered details but keeps code', () => {

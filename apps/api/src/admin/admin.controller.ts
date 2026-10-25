@@ -109,6 +109,7 @@ import {
   addConversionRefusedActivity,
 } from './add-conversion-frozen';
 import { Public } from './public.decorator';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
 import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
@@ -325,8 +326,10 @@ export class AdminController {
    * the existing client and consumed by the static SPA that replaces it. The
    * body token gets shortened in Phase 1, once the SPA is the only caller.
    */
+  // Decision 05: AdminForwarderGuard runs first on the four pre-auth routes, so
+  // a refused call never reaches the Mongo-backed RateLimitGuard budget.
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   // FE-1: budget each (client, normalized email) pair so one client's flood
   // cannot spend another client's attempts; 20/min caps spraying from one
   // client. The backoff lives in UserAdminService.login (AdminLoginLockout).
@@ -424,7 +427,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AcceptInviteDto })
   @Post('accept-invite')
@@ -433,7 +436,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminForgotPasswordDto })
   @Post('forgot-password')
@@ -442,7 +445,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminResetPasswordDto })
   @Post('reset-password')

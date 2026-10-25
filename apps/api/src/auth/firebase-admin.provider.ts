@@ -7,7 +7,7 @@ import {
   type Credential,
   type ServiceAccount,
 } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 
 /**
  * #2781 — the service-account key for privileged Admin calls (deleting a user
@@ -105,20 +105,36 @@ export function getSecondaryAdminAuth(): ReturnType<typeof getAuth> | null {
 }
 
 /**
- * Verify a Firebase ID token against the primary project, falling back to
- * the secondary project during the cutover window. The primary project's
- * error is what callers see when both reject.
+ * Verify a Firebase ID token against the PRODUCTION project only. Proof and
+ * link flows use this, so a token minted by the staging project is refused by
+ * each of them. Sign-in is the one path that accepts the staging project, via
+ * verifyFirebaseIdTokenWithProject.
  */
 export async function verifyFirebaseIdToken(token: string) {
+  return getAdminAuth().verifyIdToken(token);
+}
+
+/**
+ * Verify a Firebase ID token and report which project verified it. Production
+ * is tried first. The staging project is tried only when production rejects,
+ * and a token it verifies is reported as 'secondary' so the caller can restrict
+ * what that token may do. When both reject, the primary error is what callers
+ * see.
+ */
+export async function verifyFirebaseIdTokenWithProject(
+  token: string,
+): Promise<{ decoded: DecodedIdToken; project: 'primary' | 'secondary' }> {
   try {
-    return await getAdminAuth().verifyIdToken(token);
+    const decoded = await getAdminAuth().verifyIdToken(token);
+    return { decoded, project: 'primary' };
   } catch (primaryError) {
     const secondary = getSecondaryAdminAuth();
     if (!secondary) {
       throw primaryError;
     }
     try {
-      return await secondary.verifyIdToken(token);
+      const decoded = await secondary.verifyIdToken(token);
+      return { decoded, project: 'secondary' };
     } catch {
       throw primaryError;
     }

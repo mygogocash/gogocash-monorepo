@@ -1,10 +1,14 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
-import { verifyFirebaseIdToken } from './firebase-admin.provider';
+import {
+  verifyFirebaseIdToken,
+  verifyFirebaseIdTokenWithProject,
+} from './firebase-admin.provider';
 
 jest.mock('./firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
   verifyFirebaseIdToken: jest.fn(),
+  verifyFirebaseIdTokenWithProject: jest.fn(),
 }));
 
 type DecodedToken = {
@@ -85,6 +89,12 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
   beforeEach(() => {
     verifyIdToken = verifyFirebaseIdToken as jest.Mock;
     verifyIdToken.mockReset();
+    const verifyWithProject = verifyFirebaseIdTokenWithProject as jest.Mock;
+    verifyWithProject.mockReset();
+    verifyWithProject.mockImplementation(async (token: string) => ({
+      decoded: await verifyIdToken(token),
+      project: 'primary',
+    }));
     storedState = {};
     findOne = buildFindOne();
     const userModel = { findOne } as never;
@@ -356,6 +366,86 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
+    });
+  });
+
+  /*
+   * Decision 15 (2026-10-25). The staging Firebase project is a secondary login
+   * only. Its token resolves an account by uid alone, never by verified email,
+   * and a uid that is not a real Firebase uid is refused before any lookup.
+   */
+  describe('secondary (staging) project token', () => {
+    const STAGING_UID = 'stagingUid' + '0'.repeat(18);
+    const OTHER_UID = 'a'.repeat(28);
+
+    const secondaryToken = (decoded: Record<string, unknown>) => {
+      // The primary verifier is primed too, so a guard that ignores the
+      // project still reaches its lookups.
+      verifyIdToken.mockResolvedValue(decoded);
+      (verifyFirebaseIdTokenWithProject as jest.Mock).mockResolvedValueOnce({
+        decoded,
+        project: 'secondary',
+      });
+    };
+
+    const spyOnWarn = () =>
+      jest
+        .spyOn(
+          (guard as unknown as { logger: { warn: (msg: string) => void } })
+            .logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+
+    it('given a staging token whose uid is the stored id_firebase > then resolves that user and logs the allowed line', async () => {
+      storedState = { id_firebase: STAGING_UID };
+      secondaryToken({
+        uid: STAGING_UID,
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const warn = spyOnWarn();
+      const { context, request } = contextFor(`secondary-uid-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect((request.user as { sub: string }).sub).toBe(VICTIM_ID);
+      expect(warn).toHaveBeenCalledWith(
+        `firebase_secondary_login path=guard outcome=allowed reason=- provider=phone user=${VICTIM_ID}`,
+      );
+    });
+
+    it('given a staging token with another real uid and a verified email of a member > then rejects, and the email is never queried', async () => {
+      secondaryToken({
+        uid: OTHER_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const warn = spyOnWarn();
+      const { context, request } = contextFor(`secondary-email-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+      expect(JSON.stringify(findOne.mock.calls)).not.toContain(VICTIM_EMAIL);
+      expect(warn).toHaveBeenCalledWith(
+        'firebase_secondary_login path=guard outcome=refused reason=unlinked provider=google.com user=-',
+      );
+    });
+
+    it('given a staging token whose made-up uid equals a stored made-up id_firebase > then rejects before any lookup', async () => {
+      const uid = 'email_victim@x.com';
+      storedState = { id_firebase: uid };
+      secondaryToken({ uid, firebase: { sign_in_provider: 'password' } });
+      const { context, request } = contextFor(
+        `secondary-made-up-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(findOne).not.toHaveBeenCalled();
+      expect(request.user).toBeUndefined();
     });
   });
 });
