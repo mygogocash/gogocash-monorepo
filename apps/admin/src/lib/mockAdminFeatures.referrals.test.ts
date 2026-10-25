@@ -115,3 +115,58 @@ describe("the Referrals tab fixture", () => {
     }
   });
 });
+
+describe("the Repair history fixture (#2608)", () => {
+  const call = (method: string, path: string[], body?: unknown) =>
+    tryMockAdminFeaturesRequest({
+      method,
+      path,
+      searchParams: new URLSearchParams(),
+      body,
+    });
+  type Repairs = {
+    items: { id: string; action: string; reverts: string | null }[];
+  };
+  const repairs = (friendId: string) => {
+    const result = call("GET", [
+      "admin",
+      "referrals",
+      friendId,
+      "attribution-repairs",
+    ]);
+    expect(result?.status).toBe(200);
+    return (result?.body as Repairs | undefined)?.items ?? [];
+  };
+
+  it("each member > one repair undone and one still in place, so both states show", () => {
+    const items = repairs("fixture-a");
+    expect(items.map((r) => r.action)).toEqual(["set", "undo", "set"]);
+    expect(items[1]?.reverts).toBe(items[0]?.id);
+  });
+
+  it("undo > refuses a short reason, then takes the repair back once", () => {
+    const [, , inPlace] = repairs("fixture-b");
+    const undo = (reason: string) =>
+      call(
+        "POST",
+        ["admin", "referral-attribution-repairs", inPlace?.id ?? "", "undo"],
+        { reason },
+      );
+    expect(undo("no")?.status).toBe(400);
+    expect(undo("code belonged to another member")?.body).toEqual({
+      status: "undone",
+    });
+    expect(undo("code belonged to another member")?.body).toEqual({
+      status: "already_undone",
+    });
+  });
+
+  it("preview > refused while a repaired inviter is in place", () => {
+    const result = call(
+      "POST",
+      ["admin", "referrals", "fixture-c", "attribution-repairs", "preview"],
+      { inviter: "M8XK2P" },
+    )?.body as { allowed: boolean };
+    expect(result.allowed).toBe(false);
+  });
+});

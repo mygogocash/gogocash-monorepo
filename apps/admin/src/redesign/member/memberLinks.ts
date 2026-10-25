@@ -1,7 +1,7 @@
 /**
- * Addresses on the member page. The redesigned hub and profile stay on
- * `/withdraw/[id]`; sections this slice does not rebuild open today's page
- * with `classic=1` so the flag does not hide a workflow.
+ * Addresses on the member page. The redesigned hub and every section stay
+ * on `/withdraw/[id]`, one `?section=` each; `classic=1` still opens today's
+ * page.
  */
 
 export type MemberOrigin = {
@@ -17,6 +17,8 @@ export type MemberLinks = {
   benefits: string | null;
   wallet: string;
   withdrawals: string;
+  activity: string;
+  login: string;
   referrals: string;
   deleteData: string;
 };
@@ -33,13 +35,30 @@ function withQuery(
   return `/withdraw/${encodeURIComponent(userId)}${search ? `?${search}` : ""}`;
 }
 
-/** Same origins as the current member breadcrumb (`?from=`). */
+/**
+ * The list the member was opened from (`?from=`), for the back link only, in
+ * the menu's own words. Where the member lives is the breadcrumb's job
+ * (`memberHome`), not this.
+ */
 function memberOrigin(from: string | null): MemberOrigin {
-  if (from === "users") return { href: "/users", label: "GoGoCash Users" };
+  if (from === "users") return { href: "/users", label: "GoGoCash users" };
   if (from === "mycashback") {
-    return { href: "/users/mycashback", label: "MyCashBack Users" };
+    return { href: "/users/mycashback", label: "MyCashback users" };
   }
-  return { href: "/withdraw", label: "Withdraw" };
+  return { href: "/withdraw", label: "Withdraw requests" };
+}
+
+/**
+ * The menu item a member lives under, whatever list opened them: MyCashback
+ * users for a MyCashback-only member, GoGoCash users for everyone else. Before
+ * the record loads, the list it was opened from decides.
+ */
+export function memberHome(
+  from: string | null,
+  myCashbackOnly: boolean | null,
+): string {
+  const mycashback = myCashbackOnly ?? from === "mycashback";
+  return mycashback ? "/users/mycashback" : "/users";
 }
 
 export function memberLinks(
@@ -51,23 +70,16 @@ export function memberLinks(
   return {
     origin: memberOrigin(from),
     hub: withQuery(userId, kept),
-    edit: withQuery(userId, {
-      ...kept,
-      classic: "1",
-      tab: "user",
-      editUser: "1",
-    }),
+    edit: withQuery(userId, { ...kept, section: "profile-edit" }),
     profile: withQuery(userId, { ...kept, section: "profile" }),
     benefits: benefitsEnabled
-      ? withQuery(userId, { ...kept, classic: "1", tab: "subscription" })
+      ? withQuery(userId, { ...kept, section: "benefits" })
       : null,
-    wallet: withQuery(userId, { ...kept, classic: "1", tab: "conversion" }),
-    withdrawals: withQuery(userId, { ...kept, classic: "1", tab: "withdraw" }),
-    referrals: withQuery(userId, { ...kept, classic: "1", tab: "referrals" }),
-    deleteData: withQuery(userId, {
-      ...kept,
-      classic: "1",
-      tab: "deleteData",
-    }),
+    wallet: withQuery(userId, { ...kept, section: "wallet" }),
+    withdrawals: withQuery(userId, { ...kept, section: "withdrawals" }),
+    activity: withQuery(userId, { ...kept, section: "activity" }),
+    login: withQuery(userId, { ...kept, section: "login" }),
+    referrals: withQuery(userId, { ...kept, section: "referrals" }),
+    deleteData: withQuery(userId, { ...kept, section: "delete" }),
   };
 }

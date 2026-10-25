@@ -776,6 +776,80 @@ function filterCreditRows(
   });
 }
 
+/*
+ * Inviter repairs per member, in the API's own record shape (#2608). Each
+ * member starts with one repair that was undone and one still in place, so the
+ * Repair history shows both states and its Undo; writes here last until reload.
+ */
+type MockRepairRecord = {
+  id: string;
+  seq: number;
+  action: "set" | "undo";
+  friend_id: string;
+  from_inviter: string | null;
+  to_inviter: string | null;
+  actor_label: string;
+  reason: string;
+  occurred_at: string;
+  reverts: string | null;
+  hash_ok: boolean;
+  undone: boolean;
+};
+
+const mockRepairs = new Map<string, MockRepairRecord[]>();
+
+function mockRepairRecord(
+  friendId: string,
+  seq: number,
+  patch: Partial<MockRepairRecord>,
+): MockRepairRecord {
+  return {
+    id: `repair_${friendId}_${seq}`,
+    seq,
+    action: "set",
+    friend_id: friendId,
+    from_inviter: null,
+    to_inviter: null,
+    actor_label: "admin@gogocash.co",
+    reason: "",
+    occurred_at: new Date().toISOString(),
+    reverts: null,
+    hash_ok: true,
+    undone: false,
+    ...patch,
+  };
+}
+
+function mockRepairsFor(friendId: string): MockRepairRecord[] {
+  const known = mockRepairs.get(friendId);
+  if (known) return known;
+  const first = mockRepairRecord(friendId, 1, {
+    to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+    actor_label: "nok.s",
+    reason: "Ticket 4410 · wrong code given by support",
+    occurred_at: "2026-09-20T09:40:00.000Z",
+  });
+  const seeded = [
+    first,
+    mockRepairRecord(friendId, 2, {
+      action: "undo",
+      from_inviter: first.to_inviter,
+      actor_label: "nok.s",
+      reason: "code belonged to another member",
+      occurred_at: "2026-09-21T03:00:00.000Z",
+      reverts: first.id,
+    }),
+    mockRepairRecord(friendId, 3, {
+      to_inviter: "670a8b13c2d94e5f6a7b8c90",
+      actor_label: "ploy.k",
+      reason: "Ticket 4821 · member showed the invite message",
+      occurred_at: "2026-10-02T04:15:00.000Z",
+    }),
+  ];
+  mockRepairs.set(friendId, seeded);
+  return seeded;
+}
+
 export function tryMockAdminFeaturesRequest(
   input: AdminFeatureMockInput,
 ): MockApiResult | null {
@@ -1091,6 +1165,90 @@ export function tryMockAdminFeaturesRequest(
       return ok({ success: true });
     }
     return null;
+  }
+
+  /* ---------- Inviter repair (#2608), the member page's Repair history ---------- */
+  if (path[1] === "referrals" && path[3] === "attribution-repairs" && path[2]) {
+    const friendId = path[2];
+    const records = mockRepairsFor(friendId);
+    const inPlace = records.find(
+      (r) => r.action === "set" && !records.some((u) => u.reverts === r.id),
+    );
+    if (m === "GET" && path.length === 4) return ok({ items: records });
+    const input = (body ?? {}) as Record<string, unknown>;
+    const inviter = String(input.inviter ?? "").trim();
+    if (m === "POST" && path[4] === "preview") {
+      // Only a MISSING inviter can be added, as on the API.
+      return ok({
+        friend: { id: friendId, username: "" },
+        current_inviter: inPlace
+          ? { id: inPlace.to_inviter, username: "" }
+          : null,
+        proposed_inviter: inviter ? { id: inviter, username: "" } : null,
+        credited: { count: 0, total: 0 },
+        allowed: !inPlace,
+        blocked: inPlace
+          ? {
+              code: "inviter_already_recorded",
+              message: "This member already has an inviter recorded.",
+            }
+          : null,
+        effects: {
+          pays_now: 0,
+          future_paying_conversions: MOCK_MAX_CONVERSIONS,
+          summary: [
+            `${inviter} becomes the recorded inviter.`,
+            "Nothing is paid now. Purchases already settled are not reopened.",
+          ],
+        },
+      });
+    }
+    if (m === "POST" && path.length === 4) {
+      if (String(input.reason ?? "").trim().length < 5) {
+        return jsonErr(400, {
+          message: "A reason of at least 5 characters is required.",
+        });
+      }
+      records.push(
+        mockRepairRecord(friendId, records.length + 1, {
+          action: "set",
+          to_inviter: inviter,
+          reason: String(input.reason).trim(),
+        }),
+      );
+      return ok({ status: "applied" });
+    }
+  }
+  if (
+    path[1] === "referral-attribution-repairs" &&
+    path[3] === "undo" &&
+    m === "POST"
+  ) {
+    const reason = String(
+      ((body ?? {}) as Record<string, unknown>).reason ?? "",
+    ).trim();
+    if (reason.length < 5) {
+      return jsonErr(400, {
+        message: "A reason of at least 5 characters is required.",
+      });
+    }
+    for (const [friendId, records] of mockRepairs) {
+      const original = records.find((r) => r.id === path[2]);
+      if (!original) continue;
+      if (records.some((r) => r.reverts === original.id)) {
+        return ok({ status: "already_undone" });
+      }
+      records.push(
+        mockRepairRecord(friendId, records.length + 1, {
+          action: "undo",
+          from_inviter: original.to_inviter,
+          reason,
+          reverts: original.id,
+        }),
+      );
+      return ok({ status: "undone" });
+    }
+    return jsonErr(404, { message: "Repair not found" });
   }
 
   /* ---------- Referral ---------- */

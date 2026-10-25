@@ -6,10 +6,10 @@ import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
 import {
   getMembershipUsers,
   getSubscriptions,
+  getTrackingLinks,
   getUserReferralSummary,
-  getWalletDetail,
-  getWalletFreezeLog,
 } from "@/lib/api/adminModulesApi";
+import { getMemberActivity } from "@/lib/api/memberActivityApi";
 import { appLinks } from "@/lib/appLinks";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -22,6 +22,13 @@ import type {
 } from "@/types/withdraw";
 
 import type { MemberSource, MemberWithdrawal, WalletRead } from "./memberModel";
+import {
+  OPEN_CLAIMS,
+  freezeLogQuery,
+  memberClaimsQuery,
+  memberDetailQuery,
+  walletDetailQuery,
+} from "./memberQueries";
 
 export type MemberRecord =
   | { phase: "loading" }
@@ -32,17 +39,13 @@ export type MemberRecord =
  * The same reads as the current member page: list-check, withdrawable,
  * MyCashback, membership, subscription, referrals, and the wallet freeze
  * log (#3966). Query keys match that page so a later classic view is warm.
+ * The hub adds the newest activity (#3477) and tracking links (#2882).
  */
 export function useMemberRecord(
   userId: string,
   from: string | null,
 ): MemberRecord {
-  const detailQ = useQuery<ResDataWithdrawsListByUser>({
-    queryKey: ["getWithdrawDetail", userId],
-    queryFn: () => fetcherPost(`/withdraw/list-check-admin/${userId}`),
-    enabled: Boolean(userId),
-    refetchOnMount: "always",
-  });
+  const detailQ = useQuery(memberDetailQuery(userId));
   const mcbQ = useQuery<ResMCBDetail>({
     queryKey: ["MCBDetail", userId],
     queryFn: () => fetcherPost(`/withdraw/check-my-cashback-admin/${userId}`),
@@ -74,21 +77,27 @@ export function useMemberRecord(
     queryFn: () => getSubscriptions({ page: 1, limit: 20, search: userId }),
     enabled: Boolean(userId) && gogoPass,
   });
-  const walletQ = useQuery({
-    queryKey: ["admin", "wallet", "detail", userId],
-    queryFn: () => getWalletDetail(userId),
-    enabled: Boolean(userId),
-  });
-  const freezeLogQ = useQuery({
-    queryKey: ["admin", "wallet", "freeze-log", userId],
-    queryFn: () => getWalletFreezeLog(userId),
-    enabled: Boolean(userId),
-  });
+  const walletQ = useQuery(walletDetailQuery(userId));
+  const freezeLogQ = useQuery(freezeLogQuery(userId));
   const referralQ = useQuery({
     queryKey: ["admin", "ref", "user", userId, 1],
     queryFn: () => getUserReferralSummary(userId, { page: 1, limit: 10 }),
     enabled: Boolean(userId),
   });
+  // The hub's Activity card shows the newest 5 (#3477).
+  const activityQ = useQuery({
+    queryKey: ["admin", "member-activity", userId, "hub"],
+    queryFn: () => getMemberActivity(userId, { page: 1, limit: 5 }),
+    enabled: Boolean(userId),
+  });
+  // The Login and tracking card shows the newest 7 links opened (#2882).
+  const trackingQ = useQuery({
+    queryKey: ["admin", "tracking-links", "user", userId, "hub"],
+    queryFn: () => getTrackingLinks({ userId, page: 1, limit: 7 }),
+    enabled: Boolean(userId),
+  });
+  // The Wallet card's Missing claims row (#3481), shared with the wallet page.
+  const claimsQ = useQuery(memberClaimsQuery(userId, OPEN_CLAIMS));
 
   if (!userId) {
     return {
@@ -161,6 +170,27 @@ export function useMemberRecord(
             conversions: referralQ.data?.totals.conversions ?? 0,
             earned: referralQ.data?.totals.earned ?? 0,
             inviteUrl: code ? appLinks.invite(code) : null,
+          },
+    activity: activityQ.isPending
+      ? { state: "loading" }
+      : activityQ.isError
+        ? { state: "error" }
+        : { state: "ready", events: activityQ.data?.data ?? [] },
+    tracking: trackingQ.isPending
+      ? { state: "loading" }
+      : trackingQ.isError
+        ? { state: "error" }
+        : { state: "ready", links: trackingQ.data?.data ?? [] },
+    claims: claimsQ.isPending
+      ? { state: "loading" }
+      : claimsQ.isError
+        ? { state: "error" }
+        : {
+            state: "ready",
+            open: claimsQ.data?.data.length ?? 0,
+            fresh: (claimsQ.data?.data ?? []).filter(
+              (claim) => claim.status === "pending",
+            ).length,
           },
   };
   return { phase: "ready", source };

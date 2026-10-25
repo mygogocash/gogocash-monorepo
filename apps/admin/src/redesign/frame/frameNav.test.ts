@@ -553,6 +553,14 @@ describe("frameContentShell > the page area each board draws", () => {
     );
   });
 
+  it("given a member page > then the MemberC board's full width, 20px above and 48px under", () => {
+    const area = frameContentShell("/withdraw/66f1c2a9e4b07d3a1c5e8f20").split(
+      /\s+/,
+    );
+    expect(area).toEqual(expect.arrayContaining(["pt-5", "pb-12"]));
+    expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
+  });
+
   it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
     for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
       expect(frameContentShell(path).split(/\s+/)).toEqual(

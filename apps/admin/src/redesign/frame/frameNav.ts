@@ -574,13 +574,18 @@ export function frameSubPageCrumb(
 /**
  * The page area under the top bar. Each board draws its own: the dashboard
  * board 1088px wide with 48px under the page, the Withdraw board 1240px with
- * 40px. A page without its own board keeps the dashboard's.
+ * 40px, a member page (`/withdraw/[id]`, the MemberC board) the full width
+ * with 20px above. A page without its own board keeps the dashboard's.
  */
-const CONTENT_SHELL = "w-full min-w-0 px-4 pt-6 sm:px-6";
+const CONTENT_SHELL = "w-full min-w-0 px-4 sm:px-6";
 const PAGE_AREAS: Readonly<Record<string, string>> = {
-  "/withdraw": "max-w-[1240px] pb-10",
+  "/withdraw": "max-w-[1240px] pt-6 pb-10",
 };
+const MEMBER_PAGE = /^\/withdraw\/[^/]+$/;
 
 export function frameContentShell(pathname: string): string {
-  return `${CONTENT_SHELL} ${PAGE_AREAS[pathname] ?? "max-w-[1088px] pb-12"}`;
+  const area =
+    PAGE_AREAS[pathname] ??
+    (MEMBER_PAGE.test(pathname) ? "pt-5 pb-12" : "max-w-[1088px] pt-6 pb-12");
+  return `${CONTENT_SHELL} ${area}`;
 }

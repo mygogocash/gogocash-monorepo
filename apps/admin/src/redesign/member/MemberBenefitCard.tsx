@@ -1,0 +1,195 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
+import toast from "react-hot-toast";
+
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import StatusPill from "../ui/StatusPill";
+
+import type { BenefitCardModel } from "./memberBenefits";
+
+type Action = "cancel" | "pause" | "resume" | "extend";
+
+// design-ok: #A3195B, #2457C5 and #5B3FA8 are the board's 2px plan frames
+// (plus, info and violet inks); no border token carries them.
+const FRAME: Record<BenefitCardModel["frame"], string> = {
+  plus: "border-2 border-[#A3195B]",
+  info: "border-2 border-[#2457C5]",
+  violet: "border-2 border-[#5B3FA8]",
+  line: "border border-ggc-line",
+};
+
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+// control-ok: the board's 32px Actions select.
+const ACTIONS = `box-border h-8 rounded-ggc-md border border-ggc-line bg-ggc-field px-2.5 font-ggc text-ggc-body text-ggc-ink ${FOCUS}`;
+
+function Rows({
+  rows,
+  line = false,
+}: {
+  rows: BenefitCardModel["rows"];
+  line?: boolean;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <dl
+      className={`m-0 flex flex-col gap-1.5 ${line ? "border-ggc-line border-t pt-3" : ""}`}
+    >
+      {rows.map((row) => (
+        <div key={row.label} className="flex justify-between gap-3">
+          <dt className="text-ggc-body text-ggc-ink-muted">{row.label}</dt>
+          <dd
+            className={`text-ggc-body m-0 text-right font-medium ${row.info ? "text-ggc-info" : "text-ggc-ink"}`}
+          >
+            {row.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * One plan card on board 3A: the plan, its state, dates and terms, a link to
+ * its admin page and the Actions the classic card runs. Add days picks the new
+ * billing date and sends the difference in days.
+ */
+export default function MemberBenefitCard({
+  card,
+  /** The id the action calls take: the user for a membership, the subscription's own id. */
+  actionId,
+  act: run,
+  refreshKey,
+  noun,
+}: {
+  card: BenefitCardModel;
+  actionId: string | null;
+  act: (
+    id: string,
+    action: Action,
+    body?: { days?: number },
+  ) => Promise<unknown>;
+  refreshKey: readonly unknown[];
+  noun: "Membership" | "Subscription";
+}) {
+  const queryClient = useQueryClient();
+  const [moving, setMoving] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: ({ action, days }: { action: Action; days?: number }) =>
+      run(actionId ?? "", action, action === "extend" ? { days } : undefined),
+    onSuccess: () => {
+      toast.success(`${noun} updated`);
+      void queryClient.invalidateQueries({ queryKey: refreshKey });
+    },
+    onError: (error) =>
+      toast.error(
+        getApiErrorMessage(error, `Couldn't update the ${noun.toLowerCase()}.`),
+      ),
+  });
+
+  const pick = (action: string) => {
+    if (!actionId) return;
+    if (action === "extend") {
+      setMoving(card.nextBilling.slice(0, 10));
+    } else if (action === "cancel") {
+      if (window.confirm(`Cancel ${noun.toLowerCase()}?`)) {
+        mutation.mutate({ action: "cancel" });
+      }
+    } else if (action === "pause" || action === "resume") {
+      mutation.mutate({ action });
+    }
+  };
+
+  const saveMove = () => {
+    if (!moving) return;
+    const days = Math.round(
+      (new Date(moving).getTime() - new Date(card.nextBilling).getTime()) /
+        86_400_000,
+    );
+    if (days !== 0) mutation.mutate({ action: "extend", days });
+    setMoving(null);
+  };
+
+  return (
+    <div
+      data-benefit-card
+      className={`rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-3 p-4 ${FRAME[card.frame]}`}
+    >
+      <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-auto flex-col">
+          <span className="text-ggc-card-title text-ggc-ink font-bold">
+            {card.title}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {card.sub}
+          </span>
+        </div>
+        {card.pill ? (
+          <StatusPill label={card.pill.label} tone={card.pill.tone} />
+        ) : null}
+      </div>
+      {card.empty ? (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">{card.empty}</p>
+      ) : null}
+      <Rows rows={card.rows} />
+      {moving !== null ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-ggc-body text-ggc-ink-muted flex items-center gap-2">
+            New billing date
+            <input
+              type="date"
+              value={moving}
+              onChange={(event) => setMoving(event.target.value)}
+              className={`${ACTIONS} px-2`}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={saveMove}
+            className={`text-ggc-body text-ggc-accent font-medium ${FOCUS}`}
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => setMoving(null)}
+            className={`text-ggc-body text-ggc-ink-muted ${FOCUS}`}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
+      <Rows rows={card.rows2} line />
+      <div className="border-ggc-line flex flex-wrap items-center gap-2 border-t pt-3">
+        <Link
+          href={card.admin.href}
+          className={`text-ggc-body text-ggc-accent font-medium underline ${FOCUS}`}
+        >
+          {card.admin.label}
+        </Link>
+        <span className="flex-auto" />
+        {actionId ? (
+          <label className="text-ggc-body text-ggc-ink-muted flex items-center gap-2">
+            Actions
+            <select
+              value=""
+              disabled={mutation.isPending}
+              onChange={(event) => pick(event.target.value)}
+              className={ACTIONS}
+            >
+              <option value="">Choose…</option>
+              <option value="pause">Pause</option>
+              <option value="resume">Resume</option>
+              <option value="extend">Add days</option>
+              <option value="cancel">Cancel</option>
+            </select>
+          </label>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -181,6 +181,11 @@ export interface WithdrawList {
    */
   currency: "THB" | ManualWithdrawCurrency | (string & {});
   mycashback_id: string[];
+  /**
+   * Set on the MyCashback leg of a GGC + MCB request, pointing at its GoGoCash
+   * parent. The list-check read returns both legs as separate rows.
+   */
+  parent_withdraw_id?: string;
   createdAt: Date;
   updatedAt: Date;
   __v: number;

@@ -325,25 +325,46 @@ export async function getCreditScoreDetail(userId: string) {
   }
 }
 
-export async function getCreditScoreAudit(userId: string) {
+type CreditScoreAuditRow = {
+  adminId: string;
+  fromScore: number;
+  toScore: number;
+  reason: string;
+  timestamp: string;
+};
+
+/**
+ * The API answers its stored `creditscoreaudits` rows (`admin_id`,
+ * `previous_score`, `new_score`, `createdAt`); the sample data answers the
+ * camelCase names. Read both, so the Audit is not blank on the live API (#4070).
+ */
+function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
+  const row = isRecord(value) ? value : {};
+  const text = (...keys: string[]) =>
+    String(keys.map((key) => row[key]).find((v) => v != null) ?? "");
+  const score = (...keys: string[]) =>
+    numberOrDefault(
+      keys.map((key) => row[key]).find((v) => v != null),
+      0,
+    );
+  return {
+    adminId: text("adminId", "admin_id"),
+    fromScore: score("fromScore", "previous_score"),
+    toScore: score("toScore", "new_score"),
+    reason: text("reason"),
+    timestamp: text("timestamp", "createdAt"),
+  };
+}
+
+export async function getCreditScoreAudit(
+  userId: string,
+): Promise<CreditScoreAuditRow[]> {
   if (!userId) return [];
   try {
-    const { data } = await client.get<{
-      data?: {
-        adminId: string;
-        fromScore: number;
-        toScore: number;
-        reason: string;
-        timestamp: string;
-      }[];
-    }>(`/admin/credit-scores/${userId}/audit`);
-    return dataArray<{
-      adminId: string;
-      fromScore: number;
-      toScore: number;
-      reason: string;
-      timestamp: string;
-    }>(data);
+    const { data } = await client.get<unknown>(
+      `/admin/credit-scores/${userId}/audit`,
+    );
+    return dataArray<unknown>(data).map(creditScoreAuditFromApi);
   } catch (error) {
     if (isNotFound(error)) return [];
     throw error;
@@ -959,7 +980,7 @@ export async function getReferralFunnel(params: {
  */
 export async function getUserReferralSummary(
   userId: string,
-  params: { page?: number; limit?: number } = {},
+  params: { page?: number; limit?: number; search?: string } = {},
 ): Promise<UserReferralSummary> {
   const { data } = await client.get<{
     user?: { _id?: string; username?: string; referral_code?: string };

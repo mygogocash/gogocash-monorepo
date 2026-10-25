@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { TrackingLinkRow } from "@/types/adminModules";
+import type { MemberActivityEvent } from "@/types/memberActivity";
+
 import { memberLinks } from "./memberLinks";
 import {
   buildMemberHub,
@@ -102,9 +105,260 @@ function source(patch: Partial<MemberSource> = {}): MemberSource {
       earned: 120,
       inviteUrl: "https://app.example/?ref=K7M2QX",
     },
+    activity: { state: "ready", events: [] },
+    tracking: { state: "ready", links: [] },
+    claims: { state: "ready", open: 2, fresh: 1 },
     ...patch,
   };
 }
+
+function event(
+  patch: Partial<MemberActivityEvent> & Pick<MemberActivityEvent, "type">,
+): MemberActivityEvent {
+  return {
+    id: `${patch.type}-1`,
+    title: "Cashback approved",
+    amount: null,
+    currency: null,
+    status: null,
+    related_type: "conversion",
+    related_id: "c1",
+    detail: null,
+    occurred_at: new Date(2026, 9, 10, 14, 2).toISOString(),
+    ...patch,
+  };
+}
+
+function link(patch: Partial<TrackingLinkRow>): TrackingLinkRow {
+  return {
+    id: "t1",
+    userId: "66f1c2a9e4b07d3a1c5e8f20",
+    email: "",
+    source: "involve",
+    offerId: 1,
+    offerName: "Shopee",
+    deeplink: "",
+    clicks: 1,
+    lastClickAt: new Date(2026, 9, 10, 13, 58).toISOString(),
+    createDate: new Date(2026, 9, 1).toISOString(),
+    updateDate: "",
+    ...patch,
+  };
+}
+
+describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
+  it("header > the board's seven facts in order, Last login not recorded until sign-ins are (#3478)", () => {
+    const hub = buildMemberHub(source());
+    expect(hub.stats.map((stat) => [stat.label, stat.value])).toEqual([
+      ["Market", "Thailand (TH)"],
+      ["Member since", "02/03/2025"],
+      ["Last login", "Not recorded"],
+      ["Membership", "GoGoPass Plus"],
+      ["Email and phone", "Verified"],
+      ["MyCashback", "Linked"],
+      ["Credit score", "712"],
+    ]);
+  });
+
+  it("wallet > the member's open claims counted, the new ones in a pill (#3481)", () => {
+    const wallet = buildMemberHub(source()).cards.find(
+      (card) => card.kind === "wallet",
+    );
+    if (wallet?.kind !== "wallet") throw new Error("missing wallet");
+    expect(wallet.rows.map((row) => [row.label, row.value])).toEqual([
+      ["Cashback earned", "9,860.25 THB"],
+      ["Waiting on partners", "28.80 THB"],
+      ["Missing claims", "2 open"],
+      ["Wallet", "Not frozen"],
+    ]);
+    expect(wallet.rows[2]?.pill).toEqual({ label: "1 new", tone: "warning" });
+  });
+
+  it("wallet > claims loading, failed, or none open", () => {
+    const row = (claims: MemberSource["claims"]) => {
+      const wallet = buildMemberHub(source({ claims })).cards.find(
+        (card) => card.kind === "wallet",
+      );
+      if (wallet?.kind !== "wallet") throw new Error("missing wallet");
+      return wallet.rows[2];
+    };
+    expect(row({ state: "loading" })?.value).toBe("…");
+    expect(row({ state: "error" })?.value).toBe("Unavailable");
+    expect(row({ state: "ready", open: 0, fresh: 0 })).toEqual({
+      label: "Missing claims",
+      value: "None open",
+    });
+  });
+
+  it("withdrawals > only a request still open is bold, its pill in the board's colours", () => {
+    const withdrawals = buildMemberHub(source()).cards.find(
+      (card) => card.kind === "withdrawals",
+    );
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.strong)).toEqual([true, false]);
+    expect(withdrawals.rows[0]?.pill).toEqual({
+      label: "Pending",
+      tone: "warning",
+    });
+  });
+
+  it("cards > the board's order: Activity and Login history after Withdrawals", () => {
+    expect(buildMemberHub(source()).cards.map((card) => card.kind)).toEqual([
+      "attention",
+      "profile",
+      "benefits",
+      "wallet",
+      "withdrawals",
+      "activity",
+      "login",
+      "referrals",
+      "delete",
+    ]);
+  });
+
+  it("activity > the five newest events, the amount after the title, a dot per kind", () => {
+    const events = [
+      event({
+        type: "cashback_approved",
+        id: "a",
+        title: "Cashback approved",
+        amount: 78.4,
+        currency: "THB",
+        detail: "Shopee",
+      }),
+      event({
+        type: "withdrawal_requested",
+        id: "b",
+        title: "Withdrawal requested",
+        amount: 2000,
+        currency: "THB",
+        occurred_at: new Date(2026, 9, 14, 9, 12).toISOString(),
+      }),
+      event({
+        type: "invite_joined",
+        id: "c",
+        title: "Friend joined",
+        detail: "Beam Srisuk",
+        occurred_at: new Date(2026, 9, 2, 11, 5).toISOString(),
+      }),
+      ...[1, 2, 3].map((day) =>
+        event({
+          type: "cashback_tracked",
+          id: `t${day}`,
+          title: "Cashback tracked",
+          occurred_at: new Date(2026, 8, day).toISOString(),
+        }),
+      ),
+    ];
+    const activity = buildMemberHub(
+      source({ activity: { state: "ready", events } }),
+    ).cards.find((card) => card.kind === "activity");
+    if (activity?.kind !== "activity") throw new Error("missing activity");
+    expect(activity.items).toHaveLength(5);
+    expect(activity.items.slice(0, 3)).toEqual([
+      {
+        id: "b",
+        when: "14/10/2026 · 09:12",
+        title: "Withdrawal requested · 2,000.00 THB",
+        sub: "",
+        tone: "pending",
+      },
+      {
+        id: "a",
+        when: "10/10/2026 · 14:02",
+        title: "Cashback approved · 78.40 THB",
+        sub: "Shopee",
+        tone: "approved",
+      },
+      {
+        id: "c",
+        when: "02/10/2026 · 11:05",
+        title: "Friend joined",
+        sub: "Beam Srisuk",
+        tone: "info",
+      },
+    ]);
+    expect(activity.note).toBeNull();
+  });
+
+  it("activity > says plainly when there is none, or when it could not load", () => {
+    const note = (patch: Partial<MemberSource>) => {
+      const card = buildMemberHub(source(patch)).cards.find(
+        (item) => item.kind === "activity",
+      );
+      return card?.kind === "activity" ? card.note : "missing";
+    };
+    expect(note({})).toBe("No activity yet.");
+    expect(note({ activity: { state: "error" } })).toBe(
+      "Could not load the activity.",
+    );
+  });
+
+  it("login and tracking > brand links the member opened, newest first, with the partner at the right", () => {
+    const links = [
+      link({
+        id: "1",
+        offerName: "Agoda",
+        source: "optimise",
+        lastClickAt: new Date(2026, 9, 5, 11, 2).toISOString(),
+      }),
+      link({ id: "2" }),
+    ];
+    const login = buildMemberHub(
+      source({ tracking: { state: "ready", links } }),
+    ).cards.find((card) => card.kind === "login");
+    if (login?.kind !== "login") throw new Error("missing login");
+    expect(login.rows.map((row) => [row.label, row.value, row.aside])).toEqual([
+      ["10/10/2026 · 13:58", "Opened Shopee", "Involve"],
+      ["05/10/2026 · 11:02", "Opened Agoda", "Optimise"],
+    ]);
+  });
+
+  it("login and tracking > sign-ins and brand links together, newest first, the IP or the partner at the right", () => {
+    const user = {
+      ...source().user,
+      userLog: [
+        {
+          action: "Login",
+          at: new Date(2026, 9, 14, 9, 5).toISOString(),
+          ip: "203.0.113.24",
+        },
+        {
+          action: "Login",
+          at: new Date(2026, 9, 9, 19, 40).toISOString(),
+          ip: "198.51.100.7",
+        },
+      ],
+    };
+    const hub = buildMemberHub(
+      source({
+        user,
+        tracking: { state: "ready", links: [link({ id: "2" })] },
+      }),
+    );
+    const login = hub.cards.find((card) => card.kind === "login");
+    if (login?.kind !== "login") throw new Error("missing login");
+    expect(
+      login.rows.map((row) => [row.label, row.value, row.aside, row.asideMono]),
+    ).toEqual([
+      ["14/10/2026 · 09:05", "Login", "203.0.113.24", true],
+      ["10/10/2026 · 13:58", "Opened Shopee", "Involve", undefined],
+      ["09/10/2026 · 19:40", "Login", "198.51.100.7", true],
+    ]);
+    // The header's Last login reads the same sign-ins.
+    expect(hub.stats.find((stat) => stat.label === "Last login")?.value).toBe(
+      "14/10/2026 · 09:05",
+    );
+  });
+
+  it("login and tracking > nothing yet > says so in the card's own words", () => {
+    const login = buildMemberHub(
+      source({ tracking: { state: "ready", links: [] } }),
+    ).cards.find((card) => card.kind === "login");
+    if (login?.kind !== "login") throw new Error("missing login");
+    expect(login.note).toBe("No sign-ins or brand links yet.");
+  });
+});
 
 describe("member name (#3667)", () => {
   it("uses fullName, the field the current page already shows", () => {
@@ -134,17 +388,14 @@ describe("member hub", () => {
   it("shows the current wallet figures, freeze state, and invite link", () => {
     expect(hub.heading).toBe("Somchai Jaidee");
     expect(hub.subtitle).toBe("somchai.p · somchai@example.com");
-    expect(hub.stats.map((stat) => stat.label)).not.toContain("Last login");
     const wallet = hub.cards.find((card) => card.kind === "wallet");
     expect(wallet?.kind).toBe("wallet");
     if (wallet?.kind !== "wallet") return;
     expect(wallet.hero).toBe("990.25 THB");
     expect(wallet.heroSub).toBe("+ 380.00 THB in the MyCashback wallet");
-    expect(wallet.rows.map((row) => [row.label, row.value])).toEqual([
-      ["Cashback earned", "9,860.25 THB"],
-      ["Waiting on partners", "28.80 THB"],
-      ["Wallet", "Not frozen"],
-    ]);
+    expect(wallet.rows.find((row) => row.label === "Wallet")?.value).toBe(
+      "Not frozen",
+    );
     const referrals = hub.cards.find((card) => card.kind === "referrals");
     if (referrals?.kind !== "referrals") throw new Error("missing referrals");
     expect(
@@ -166,21 +417,8 @@ describe("member hub", () => {
     expect(withdrawals.rows[0]?.value).toBe("1,980.00 THB");
   });
 
-  it("leaves out activity, login, score history, and does not draw a QR", () => {
-    expect(hub.cards.map((card) => card.kind)).toEqual([
-      "attention",
-      "profile",
-      "benefits",
-      "wallet",
-      "withdrawals",
-      "referrals",
-      "delete",
-    ]);
+  it("leaves out score history and does not draw a QR", () => {
     const profile = buildMemberProfile(source());
-    const labels = profile.cards.flatMap((card) =>
-      card.fields.map((field) => field.label),
-    );
-    expect(labels).not.toContain("Quest points");
     expect(JSON.stringify(profile)).not.toContain("score history");
     expect(JSON.stringify(hub)).not.toContain("QR");
   });
@@ -222,6 +460,8 @@ describe("member hub", () => {
       "profile",
       "wallet",
       "withdrawals",
+      "activity",
+      "login",
       "referrals",
       "delete",
     ]);
@@ -270,22 +510,156 @@ describe("member profile", () => {
   });
 });
 
+describe("member profile as the MemberC board draws it (2A, owner, 25 Oct 2026)", () => {
+  const card = (title: string, patch: Partial<MemberSource> = {}) =>
+    buildMemberProfile(source(patch)).cards.find(
+      (item) => item.title === title,
+    );
+  const rows = (title: string, patch: Partial<MemberSource> = {}) =>
+    card(title, patch)?.fields.map((field) => [
+      field.label,
+      field.value,
+      Boolean(field.copy),
+    ]);
+
+  it("name > copies only the full name and the username", () => {
+    expect(rows("Name")).toEqual([
+      ["Full name", "Somchai Jaidee", true],
+      ["First name", "Other", false],
+      ["Last name", "Name", false],
+      ["Username", "somchai.p", true],
+    ]);
+  });
+
+  it("personal and address > one address of lines: street, city and zip, then the country", () => {
+    const user = {
+      ...source().user,
+      city: "Bangkok",
+      zipCode: "10110",
+    };
+    expect(rows("Personal and address", { user })).toEqual([
+      ["Birth date", "12/05/1994", false],
+      ["Gender", "—", false],
+      ["Address", "99/1 Sukhumvit Rd\nBangkok 10110\nThailand", false],
+    ]);
+  });
+
+  it("benefits > the tier word in its pill, membership and plan as pills alone, quest points not served yet", () => {
+    const fields = card("Benefits and scoring")?.fields ?? [];
+    expect(fields.map((field) => [field.label, field.value])).toEqual([
+      ["Credit score", "712"],
+      ["Membership", ""],
+      ["Subscription", ""],
+      ["Quest points", "Not available yet"],
+    ]);
+    expect(fields[0]?.pill).toEqual({ label: "Gold", tone: "gold" });
+    expect(fields[1]?.pill).toEqual({ label: "GoGoPass Plus", tone: "plus" });
+    expect(fields[2]?.pill).toEqual({ label: "Monthly", tone: "neutral" });
+  });
+
+  it("account > dates to the second, the two IDs copyable", () => {
+    const user = {
+      ...source().user,
+      createdAt: new Date(2025, 2, 2, 14, 22, 10).toISOString(),
+      updatedAt: new Date(2026, 9, 13, 8, 41, 55).toISOString(),
+      publisherId: "P-77120",
+    };
+    expect(rows("Account", { user })).toEqual([
+      ["Account created", "02/03/2025 · 14:22:10", false],
+      ["Last updated", "13/10/2026 · 08:41:55", false],
+      ["Buyer ID", "B-20931", true],
+      ["Publisher ID", "P-77120", true],
+    ]);
+  });
+
+  it("mycashback profile > the board's three-column order, the token hidden, bonuses by date", () => {
+    const profile = buildMemberProfile(
+      source({
+        myCashback: {
+          buyerId: "B-20931",
+          publisherId: "P-77120",
+          firstName: "Somchai",
+          lastName: "Jaidee",
+          buyerTokenPreview: "…0001",
+          createdAt: new Date(2023, 5, 14, 10, 5, 12).toISOString(),
+          metadata: {
+            firstTimeBonusAmount: 50,
+            joinedStairSequenceBonusAt: new Date(2023, 6, 1, 9).toISOString(),
+          },
+          balance: [
+            {
+              _id: "b1",
+              amount: 380,
+              currency: "THB",
+              countryCode: "TH",
+              lastUpdated: new Date(2026, 9, 13, 8, 41).toISOString(),
+            },
+          ],
+        },
+      }),
+    );
+    if (profile.myCashback.state !== "ready") throw new Error("not ready");
+    const block = profile.myCashback;
+    expect(block.fields.slice(0, 6).map((f) => [f.label, f.value])).toEqual([
+      ["Buyer ID", "B-20931"],
+      ["Buyer token", "Hidden"],
+      ["Publisher ID", "P-77120"],
+      ["Address", "—"],
+      ["First / last name", "Somchai / Jaidee"],
+      ["City", "—"],
+    ]);
+    expect(block.fields.find((f) => f.label === "Created")?.value).toBe(
+      "14/06/2023 · 10:05:12",
+    );
+    expect(block.bonuses.map((f) => [f.label, f.value]).slice(0, 4)).toEqual([
+      ["First-time bonus amount", "50.00"],
+      ["Got first-time bonus", "—"],
+      ["Stair sequence bonus", "—"],
+      ["Stair joined at", "01/07/2023"],
+    ]);
+    expect(block.balances).toEqual([
+      {
+        id: "b1",
+        amount: "380.00",
+        currency: "THB",
+        country: "TH",
+        date: "13/10/2026",
+        time: "08:41",
+      },
+    ]);
+  });
+});
+
 describe("member links", () => {
-  it("opens profile in the redesign and the other sections on today's page", () => {
+  it("opens every section in the redesign, keeping where the member came from", () => {
     const links = memberLinks("user-1", "users", true);
     expect(links.origin).toEqual({
       href: "/users",
-      label: "GoGoCash Users",
+      label: "GoGoCash users",
     });
     expect(links.profile).toBe("/withdraw/user-1?from=users&section=profile");
-    expect(links.wallet).toContain("classic=1");
-    expect(links.wallet).toContain("tab=conversion");
-    expect(links.edit).toContain("editUser=1");
-    expect(links.benefits).toContain("tab=subscription");
+    expect(links.wallet).toBe("/withdraw/user-1?from=users&section=wallet");
+    expect(links.edit).toBe("/withdraw/user-1?from=users&section=profile-edit");
+    expect(links.benefits).toBe("/withdraw/user-1?from=users&section=benefits");
+    expect(links.withdrawals).toBe(
+      "/withdraw/user-1?from=users&section=withdrawals",
+    );
+    expect(links.activity).toBe("/withdraw/user-1?from=users&section=activity");
+    expect(links.login).toBe("/withdraw/user-1?from=users&section=login");
+    expect(links.referrals).toBe(
+      "/withdraw/user-1?from=users&section=referrals",
+    );
+    expect(links.deleteData).toBe("/withdraw/user-1?from=users&section=delete");
   });
 
   it("drops the benefits link when that tab is hidden", () => {
     expect(memberLinks("user-1", null, false).benefits).toBeNull();
-    expect(memberLinks("user-1", null, false).origin.href).toBe("/withdraw");
+    expect(memberLinks("user-1", null, false).origin).toEqual({
+      href: "/withdraw",
+      label: "Withdraw requests",
+    });
+    expect(memberLinks("user-1", "mycashback", false).origin.label).toBe(
+      "MyCashback users",
+    );
   });
 });

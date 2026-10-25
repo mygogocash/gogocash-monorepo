@@ -65,6 +65,26 @@ describe("admin self-profile", () => {
     ).toBe(true);
   });
 
+  it("withdraw detail > a GGC + MCB request comes back as two rows, the MCB leg pointing at its parent, as the API sends it", async () => {
+    const res = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    const list = (
+      res.body as {
+        withdrawList: {
+          _id: string;
+          status: string;
+          amount_total: number;
+          mycashback_id: string[];
+          parent_withdraw_id?: string;
+        }[];
+      }
+    ).withdrawList;
+    const leg = list.find((row) => row.parent_withdraw_id);
+    const parent = list.find((row) => row._id === leg?.parent_withdraw_id);
+    expect(parent).toMatchObject({ status: "pending", mycashback_id: [] });
+    expect(leg).toMatchObject({ status: "pending", amount_total: 500 });
+    expect(leg?.mycashback_id.length).toBeGreaterThan(0);
+  });
+
   it("withdraw detail > even mock users are unlinked so the Link card is reviewable", async () => {
     const res = await call("POST", ["withdraw", "list-check-admin", "u2"]);
     expect(res.status).toBe(200);

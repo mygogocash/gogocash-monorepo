@@ -4,12 +4,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
-import { ButtonLink } from "../ui/Button";
+import { ButtonLink, IconButton } from "../ui/Button";
 import Button from "../ui/Button";
 import { CopyButton } from "../ui/IdCopy";
 import StatusPill from "../ui/StatusPill";
 
 import type { MemberLinks } from "./memberLinks";
+import MemberTimeline from "./MemberTimeline";
 import {
   DELETE_NOTE,
   type AttentionItem,
@@ -20,19 +21,39 @@ import {
   type MemberPill,
 } from "./memberModel";
 
+// The board's icon tiles (MemberC.dc.html, LOOK).
 const TILE = {
-  attention: "bg-ggc-warning-soft text-ggc-warning",
-  profile: "bg-ggc-subtle text-ggc-ink-muted",
-  benefits: "bg-ggc-plus-soft text-ggc-plus",
-  wallet: "bg-ggc-accent-soft text-ggc-accent",
-  withdrawals: "bg-ggc-warning-soft text-ggc-warning",
-  referrals: "bg-ggc-info-soft text-ggc-info",
-  delete: "bg-ggc-danger-soft text-ggc-danger",
+  pending: "bg-ggc-warning-soft text-ggc-warning",
+  neutral: "bg-ggc-subtle text-ggc-ink-muted",
+  plus: "bg-ggc-plus-soft text-ggc-plus",
+  accent: "bg-ggc-accent-soft text-ggc-accent",
+  // design-ok: #EAF0FB and #FDEDE6 are the board's info and rejected fills;
+  // the info-soft and danger-soft tokens are a shade off.
+  info: "bg-[#EAF0FB] text-ggc-info",
+  danger: "bg-[#FDEDE6] text-ggc-danger",
 } as const;
 
-export function MemberPillView({ pill }: { pill: MemberPill }) {
-  if ("status" in pill) return <StatusPill status={pill.status} />;
-  return <StatusPill label={pill.label} tone={pill.tone} />;
+// control-ok: the board's 32px Review, 14px each side, filled in the accent.
+const REVIEW =
+  "inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-ggc-md border border-ggc-accent bg-ggc-accent px-3.5 font-ggc text-ggc-control-sm font-medium text-ggc-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+
+/** The board's row pill is the slim one; a card head draws the full size. */
+export function MemberPillView({
+  pill,
+  slim = true,
+}: {
+  pill: MemberPill;
+  slim?: boolean;
+}) {
+  if ("status" in pill) return <StatusPill status={pill.status} slim={slim} />;
+  return (
+    <StatusPill
+      label={pill.label}
+      tone={pill.tone}
+      toneClass={"toneClass" in pill ? pill.toneClass : undefined}
+      slim={slim}
+    />
+  );
 }
 
 function BackLink({ href, label }: { href: string; label: string }) {
@@ -41,12 +62,7 @@ function BackLink({ href, label }: { href: string; label: string }) {
       href={href}
       className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex items-center gap-1.5 self-start font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      <FrameIcon
-        name="chevronRight"
-        size={16}
-        strokeWidth={2}
-        className="rotate-180"
-      />
+      <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
       {label}
     </Link>
   );
@@ -64,52 +80,70 @@ function Stat({ stat }: { stat: HeaderStat }) {
   );
 }
 
-function Rows({ rows }: { rows: readonly HubRow[] }) {
+/**
+ * The board's card rows: a label column of the card's own width, the value,
+ * and a 28px copy column when any row copies.
+ */
+function Rows({
+  rows,
+  labelWidth,
+}: {
+  rows: readonly HubRow[];
+  labelWidth: number;
+}) {
+  const copyColumn = rows.some((row) => row.copy);
+  const columns = `${labelWidth}px minmax(0, 1fr)${copyColumn ? " 28px" : ""}`;
   return (
-    <dl className="m-0 flex flex-col">
-      {rows.map((row, index) => (
-        <div
-          key={`${row.label}-${index}`}
-          className="grid grid-cols-[140px_minmax(0,1fr)] items-start gap-2 py-1"
-        >
-          <dt className="text-ggc-body text-ggc-ink-muted">{row.label}</dt>
-          <dd className="m-0 flex min-w-0 flex-col gap-0.5">
-            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span
-                className={`${row.strong ? "font-bold" : ""} ${
-                  row.mono
-                    ? "font-ggc-mono text-ggc-id-body break-all"
-                    : "text-ggc-body text-ggc-ink"
-                }`}
-              >
-                {row.value}
-              </span>
-              {row.pill ? <MemberPillView pill={row.pill} /> : null}
-              {row.aside ? (
+    <dl className="m-0 flex min-h-0 flex-col gap-0.5">
+      {rows.map((row, index) => {
+        const tall = Boolean(row.sub);
+        return (
+          <div
+            key={`${row.label}-${index}`}
+            className={`grid min-h-8 gap-3 ${tall ? "items-start py-[5px]" : "items-center"}`}
+            style={{ gridTemplateColumns: columns }}
+          >
+            <dt className="text-ggc-body text-ggc-ink-muted">{row.label}</dt>
+            <dd className="m-0 flex min-w-0 flex-col">
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span
-                  className={`text-ggc-caption text-ggc-ink-faint ${
-                    row.label === "MyCashback" ? "font-ggc-mono" : ""
+                  className={`[overflow-wrap:anywhere] ${row.strong ? "font-bold" : ""} ${
+                    row.mono
+                      ? "font-ggc-mono text-ggc-id-body text-ggc-ink"
+                      : "text-ggc-body text-ggc-ink"
                   }`}
                 >
-                  {row.aside}
+                  {row.value}
+                </span>
+                {row.pill ? <MemberPillView pill={row.pill} /> : null}
+                {row.aside ? (
+                  <span
+                    className={`text-ggc-caption text-ggc-ink-faint ml-auto ${
+                      row.asideMono ? "font-ggc-mono" : ""
+                    }`}
+                  >
+                    {row.aside}
+                  </span>
+                ) : null}
+              </span>
+              {row.sub ? (
+                <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
+                  {row.sub}
                 </span>
               ) : null}
-              {row.copy ? (
-                <CopyButton
-                  value={row.copy.text}
-                  label={row.copy.label}
-                  size={28}
-                />
-              ) : null}
-            </span>
-            {row.sub ? (
-              <span className="text-ggc-caption text-ggc-ink-faint">
-                {row.sub}
-              </span>
+            </dd>
+            {row.copy ? (
+              <CopyButton
+                value={row.copy.text}
+                label={row.copy.label}
+                size={28}
+              />
+            ) : copyColumn ? (
+              <span aria-hidden="true" />
             ) : null}
-          </dd>
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -128,8 +162,9 @@ function Card({
   tile,
   count,
   href,
-  fixed,
-  danger,
+  list,
+  line = "border-ggc-line",
+  wide,
   children,
 }: {
   title: string;
@@ -137,24 +172,25 @@ function Card({
   tile: string;
   count?: string | null;
   href?: string | null;
-  fixed?: boolean;
-  danger?: boolean;
+  /** The board's fixed 340px list cards. */
+  list?: boolean;
+  line?: string;
+  /** Needs attention runs across both columns. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
-      className={`rounded-ggc-2xl bg-ggc-surface flex min-w-0 flex-col gap-3.5 border px-5 py-4 ${
-        danger ? "border-ggc-danger-soft" : "border-ggc-line"
-      } ${fixed ? "h-[340px] overflow-hidden" : ""} ${
-        title === "Needs attention" ? "xl:col-span-2" : ""
-      }`}
+      className={`rounded-ggc-2xl bg-ggc-surface flex min-w-0 flex-col gap-3.5 border px-5 py-[18px] ${line} ${
+        list ? "h-[340px] overflow-hidden" : ""
+      } ${wide ? "col-span-full" : ""}`}
     >
       <div className="flex items-center gap-2.5">
         <span
           aria-hidden="true"
           className={`rounded-ggc-md flex h-8 w-8 shrink-0 items-center justify-center ${tile}`}
         >
-          <FrameIcon name={icon} size={18} />
+          <FrameIcon name={icon} size={18} strokeWidth={1.75} />
         </span>
         <h2 className="text-ggc-card-title text-ggc-ink m-0 flex-1 font-bold">
           {title}
@@ -184,32 +220,42 @@ function Attention({
   href: string;
 }) {
   return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {items.map((item) => (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {items.map((item, index) => (
         <li
           key={item.id}
-          className="flex flex-wrap items-center justify-between gap-3"
+          className={`flex flex-wrap items-center gap-3 py-3 ${
+            index > 0 ? "border-ggc-line border-t" : ""
+          }`}
         >
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span
+            aria-hidden="true"
+            className={`rounded-ggc-lg flex h-9 w-9 shrink-0 items-center justify-center ${TILE.pending}`}
+          >
+            <FrameIcon name="wallet" size={18} strokeWidth={1.75} />
+          </span>
+          <span className="flex min-w-0 flex-[1_1_220px] flex-col">
             <span className="text-ggc-body text-ggc-ink font-bold">
               {item.title}
             </span>
-            <span className="text-ggc-caption text-ggc-ink-muted">
+            <span className="text-ggc-caption text-ggc-ink-faint">
               {item.sub}
             </span>
           </span>
-          <span className="flex items-center gap-3">
-            <span className="text-ggc-body text-ggc-ink font-bold tabular-nums">
-              {item.amount}
-            </span>
-            <ButtonLink href={href} variant="secondary" size="sm">
-              Review
-            </ButtonLink>
+          <span className="text-ggc-body text-ggc-ink font-bold">
+            {item.amount}
           </span>
+          <Link href={href} className={REVIEW}>
+            Review
+          </Link>
         </li>
       ))}
     </ul>
   );
+}
+
+function Note({ children }: { children: string }) {
+  return <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>;
 }
 
 function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
@@ -218,9 +264,11 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
       return (
         <Card
           title="Needs attention"
-          icon="flag"
-          tile={TILE.attention}
+          icon="warning"
+          tile={TILE.pending}
           count={card.count}
+          line="border-ggc-notice-line"
+          wide
         >
           <Attention items={card.items} href={links.withdrawals} />
         </Card>
@@ -229,11 +277,11 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
       return (
         <Card
           title="Profile details"
-          icon="users"
-          tile={TILE.profile}
+          icon="user"
+          tile={TILE.neutral}
           href={links.profile}
         >
-          <Rows rows={card.rows} />
+          <Rows rows={card.rows} labelWidth={110} />
         </Card>
       );
     case "benefits":
@@ -241,52 +289,82 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
         <Card
           title="Benefits and scoring"
           icon="shield"
-          tile={TILE.benefits}
+          tile={TILE.plus}
           href={links.benefits}
         >
-          <Rows rows={card.rows} />
+          <Rows rows={card.rows} labelWidth={130} />
         </Card>
       );
     case "wallet":
       return (
         <Card
           title="Wallet and conversions"
-          icon="wallet"
-          tile={TILE.wallet}
+          icon="coins"
+          tile={TILE.accent}
           href={links.wallet}
         >
           <div className="rounded-ggc-lg bg-ggc-subtle flex flex-col gap-0.5 px-4 py-3.5">
             <span className="text-ggc-body text-ggc-ink-muted">
               GoGoCash withdrawable
             </span>
-            <span className="text-ggc-section-title text-ggc-ink font-bold tabular-nums">
+            <span className="text-ggc-page-title text-ggc-ink font-bold">
               {card.hero}
             </span>
             {card.heroSub ? (
-              <span className="text-ggc-caption text-ggc-ink-muted">
+              <span className="text-ggc-caption text-ggc-ink-faint">
                 {card.heroSub}
               </span>
             ) : null}
           </div>
-          <Rows rows={card.rows} />
+          <Rows rows={card.rows} labelWidth={150} />
         </Card>
       );
     case "withdrawals":
       return (
         <Card
           title="Withdrawals"
-          icon="receipt"
-          tile={TILE.withdrawals}
+          icon="wallet"
+          tile={TILE.pending}
           count={card.pendingCount}
           href={links.withdrawals}
-          fixed
+          list
         >
           {card.rows.length > 0 ? (
-            <Rows rows={card.rows} />
+            <Rows rows={card.rows} labelWidth={140} />
           ) : (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No withdrawals yet.
-            </p>
+            <Note>No withdrawals yet.</Note>
+          )}
+        </Card>
+      );
+    case "activity":
+      return (
+        <Card
+          title="Activity"
+          icon="pulse"
+          tile={TILE.neutral}
+          href={links.activity}
+          list
+        >
+          {card.note ? (
+            <Note>{card.note}</Note>
+          ) : (
+            <MemberTimeline items={card.items} />
+          )}
+        </Card>
+      );
+    case "login":
+      return (
+        <Card
+          title="Login and tracking history"
+          icon="clock"
+          tile={TILE.neutral}
+          href={links.login}
+          list
+        >
+          {card.note ? (
+            <Note>{card.note}</Note>
+          ) : (
+            <Rows rows={card.rows} labelWidth={150} />
           )}
         </Card>
       );
@@ -294,11 +372,11 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
       return (
         <Card
           title="Referrals"
-          icon="link"
-          tile={TILE.referrals}
+          icon="users"
+          tile={TILE.info}
           href={links.referrals}
         >
-          <Rows rows={card.rows} />
+          <Rows rows={card.rows} labelWidth={150} />
         </Card>
       );
     case "delete":
@@ -306,8 +384,9 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
         <Card
           title="Delete personal data"
           icon="lock"
-          tile={TILE.delete}
-          danger
+          tile={TILE.danger}
+          // design-ok: #F3C2AE is the board's danger line, as on its button.
+          line="border-[#F3C2AE]"
         >
           <div className="flex flex-1 flex-col items-start justify-between gap-3">
             <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -317,6 +396,7 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
               href={links.deleteData}
               variant="dangerOutline"
               size="header"
+              className="font-bold"
             >
               Delete personal data
             </ButtonLink>
@@ -333,16 +413,19 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
 export default function MemberHub({
   model,
   links,
+  sample = false,
 }: {
   model: MemberHubModel;
   links: MemberLinks;
+  /** The dashed "Sample data" chip, while the page reads the mock API. */
+  sample?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-5">
       <BackLink href={links.origin.href} label={links.origin.label} />
       <section
         aria-label="Member"
-        className="border-ggc-line rounded-ggc-2xl flex flex-col gap-4 border px-6 py-5"
+        className="border-ggc-line rounded-ggc-2xl flex flex-col gap-[18px] border px-6 py-5"
       >
         <div className="flex flex-wrap items-center gap-4">
           <span
@@ -351,10 +434,17 @@ export default function MemberHub({
           >
             {model.initials}
           </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
-              {model.heading}
-            </h1>
+          <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
+                {model.heading}
+              </h1>
+              {sample ? (
+                <span className="rounded-ggc-pill border-ggc-line-strong text-ggc-caption text-ggc-ink-muted border border-dashed px-2.5 py-0.5">
+                  Sample data
+                </span>
+              ) : null}
+            </div>
             {model.subtitle ? (
               <p className="text-ggc-body text-ggc-ink-muted m-0">
                 {model.subtitle}
@@ -370,6 +460,15 @@ export default function MemberHub({
               Edit member
             </ButtonLink>
           )}
+          {/* Drawn with no menu behind it yet, so it shows but does not open. */}
+          <IconButton
+            label="More actions"
+            icon="more"
+            size={36}
+            bordered
+            strokeWidth={2.5}
+            aria-disabled="true"
+          />
         </div>
         {model.stats.length > 0 ? (
           <dl className="border-ggc-line m-0 flex flex-wrap gap-x-10 gap-y-3 border-t pt-4">
@@ -379,13 +478,9 @@ export default function MemberHub({
           </dl>
         ) : null}
       </section>
-      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] items-stretch gap-4">
         {model.cards.map((card) => (
-          <HubCardView
-            key={card.kind === "attention" ? "attention" : card.kind}
-            card={card}
-            links={links}
-          />
+          <HubCardView key={card.kind} card={card} links={links} />
         ))}
       </div>
     </div>

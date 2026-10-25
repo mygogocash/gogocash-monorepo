@@ -1266,28 +1266,53 @@ function mockWithdrawDetailForUser(userId: string) {
   const withdrawList = mockWithdraws
     .filter((w) => w.user_id._id === userId)
     .slice(0, 40)
-    .map((w) => ({
-      _id: w._id,
-      address: w.address,
-      account_number: w.account_number,
-      account_name: w.account_name,
-      bank_name: w.bank_name,
-      amount_total: w.amount_total,
-      amount_net: w.amount_net,
-      percent_fee: w.percent_fee,
-      status: w.status,
-      method: w.method,
-      tx_hash: w.tx_hash,
-      tx_hash_record: "",
-      user_id: w.user_id._id,
-      conversion_id: w.conversion_id,
-      currency: w.currency,
-      mycashback_id: [] as string[],
-      createdAt: w.createdAt,
-      updatedAt: w.updatedAt,
-      __v: w.__v,
-      slip_file: w.slip_file,
-    }));
+    .flatMap((w) => {
+      const row = {
+        _id: w._id,
+        address: w.address,
+        account_number: w.account_number,
+        account_name: w.account_name,
+        bank_name: w.bank_name,
+        amount_total: w.amount_total,
+        amount_net: w.amount_net,
+        percent_fee: w.percent_fee,
+        ...("withdraw_fee_final" in w
+          ? { withdraw_fee_final: w.withdraw_fee_final }
+          : {}),
+        status: w.status,
+        method: w.method,
+        tx_hash: w.tx_hash,
+        tx_hash_record: "",
+        user_id: w.user_id._id,
+        conversion_id: w.conversion_id,
+        currency: w.currency,
+        mycashback_id: [] as string[],
+        createdAt: w.createdAt,
+        updatedAt: w.updatedAt,
+        __v: w.__v,
+        slip_file: w.slip_file,
+      };
+      // The API returns the MyCashback leg of a GGC + MCB request as its own
+      // row pointing at its GoGoCash parent; only the Withdraw queue folds it.
+      const { mycashback_companion: companion } = w as {
+        mycashback_companion?: { amount_total?: number };
+      };
+      const mcb = companion?.amount_total ?? 0;
+      return mcb > 0
+        ? [
+            row,
+            {
+              ...row,
+              _id: `${w._id}-mcb`,
+              amount_total: mcb,
+              amount_net: mcb,
+              withdraw_fee_final: 0,
+              mycashback_id: [`mcb-${w._id}`],
+              parent_withdraw_id: w._id,
+            },
+          ]
+        : [row];
+    });
 
   const allConversions = mockConversions
     .filter((c) => c.aff_sub1 === userId)

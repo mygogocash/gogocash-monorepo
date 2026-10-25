@@ -72,6 +72,7 @@ vi.mock("@/lib/adminResponsive", () => ({
 
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
+import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
 
 function renderFrame() {
   return render(
@@ -134,6 +135,54 @@ describe("admin frame > the open page", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     expect(screen.getByText("Page body")).toBeTruthy();
+  });
+
+  it("given a member page that names its member > then the name ends the breadcrumb (MemberC board)", () => {
+    nav.pathname = "/withdraw/u1";
+    function NamedPage() {
+      useFramePageCrumbs(["Somchai Jaidee"]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <NamedPage />
+      </AdminFrame>,
+    );
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(crumbs.textContent).toBe(
+      "MoneyMoney outWithdraw requestsSomchai Jaidee",
+    );
+    expect(
+      within(crumbs).getByText("Somchai Jaidee").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("given a page that names its home in the menu > then the breadcrumb and the menu show that home, not the address it was opened on (owner, 25 Oct 2026)", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs(["Charlie Lee", "Profile details"]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+    expect(
+      pane()
+        .getByRole("button", { name: "Members" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    const menu = pane().getByRole("navigation", { name: "Members pages" });
+    expect(
+      within(menu)
+        .getByRole("link", { name: "GoGoCash users" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(
+      screen.getByRole("navigation", { name: "Breadcrumb" }).textContent,
+    ).toBe("MembersAccountsGoGoCash usersCharlie LeeProfile details");
   });
 
   it("given the top bar > then it holds the breadcrumb, search and account only, as the page boards draw it (owner, 25 Oct 2026)", () => {

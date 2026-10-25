@@ -1,11 +1,12 @@
 /**
- * Read-only view of one member for redesign Page 3, slice 1 (the hub and
- * profile). Figures come from the same helpers and fields the current member
- * page already shows.
+ * Read-only view of one member for redesign Page 3 (the hub and profile, as
+ * the MemberC board draws them). Figures come from the same helpers and fields
+ * the current member page already shows, plus the activity timeline (#3477)
+ * and the member's tracking links (#2882).
  *
- * Left out on purpose, because those APIs are not on main: the activity
- * timeline, the sign-in log (including a Last login stat), score history, and
- * the invite QR. Missing-claim rows stay out with them (#3481).
+ * Drawn but not served yet, so shown in words: the sign-in log behind Last
+ * login (#3478) and the member's missing claims (#3481). Score history and the
+ * invite QR stay off this view (#3480, #3482).
  */
 import { cutMoney2 } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
@@ -21,10 +22,22 @@ import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
 import { formatDate } from "@/lib/dateFormat";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type { Subscription, UserMembership } from "@/types/adminModules";
+import { trackingLinkSourceLabel } from "@/lib/trackingLinkSource";
+import type { TrackingLinkRow } from "@/types/adminModules";
+import type {
+  MemberActivityEvent,
+  MemberActivityType,
+} from "@/types/memberActivity";
 import { formatPhoneDisplay } from "@/utils/helper";
 
-import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
-import { isOpenRequest, withdrawPill } from "../withdraw/withdrawModel";
+import {
+  EMPTY_VALUE,
+  formatDateTimeLine,
+  formatDateTimeParts,
+  formatMoney,
+} from "../format";
+import type { StatusTone } from "../ui/statusTones";
+import { isOpenRequest, withdrawBoardPill } from "../withdraw/withdrawModel";
 import type { WithdrawPill } from "../withdraw/withdrawModel";
 
 /** The current page treats this fullName as "the record was wiped". */
@@ -35,7 +48,9 @@ const NOT_APPLICABLE = "Not applicable (MyCashback account)";
 export const DELETE_NOTE =
   "Permanently removes this member's personal data and activity from the admin view. This can't be undone.";
 
-export type MemberPill = WithdrawPill;
+/** A pill, or the Withdraw board's own fill where it draws one (`toneClass`). */
+export type MemberPill =
+  WithdrawPill | { label: string; tone: StatusTone; toneClass?: string };
 
 export type MemberWithdrawal = {
   id: string;
@@ -125,6 +140,8 @@ export type MemberUser = {
   subscriptionPlan?: string;
   emailVerified?: boolean;
   phoneVerified?: boolean;
+  /** Sign-ins and the like, as today's page lists them. */
+  userLog?: readonly { action?: string; at?: string; ip?: string }[];
 };
 
 export type WalletRead =
@@ -149,6 +166,22 @@ export type ReferralRead =
       inviteUrl: string | null;
     };
 
+export type ActivityRead =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; events: readonly MemberActivityEvent[] };
+
+export type TrackingRead =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; links: readonly TrackingLinkRow[] };
+
+/** The member's open missing-conversion claims (#3481): all, and the New ones. */
+export type ClaimsRead =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; open: number; fresh: number };
+
 export type MemberSource = {
   routeUserId: string;
   fromMyCashback: boolean;
@@ -168,6 +201,9 @@ export type MemberSource = {
   subscription: Subscription | null;
   wallet: WalletRead;
   referral: ReferralRead;
+  activity: ActivityRead;
+  tracking: TrackingRead;
+  claims: ClaimsRead;
 };
 
 export type HubRow = {
@@ -176,7 +212,9 @@ export type HubRow = {
   strong?: boolean;
   mono?: boolean;
   pill?: MemberPill;
+  /** Caption text at the row's right end; `asideMono` for an ID. */
   aside?: string;
+  asideMono?: boolean;
   copy?: { text: string; label: string };
   sub?: string;
 };
@@ -194,6 +232,18 @@ export type AttentionItem = {
   amount: string;
 };
 
+/** The timeline dot's colour family, as the board colours each kind. */
+export type ActivityTone =
+  "pending" | "approved" | "tracked" | "plus" | "info" | "violet" | "danger";
+
+export type TimelineItem = {
+  id: string;
+  when: string;
+  title: string;
+  sub: string;
+  tone: ActivityTone;
+};
+
 export type HubCard =
   | { kind: "attention"; count: string; items: readonly AttentionItem[] }
   | { kind: "profile"; rows: readonly HubRow[] }
@@ -204,6 +254,13 @@ export type HubCard =
       pendingCount: string | null;
       rows: readonly HubRow[];
     }
+  | {
+      kind: "activity";
+      items: readonly TimelineItem[];
+      /** In place of the list when it is empty or could not load. */
+      note: string | null;
+    }
+  | { kind: "login"; rows: readonly HubRow[]; note: string | null }
   | { kind: "referrals"; rows: readonly HubRow[] }
   | { kind: "delete" };
 
@@ -217,9 +274,12 @@ export type MemberHubModel = {
 };
 
 export type ProfileField = {
+  /** An empty value with a pill draws the pill on its own. */
   label: string;
   value: string;
   mono?: boolean;
+  /** `ink-faint`, as the board prints "Hidden". */
+  faint?: boolean;
   copy?: { text: string; label: string };
   pill?: MemberPill;
 };
@@ -233,10 +293,12 @@ export type ContactLine = { display: string; copy: string };
 
 export type BalanceLine = {
   id: string;
+  /** The amount alone, as the board's table prints it ("380.00"). */
   amount: string;
   currency: string;
   country: string;
-  updated: string;
+  date: string;
+  time: string;
 };
 
 export type MyCashbackBlock =
@@ -250,8 +312,12 @@ export type MyCashbackBlock =
       balances: readonly BalanceLine[];
     };
 
+/** The chip every section page draws beside its title: "SJ Somchai Jaidee · somchai.p". */
+export type MemberChip = { initials: string; text: string };
+
 export type MemberProfileModel = {
   heading: string;
+  chip: MemberChip;
   deleted: boolean;
   userId: string;
   wallet: string | null;
@@ -280,6 +346,16 @@ export function memberFullName(user: MemberUser | null | undefined): string {
 
 export function memberHeading(user: MemberUser | null | undefined): string {
   return memberFullName(user) || user?.username?.trim() || "Member";
+}
+
+function memberChip(user: MemberUser | null | undefined): MemberChip {
+  const heading = memberHeading(user);
+  const username = user?.username?.trim();
+  return {
+    initials: memberInitials(heading),
+    text:
+      username && username !== heading ? `${heading} · ${username}` : heading,
+  };
 }
 
 function memberInitials(heading: string): string {
@@ -366,6 +442,31 @@ function tierPill(score: number): MemberPill {
       return unreachable;
     }
   }
+}
+
+/** The profile's tier pill: the tier's own word, as Profile details draws it. */
+function tierWordPill(score: number): MemberPill {
+  const tier = tierFromScore(score);
+  const word = tier.charAt(0).toUpperCase() + tier.slice(1);
+  return { label: word, tone: tier === "gold" ? "gold" : "neutral" };
+}
+
+/** `14/06/2023 · 10:05:12`: the board's record dates, to the second. */
+function toTheSecond(value: string | Date): string {
+  const { date, time } = formatDateTimeParts(value, { seconds: true });
+  return time ? `${date} · ${time}` : date;
+}
+
+/** One address of lines: the street, then city and zip, then the country. */
+function addressLines(user: MemberUser | null): string {
+  const raw = user?.country?.trim() ?? "";
+  const iso = raw ? parseMarketFilter(raw) : null;
+  const lines = [
+    user?.streetAddress?.trim(),
+    [user?.city?.trim(), user?.zipCode?.trim()].filter(Boolean).join(" "),
+    iso ? marketDisplayName(iso) : raw,
+  ].filter(Boolean);
+  return lines.length > 0 ? lines.join("\n") : EMPTY_VALUE;
 }
 
 function statusPill(status: string): MemberPill | undefined {
@@ -496,6 +597,13 @@ function headerStats(
   if (created) {
     stats.push({ label: "Member since", value: formatDate(created) });
   }
+  // The newest sign-in in the user log; the server does not record them yet
+  // (#3478), so on the live API this reads Not recorded.
+  const lastLogin = signIns(user ?? null)[0];
+  stats.push({
+    label: "Last login",
+    value: lastLogin ? formatDateTimeLine(lastLogin.at) : "Not recorded",
+  });
 
   if (source.gogoPassEnabled) {
     const membership = source.membership;
@@ -565,6 +673,7 @@ function profileRows(source: MemberSource, user: MemberUser | null): HubRow[] {
       label: "MyCashback",
       value: user?.hasLinkedMyCashback === true ? "Linked" : "Not linked",
       aside: user?.hasLinkedMyCashback === true && buyer ? buyer : undefined,
+      asideMono: true,
     },
   ];
 }
@@ -652,8 +761,24 @@ function walletRows(source: MemberSource): HubRow[] {
       ),
     },
     { label: "Waiting on partners", value: memberMoney(pendingTotal(source)) },
+    claimsRow(source.claims),
     walletRow,
   ];
+}
+
+/** "2 open" with the New ones in a pill, as the board's Wallet card draws it. */
+function claimsRow(claims: ClaimsRead): HubRow {
+  const label = "Missing claims";
+  if (claims.state === "loading") return { label, value: "…" };
+  if (claims.state === "error") return { label, value: "Unavailable" };
+  if (claims.open === 0) return { label, value: "None open" };
+  return {
+    label,
+    value: `${claims.open} open`,
+    ...(claims.fresh > 0
+      ? { pill: { label: `${claims.fresh} new`, tone: "warning" as const } }
+      : {}),
+  };
 }
 
 function byNewest(rows: readonly MemberWithdrawal[]): MemberWithdrawal[] {
@@ -673,9 +798,135 @@ function withdrawalRow(row: MemberWithdrawal): HubRow {
   return {
     label: formatDateTimeLine(row.createdAt),
     value: memberMoney(row.amountNet),
-    strong: true,
-    pill: withdrawPill(row.status),
+    // The board sets only the request still waiting in bold.
+    strong: isOpenRequest(row.status),
+    pill: withdrawBoardPill(row.status),
     sub: [row.wallet, destination, asked].filter(Boolean).join(" · "),
+  };
+}
+
+const ACTIVITY_TONES: Record<MemberActivityType, ActivityTone> = {
+  withdrawal_requested: "pending",
+  withdrawal_approved: "approved",
+  withdrawal_paid: "approved",
+  withdrawal_rejected: "danger",
+  withdrawal_returned: "info",
+  cashback_tracked: "tracked",
+  cashback_approved: "approved",
+  reward: "plus",
+  invite_reward: "approved",
+  wallet_credit: "violet",
+  wallet_debit: "violet",
+  points_earned: "plus",
+  points_removed: "tracked",
+  invite_joined: "info",
+};
+
+/** The board's Activity card: the newest events that fit its 340px. */
+const ACTIVITY_FITS = 5;
+/** The board's Login and tracking card: the newest rows that fit. */
+const LOGIN_FITS = 7;
+
+function activityAmount(event: MemberActivityEvent): string | null {
+  if (typeof event.amount !== "number" || !Number.isFinite(event.amount)) {
+    return null;
+  }
+  if (event.currency === "POINTS") return `${event.amount} points`;
+  return memberMoneyCode(event.amount, event.currency);
+}
+
+function timeOf(value: string): number {
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
+/** Activity events as the board's timeline lines, newest first. */
+export function activityTimeline(
+  events: readonly MemberActivityEvent[],
+): TimelineItem[] {
+  return [...events]
+    .sort((a, b) => timeOf(b.occurred_at) - timeOf(a.occurred_at))
+    .map((event) => {
+      const amount = activityAmount(event);
+      return {
+        id: event.id,
+        when: formatDateTimeLine(event.occurred_at),
+        title: amount ? `${event.title} · ${amount}` : event.title,
+        sub: event.detail?.trim() ?? "",
+        tone: ACTIVITY_TONES[event.type],
+      };
+    });
+}
+
+function activityCard(read: ActivityRead): HubCard {
+  if (read.state !== "ready") {
+    return {
+      kind: "activity",
+      items: [],
+      note: read.state === "loading" ? "…" : "Could not load the activity.",
+    };
+  }
+  const items = activityTimeline(read.events).slice(0, ACTIVITY_FITS);
+  return {
+    kind: "activity",
+    items,
+    note: items.length > 0 ? null : "No activity yet.",
+  };
+}
+
+/** The member's sign-ins from the user log, newest first. */
+function signIns(user: MemberUser | null): { at: string; ip: string }[] {
+  return (user?.userLog ?? [])
+    .filter(
+      (entry) =>
+        String(entry.action ?? "")
+          .trim()
+          .toLowerCase() === "login" && timeOf(entry.at ?? "") > 0,
+    )
+    .map((entry) => ({ at: entry.at ?? "", ip: entry.ip?.trim() ?? "" }))
+    .sort((a, b) => timeOf(b.at) - timeOf(a.at));
+}
+
+/**
+ * Login and tracking: sign-ins (the user log, which only the sample data fills
+ * until #3478) and the brand links the member opened, newest first together.
+ */
+function loginCard(read: TrackingRead, user: MemberUser | null): HubCard {
+  const opened = (row: TrackingLinkRow) => row.lastClickAt || row.createDate;
+  const logins = signIns(user).map((entry) => ({
+    at: timeOf(entry.at),
+    row: {
+      label: formatDateTimeLine(entry.at),
+      value: "Login",
+      aside: entry.ip || undefined,
+      asideMono: entry.ip ? true : undefined,
+    },
+  }));
+  const brands =
+    read.state === "ready"
+      ? read.links.map((row) => ({
+          at: timeOf(opened(row)),
+          row: {
+            label: formatDateTimeLine(opened(row)),
+            value: `Opened ${row.offerName.trim() || "a brand"}`,
+            aside: trackingLinkSourceLabel(row.source) || undefined,
+          },
+        }))
+      : [];
+  const rows = [...logins, ...brands]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, LOGIN_FITS)
+    .map((item) => item.row);
+  if (rows.length > 0) return { kind: "login", rows, note: null };
+  return {
+    kind: "login",
+    rows,
+    note:
+      read.state === "loading"
+        ? "…"
+        : read.state === "error"
+          ? "Could not load the history."
+          : "No sign-ins or brand links yet.",
   };
 }
 
@@ -765,6 +1016,8 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
     pendingCount: pending > 0 ? countLabel(pending, "pending") : null,
     rows: byNewest(source.withdrawals).slice(0, 5).map(withdrawalRow),
   });
+  cards.push(activityCard(source.activity));
+  cards.push(loginCard(source.tracking, source.user));
   cards.push({ kind: "referrals", rows: referralRows(source.referral) });
   cards.push({ kind: "delete" });
   return {
@@ -802,8 +1055,8 @@ function generalCards(
       title: "Name",
       fields: [
         copyField("Full name", memberFullName(user), "Copy full name"),
-        copyField("First name", user?.firstName, "Copy first name"),
-        copyField("Last name", user?.lastName, "Copy last name"),
+        field("First name", textOrDash(user?.firstName)),
+        field("Last name", textOrDash(user?.lastName)),
         copyField("Username", user?.username, "Copy username"),
       ],
     },
@@ -815,10 +1068,7 @@ function generalCards(
           user?.birthdate ? formatDate(user.birthdate) : EMPTY_VALUE,
         ),
         field("Gender", textOrDash(user?.gender)),
-        field("Address", textOrDash(user?.streetAddress)),
-        field("City", textOrDash(user?.city)),
-        field("Country", textOrDash(user?.country)),
-        field("Zip code", textOrDash(user?.zipCode)),
+        field("Address", addressLines(user)),
       ],
     },
   ];
@@ -828,19 +1078,22 @@ function generalCards(
       const score = user?.creditScore;
       fields.push(
         typeof score === "number" && Number.isFinite(score)
-          ? field("Credit score", String(score), { pill: tierPill(score) })
+          ? field("Credit score", String(score), {
+              pill: tierWordPill(score),
+            })
           : field("Credit score", standing(source.fromMyCashback)),
       );
     }
     if (source.gogoPassEnabled) {
-      const membership = source.membership;
+      // The board draws the plan and the cycle as pills on their own.
+      const tierName = source.membership?.tierName?.trim();
       fields.push(
-        membership?.tierName
-          ? field("Membership", membership.tierName, {
-              pill:
-                membership.tierName === "GoGoPass Plus"
-                  ? { status: "GoGoPass Plus" }
-                  : statusPill(membership.status),
+        tierName
+          ? field("Membership", "", {
+              pill: {
+                label: tierName,
+                tone: /plus/i.test(tierName) ? "plus" : "neutral",
+              },
             })
           : field("Membership", standing(source.fromMyCashback)),
       );
@@ -849,14 +1102,13 @@ function generalCards(
         cycleText(user?.subscriptionPlan);
       fields.push(
         cycle
-          ? field("Subscription", cycle, {
-              pill:
-                source.subscription?.status === "active"
-                  ? { status: "Active" }
-                  : undefined,
+          ? field("Subscription", "", {
+              pill: { label: cycle, tone: "neutral" },
             })
           : field("Subscription", standing(source.fromMyCashback)),
       );
+      // No read serves a member's quest points yet.
+      fields.push(field("Quest points", "Not available yet"));
     }
     cards.push({ title: "Benefits and scoring", fields });
   }
@@ -866,11 +1118,11 @@ function generalCards(
     fields: [
       field(
         "Account created",
-        ids.created ? formatDateTimeLine(ids.created) : EMPTY_VALUE,
+        ids.created ? toTheSecond(ids.created) : EMPTY_VALUE,
       ),
       field(
         "Last updated",
-        ids.updated ? formatDateTimeLine(ids.updated) : EMPTY_VALUE,
+        ids.updated ? toTheSecond(ids.updated) : EMPTY_VALUE,
       ),
       copyField("Buyer ID", ids.buyer, "Copy buyer ID", true),
       copyField("Publisher ID", ids.publisher, "Copy publisher ID", true),
@@ -888,105 +1140,99 @@ function myCashbackBlock(source: MemberSource): MyCashbackBlock {
   const phone = user.phoneNumber?.trim() || "";
   return {
     state: "ready",
+    // The board fills its three columns row by row in this order; the buyer
+    // token is never printed.
     fields: [
-      copyField("Buyer ID", user.buyerId, "Copy buyer ID", true),
-      copyField(
-        "Publisher ID",
-        publisherIdOf(user.publisherId),
-        "Copy publisher ID",
-        true,
-      ),
+      field("Buyer ID", user.buyerId?.trim() || EMPTY_VALUE, {
+        mono: Boolean(user.buyerId?.trim()),
+      }),
+      field("Buyer token", "Hidden", { faint: true }),
+      field("Publisher ID", publisherIdOf(user.publisherId) || EMPTY_VALUE, {
+        mono: Boolean(publisherIdOf(user.publisherId)),
+      }),
+      field("Address", textOrDash(user.address)),
       field(
         "First / last name",
-        [user.firstName, user.lastName].filter(Boolean).join(" ") ||
-          EMPTY_VALUE,
+        [user.firstName?.trim(), user.lastName?.trim()]
+          .filter(Boolean)
+          .join(" / ") || EMPTY_VALUE,
       ),
-      copyField("Email", user.email, "Copy MyCashback email"),
-      phone
-        ? field("Phone", displayPhone(phone), {
-            copy: { text: phone, label: "Copy MyCashback phone" },
-          })
-        : field("Phone", EMPTY_VALUE),
+      field("City", textOrDash(user.city)),
+      field("Email", textOrDash(user.email)),
+      field("Zip code", textOrDash(user.zipCode)),
+      field("Phone", phone ? displayPhone(phone) : EMPTY_VALUE),
+      field(
+        "Date of birth",
+        user.dateOfBirth ? formatDate(user.dateOfBirth) : EMPTY_VALUE,
+      ),
       field("Email verified", yesNo(user.emailVerified)),
+      field("Line", textOrDash(user.lineIdentity)),
       field("Phone verified", yesNo(user.phoneNumberVerified)),
+      field("Facebook", textOrDash(user.facebookIdentity)),
       field("Binded", yesNo(user.binded)),
+      field("Instagram", textOrDash(user.instagramIdentity)),
       field("Banned", yesNo(user.banned)),
+      field("Twitter", textOrDash(user.twitterIdentity)),
       field("Banned note", textOrDash(user.bannedNote)),
+      field("Flags: TNGD token", yesNo(user.flags?.hasRequestTNGDToken)),
       field("Admin note", textOrDash(user.note)),
+      field(
+        "Flags: browser redirect",
+        yesNo(user.flags?.isRedirectedFromBrowser),
+      ),
       field("Rating", user.rating != null ? String(user.rating) : EMPTY_VALUE),
+      field(
+        "Created",
+        user.createdAt ? toTheSecond(user.createdAt) : EMPTY_VALUE,
+      ),
       field(
         "Credit score type",
         user.creditScoreType != null
           ? String(user.creditScoreType)
           : EMPTY_VALUE,
       ),
-      field("Re-seller", yesNo(user.isReSeller)),
-      field("Buyer token", textOrDash(user.buyerTokenPreview), { mono: true }),
-      field("Address", textOrDash(user.address)),
-      field("City", textOrDash(user.city)),
-      field("Zip code", textOrDash(user.zipCode)),
-      field(
-        "Date of birth",
-        user.dateOfBirth ? formatDate(user.dateOfBirth) : EMPTY_VALUE,
-      ),
-      field("Line", textOrDash(user.lineIdentity)),
-      field("Facebook", textOrDash(user.facebookIdentity)),
-      field("Instagram", textOrDash(user.instagramIdentity)),
-      field("Twitter", textOrDash(user.twitterIdentity)),
-      field("Flags: TNGD token", yesNo(user.flags?.hasRequestTNGDToken)),
-      field(
-        "Flags: browser redirect",
-        yesNo(user.flags?.isRedirectedFromBrowser),
-      ),
-      field(
-        "Created",
-        user.createdAt ? formatDateTimeLine(user.createdAt) : EMPTY_VALUE,
-      ),
       field(
         "Updated",
-        user.updatedAt ? formatDateTimeLine(user.updatedAt) : EMPTY_VALUE,
+        user.updatedAt ? toTheSecond(user.updatedAt) : EMPTY_VALUE,
       ),
+      field("Re-seller", yesNo(user.isReSeller)),
     ],
     bonuses: [
       field(
         "First-time bonus amount",
-        meta?.firstTimeBonusAmount != null
-          ? String(meta.firstTimeBonusAmount)
+        typeof meta?.firstTimeBonusAmount === "number"
+          ? cutMoney2(meta.firstTimeBonusAmount).toFixed(2)
           : EMPTY_VALUE,
       ),
       field("Got first-time bonus", yesNo(meta?.gotFirstTimeBonus)),
       field("Stair sequence bonus", yesNo(meta?.joinedStairSequenceBonus)),
-      field(
-        "Stair joined at",
-        meta?.joinedStairSequenceBonusAt
-          ? formatDateTimeLine(meta.joinedStairSequenceBonusAt)
-          : EMPTY_VALUE,
-      ),
+      field("Stair joined at", dateOnly(meta?.joinedStairSequenceBonusAt)),
       field("VIP bonus", yesNo(meta?.joinedVipBonus)),
-      field(
-        "VIP joined at",
-        meta?.joinedVipBonusAt
-          ? formatDateTimeLine(meta.joinedVipBonusAt)
-          : EMPTY_VALUE,
-      ),
-      field(
-        "VIP expired at",
-        meta?.expiredVipBonusAt
-          ? formatDateTimeLine(meta.expiredVipBonusAt)
-          : EMPTY_VALUE,
-      ),
+      field("VIP joined at", dateOnly(meta?.joinedVipBonusAt)),
+      field("VIP expired at", dateOnly(meta?.expiredVipBonusAt)),
       field("Current language", textOrDash(meta?.currentLanguage)),
     ],
-    balances: (user.balance ?? []).map((row, index) => ({
-      id: row._id || `balance-${index}`,
-      amount: memberMoneyCode(row.amount, row.currency),
-      currency: row.currency?.trim() || EMPTY_VALUE,
-      country: row.countryCode?.trim() || EMPTY_VALUE,
-      updated: row.lastUpdated
-        ? formatDateTimeLine(row.lastUpdated)
-        : EMPTY_VALUE,
-    })),
+    balances: (user.balance ?? []).map((row, index) => {
+      const when = row.lastUpdated
+        ? formatDateTimeParts(row.lastUpdated)
+        : { date: EMPTY_VALUE, time: "" };
+      return {
+        id: row._id || `balance-${index}`,
+        amount:
+          typeof row.amount === "number" && Number.isFinite(row.amount)
+            ? formatMoney(cutMoney2(row.amount).toFixed(2), "").trim()
+            : EMPTY_VALUE,
+        currency: row.currency?.trim() || EMPTY_VALUE,
+        country: row.countryCode?.trim() || EMPTY_VALUE,
+        date: when.date,
+        time: when.time,
+      };
+    }),
   };
+}
+
+function dateOnly(value: string | Date | null | undefined): string {
+  return value ? formatDate(value) : EMPTY_VALUE;
 }
 
 export function buildMemberProfile(source: MemberSource): MemberProfileModel {
@@ -999,6 +1245,7 @@ export function buildMemberProfile(source: MemberSource): MemberProfileModel {
       : "";
   return {
     heading: memberHeading(user),
+    chip: memberChip(user),
     deleted: user?.fullName === DELETED_MEMBER_NAME,
     userId: user?._id?.trim() || source.routeUserId,
     wallet: user?.wallet?.trim() || null,

@@ -1,0 +1,302 @@
+import { describe, expect, it } from "vitest";
+
+import type { MissingOrderClaim } from "@gogocash/contracts";
+
+import {
+  claimLines,
+  conversionLines,
+  filterConversions,
+  freezeLogLines,
+  freezeState,
+  walletStats,
+  type ConversionInput,
+} from "./memberWallet";
+
+const at = (y: number, m: number, d: number, h = 0, min = 0) =>
+  new Date(y, m - 1, d, h, min).toISOString();
+
+describe("wallet stats (board 4A, owner, 25 Oct 2026)", () => {
+  it("figures > earned, GoGoCash withdrawable, MyCashback, pending and rejected", () => {
+    const stats = walletStats({
+      totals: [
+        { status: "approved", totalTHB: 9860.25 },
+        { status: "pending", totalTHB: 28.8 },
+        { status: "rejected", totalTHB: 45 },
+      ],
+      ggcNet: 990.25,
+      ggcPending: false,
+      ggcError: false,
+      frozen: false,
+      mcb: {
+        detail: {
+          totalMyCashbackTHB: 2880,
+          availableTHB: 380,
+          withdrawnTHB: 2500,
+          pendingTHB: 0,
+        },
+      },
+    });
+    expect(stats.earned).toBe("9,860.25 THB");
+    expect(stats.ggc).toEqual({
+      value: "990.25 THB",
+      sub: "wallet not frozen",
+    });
+    expect(stats.mcb.value).toBe("380.00 THB");
+    expect(stats.mcb.sub).toBe("left to withdraw");
+    expect(stats.mcb.breakdown).toEqual([
+      { label: "Total", value: "2,880.00 THB" },
+      { label: "Withdrawn (paid)", value: "2,500.00 THB" },
+      { label: "On hold (pending)", value: "0.00 THB" },
+    ]);
+    expect(stats.pending).toBe("28.80 THB");
+    expect(stats.rejected).toBe("45.00 THB");
+  });
+
+  it("frozen > the withdrawable figure says so", () => {
+    const stats = walletStats({
+      totals: null,
+      ggcNet: 10,
+      ggcPending: false,
+      ggcError: false,
+      frozen: true,
+      mcb: { isError: true },
+    });
+    expect(stats.ggc.sub).toBe("wallet frozen");
+    expect(stats.earned).toBe("0.00 THB");
+    expect(stats.mcb.value).toBe("Unavailable");
+  });
+});
+
+const claim = (patch: Partial<MissingOrderClaim>): MissingOrderClaim =>
+  ({
+    id: "c1",
+    merchantName: "Shopee",
+    orderId: "2410-77310",
+    orderAmount: 1850,
+    purchaseDate: at(2026, 10, 8),
+    submittedDate: at(2026, 10, 12, 18, 20),
+    status: "pending",
+    ...patch,
+  }) as MissingOrderClaim;
+
+describe("missing conversion claims", () => {
+  it("new > the order, its amount, New and Submit to partner", () => {
+    expect(claimLines([claim({})])).toEqual([
+      {
+        id: "c1",
+        date: "12/10/2026",
+        time: "18:20",
+        merchant: "Shopee",
+        order: "order 2410-77310 · bought 08/10/2026",
+        amount: "1,850.00 THB",
+        status: { label: "New", tone: "warning", sub: null },
+        by: null,
+        action: "submit",
+        href: "/missing-orders?claim=c1",
+      },
+    ]);
+  });
+
+  it("submitted > waiting for the partner, who sent it and when, Open", () => {
+    const [line] = claimLines([
+      claim({
+        status: "under_review",
+        partnerSubmittedByName: "nok.s",
+        partnerSubmittedAt: at(2026, 10, 4, 9, 30),
+      }),
+    ]);
+    expect(line?.status).toEqual({
+      label: "Submitted",
+      tone: "info",
+      sub: "Waiting for the partner",
+    });
+    expect(line?.by).toEqual({ name: "nok.s", when: "04/10/2026 · 09:30" });
+    expect(line?.action).toBe("open");
+  });
+});
+
+const conversion = (patch: Partial<ConversionInput>): ConversionInput => ({
+  conversion_id: 48577,
+  offer_name: "Shopee",
+  conversion_status: "approved",
+  sale_amount: 2450,
+  payout: 98,
+  currency: "THB",
+  datetime_conversion: at(2026, 10, 10, 14, 2),
+  adv_sub1: "order 2410-88412",
+  adv_sub2: "app",
+  affiliate_remarks: "",
+  ...patch,
+});
+
+describe("all conversions", () => {
+  it("affiliate > the board's columns: id, offer and its line, earnings, date", () => {
+    const [line] = conversionLines([conversion({})], 20, []);
+    expect(line).toMatchObject({
+      n: "1",
+      id: "48577",
+      offer: "Shopee",
+      sub: "order 2410-88412 · app",
+      type: { label: "Affiliate", tone: "neutral" },
+      status: { label: "Approved", tone: "positive" },
+      sale: "2,450.00",
+      payout: "98.00",
+      ggc: "29.40",
+      user: "78.40",
+      date: "10/10/2026",
+      time: "14:02",
+      note: "—",
+    });
+  });
+
+  it("reward > the reason and giver under it, the reference as its note", () => {
+    const [line] = conversionLines(
+      [
+        conversion({
+          row_kind: "reward",
+          reward_kind: "compensation",
+          offer_name: "Extra cashback",
+          sale_amount: 0,
+          payout: 50,
+          reason: "Cashback tracked late",
+          reference: "Ticket 4790",
+          given_by: "ploy.k",
+        }),
+      ],
+      20,
+      [],
+    );
+    expect(line).toMatchObject({
+      offer: "Compensation",
+      sub: "Cashback tracked late · given by ploy.k",
+      type: { label: "Compensation", tone: "violet" },
+      sale: "—",
+      ggc: "0.00",
+      user: "50.00",
+      note: "Ticket 4790",
+    });
+  });
+
+  it("claims > a rejected claim is its own row; an approved one notes its conversion", () => {
+    const lines = conversionLines(
+      [conversion({ conversion_id: 48390, offer_name: "Agoda" })],
+      20,
+      [
+        claim({
+          id: "r1",
+          merchantName: "Lazada",
+          orderId: "LZ-5521740",
+          orderAmount: 690,
+          status: "rejected",
+          rejectionReason: "order cancelled",
+          partnerSubmittedByName: "ploy.k",
+          resolvedAt: at(2026, 9, 30, 10, 15),
+        }),
+        claim({
+          id: "a1",
+          status: "approved",
+          partnerSubmittedByName: "nok.s",
+          trackedConversions: [
+            {
+              conversionId: "48390",
+              status: "approved",
+              offerName: "Agoda",
+              convertedAt: null,
+            },
+          ],
+        }),
+      ],
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.note).toBe("From missing claim · submitted by nok.s");
+    expect(lines[1]).toMatchObject({
+      id: "—",
+      offer: "Lazada",
+      sub: "missing claim · order LZ-5521740 · submitted by ploy.k",
+      type: { label: "Missing claim", tone: "neutral" },
+      status: { label: "Rejected", tone: "danger" },
+      sale: "690.00",
+      payout: "—",
+      user: "0.00",
+      note: "Partner: order cancelled",
+    });
+  });
+
+  it("filters > type, status, the date window and a search", () => {
+    const now = new Date(2026, 9, 25);
+    const lines = conversionLines(
+      [
+        conversion({}),
+        conversion({
+          conversion_id: 1,
+          offer_name: "Klook",
+          conversion_status: "rejected",
+          datetime_conversion: at(2025, 1, 1),
+        }),
+      ],
+      20,
+      [],
+    );
+    const none = { type: "", status: "", period: "All time", search: "" };
+    expect(
+      filterConversions(lines, { ...none, period: "Last 6 months" }, now),
+    ).toHaveLength(1);
+    expect(
+      filterConversions(lines, { ...none, status: "Rejected" }, now),
+    ).toHaveLength(1);
+    expect(
+      filterConversions(lines, { ...none, type: "Affiliate" }, now),
+    ).toHaveLength(2);
+    expect(
+      filterConversions(lines, { ...none, search: "klook" }, now),
+    ).toHaveLength(1);
+    expect(
+      filterConversions(lines, { ...none, search: "48577" }, now),
+    ).toHaveLength(1);
+  });
+});
+
+describe("wallet freeze", () => {
+  const log = [
+    {
+      occurred_at: at(2026, 8, 13, 9, 2),
+      action: "wallet.unfrozen" as const,
+      reason: "Bank account check passed",
+      actor_label: "ploy.k",
+      actor_role: "approver",
+    },
+    {
+      occurred_at: at(2026, 8, 12, 10, 14),
+      action: "wallet.frozen" as const,
+      reason: "Same bank account as another member",
+      actor_label: "nok.s",
+      actor_role: "approver",
+    },
+  ];
+
+  it("status > not frozen, can withdraw, the last change in words", () => {
+    expect(freezeState("active", log)).toEqual({
+      frozen: false,
+      status: "Not frozen",
+      pill: { label: "Can withdraw", tone: "positive" },
+      lastChange: "Unfrozen 13/08/2026 · 09:02 by ploy.k",
+    });
+    // The guide's status words have no "Can't withdraw": frozen is Frozen.
+    expect(freezeState("frozen", []).pill).toEqual({
+      label: "Frozen",
+      tone: "danger",
+    });
+    expect(freezeState("frozen", []).lastChange).toBe("—");
+  });
+
+  it("log > date over time, the action pill, the reason, who and their role", () => {
+    expect(freezeLogLines(log)[1]).toEqual({
+      id: "1",
+      date: "12/08/2026",
+      time: "10:14",
+      action: { label: "Frozen", tone: "danger" },
+      reason: "Same bank account as another member",
+      by: "nok.s · Approver",
+    });
+  });
+});

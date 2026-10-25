@@ -464,6 +464,24 @@ const mcbPairWithdraw = {
 };
 
 /**
+ * u1's own GGC + MCB request, still pending, so the member's Withdrawals page
+ * shows a two-wallet request with both amounts (owner, 25 Oct 2026).
+ */
+const u1PairWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-u1-pair",
+  user_id: userRefs[0],
+  address: userRefs[0].address,
+  account_number: "1234567890",
+  account_name: "อลิซ สมิธ | Alice Smith",
+  bank_name: "Kasikorn Bank",
+  amount_total: 1500,
+  amount_net: 1480,
+  conversion_id: [5003, 5004],
+  mycashback_companion: { amount_total: 500 },
+};
+
+/**
  * One request per Withdraw panel stage the generated rows never reach (panel
  * board, Panel.dc.html): awaiting member details (2F), a manual crypto payout
  * waiting to be sent (2G), a paid crypto record (2I), a returned transfer
@@ -637,6 +655,7 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     slip_file: "slips/withdraw-u1-bank.jpg",
   },
   mcbPairWithdraw,
+  u1PairWithdraw,
   awaitingDetailsWithdraw,
   manualCryptoWithdraw,
   paidCryptoWithdraw,

@@ -30,6 +30,7 @@ import {
 import FrameRail from "./FrameRail";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
+import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,
@@ -49,6 +50,9 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   );
 
   const [menuCollapsed, setMenuCollapsed] = useState(false);
+  const [pageCrumbs, setPageCrumbs] = useState<readonly string[]>([]);
+  // The menu item the page says it lives under (`useFramePagePlace`).
+  const [pagePlace, setPagePlace] = useState<string | null>(null);
   // The drawer (below lg) belongs to the page it was opened on: navigating
   // anywhere closes it without an effect.
   const [drawerOpenedOn, setDrawerOpenedOn] = useState<string | null>(null);
@@ -88,6 +92,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
         <FrameNavPane
           sections={sections}
           pathname={pathname}
+          at={pagePlace}
           search=""
           menuCollapsed={collapsed}
           onToggleMenu={() => setMenuCollapsed((v) => !v)}
@@ -99,6 +104,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       <FrameNavPaneWithSearch
         sections={sections}
         pathname={pathname}
+        at={pagePlace}
         menuCollapsed={collapsed}
         onToggleMenu={() => setMenuCollapsed((v) => !v)}
         onExpandMenu={() => setMenuCollapsed(false)}
@@ -158,13 +164,17 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 <FrameBreadcrumbFor
                   sections={sections}
                   pathname={pathname}
+                  at={pagePlace}
                   search=""
+                  pageCrumbs={pageCrumbs}
                 />
               }
             >
               <FrameBreadcrumbWithSearch
                 sections={sections}
                 pathname={pathname}
+                at={pagePlace}
+                pageCrumbs={pageCrumbs}
               />
             </Suspense>
           }
@@ -174,9 +184,13 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
             panel docks in the layer around it, edge to edge. */}
         <DetailPanelLayer>
           <div className={frameContentShell(pathname)}>
-            <RoutePermissionGuard>
-              <PageTransition>{children}</PageTransition>
-            </RoutePermissionGuard>
+            <PagePlaceProvider value={setPagePlace}>
+              <PageCrumbsProvider value={setPageCrumbs}>
+                <RoutePermissionGuard>
+                  <PageTransition>{children}</PageTransition>
+                </RoutePermissionGuard>
+              </PageCrumbsProvider>
+            </PagePlaceProvider>
           </div>
         </DetailPanelLayer>
       </main>
@@ -187,6 +201,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
 type PaneProps = {
   sections: readonly FrameNavSection[];
   pathname: string;
+  /** The page's own menu place, read instead of its address. */
+  at: string | null;
   search: string;
   menuCollapsed: boolean;
   onToggleMenu: () => void;
@@ -207,13 +223,18 @@ function FrameNavPaneWithSearch(props: Omit<PaneProps, "search">) {
 function FrameNavPane({
   sections,
   pathname,
+  at,
   search,
   menuCollapsed,
   onToggleMenu,
   onExpandMenu,
   onNavigate,
 }: PaneProps) {
-  const location = resolveFrameLocation(sections, pathname, search);
+  const location = resolveFrameLocation(
+    sections,
+    at ?? pathname,
+    at ? "" : search,
+  );
   // A rail pick shows another section's menu until the admin moves on; it is
   // remembered against the page it was made on, so navigating resets it.
   const [pick, setPick] = useState<{
@@ -259,17 +280,26 @@ function FrameBreadcrumbWithSearch(props: Omit<BreadcrumbForProps, "search">) {
 type BreadcrumbForProps = {
   sections: readonly FrameNavSection[];
   pathname: string;
+  /** The page's own menu place, read instead of its address. */
+  at: string | null;
   search: string;
+  /** What the page adds after the trail (`useFramePageCrumbs`). */
+  pageCrumbs: readonly string[];
 };
 
 function FrameBreadcrumbFor({
   sections,
   pathname,
+  at,
   search,
+  pageCrumbs,
 }: BreadcrumbForProps) {
   const trail = frameBreadcrumbTrail(
-    resolveFrameLocation(sections, pathname, search),
+    resolveFrameLocation(sections, at ?? pathname, at ? "" : search),
   );
-  const sub = trail.length > 0 ? frameSubPageCrumb(pathname, search) : null;
-  return <FrameBreadcrumb trail={sub ? [...trail, sub] : trail} />;
+  if (trail.length === 0) return <FrameBreadcrumb trail={trail} />;
+  const sub = frameSubPageCrumb(pathname, search);
+  return (
+    <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />
+  );
 }

@@ -266,6 +266,48 @@ describe("adminModulesApi", () => {
     await expect(getCreditScoreAudit("missing-user")).resolves.toEqual([]);
   });
 
+  it("getCreditScoreAudit__given_the_api's_stored_rows__then_reads_their_own_field_names (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "a1",
+          user_id: "u1",
+          previous_score: 690,
+          new_score: 700,
+          previous_tier: "silver",
+          new_tier: "silver",
+          change_type: "manual_override",
+          reason: "Goodwill",
+          admin_id: "admin-7",
+          createdAt: "2026-08-02T07:10:00.000Z",
+        },
+      ],
+    });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      {
+        adminId: "admin-7",
+        fromScore: 690,
+        toScore: 700,
+        reason: "Goodwill",
+        timestamp: "2026-08-02T07:10:00.000Z",
+      },
+    ]);
+  });
+
+  it("getCreditScoreAudit__given_the_sample_data's_rows__then_keeps_them", async () => {
+    const row = {
+      adminId: "admin",
+      fromScore: 668,
+      toScore: 665,
+      reason: "Fraud review",
+      timestamp: "2026-06-11T02:32:00.000Z",
+    };
+    mockClient.get.mockResolvedValueOnce({ data: { data: [row] } });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([row]);
+  });
+
   it("getMissingOrders__given_canonical_meta_page__then_returns_the_flat Admin page contract", async () => {
     const claim = {
       id: "claim-1",

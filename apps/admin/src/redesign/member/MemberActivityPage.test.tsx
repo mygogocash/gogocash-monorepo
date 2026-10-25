@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { MemberActivityEvent } from "@/types/memberActivity";
+
+import MemberActivityPage from "./MemberActivityPage";
+import { memberLinks } from "./memberLinks";
+
+const h = vi.hoisted(() => ({ getMemberActivity: vi.fn() }));
+
+vi.mock("@/lib/api/memberActivityApi", () => ({
+  getMemberActivity: h.getMemberActivity,
+}));
+
+const event = (patch: Partial<MemberActivityEvent>): MemberActivityEvent => ({
+  id: "e1",
+  type: "cashback_approved",
+  title: "Cashback approved",
+  amount: 78.4,
+  currency: "THB",
+  status: "approved",
+  related_type: "conversion",
+  related_id: "48577",
+  detail: "Shopee",
+  occurred_at: "2026-10-10T07:02:00.000Z",
+  ...patch,
+});
+
+const page = (data: MemberActivityEvent[], total = data.length) => ({
+  data,
+  meta: { total, page: 1, limit: 100, totalPages: 1 },
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // 14/10/2026 at noon in Bangkok.
+  vi.setSystemTime(new Date("2026-10-14T05:00:00.000Z"));
+  h.getMemberActivity.mockResolvedValue(
+    page([
+      event({}),
+      event({
+        id: "e2",
+        type: "withdrawal_requested",
+        title: "Asked to withdraw",
+        amount: 2000,
+        detail: "GoGoCash wallet to Kasikorn Bank",
+        occurred_at: "2026-10-14T02:12:00.000Z",
+      }),
+    ]),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function renderPage() {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <MemberActivityPage
+        userId="u1"
+        heading="Somchai Jaidee"
+        chip={{ initials: "SJ", text: "Somchai Jaidee · somchai.p" }}
+        links={memberLinks("u1", null, true)}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe("MemberActivityPage as board 6A draws it (owner, 25 Oct 2026)", () => {
+  it("timeline > the last 30 days, newest first, no More filters", async () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Activity" }),
+    ).toBeTruthy();
+    const list = await screen.findByRole("list");
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "14/10/2026 · 09:12Asked to withdraw · 2,000.00 THBGoGoCash wallet to Kasikorn Bank",
+      "10/10/2026 · 14:02Cashback approved · 78.40 THBShopee",
+    ]);
+    expect(h.getMemberActivity).toHaveBeenCalledWith("u1", {
+      from: "2026-09-15",
+      limit: 100,
+    });
+    expect(screen.queryByRole("button", { name: "More filters" })).toBeNull();
+  });
+
+  it("type > Cashback asks the server for cashback events only", async () => {
+    renderPage();
+    await screen.findByRole("list");
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "Cashback" },
+    });
+    await waitFor(() =>
+      expect(h.getMemberActivity).toHaveBeenLastCalledWith("u1", {
+        types: ["cashback_tracked", "cashback_approved"],
+        from: "2026-09-15",
+        limit: 100,
+      }),
+    );
+  });
+
+  it("empty > says nothing matches", async () => {
+    h.getMemberActivity.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No activity matches these filters."),
+    ).toBeTruthy();
+  });
+
+  it("more than one read > says only the newest are shown", async () => {
+    h.getMemberActivity.mockResolvedValue(page([event({})], 240));
+    renderPage();
+    expect(
+      await screen.findByText("Showing the newest 1 of 240."),
+    ).toBeTruthy();
+  });
+});

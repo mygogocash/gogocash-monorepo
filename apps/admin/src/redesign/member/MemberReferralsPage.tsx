@@ -1,0 +1,383 @@
+"use client";
+
+import { cutMoney2 } from "@gogocash/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
+import { Modal } from "@/components/ui/modal";
+import {
+  getReferralReceipt,
+  getUserReferralSummary,
+} from "@/lib/api/adminModulesApi";
+
+import { FrameIcon } from "../frame/frameIcons";
+import { formatMoney } from "../format";
+import Button, { IconButton } from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import { CopyButton } from "../ui/IdCopy";
+import StatusPill from "../ui/StatusPill";
+
+import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
+import MemberFilters from "./MemberFilters";
+import type { MemberLinks } from "./memberLinks";
+import type { MemberChip } from "./memberModel";
+import { friendLines, inviteLink, type FriendLine } from "./memberReferrals";
+import MemberRepairInviter from "./MemberRepairInviter";
+import MemberStat from "./MemberStat";
+import { useDebounced } from "./useDebounced";
+
+const CARD =
+  "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
+const PAGE_SIZES = [5, 10, 15, 20] as const;
+
+function friendColumns(
+  open: (line: FriendLine) => void,
+): readonly DataTableColumn<FriendLine>[] {
+  return [
+    {
+      key: "friend",
+      header: "Friend",
+      width: "minmax(0, 1.3fr)",
+      cell: (row) => (
+        <TextCell
+          strong
+          id={{ value: row.friendId, copyLabel: "Copy friend user ID" }}
+        >
+          {row.name}
+        </TextCell>
+      ),
+    },
+    {
+      key: "joined",
+      header: "Create ac.",
+      width: "140px",
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col items-start gap-0.5">
+          <StatusPill label="Done" tone="positive" />
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {row.joined}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "conversions",
+      header: "Conversions",
+      width: "120px",
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col items-start gap-0.5">
+          <span
+            className={`text-ggc-body tabular-nums ${row.atCap ? "text-ggc-warning" : "text-ggc-ink"}`}
+          >
+            {row.conversions}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-faint">{row.of}</span>
+        </span>
+      ),
+    },
+    {
+      key: "earn",
+      header: "Earn",
+      width: "120px",
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col items-start gap-0.5">
+          <span
+            className={`text-ggc-body tabular-nums ${row.earnMuted ? "text-ggc-ink-muted" : "text-ggc-ink"}`}
+          >
+            {row.earn}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-faint">THB</span>
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      width: "90px",
+      cell: (row) => (
+        <Button variant="secondary" size="sm" onClick={() => open(row)}>
+          View
+        </Button>
+      ),
+    },
+  ];
+}
+
+/** A label, its value and the 28px tool column, as the profile cards draw it. */
+function CardRow({
+  label,
+  children,
+  tool,
+}: {
+  label: string;
+  children: React.ReactNode;
+  tool?: React.ReactNode;
+}) {
+  return (
+    <div className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3">
+      <span className="text-ggc-body text-ggc-ink-muted pt-1">{label}</span>
+      <span className="text-ggc-body text-ggc-ink flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
+        {children}
+      </span>
+      {tool ?? null}
+    </div>
+  );
+}
+
+const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
+
+/**
+ * Board 8A, "Referrals" (MemberC, referrals view): the invite and inviter,
+ * the three figures, the friends this member invited (the server's own
+ * referral rows, #2604) and the inviter repair (#2608).
+ */
+export default function MemberReferralsPage({
+  userId,
+  heading,
+  chip,
+  links,
+}: {
+  userId: string;
+  heading: string;
+  chip: MemberChip;
+  links: MemberLinks;
+}) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
+  const [searchInput, setSearchInput] = useState("");
+  const [openFriend, setOpenFriend] = useState<string | null>(null);
+  const search = useDebounced(searchInput.trim());
+  const params = { page, limit: pageSize, ...(search ? { search } : {}) };
+  const summaryQ = useQuery({
+    queryKey: ["admin", "ref", "user", userId, params],
+    queryFn: () => getUserReferralSummary(userId, params),
+  });
+  const receiptQ = useQuery({
+    queryKey: ["admin", "ref", "receipt", openFriend],
+    queryFn: () => getReferralReceipt(openFriend ?? ""),
+    enabled: Boolean(openFriend),
+  });
+
+  const summary = summaryQ.data;
+  const invite = inviteLink(summary?.user.referralCode ?? "");
+  const friends = friendLines(
+    summary?.data ?? [],
+    summary?.maxConversions ?? 0,
+  );
+  const totals = summary?.totals ?? { friends: 0, conversions: 0, earned: 0 };
+  const total = summary?.total ?? 0;
+
+  let friendsBody;
+  if (summaryQ.isPending) {
+    friendsBody = (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+    );
+  } else if (summaryQ.isError) {
+    friendsBody = (
+      <LoadError
+        message="Could not load this member's referrals."
+        onRetry={() => void summaryQ.refetch()}
+      />
+    );
+  } else if (friends.length === 0) {
+    friendsBody = (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        {search
+          ? "No friends match this search."
+          : "This member has not invited anyone yet."}
+      </p>
+    );
+  } else {
+    friendsBody = (
+      <DataTable
+        title="Invited friends"
+        columns={friendColumns((line) => setOpenFriend(line.friendId))}
+        rows={friends}
+        rowKey={(row) => row.id}
+        minWidth={720}
+        pager={{
+          page,
+          pageSize,
+          total,
+          pageSizeOptions: PAGE_SIZES,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <DrillHeader
+        backHref={links.hub}
+        backLabel={heading}
+        title="Referrals"
+        chip={chip}
+      />
+      <div className="flex max-w-[1040px] flex-col gap-6">
+        <DrillBlock title="Invite">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
+            <div className={CARD}>
+              <span className="text-ggc-body text-ggc-ink pb-1.5 font-bold">
+                Their invite
+              </span>
+              <CardRow
+                label="Invite link"
+                tool={
+                  invite ? (
+                    <CopyButton
+                      value={invite.full}
+                      label="Copy invite link"
+                      size={28}
+                    />
+                  ) : undefined
+                }
+              >
+                <span className={MONO}>{invite?.shown ?? "—"}</span>
+              </CardRow>
+              <CardRow
+                label="Invite code"
+                tool={
+                  summary?.user.referralCode ? (
+                    <CopyButton
+                      value={summary.user.referralCode}
+                      label="Copy invite code"
+                      size={28}
+                    />
+                  ) : undefined
+                }
+              >
+                <span className={MONO}>
+                  {summary?.user.referralCode || "—"}
+                </span>
+              </CardRow>
+              {/* Drawn, but the admin cannot make a QR code yet (#3482). */}
+              <CardRow
+                label="QR code"
+                tool={
+                  <IconButton
+                    icon="download"
+                    label="Download QR code"
+                    size={28}
+                    aria-disabled="true"
+                  />
+                }
+              >
+                <span
+                  role="img"
+                  aria-label="QR code, not available yet"
+                  className="border-ggc-line rounded-ggc-md bg-ggc-surface text-ggc-ink-faint flex h-[110px] w-[110px] items-center justify-center border"
+                >
+                  <FrameIcon name="grid" size={40} strokeWidth={1.5} />
+                </span>
+              </CardRow>
+            </div>
+            <div className={CARD}>
+              <span className="text-ggc-body text-ggc-ink pb-1.5 font-bold">
+                Inviter
+              </span>
+              <CardRow
+                label="Invited by"
+                tool={
+                  summary?.invitedBy ? (
+                    <CopyButton
+                      value={summary.invitedBy.id}
+                      label="Copy inviter user ID"
+                      size={28}
+                    />
+                  ) : undefined
+                }
+              >
+                {summary?.invitedBy
+                  ? [summary.invitedBy.username, summary.invitedBy.id]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : summary
+                    ? "Nobody · joined on their own"
+                    : "…"}
+              </CardRow>
+            </div>
+          </div>
+        </DrillBlock>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-stretch gap-3">
+          <MemberStat
+            icon="users"
+            label="Friends"
+            value={totals.friends.toLocaleString("en-US")}
+            sub="users"
+          />
+          <MemberStat
+            icon="swap"
+            label="Conversions"
+            value={totals.conversions.toLocaleString("en-US")}
+            sub="earning"
+          />
+          <MemberStat
+            icon="coins"
+            label="Earned"
+            value={formatMoney(cutMoney2(totals.earned).toFixed(2))}
+            tone="green"
+          />
+        </div>
+        <DrillBlock
+          title="Invited friends"
+          chip={`${totals.friends} ${totals.friends === 1 ? "friend" : "friends"}`}
+          desc="View opens the referral receipt."
+        >
+          <MemberFilters
+            searchLabel="Search invited friends"
+            placeholder="Friend name or user ID…"
+            search={searchInput}
+            onSearch={(value) => {
+              setSearchInput(value);
+              setPage(1);
+            }}
+            more={false}
+            selects={[
+              // Drawn; the friends read cannot narrow by these yet.
+              {
+                label: "Conversions",
+                all: "All friends",
+                value: "",
+                options: [],
+                onChange: () => undefined,
+                disabled: true,
+              },
+              {
+                label: "Joined",
+                all: "All time",
+                value: "",
+                options: [],
+                onChange: () => undefined,
+                disabled: true,
+              },
+            ]}
+          />
+          {friendsBody}
+        </DrillBlock>
+        <hr className="border-ggc-line my-2 w-full border-0 border-t" />
+        <MemberRepairInviter userId={userId} />
+      </div>
+      <Modal
+        isOpen={Boolean(openFriend)}
+        onClose={() => setOpenFriend(null)}
+        className="max-w-2xl p-6"
+      >
+        {receiptQ.isError ? (
+          <p className="text-ggc-body text-ggc-danger m-0">
+            Could not load this referral&apos;s conversions.
+          </p>
+        ) : receiptQ.data ? (
+          <ReferralReceiptPanel receipt={receiptQ.data} />
+        ) : (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+        )}
+      </Modal>
+    </div>
+  );
+}

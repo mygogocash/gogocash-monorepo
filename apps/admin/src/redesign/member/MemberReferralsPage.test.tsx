@@ -1,0 +1,234 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import MemberReferralsPage from "./MemberReferralsPage";
+import { memberLinks } from "./memberLinks";
+
+const h = vi.hoisted(() => ({
+  getUserReferralSummary: vi.fn(),
+  getReferralReceipt: vi.fn(),
+  getAttributionRepairs: vi.fn(),
+  previewAttributionRepair: vi.fn(),
+  applyAttributionRepair: vi.fn(),
+  undoAttributionRepair: vi.fn(),
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getUserReferralSummary: h.getUserReferralSummary,
+  getReferralReceipt: h.getReferralReceipt,
+}));
+vi.mock("@/lib/api/referralRepairApi", () => ({
+  getAttributionRepairs: h.getAttributionRepairs,
+  previewAttributionRepair: h.previewAttributionRepair,
+  applyAttributionRepair: h.applyAttributionRepair,
+  undoAttributionRepair: h.undoAttributionRepair,
+}));
+
+beforeEach(() => {
+  h.getUserReferralSummary.mockResolvedValue({
+    user: { id: "u1", username: "somchai.p", referralCode: "K7M2QX" },
+    invitedBy: null,
+    totals: { friends: 3, conversions: 5, earned: 120 },
+    data: [
+      {
+        id: "670a8b13c2d94e5f6a7b8c90",
+        inviterId: "u1",
+        inviterName: "somchai.p",
+        friendId: "670a8b13c2d94e5f6a7b8c90",
+        friendName: "Nicha Wongsa",
+        createdAt: "2026-09-12T03:00:00.000Z",
+        conversions: 2,
+        earned: 40,
+      },
+    ],
+    page: 1,
+    limit: 5,
+    total: 1,
+    totalPages: 1,
+    maxConversions: 5,
+  });
+  h.getReferralReceipt.mockReturnValue(new Promise(() => {}));
+  h.getAttributionRepairs.mockResolvedValue([
+    {
+      id: "r1",
+      seq: 1,
+      action: "set",
+      friend_id: "u1",
+      from_inviter: null,
+      to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+      actor_label: "nok.s",
+      reason: "Ticket 4410 · wrong code given by support",
+      occurred_at: "2026-09-20T09:40:00.000Z",
+      reverts: null,
+      hash_ok: true,
+      undone: true,
+    },
+  ]);
+  h.previewAttributionRepair.mockResolvedValue({
+    friend: { id: "u1", username: "somchai.p" },
+    current_inviter: null,
+    proposed_inviter: {
+      id: "66e9a0b1c2d3e4f5a6b7c8d9",
+      username: "Mali Thongdee",
+    },
+    credited: { count: 0, total: 0 },
+    allowed: true,
+    blocked: null,
+    effects: {
+      pays_now: 0,
+      future_paying_conversions: 5,
+      summary: ["Nothing is paid now."],
+    },
+  });
+  h.applyAttributionRepair.mockResolvedValue({ status: "applied" });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function renderPage() {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <MemberReferralsPage
+        userId="u1"
+        heading="Somchai Jaidee"
+        chip={{ initials: "SJ", text: "Somchai Jaidee · somchai.p" }}
+        links={memberLinks("u1", null, true)}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => {
+  it("invite > the code, the inviter, and the three figures", async () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Referrals" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("K7M2QX")).toBeTruthy();
+    expect(screen.getByText("Nobody · joined on their own")).toBeTruthy();
+    expect(screen.getByText("120.00 THB")).toBeTruthy();
+    expect(screen.getByText("3 friends")).toBeTruthy();
+  });
+
+  it("friends > the table, View opens the receipt, search asks the server", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    expect(within(table).getByText("Nicha Wongsa")).toBeTruthy();
+    expect(within(table).getByText("of 5")).toBeTruthy();
+    fireEvent.click(within(table).getByRole("button", { name: "View" }));
+    expect(h.getReferralReceipt).toHaveBeenCalledWith(
+      "670a8b13c2d94e5f6a7b8c90",
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nicha" },
+    });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 1,
+        limit: 5,
+        search: "nicha",
+      }),
+    );
+  });
+
+  it("friends > the Conversions and Joined filters are drawn but not yet usable", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const filters = screen.getByRole("search", {
+      name: "Search invited friends",
+    });
+    expect(
+      (within(filters).getByLabelText("Conversions") as HTMLSelectElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (within(filters).getByLabelText("Joined") as HTMLSelectElement).disabled,
+    ).toBe(true);
+  });
+
+  it("repair > preview first, then a reason, then Apply", async () => {
+    renderPage();
+    const apply = screen.getByRole("button", { name: "Apply repair" });
+    expect((apply as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Inviter ID or code"), {
+      target: { value: "M8XK2P" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(
+      await screen.findByText("Mali Thongdee · 66e9a0b1c2d3e4f5a6b7c8d9"),
+    ).toBeTruthy();
+    expect(h.previewAttributionRepair).toHaveBeenCalledWith("u1", "M8XK2P");
+    expect((apply as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reason (required)"), {
+      target: { value: "Ticket 4821 · member showed the invite" },
+    });
+    expect((apply as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(apply);
+    await waitFor(() =>
+      expect(h.applyAttributionRepair).toHaveBeenCalledWith("u1", {
+        inviter: "M8XK2P",
+        reason: "Ticket 4821 · member showed the invite",
+      }),
+    );
+  });
+
+  it("repair history > each repair with its status", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Repair history" });
+    expect(within(table).getByText("Undone")).toBeTruthy();
+    expect(screen.getByText("1 repair")).toBeTruthy();
+    // Already undone: nothing left to take back.
+    expect(within(table).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("repair history > Undo a repair in place, with a reason", async () => {
+    h.getAttributionRepairs.mockResolvedValue([
+      {
+        id: "r1",
+        seq: 1,
+        action: "set",
+        friend_id: "u1",
+        from_inviter: null,
+        to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+        actor_label: "nok.s",
+        reason: "Ticket 4410 · wrong code given by support",
+        occurred_at: "2026-09-20T09:40:00.000Z",
+        reverts: null,
+        hash_ok: true,
+        undone: false,
+      },
+    ]);
+    h.undoAttributionRepair.mockResolvedValue({ status: "undone" });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Repair history" });
+    fireEvent.click(within(table).getByRole("button", { name: "Undo" }));
+    const confirm = screen.getByRole("button", { name: "Undo repair" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Undo reason (required)"), {
+      target: { value: "Code belonged to another member" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(h.undoAttributionRepair).toHaveBeenCalledWith(
+        "r1",
+        "Code belonged to another member",
+      ),
+    );
+  });
+});

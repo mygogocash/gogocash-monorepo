@@ -1,17 +1,60 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
 
 import MemberHub from "./MemberHub";
 import MemberRoute from "./MemberRoute";
 import { memberLinks } from "./memberLinks";
 import { buildMemberHub, type MemberSource } from "./memberModel";
 
-const h = vi.hoisted(() => ({ search: "" }));
+const h = vi.hoisted(() => ({
+  search: "",
+  record: { phase: "loading" } as unknown,
+}));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "user-1" }),
   useSearchParams: () => new URLSearchParams(h.search),
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock("./useMemberRecord", () => ({
+  useMemberRecord: () => h.record,
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getSubscriptions: async () => ({ data: [] }),
+  getMembershipUsers: async () => ({ data: [] }),
+  getMembershipTiers: async () => [],
+  getSubscriptionPlans: async () => [],
+  getCreditScoreDetail: async () => null,
+  getCreditScoreAudit: async () => [],
+  getCreditScoreConfig: async () => null,
+  putMembershipUserAction: async () => ({}),
+  putSubscriptionAction: async () => ({}),
+  putCreditScoreOverride: async () => ({}),
+  getMissingOrders: async () => ({ data: [] }),
+  putMissingOrderSubmit: async () => ({}),
+  getWalletDetail: async () => ({ wallet: { status: "active" } }),
+  getWalletFreezeLog: async () => ({ data: [] }),
+  putWalletFreeze: async () => ({}),
+  putWalletUnfreeze: async () => ({}),
+}));
+
+vi.mock("@/lib/axios/client", () => ({
+  fetcher: async () => ({}),
+  fetcherPost: async () => ({}),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "admin", can: () => true, isHq: true }),
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: null, status: "authenticated" }),
 }));
 
 afterEach(() => {
@@ -48,26 +91,196 @@ const ready: MemberSource = {
     earned: 0,
     inviteUrl: "https://app.example/?ref=K7M2QX",
   },
+  activity: {
+    state: "ready",
+    events: [
+      {
+        id: "e1",
+        type: "cashback_approved",
+        title: "Cashback approved",
+        amount: 78.4,
+        currency: "THB",
+        status: "approved",
+        related_type: "conversion",
+        related_id: "c1",
+        detail: "Shopee",
+        occurred_at: new Date(2026, 9, 10, 14, 2).toISOString(),
+      },
+      {
+        id: "e2",
+        type: "cashback_tracked",
+        title: "Cashback tracked",
+        amount: 28.8,
+        currency: "THB",
+        status: "pending",
+        related_type: "conversion",
+        related_id: "c2",
+        detail: "Lazada",
+        occurred_at: new Date(2026, 9, 9, 19, 47).toISOString(),
+      },
+    ],
+  },
+  tracking: {
+    state: "ready",
+    links: [
+      {
+        id: "t1",
+        userId: "user-1",
+        email: "",
+        source: "involve",
+        offerId: 1,
+        offerName: "Shopee",
+        deeplink: "",
+        clicks: 1,
+        lastClickAt: new Date(2026, 9, 10, 13, 58).toISOString(),
+        createDate: "",
+        updateDate: "",
+      },
+    ],
+  },
+  claims: { state: "ready", open: 2, fresh: 1 },
 };
 
-describe("MemberHub", () => {
-  it("renders the member and leaves activity, login, and a QR off the page", () => {
-    render(
-      <MemberHub
-        model={buildMemberHub(ready)}
-        links={memberLinks("user-1", null, false)}
-      />,
+const pending = {
+  id: "w1",
+  status: "pending",
+  createdAt: new Date(2026, 9, 14, 9, 12),
+  amountNet: 1980,
+  amountTotal: 2000,
+  wallet: "GGC" as const,
+  destination: "Kasikorn Bank",
+};
+
+function classesOf(el: Element | null | undefined): string[] {
+  return (el?.getAttribute("class") ?? "").split(/\s+/);
+}
+
+function renderHub(source: MemberSource = ready, sample = false) {
+  return render(
+    <MemberHub
+      model={buildMemberHub(source)}
+      links={memberLinks("user-1", null, false)}
+      sample={sample}
+    />,
+  );
+}
+
+function cardOf(title: string): HTMLElement {
+  const card = screen.getByRole("heading", { name: title }).closest("section");
+  if (!card) throw new Error(`no card ${title}`);
+  return card as HTMLElement;
+}
+
+describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
+  it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
+    renderHub(ready, true);
+    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    expect(back.querySelector("path")?.getAttribute("d")).toBe(
+      "M19 12H5M11 6l-6 6 6 6",
     );
+    const name = screen.getByRole("heading", {
+      level: 1,
+      name: "Somchai Jaidee",
+    });
+    expect(
+      within(name.parentElement as HTMLElement).getByText("Sample data"),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit member" })).toBeTruthy();
+    const more = screen.getByRole("button", { name: "More actions" });
+    expect(more.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Last login")).toBeTruthy();
+    expect(screen.getByText("Not recorded")).toBeTruthy();
+  });
+
+  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists 340px tall", () => {
+    renderHub();
+    const profile = cardOf("Profile details");
+    expect(classesOf(profile.parentElement)).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))]",
+    );
+    expect(classesOf(profile)).toEqual(
+      expect.arrayContaining(["px-5", "py-[18px]", "rounded-ggc-2xl"]),
+    );
+    for (const title of [
+      "Withdrawals",
+      "Activity",
+      "Login and tracking history",
+    ]) {
+      expect(classesOf(cardOf(title))).toContain("h-[340px]");
+    }
+  });
+
+  it("needs attention > the notice line, a tile per row and a filled Review", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const card = cardOf("Needs attention");
+    expect(classesOf(card)).toEqual(
+      expect.arrayContaining(["border-ggc-notice-line", "col-span-full"]),
+    );
+    const review = within(card).getByRole("link", { name: "Review" });
+    expect(classesOf(review)).toEqual(
+      expect.arrayContaining(["bg-ggc-accent", "h-8"]),
+    );
+    const row = review.closest("li") as HTMLElement;
+    expect(classesOf(row.firstElementChild)).toEqual(
+      expect.arrayContaining(["h-9", "w-9", "rounded-ggc-lg"]),
+    );
+  });
+
+  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+    renderHub();
+    const email = within(cardOf("Profile details"))
+      .getByText("Email")
+      .closest("div") as HTMLElement;
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    const earned = within(cardOf("Wallet and conversions"))
+      .getByText("Cashback earned")
+      .closest("div") as HTMLElement;
+    expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("activity > a dated timeline with a dot per event and the line between them", () => {
+    renderHub();
+    const card = cardOf("Activity");
+    const items = within(card).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "10/10/2026 · 14:02Cashback approved · 78.40 THBShopee",
+      "09/10/2026 · 19:47Cashback tracked · 28.80 THBLazada",
+    ]);
+    expect(
+      within(card)
+        .getByRole("link", { name: "View all Activity" })
+        .getAttribute("href"),
+    ).toContain("section=activity");
+  });
+
+  it("login and tracking > the brands the member opened, the partner on the right", () => {
+    renderHub();
+    const card = cardOf("Login and tracking history");
+    expect(within(card).getByText("Opened Shopee")).toBeTruthy();
+    expect(within(card).getByText("Involve")).toBeTruthy();
+    expect(
+      within(card)
+        .getByRole("link", { name: "View all Login and tracking history" })
+        .getAttribute("href"),
+    ).toContain("section=login");
+  });
+
+  it("delete > the danger line round the card", () => {
+    renderHub();
+    expect(classesOf(cardOf("Delete personal data"))).toContain(
+      "border-[#F3C2AE]",
+    );
+  });
+});
+
+describe("MemberHub", () => {
+  it("renders the member and leaves a QR off the page", () => {
+    renderHub();
     expect(
       screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Activity" })).toBeNull();
-    expect(
-      screen.queryByRole("heading", { name: "Login and tracking history" }),
-    ).toBeNull();
     expect(screen.queryByRole("link", { name: /qr/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
-    expect(screen.queryByText("Last login")).toBeNull();
     expect(screen.queryByText("Sample data")).toBeNull();
     const profile = screen
       .getByRole("heading", { name: "Profile details" })
@@ -81,7 +294,171 @@ describe("MemberHub", () => {
   });
 });
 
+/** Where the route tells the frame the member page lives in the menu. */
+const placed = vi.fn();
+
+function renderRoute() {
+  const publish = vi.fn();
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: { queries: { enabled: false, retry: false } },
+        })
+      }
+    >
+      <PagePlaceProvider value={placed}>
+        <PageCrumbsProvider value={publish}>
+          <MemberRoute legacy={<p>Old member page</p>} />
+        </PageCrumbsProvider>
+      </PagePlaceProvider>
+    </QueryClientProvider>,
+  );
+  return publish;
+}
+
+describe("MemberRoute > where a member lives (owner, 25 Oct 2026)", () => {
+  it("given a member opened from Withdraw requests > then the menu and breadcrumb still place them under GoGoCash users", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile";
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users");
+  });
+
+  it("given a MyCashback-only member > then under MyCashback users", () => {
+    h.record = { phase: "ready", source: { ...ready, myCashbackOnly: true } };
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users/mycashback");
+  });
+
+  it("given a member still loading from the MyCashback list > then already under MyCashback users", () => {
+    h.record = { phase: "loading" };
+    h.search = "from=mycashback";
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users/mycashback");
+  });
+});
+
 describe("MemberRoute", () => {
+  it("given a loaded member > then the frame's breadcrumb ends with their name, and the mock API shows Sample data", () => {
+    h.record = { phase: "ready", source: ready };
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(screen.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("given Profile details > then the breadcrumb ends Somchai Jaidee › Profile details", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile";
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Profile details",
+    ]);
+  });
+
+  it("given Edit > then the edit page, and the breadcrumb ends Profile details › Edit", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile-edit";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Edit profile details" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Profile details",
+      "Edit",
+    ]);
+  });
+
+  it("given Benefits > then board 3A, and the breadcrumb ends Benefits and scoring", () => {
+    h.record = {
+      phase: "ready",
+      source: { ...ready, creditScoreEnabled: true, gogoPassEnabled: true },
+    };
+    h.search = "section=benefits";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Benefits and scoring" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Benefits and scoring",
+    ]);
+  });
+
+  it("given Wallet > then board 4A, and the breadcrumb ends Wallet and conversions", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=wallet";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Wallet and conversions" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Wallet and conversions",
+    ]);
+  });
+
+  it("given Withdrawals > then board 5A, and the breadcrumb ends Withdrawals", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=withdrawals";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Withdrawals" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Withdrawals"]);
+  });
+
+  it("given Activity > then board 6A, and the breadcrumb ends Activity", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=activity";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Activity" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Activity"]);
+  });
+
+  it("given Login > then board 7A, and the breadcrumb ends Login and tracking history", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=login";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Login and tracking history",
+      }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Login and tracking history",
+    ]);
+  });
+
+  it("given Referrals > then board 8A, and the breadcrumb ends Referrals", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=referrals";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Referrals" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Referrals"]);
+  });
+
+  it("given Delete > then board 9A, and the breadcrumb ends Delete personal data", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=delete";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Delete personal data" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Delete personal data",
+    ]);
+  });
+
   it("keeps today's page when classic=1", () => {
     h.search = "classic=1&tab=user";
     render(<MemberRoute legacy={<p>Old member page</p>} />);

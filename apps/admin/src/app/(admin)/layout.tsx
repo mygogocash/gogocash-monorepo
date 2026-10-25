@@ -12,7 +12,8 @@ import AdminWebMcpRoot from "@/components/webmcp/AdminWebMcpRoot";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import AdminFrame from "@/redesign/frame/AdminFrame";
 import { ADMIN_DOCK_CONTENT_PAD_CLASS } from "@/lib/adminResponsive";
-import React, { use } from "react";
+import RememberLastPage from "@/components/RememberLastPage";
+import React, { Suspense, use } from "react";
 
 type RouteParams = Record<string, string | string[] | undefined>;
 
@@ -24,10 +25,17 @@ type AdminLayoutProps = {
 export default function AdminLayout(props: AdminLayoutProps) {
   // Redesign Page 1 (#3508): the new frame behind NEXT_PUBLIC_ADMIN_DESIGN_MIX,
   // off on every lane. The old frame below is untouched while it is off.
-  return isAdminDesignMixOn("frame") ? (
-    <AdminFrameLayout {...props} />
-  ) : (
-    <LegacyAdminLayout {...props} />
+  return (
+    <>
+      <Suspense fallback={null}>
+        <RememberLastPage />
+      </Suspense>
+      {isAdminDesignMixOn("frame") ? (
+        <AdminFrameLayout {...props} />
+      ) : (
+        <LegacyAdminLayout {...props} />
+      )}
+    </>
   );
 }
 
