@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -34,6 +35,27 @@ describe('registerApiBodyParsers', () => {
         parsed: { event: { id: 'event-1' }, spacing: true },
         rawBody: raw,
       });
+  });
+
+  it('refuses compressed request bodies instead of inflating them (CVE-2026-111181)', async () => {
+    // body-parser 2.3.0 can be crashed by a malformed gzip stream. No client
+    // or provider sends compressed request bodies, so the API never inflates.
+    const expressApp = express();
+    const adapter = new ExpressAdapter(expressApp);
+    registerApiBodyParsers({
+      useBodyParser: (type, options) => {
+        adapter.useBodyParser(type, true, options);
+        return undefined as never;
+      },
+    });
+    expressApp.post('/json', (_req, res) => res.sendStatus(204));
+
+    await request(expressApp)
+      .post('/json')
+      .set('content-type', 'application/json')
+      .set('content-encoding', 'gzip')
+      .send(gzipSync(JSON.stringify({ value: 1 })))
+      .expect(415);
   });
 
   it('retains the API 256kb JSON limit', async () => {

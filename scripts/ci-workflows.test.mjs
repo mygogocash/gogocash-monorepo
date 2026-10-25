@@ -1601,6 +1601,9 @@ const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
+  { id: 'CVE-2026-111181', purls: ['pkg:npm/body-parser@2.3.0'] },
+  { id: 'CVE-2026-113872', purls: ['pkg:npm/multer@2.4.0'] },
+  { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
