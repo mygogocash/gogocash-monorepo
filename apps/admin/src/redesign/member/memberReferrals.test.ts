@@ -10,13 +10,18 @@ import {
   repairPreviewLines,
 } from "./memberReferrals";
 
+// Clock times in the viewer's zone: the page shows local time (format.ts), so
+// these read the same on a Bangkok laptop and on UTC CI.
+const at = (y: number, m: number, d: number, h: number, min: number) =>
+  new Date(y, m - 1, d, h, min).toISOString();
+
 const friend = (patch: Partial<Referral>): Referral => ({
   id: "670a8b13c2d94e5f6a7b8c90",
   inviterId: "u1",
   inviterName: "somchai.p",
   friendId: "670a8b13c2d94e5f6a7b8c90",
   friendName: "Nicha Wongsa",
-  createdAt: "2026-09-12T03:00:00.000Z",
+  createdAt: at(2026, 9, 12, 10, 0),
   conversions: 2,
   earned: 40,
   ...patch,
@@ -33,7 +38,7 @@ const record = (
   to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
   actor_label: "nok.s",
   reason: "Ticket 4410 · wrong code given by support",
-  occurred_at: "2026-09-20T09:40:00.000Z",
+  occurred_at: at(2026, 9, 20, 16, 40),
   reverts: null,
   hash_ok: true,
   undone: false,
@@ -78,7 +83,7 @@ describe("referrals (board 8A, owner, 25 Oct 2026)", () => {
         from_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
         to_inviter: null,
         reason: "code belonged to another member",
-        occurred_at: "2026-09-21T03:00:00.000Z",
+        occurred_at: at(2026, 9, 21, 10, 0),
         reverts: "r1",
       }),
     ]);

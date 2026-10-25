@@ -21,6 +21,11 @@ vi.mock("@/lib/api/memberActivityApi", () => ({
   getMemberActivity: h.getMemberActivity,
 }));
 
+// Clock times in the viewer's zone: the page shows local time (format.ts), so
+// these read the same on a Bangkok laptop and on UTC CI.
+const at = (y: number, m: number, d: number, h: number, min: number) =>
+  new Date(y, m - 1, d, h, min).toISOString();
+
 const event = (patch: Partial<MemberActivityEvent>): MemberActivityEvent => ({
   id: "e1",
   type: "cashback_approved",
@@ -31,7 +36,7 @@ const event = (patch: Partial<MemberActivityEvent>): MemberActivityEvent => ({
   related_type: "conversion",
   related_id: "48577",
   detail: "Shopee",
-  occurred_at: "2026-10-10T07:02:00.000Z",
+  occurred_at: at(2026, 10, 10, 14, 2),
   ...patch,
 });
 
@@ -53,7 +58,7 @@ beforeEach(() => {
         title: "Asked to withdraw",
         amount: 2000,
         detail: "GoGoCash wallet to Kasikorn Bank",
-        occurred_at: "2026-10-14T02:12:00.000Z",
+        occurred_at: at(2026, 10, 14, 9, 12),
       }),
     ]),
   );
