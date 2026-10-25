@@ -131,6 +131,12 @@ export const PDPA_FORBIDDEN_WITHDRAW_FIELDS: readonly string[] =
  * plain values, so a test can assert that they reach the owner. The two
  * operator notes carry plain values too, so a test can assert that they do not,
  * while every other staff marker stays set and must not.
+ *
+ * The four never-exported fields (`slip_file`, `tx_hash_record`, `coupon_id`
+ * and `gogopass_benefit_slot`) are set too, with the staff marker in the two
+ * string values. Without them the never-exported checks pass for any
+ * projection, so they must be present for those checks to be able to fail.
+ * They stay out of `storedWithdraw()`, which other suites use.
  */
 export function pdpaStoredWithdraw(o: Record<string, unknown> = {}) {
   return storedWithdraw({
@@ -141,6 +147,10 @@ export function pdpaStoredWithdraw(o: Record<string, unknown> = {}) {
     payout_correction_previous_account_number: '000-1-11111-1',
     payout_correction_previous_account_name: 'Old Name',
     payout_correction_previous_bank_name: 'Old Bank',
+    slip_file: `${STAFF_ONLY_MARKER}-slip.png`,
+    tx_hash_record: `0x${STAFF_ONLY_MARKER}-record`,
+    coupon_id: new Types.ObjectId('6a10000000000000000000c1'),
+    gogopass_benefit_slot: 1,
     ...o,
   });
 }

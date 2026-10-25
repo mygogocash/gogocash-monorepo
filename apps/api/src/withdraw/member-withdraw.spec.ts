@@ -364,7 +364,7 @@ describe('toPdpaWithdraw', () => {
       percent_fee: 0,
       approved_at: new Date('2026-10-04T01:00:00.000Z'),
       returned_at: new Date('2026-10-06T01:00:00.000Z'),
-      gogopass_fee_waiver: true,
+      gogopass_fee_waiver: 20,
       gogopass_benefit_period_start: new Date('2026-10-01T00:00:00.000Z'),
       gogopass_benefit_period_end: new Date('2026-10-31T00:00:00.000Z'),
       payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
