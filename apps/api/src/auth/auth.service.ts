@@ -734,6 +734,23 @@ export class AuthService {
         await this.registrationTermsAcceptance(payload);
       }
 
+      // SEC-7, as for the Mini App below: a payload signed before the account
+      // signed out everywhere must not mint a session in its freshness window.
+      // Checked before the burn, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
+
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
       // redeemable; this is what stops it being redeemed TWICE inside that
       // window. Burned after verification (so an unverified payload can never

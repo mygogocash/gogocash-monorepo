@@ -2353,6 +2353,59 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
+    // SEC-7, as for the Mini App: a widget payload is redeemable for
+    // TELEGRAM_WIDGET_MAX_AGE_SECONDS, so one signed just before a sign out
+    // everywhere must not mint a session inside that window.
+    describe('given the account signed out everywhere', () => {
+      const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+      const serviceWithRevokedAccount = (revokedAt: Date) => {
+        const existing = {
+          ...makeUser({ id_telegram: '999', provider: 'telegram' }),
+          sessions_revoked_at: revokedAt,
+        };
+        return makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      };
+
+      it('signInTelegram > given a payload signed before the revocation > then it cannot mint a session and is refused before any write', async () => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const { service, userService, jwtService, telegramAuthReplayModel } =
+          serviceWithRevokedAccount(new Date((nowSeconds() - 10) * 1000));
+        const payload = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: nowSeconds() - 30,
+        });
+
+        await expect(service.signInTelegram(payload)).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SESSION_REVOKED' }),
+        });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('signInTelegram > given a payload signed after the revocation > then it signs in', async () => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const { service } = serviceWithRevokedAccount(
+          new Date((nowSeconds() - 3600) * 1000),
+        );
+        const payload = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: nowSeconds() - 5,
+        });
+
+        await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+          token: 'signed.jwt.token',
+          auth_flow: 'login',
+        });
+      });
+    });
+
     it('signInTelegram > given a disabled existing identity > then it rejects before mutation or token issuance', async () => {
       process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
       const disabledUser = makeUser({
