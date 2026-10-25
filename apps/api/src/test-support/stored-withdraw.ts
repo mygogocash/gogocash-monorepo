@@ -108,6 +108,44 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
 }
 
 /**
+ * The staff-only fields the PDPA export discloses to their owner: the bank's
+ * reasons for a refusal or a return, the coupon on the payout, and the account
+ * details the member had before a correction (founder decision, 2026-10-25).
+ */
+export const PDPA_DISCLOSED_WITHDRAW_FIELDS = [
+  'rejection_reason',
+  'return_reason',
+  'coupon_code',
+  'payout_correction_previous_account_number',
+  'payout_correction_previous_account_name',
+  'payout_correction_previous_bank_name',
+] as const;
+
+const disclosed: readonly string[] = PDPA_DISCLOSED_WITHDRAW_FIELDS;
+
+/** Staff-only fields the PDPA export must never disclose. */
+export const PDPA_FORBIDDEN_WITHDRAW_FIELDS: readonly string[] =
+  STAFF_ONLY_WITHDRAW_FIELDS.filter((field) => !disclosed.includes(field));
+
+/**
+ * A withdraw row for the PDPA export tests. The six disclosed fields carry
+ * plain values, so a test can assert that they reach the owner, while every
+ * other staff marker stays set and must not.
+ */
+export function pdpaStoredWithdraw(o: Record<string, unknown> = {}) {
+  return storedWithdraw({
+    chain: 'CELO',
+    rejection_reason: 'Name did not match',
+    return_reason: 'Account closed',
+    coupon_code: 'FREEFEE',
+    payout_correction_previous_account_number: '000-1-11111-1',
+    payout_correction_previous_account_name: 'Old Name',
+    payout_correction_previous_bank_name: 'Old Bank',
+    ...o,
+  });
+}
+
+/**
  * What `listCheckWithdrawNew` returns, trimmed to the keys the member app and
  * the admin page read, with three withdraw rows: a correction request, a paid
  * crypto payout and a pending row whose `amount_net` is missing (the app then

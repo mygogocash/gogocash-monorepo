@@ -5,10 +5,13 @@ import {
   toMemberWithdrawCommand,
   toMemberWithdrawDetail,
   toMemberWithdrawPage,
+  toPdpaWithdraw,
 } from './member-withdraw';
 import { model, models } from 'mongoose';
 import { WithdrawSchema } from './schemas/withdraw.schema';
 import {
+  PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+  pdpaStoredWithdraw,
   STAFF_ONLY_MARKER,
   STAFF_ONLY_WITHDRAW_FIELDS,
   storedListCheck,
@@ -282,5 +285,152 @@ describe('toMemberWithdrawCommand', () => {
 
     expect(JSON.stringify(member)).not.toContain(STAFF_ONLY_MARKER);
     expect(member).toMatchObject({ status: 'awaiting_payout_details' });
+  });
+});
+
+// The PDPA data export's withdrawal projection (founder decision, 2026-10-25).
+describe('toPdpaWithdraw', () => {
+  // A literal, sorted list owned by this test. The expectation must not come
+  // from the production constant that the tests check.
+  const EXPORTED_FIELDS = [
+    '_id',
+    'account_name',
+    'account_number',
+    'address',
+    'amount_net',
+    'amount_total',
+    'approved_at',
+    'bank_name',
+    'chain',
+    'conversion_id',
+    'coupon_code',
+    'createdAt',
+    'currency',
+    'gogopass_benefit_period_end',
+    'gogopass_benefit_period_start',
+    'gogopass_fee_waiver',
+    'market',
+    'method',
+    'paid_at',
+    'payout_correction_corrected_at',
+    'payout_correction_fields',
+    'payout_correction_note',
+    'payout_correction_previous_account_name',
+    'payout_correction_previous_account_number',
+    'payout_correction_previous_bank_name',
+    'payout_correction_requested_at',
+    'percent_fee',
+    'rate',
+    'rejection_reason',
+    'return_fixed_at',
+    'return_reason',
+    'returned_at',
+    'status',
+    'tx_hash',
+    'updatedAt',
+    'withdraw_fee_base',
+    'withdraw_fee_discount',
+    'withdraw_fee_final',
+  ];
+
+  it('given a stored row > then exactly the PDPA allowlist remains', () => {
+    const row = pdpaStoredWithdraw({
+      _id: '6a1000000000000000000009',
+      status: 'paid',
+      method: 'bank_transfer',
+      currency: 'THB',
+      amount_net: 1230.25,
+      amount_total: 1250.5,
+      bank_name: 'SCB',
+      account_number: '1234567890',
+      account_name: 'Chan Thana',
+      payout_correction_fields: ['account_number'],
+      payout_correction_note: 'The account number does not match the name.',
+      return_fixed_at: new Date('2026-10-07T01:00:00.000Z'),
+      createdAt: new Date('2026-10-01T03:04:05.000Z'),
+      updatedAt: new Date('2026-10-02T03:04:05.000Z'),
+      tx_hash: `0x${'a'.repeat(64)}`,
+      chain: 'CELO',
+      address: '0x00000000000000000000000000000000000000bb',
+      paid_at: new Date('2026-10-05T01:00:00.000Z'),
+      rate: 1,
+      market: 'TH',
+      withdraw_fee_base: 20,
+      withdraw_fee_discount: 20,
+      withdraw_fee_final: 0,
+      coupon_code: 'FREEFEE',
+      rejection_reason: 'Name did not match',
+      return_reason: 'Account closed',
+      percent_fee: 0,
+      approved_at: new Date('2026-10-04T01:00:00.000Z'),
+      returned_at: new Date('2026-10-06T01:00:00.000Z'),
+      gogopass_fee_waiver: true,
+      gogopass_benefit_period_start: new Date('2026-10-01T00:00:00.000Z'),
+      gogopass_benefit_period_end: new Date('2026-10-31T00:00:00.000Z'),
+      payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
+      payout_correction_corrected_at: new Date('2026-10-03T02:00:00.000Z'),
+      conversion_id: [101, 102],
+      payout_correction_previous_account_number: '000-1-11111-1',
+      payout_correction_previous_account_name: 'Old Name',
+      payout_correction_previous_bank_name: 'Old Bank',
+    });
+
+    expect(Object.keys(toPdpaWithdraw(row)).sort()).toEqual(EXPORTED_FIELDS);
+  });
+
+  it('given staff ids, flags and signing internals > then none reach the JSON', () => {
+    const json = JSON.stringify(toPdpaWithdraw(pdpaStoredWithdraw()));
+
+    expect(json).not.toContain(STAFF_ONLY_MARKER);
+    for (const field of [
+      ...PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+      'user_id',
+      'updated_by',
+      '__v',
+      'flagged',
+      'slip_file',
+      'tx_hash_record',
+      'withdraw_mode',
+      'mycashback_id',
+      'coupon_id',
+      'gogopass_benefit_slot',
+      'return_evidence_file',
+    ]) {
+      expect(json).not.toContain(`"${field}"`);
+    }
+  });
+
+  it('given a field added to the schema later > then it stays private', () => {
+    const projected = toPdpaWithdraw(
+      pdpaStoredWithdraw({ future_internal_field: 'x' }),
+    );
+
+    expect(projected).not.toHaveProperty('future_internal_field');
+  });
+
+  it('every exported field is a Withdraw schema path', () => {
+    for (const field of EXPORTED_FIELDS) {
+      if (['_id', 'createdAt', 'updatedAt'].includes(field)) continue;
+      expect(WithdrawSchema.path(field)).toBeDefined();
+    }
+  });
+
+  it('the app allowlist is unchanged', () => {
+    expect([...MEMBER_WITHDRAW_FIELDS]).toEqual([
+      '_id',
+      'status',
+      'method',
+      'currency',
+      'amount_net',
+      'amount_total',
+      'bank_name',
+      'account_number',
+      'account_name',
+      'payout_correction_fields',
+      'payout_correction_note',
+      'return_fixed_at',
+      'createdAt',
+      'updatedAt',
+    ]);
   });
 });

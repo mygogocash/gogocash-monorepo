@@ -29,7 +29,8 @@ import type { Withdraw } from './schemas/withdraw.schema';
  * (`idempotency_key`, `idempotency_effect_hash`, every `authorization_*` and
  * `chain_record_*` field), MyCashback companion bookkeeping, fee and coupon
  * snapshots, and the previous account snapshot. Admin routes keep the full
- * record behind admin auth.
+ * record behind admin auth. The PDPA data export uses its own superset,
+ * `PDPA_WITHDRAW_EXPORT_FIELDS`, and this list must not grow for it.
  */
 export const MEMBER_WITHDRAW_FIELDS = [
   '_id',
@@ -88,6 +89,65 @@ export function toMemberWithdrawDetail(
   row: object | null | undefined,
 ): MemberWithdraw | null {
   return row ? toMemberWithdraw(row) : null;
+}
+
+/**
+ * The fields the PDPA data export may carry for one withdrawal: the app
+ * allowlist plus the member's own payout facts. A superset of
+ * `MEMBER_WITHDRAW_FIELDS`, which stays the app's allowlist.
+ */
+export const PDPA_WITHDRAW_EXPORT_FIELDS = [
+  ...MEMBER_WITHDRAW_FIELDS,
+  'tx_hash',
+  'chain',
+  'address',
+  'paid_at',
+  'rate',
+  'market',
+  'withdraw_fee_base',
+  'withdraw_fee_discount',
+  'withdraw_fee_final',
+  'coupon_code',
+  'rejection_reason',
+  'return_reason',
+  'percent_fee',
+  'approved_at',
+  'returned_at',
+  'gogopass_fee_waiver',
+  'gogopass_benefit_period_start',
+  'gogopass_benefit_period_end',
+  'payout_correction_requested_at',
+  'payout_correction_corrected_at',
+  'conversion_id',
+  'payout_correction_previous_account_number',
+  'payout_correction_previous_account_name',
+  'payout_correction_previous_bank_name',
+] as const;
+
+/** The PDPA export's projection of one stored withdraw row. */
+export type PdpaWithdraw = Partial<
+  Pick<StoredWithdraw, (typeof PDPA_WITHDRAW_EXPORT_FIELDS)[number]>
+>;
+
+/**
+ * Allowlist projection for the PDPA data export (founder decision, 2026-10-25).
+ * It is the export's superset: the member's own payout facts and former bank
+ * details, never staff ids, staff notes, fraud flags or signing and idempotency
+ * internals. The gather must opt in to the `select: false` `return_reason`, or
+ * the export silently omits it.
+ *
+ * Values are copied as stored, as in `toMemberWithdraw`: a field absent on the
+ * row stays absent.
+ */
+export function toPdpaWithdraw(row: object): PdpaWithdraw {
+  const projected: Record<string, unknown> = {};
+  if (!row || typeof row !== 'object') return projected;
+  const stored = row as Record<string, unknown>;
+  for (const field of PDPA_WITHDRAW_EXPORT_FIELDS) {
+    const value = stored[field];
+    if (value !== undefined) projected[field] = value;
+  }
+  return projected as PdpaWithdraw;
 }
 
 /** Conversion rows without the partner's rejection note (#3131). */

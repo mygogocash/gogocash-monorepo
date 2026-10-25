@@ -2,9 +2,9 @@ import { Types } from 'mongoose';
 import { NotFoundException } from '@nestjs/common';
 import { PdpaGatherService } from './pdpa-gather.service';
 import {
+  PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+  pdpaStoredWithdraw,
   STAFF_ONLY_MARKER,
-  STAFF_ONLY_WITHDRAW_FIELDS,
-  storedWithdraw,
 } from 'src/test-support/stored-withdraw';
 
 const USER_ID = '507f1f77bcf86cd799439011';
@@ -18,13 +18,17 @@ function makeFindLean(result: unknown): {
   find: jest.Mock;
   findOne: jest.Mock;
   lean: LeanFn;
+  select: jest.Mock;
 } {
   const lean = jest.fn().mockResolvedValue(result);
-  const chain = { lean };
+  const select = jest.fn();
+  const chain = { lean, select };
+  select.mockReturnValue(chain);
   return {
     find: jest.fn().mockReturnValue(chain),
     findOne: jest.fn().mockReturnValue(chain),
     lean,
+    select,
   };
 }
 
@@ -741,20 +745,23 @@ describe('PdpaGatherService', () => {
 });
 
 /**
- * The member withdraw routes answer through `toMemberWithdraw`, which keeps
- * staff notes (`admin_flag_reason`, `rejection_reason`), admin ids and the
- * signing and command internals server-side. The self-serve export used to
- * write the raw rows into data.json, so a member read the very fields those
- * routes withhold. Staff commentary about a member is disclosable through a
- * reviewed rights process, like commerce `admin_note`, not in this bundle.
+ * The withdrawals in the export go through `toPdpaWithdraw`: the app allowlist
+ * plus the member's own payout facts (the bank's reasons, the coupon and the
+ * former bank details). Staff ids, staff notes, fraud flags, signing and
+ * idempotency internals, the payout slip and the return evidence stay out. The
+ * query opts in to the `select: false` `return_reason` and nothing else. Staff
+ * commentary about a member is disclosable through a reviewed rights process,
+ * like commerce `admin_note`, not in this bundle.
  */
 describe('PdpaGatherService > withdrawals', () => {
   it('gatherForUser > given a withdraw row with staff notes and admin ids > then none of them reach the bundle', async () => {
-    // `return_reason` and `return_evidence_file` are select:false, so Mongo
-    // leaves them out already; the row keeps them so the test does not depend
-    // on that.
+    // `return_evidence_file` is select:false, so Mongo leaves it out already;
+    // the row keeps it so the test does not depend on that. `return_reason` is
+    // opted in and disclosed to its owner by design, so it is not checked here.
     const { service, withdrawModel } = makeService({
-      withdrawRows: [storedWithdraw({ user_id: new Types.ObjectId(USER_ID) })],
+      withdrawRows: [
+        pdpaStoredWithdraw({ user_id: new Types.ObjectId(USER_ID) }),
+      ],
     });
 
     const bundle = await service.gatherForUser(USER_ID);
@@ -764,15 +771,27 @@ describe('PdpaGatherService > withdrawals', () => {
     });
     expect(bundle.withdrawals).toHaveLength(1);
     const [row] = bundle.withdrawals;
-    for (const field of STAFF_ONLY_WITHDRAW_FIELDS) {
+    for (const field of [
+      ...PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+      'user_id',
+      'updated_by',
+      '__v',
+      'flagged',
+      'slip_file',
+      'tx_hash_record',
+      'withdraw_mode',
+      'mycashback_id',
+      'coupon_id',
+      'gogopass_benefit_slot',
+      'return_evidence_file',
+    ]) {
       expect(row).not.toHaveProperty(field);
     }
-    expect(row).not.toHaveProperty('updated_by');
     expect(JSON.stringify(bundle.withdrawals)).not.toContain(STAFF_ONLY_MARKER);
   });
 
-  it('gatherForUser > given a withdraw row > then the member keeps what the withdraw routes show them', async () => {
-    const stored = storedWithdraw({ user_id: new Types.ObjectId(USER_ID) });
+  it('gatherForUser > given a withdraw row > then the member gets the app fields plus their own payout facts', async () => {
+    const stored = pdpaStoredWithdraw({ user_id: new Types.ObjectId(USER_ID) });
     const { service } = makeService({ withdrawRows: [stored] });
 
     const bundle = await service.gatherForUser(USER_ID);
@@ -794,8 +813,38 @@ describe('PdpaGatherService > withdrawals', () => {
         return_fixed_at: null,
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
+        tx_hash: '',
+        chain: 'CELO',
+        address: '',
+        paid_at: new Date('2026-10-05T01:00:00.000Z'),
+        rate: 1,
+        market: 'TH',
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 20,
+        withdraw_fee_final: 0,
+        coupon_code: 'FREEFEE',
+        rejection_reason: 'Name did not match',
+        return_reason: 'Account closed',
+        percent_fee: 0,
+        approved_at: new Date('2026-10-04T01:00:00.000Z'),
+        conversion_id: [101, 102],
+        payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
+        payout_correction_previous_account_number: '000-1-11111-1',
+        payout_correction_previous_account_name: 'Old Name',
+        payout_correction_previous_bank_name: 'Old Bank',
       },
     ]);
+  });
+
+  it('gatherForUser > given withdrawals > then the query opts in to return_reason only', async () => {
+    const { service, withdrawModel } = makeService();
+
+    await service.gatherForUser(USER_ID);
+
+    expect(withdrawModel.select).toHaveBeenCalledWith('+return_reason');
+    for (const args of withdrawModel.select.mock.calls) {
+      expect(JSON.stringify(args)).not.toContain('return_evidence_file');
+    }
   });
 });
 
