@@ -3728,6 +3728,109 @@ describe('AdminService', () => {
         );
       });
 
+      // The admin UI sends `scope` on every role change, prefilled with the
+      // target's current scope. Resending an unchanged scope is not a scope
+      // change, so the invite cap must not run on it.
+      it('lets a country-scoped superadmin change an in-scope admin role when the unchanged scope is resent', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'th-staff@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'support',
+            email: 'th-staff@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+
+        await service.update(
+          targetId,
+          {
+            role: 'support',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          },
+          { id: 'th-admin', label: 'th@gogocash.co', role: 'superadmin' },
+          TH_ACCESS,
+        );
+
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: expect.objectContaining({ role: 'support' }) },
+          { returnDocument: 'after', session },
+        );
+      });
+
+      it('lets a country-scoped superadmin change its own role when its unchanged scope is resent', async () => {
+        const selfId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: selfId,
+            role: 'superadmin',
+            email: 'th@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+        userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            _id: selfId,
+            role: 'accountant',
+            email: 'th@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+
+        await service.update(
+          selfId,
+          {
+            role: 'accountant',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          },
+          { id: selfId, label: 'th@gogocash.co', role: 'superadmin' },
+          TH_ACCESS,
+        );
+
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: expect.objectContaining({ role: 'accountant' }) },
+          { returnDocument: 'after', session },
+        );
+      });
+
+      it('still refuses a country-scoped superadmin that actually changes an in-scope admin scope', async () => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'th-staff@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+
+        await expect(
+          service.update(
+            targetId,
+            {
+              role: 'support',
+              scope: { kind: 'country', countryCodes: ['TH', 'VN'] },
+            },
+            { id: 'th-admin', label: 'th@gogocash.co', role: 'superadmin' },
+            TH_ACCESS,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
       it('refuses a non-HQ superadmin deleting an HQ admin', async () => {
         const targetId = new Types.ObjectId().toString();
         userAdminModel.findById.mockReturnValue(

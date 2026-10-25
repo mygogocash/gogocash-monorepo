@@ -831,17 +831,20 @@ export class AdminService {
           updateAdminDto.scope !== undefined
             ? requireInviteAdminGeoScope(updateAdminDto.scope)
             : undefined;
+        const scopeUnchanged =
+          nextScope === undefined ||
+          adminGeoScopesEqual(previous.scope, nextScope);
+        // The admin UI resends the target's current scope on every role
+        // change, so only a scope that differs from the stored one is a scope
+        // change and gets the invite cap.
         assertActorCanManageAdmin(
           access,
           actorId,
           { id: String(previous._id), scope: previous.scope },
-          nextScope,
+          scopeUnchanged ? undefined : nextScope,
         );
         const previousRole = storedAdminRole(previous.role);
         const roleUnchanged = previousRole === role;
-        const scopeUnchanged =
-          nextScope === undefined ||
-          adminGeoScopesEqual(previous.scope, nextScope);
         if (roleUnchanged && scopeUnchanged) {
           return { previous, updated: previous, changed: false };
         }

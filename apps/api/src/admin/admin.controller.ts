@@ -686,10 +686,17 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: RegisterAdminDto })
   @Post('register')
-  register(@Body() createAdminDto: RegisterAdminDto, @Req() req: Request) {
+  async register(
+    @Body() createAdminDto: RegisterAdminDto,
+    @Req() req: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
     return this.userAdminService.register(
       createAdminDto,
       requireAdminActor(req),
+      access,
     );
   }
 

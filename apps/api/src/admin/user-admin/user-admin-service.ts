@@ -24,8 +24,11 @@ import {
 import { AdminScopeService } from '../scope/admin-scope.service';
 import {
   HQ_ACCESS,
+  HQ_SCOPE,
+  assertActorCanInvite,
   presentAdminGeo,
   requireInviteAdminGeoScope,
+  type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminRoleService } from '../roles/admin-role.service';
 import { permissionsForAdminRole } from '../roles/built-in-admin-roles';
@@ -122,7 +125,13 @@ export class UserAdminService {
   async register(
     createUserAdminDto: RegisterAdminDto,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<Omit<UserAdmin, 'password'>> {
+    // The register body carries no scope, so the account it creates is HQ.
+    // A missing stored scope also reads as HQ, so a country or region actor
+    // creating one would hand out every market. Same guard as an invite: only
+    // an actor allowed to assign HQ may create an HQ account.
+    assertActorCanInvite(access, HQ_SCOPE);
     const saltRounds = 10;
     const hashedPassword = await bcrypt.hash(
       createUserAdminDto.password,
@@ -131,6 +140,7 @@ export class UserAdminService {
     const created = await this.userAdmin.create({
       ...createUserAdminDto,
       password: hashedPassword,
+      scope: HQ_SCOPE,
     });
     await this.adminActivity.append({
       actor_type: 'admin',
