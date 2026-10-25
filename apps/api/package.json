@@ -228,7 +228,7 @@
     "mime-types": "^3.0.1",
     "mongodb": "^7.6.0",
     "mongoose": "^9.9.5",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "nestjs-telegraf": "^2.9.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",

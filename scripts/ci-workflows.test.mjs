@@ -1667,13 +1667,16 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) was added by #4051 and
  * retired the same day: the api runtime now deletes node_modules/happy-dom, so
  * no scanned image carries the version the waiver covered.
+ *
+ * 2026-10-25: CVE-2026-111181 (body-parser 2.3.0) and CVE-2026-113872 (multer
+ * 2.4.0) were retired by a one-time min-release-age exception for body-parser
+ * 2.4.0 and multer 2.5.0, both published 2026-10-22 and approved by the founder
+ * for these two packages only.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
-  { id: 'CVE-2026-111181', purls: ['pkg:npm/body-parser@2.3.0'] },
-  { id: 'CVE-2026-113872', purls: ['pkg:npm/multer@2.4.0'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
 ];
 
