@@ -333,6 +333,39 @@ export class StoredMediaService {
   }
 
   /**
+   * Deletes `stored` only when it is an R2 or local-media object this service
+   * owns inside `folder`, and returns false, deleting nothing, for any other
+   * ref. Unlike `deleteStored`, a provider failure escapes, so a caller that
+   * must not lose the object (account erasure) can retry. It does not purge
+   * the edge cache.
+   */
+  async deleteStoredInFolderStrict(
+    stored: unknown,
+    folder: MediaFolder,
+  ): Promise<boolean> {
+    if (typeof stored !== 'string') {
+      return false;
+    }
+    const trimmed = stored.trim();
+    const objectKey = this.ownedObjectKey(trimmed);
+    if (
+      objectKey === null ||
+      !isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder))
+    ) {
+      return false;
+    }
+    if (this.r2ObjectStorage.ownsUrl(trimmed)) {
+      await this.r2ObjectStorage.deleteObjectStrict(
+        this.r2ObjectStorage.getBucketName(),
+        objectKey,
+      );
+    } else {
+      await deleteLocalMediaRef(trimmed);
+    }
+    return true;
+  }
+
+  /**
    * True when `stored` is an R2 or local-media ref this service owns and its
    * object sits in `folder`. Foreign URLs, Drive ids and non-strings are false.
    */

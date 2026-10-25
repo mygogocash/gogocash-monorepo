@@ -2638,6 +2638,49 @@ export class UserService {
         continue;
       }
 
+      // The uploaded avatar is a public object (profile-avatars is not a
+      // private folder), so blanking avatar_url below left the photo served at
+      // its URL. Delete it here, before the anonymizing $set, for the same
+      // reason as the PDPA exports above. Only our own profile-avatars object
+      // goes, and only when no other account points at it: the key names no
+      // owner, and avatar_url once took client-supplied values. A LINE picture
+      // or any other ref is left alone. The Drive archive copy and the edge
+      // cache are not handled here.
+      try {
+        const avatar = user.avatar_url;
+        if (
+          this.storedMediaService.isStoredInFolder(
+            avatar,
+            MEDIA_FOLDER.PROFILE_AVATARS,
+          )
+        ) {
+          const shared = await this.userModel.exists({
+            _id: { $ne: user._id },
+            avatar_url: avatar,
+          });
+          if (shared) {
+            this.deletionLogger.warn(
+              `Avatar of user ${userIdHex} is also another account's avatar_url — left in place`,
+            );
+          } else if (
+            await this.storedMediaService.deleteStoredInFolderStrict(
+              avatar,
+              MEDIA_FOLDER.PROFILE_AVATARS,
+            )
+          ) {
+            this.deletionLogger.log(
+              `Deleted the uploaded avatar for anonymized user ${userIdHex}`,
+            );
+          }
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Avatar delete failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       // #2292 — detach PDPA consent account-link bridge rows. Under PDPA s.33
       // (Right to Erasure) and s.39 (Consent Accountability), historical consent
       // audit events are retained for 5 years per statutory obligation (Notice row 12),

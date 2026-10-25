@@ -13,6 +13,7 @@ import { buildCommandOwnedMediaObjectKey } from './stored-media.util';
 describe('StoredMediaService', () => {
   let service: StoredMediaService;
   let r2ObjectStorage: {
+    getBucketName: jest.Mock;
     getPublicBaseUrl: jest.Mock;
     ownsUrl: jest.Mock;
     uploadFile: jest.Mock;
@@ -34,6 +35,7 @@ describe('StoredMediaService', () => {
 
   beforeEach(async () => {
     r2ObjectStorage = {
+      getBucketName: jest.fn(() => 'gogocash-catalog-staging'),
       getPublicBaseUrl: jest.fn(() => 'https://media-staging.gogocash.co'),
       ownsUrl: jest.fn((url: string) =>
         url.startsWith('https://media-staging.gogocash.co/'),
@@ -517,6 +519,64 @@ describe('StoredMediaService', () => {
     expect(r2ObjectStorage.deletePublicUrl).toHaveBeenCalledWith(
       'https://media-staging.gogocash.co/brands/x.png',
     );
+  });
+
+  // Account erasure deletes the member's avatar and must be able to retry, so
+  // unlike deleteStored a provider failure escapes, and only an object of ours
+  // inside the named folder is ever deleted.
+  describe('deleteStoredInFolderStrict', () => {
+    const BASE = 'https://media-staging.gogocash.co';
+    const folder = MEDIA_FOLDER.PROFILE_AVATARS;
+
+    it('deleteStoredInFolderStrict > given our R2 object in that folder > then deletes that exact key', async () => {
+      await expect(
+        service.deleteStoredInFolderStrict(
+          ` ${BASE}/profile-avatars/1700000000000-me.webp `,
+          folder,
+        ),
+      ).resolves.toBe(true);
+
+      expect(r2ObjectStorage.deleteObjectStrict).toHaveBeenCalledWith(
+        'gogocash-catalog-staging',
+        'profile-avatars/1700000000000-me.webp',
+      );
+      expect(r2ObjectStorage.deletePublicUrl).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given a ref outside that folder or not ours > then deletes nothing', async () => {
+      for (const value of [
+        `${BASE}/withdraw-slips/1700000000000-slip.png`,
+        `${BASE}/profile-avatars/../withdraw-slips/1-slip.png`,
+        'https://media.gogocash.co/profile-avatars/1-me.webp',
+        'https://profile.line-scdn.net/abc',
+        '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+        'local-media:withdraw-slips/1-slip.png',
+        '',
+        undefined,
+        null,
+      ]) {
+        await expect(
+          service.deleteStoredInFolderStrict(value, folder),
+        ).resolves.toBe(false);
+      }
+
+      expect(r2ObjectStorage.deleteObjectStrict).not.toHaveBeenCalled();
+      expect(r2ObjectStorage.deletePublicUrl).not.toHaveBeenCalled();
+      expect(googleDriveService.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given R2 fails > then the failure reaches the caller', async () => {
+      r2ObjectStorage.deleteObjectStrict.mockRejectedValueOnce(
+        new Error('r2 unreachable'),
+      );
+
+      await expect(
+        service.deleteStoredInFolderStrict(
+          `${BASE}/profile-avatars/1700000000000-me.webp`,
+          folder,
+        ),
+      ).rejects.toThrow('r2 unreachable');
+    });
   });
 
   it('deleteStored > given legacy drive id > then deletes via Drive API', async () => {

@@ -993,6 +993,88 @@ describe('WithdrawService', () => {
       expect(entitlement).toHaveBeenCalledWith(VALID_USER_ID);
     });
 
+    // The per-market launch and brake state governs this USD/stablecoin lane
+    // like every other intake: create(), createManualWithdrawRequest and
+    // createBankTransfer all refuse a closed or braked market, and getSign
+    // reserved and signed for one anyway.
+    describe('per-market launch and brake', () => {
+      const signableVnMember = () => {
+        mocks.userModel.findById.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          address: VALID_ADDRESS,
+          wallet_frozen: false,
+          market: 'VN',
+        });
+        const entitlement = jest
+          .spyOn(mocks.service, 'checkWithdraw')
+          .mockResolvedValue({
+            netAmount: '12.50',
+            data: [{ conversion_id: 7 }, { conversion_id: 9 }],
+          } as never);
+        jest
+          .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
+          .mockResolvedValue([]);
+        return entitlement;
+      };
+
+      it.each([
+        ['not launched', { market: 'VN', launched: false }],
+        [
+          'braked',
+          { market: 'VN', launched: true, withdrawals_enabled: false },
+        ],
+      ])(
+        'getSign > given the member market is %s > then nothing is reserved or signed',
+        async (_state, row) => {
+          const entitlement = signableVnMember();
+          mocks.marketAvailability.getAvailability.mockResolvedValue(
+            resolveMarketAvailability([row]),
+          );
+
+          await expect(
+            mocks.service.getSign(signDto(), VALID_USER_ID),
+          ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+          expect(entitlement).not.toHaveBeenCalled();
+          expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+        },
+      );
+
+      it('getSign > given the market_availability read fails > then nothing is reserved or signed', async () => {
+        const entitlement = signableVnMember();
+        mocks.marketAvailability.getAvailability.mockRejectedValue(
+          new Error('market_availability read failed'),
+        );
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toThrow('market_availability read failed');
+
+        expect(entitlement).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('getSign > given WITHDRAWAL_REQUESTS_ENABLED=false in an open market > then it still signs', async () => {
+        // The runbook puts signature issuance under the settlement switch, not
+        // the request switch, so only the market's own state is added here.
+        const previous = process.env.WITHDRAWAL_REQUESTS_ENABLED;
+        process.env.WITHDRAWAL_REQUESTS_ENABLED = 'false';
+        try {
+          signableVnMember();
+
+          await expect(
+            mocks.service.getSign(signDto(), VALID_USER_ID),
+          ).resolves.toMatch(/^0x[0-9a-f]+$/i);
+        } finally {
+          if (previous === undefined) {
+            delete process.env.WITHDRAWAL_REQUESTS_ENABLED;
+          } else {
+            process.env.WITHDRAWAL_REQUESTS_ENABLED = previous;
+          }
+        }
+      });
+    });
+
     it('rejects stale caller amount or conversion claims instead of signing them', async () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),

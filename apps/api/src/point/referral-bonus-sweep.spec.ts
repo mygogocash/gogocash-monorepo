@@ -85,14 +85,107 @@ describe('planReferralBonusSweep', () => {
   });
 });
 
+/**
+ * Evaluates `unsettledBonusFilter` against one row, for exactly the operators
+ * it sends. Anything else throws, so a changed filter fails loudly instead of
+ * matching by chance.
+ */
+function sweepFilterMatches(
+  filter: Record<string, unknown>,
+  row: Record<string, unknown>,
+): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$and') {
+      return (condition as Record<string, unknown>[]).every((clause) =>
+        sweepFilterMatches(clause, row),
+      );
+    }
+    if (key === '$or') {
+      return (condition as Record<string, unknown>[]).some((clause) =>
+        sweepFilterMatches(clause, row),
+      );
+    }
+    const value = row[key];
+    if (condition === null || typeof condition !== 'object') {
+      return value === condition;
+    }
+    return Object.entries(condition as Record<string, unknown>).every(
+      ([operator, operand]) => {
+        switch (operator) {
+          case '$in':
+            return (operand as unknown[]).includes(value);
+          case '$nin':
+            return !(operand as unknown[]).includes(value);
+          case '$exists':
+            return (value !== undefined) === operand;
+          case '$lt':
+            return (
+              value !== undefined && (value as number) < (operand as number)
+            );
+          case '$lte':
+            return (
+              value !== undefined &&
+              (value as Date).getTime() <= (operand as Date).getTime()
+            );
+          default:
+            throw new Error(`sweepFilterMatches: unsupported ${operator}`);
+        }
+      },
+    );
+  });
+}
+
 describe('unsettledBonusFilter', () => {
+  /** A completed purchase that still owes its inviter and is due a retry. */
+  const owed = (overrides: Record<string, unknown> = {}) => ({
+    _id: 'owed-conversion-id',
+    conversion_status: 'approved',
+    add_point: true,
+    legacy_point_reconciliation_status: 'completed',
+    referral_bonus_dispatch_status: 'failed',
+    referral_bonus_dispatch_attempts: 2,
+    referral_bonus_dispatch_next_attempt_at: new Date(NOW.getTime() - 60_000),
+    payout: 100,
+    ...overrides,
+  });
+
+  it('given an owed purchase whose cashback is still approved > then the sweep picks it up', () => {
+    // The positive control: without it the reversal case below could pass
+    // because nothing matches at all.
+    expect(sweepFilterMatches(unsettledBonusFilter(NOW), owed())).toBe(true);
+    // A legacy `paid` row is approved cashback too (approvedConversionStatusMongoMatch).
+    expect(
+      sweepFilterMatches(
+        unsettledBonusFilter(NOW),
+        owed({ conversion_status: 'paid' }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each(['rejected', 'reversed', 'cancelled', 'declined', 'pending'])(
+    'given an owed purchase whose cashback is now %s > then the sweep never pays its inviter',
+    (status) => {
+      /*
+       * The partner re-read keeps re-reading Confirmed rows and passes an
+       * approved -> rejected change on to ingest, which rewrites only
+       * conversion_status. add_point and the completed mark stay as they were,
+       * so the status itself is the fence.
+       */
+      expect(
+        sweepFilterMatches(
+          unsettledBonusFilter(NOW),
+          owed({ conversion_status: status }),
+        ),
+      ).toBe(false);
+    },
+  );
+
   it('only reaches purchases whose cashback is really still credited', () => {
     /*
-     * The drain-time source fence. A cashback can be REVERSED between the
-     * failure and the retry, and without this a refunded purchase would still
-     * grow its inviter a bonus days later. Pinning the completed status alone
-     * is not enough: the reversal path is what clears `add_point`, so that is
-     * the field that says the money is still there.
+     * The drain-time fences besides the source status (tested above). Neither
+     * catches a reversal on its own in production: nothing clears `add_point`,
+     * and the completed mark changes only through a reversal writer nothing
+     * calls yet.
      */
     const filter = unsettledBonusFilter(new Date('2026-09-19T00:00:00.000Z'));
 

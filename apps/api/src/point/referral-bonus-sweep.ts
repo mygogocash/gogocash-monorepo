@@ -1,3 +1,5 @@
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+
 /**
  * Coming back for an inviter bonus that has not settled.
  *
@@ -113,11 +115,17 @@ export function unsettledBonusFilter(
      * and the retry, and without this a refunded purchase would quietly grow
      * its inviter a bonus days after the refund.
      *
-     * `legacy_point_reconciliation_status` is the fence that actually holds:
-     * the reversal path moves it to 'quarantined'. `add_point` is a second,
-     * weaker one — nothing sets it back to false, so do not relax the status
-     * clause trusting it to cover this.
+     * `conversion_status` is the fence that holds in production: the partner
+     * re-read passes approved -> rejected on to ingest, which rewrites only the
+     * status. A reversed row is left owed and untouched, so it is picked up
+     * again only if its source returns to approved. Same stored spellings as
+     * the first pass in handleCron. `legacy_point_reconciliation_status` would
+     * move to 'quarantined' through `reverseCompletedPurchaseConversion`, which
+     * nothing in production calls yet, and `add_point` is weaker still:
+     * nothing sets it back to false. Do not relax the status clause trusting
+     * either to cover this.
      */
+    conversion_status: approvedConversionStatusMongoMatch(),
     add_point: true,
     legacy_point_reconciliation_status: 'completed',
     referral_bonus_dispatch_status: { $in: ['pending', 'failed'] },
