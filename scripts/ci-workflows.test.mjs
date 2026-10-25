@@ -463,6 +463,32 @@ test('app-web nginx runtime pins a libx11 floor past CVE-2026-88806', () => {
   }
 });
 
+test('app-web nginx runtime pins a brotli-libs floor past CVE-2026-111497', () => {
+  // The app-web candidate scan on a6c69c5c (2026-10-25) failed closed on HIGH
+  // CVE-2026-111497 in brotli-libs 1.2.0-r1, a package nginx:alpine ships
+  // itself, so the preview app had not moved since 8001945e6. Alpine v3.24 main
+  // carries the fix (1.2.1-r0) on x86_64 and aarch64. Same quoted floor as
+  // libexpat and libx11, for the same cache and redirect reasons.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"brotli-libs>=1\.2\.1-r0"/,
+      `${file} runtime must upgrade brotli-libs to >=1.2.1-r0, quoted (CVE-2026-111497)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]brotli-libs>=/,
+      `${file} must quote the brotli-libs floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
