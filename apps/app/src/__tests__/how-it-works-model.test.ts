@@ -58,7 +58,7 @@ describe("How GoGoCash works · copy", () => {
 describe("How GoGoCash works · payout rails", () => {
   it("rails > given bank and crypto > then the line matches the onboarding payouts card", () => {
     expect(resolveHowItWorksPayoutLine(["promptpay", "bank", "crypto"])).toBe(HOW_IT_WORKS_PAYOUT_COPY.all);
-    expect(HOW_IT_WORKS_PAYOUT_COPY.all.toLowerCase()).toContain("bank transfer, line pay or a crypto wallet");
+    expect(HOW_IT_WORKS_PAYOUT_COPY.all.toLowerCase()).toContain("bank transfer, promptpay or a crypto wallet");
   });
 
   it("rails > given a build that hides crypto > then crypto is not offered", () => {

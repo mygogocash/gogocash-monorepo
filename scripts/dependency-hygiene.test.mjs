@@ -757,6 +757,19 @@ test("lockfile > undici > every copy is >= 6.28.0 (Dependabot #82/#83/#84)", () 
   );
 });
 
+// Trivy 2026-10-25: undici 6.29.0 crashes on an unhandled stream error from
+// excessive content. 6.29.1 cleared min-release-age=7 on 2026-10-22.
+test("lockfile > undici > every copy is >= 6.29.1 (CVE-2026-109869)", () => {
+  const stale = lockEntriesFor("undici").filter(
+    ({ version }) => compareVersions(version, "6.29.1") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "undici below 6.29.1 — CVE-2026-109869 (denial of service via unhandled stream error on excessive content). Raise the floor in the root overrides block",
+  );
+});
+
 test("lockfile > re2 > every copy is >= 1.26.1 (Dependabot #87)", () => {
   const stale = lockEntriesFor("re2").filter(
     ({ version }) => compareVersions(version, "1.26.1") < 0,
