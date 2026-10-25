@@ -131,6 +131,77 @@ export const rejectedBank: DataWithdrawsList = {
   createdAt: new Date("2026-10-10T01:02:00.000Z"),
 };
 
+export const PAID_TX = `0x${"5f2c8a1e".repeat(8)}`;
+
+export const paidCrypto: DataWithdrawsList = {
+  ...base,
+  _id: "w-paid",
+  user_id: {
+    _id: "66c7a6b5c4d3e2f1a0b9c8d7",
+    username: "ton.c",
+    email: "ton@example.com",
+    address: "",
+  },
+  address: "0x19c4e7a2b5d8f0a3c6e9b2d5f8a1c4e7b0d3f6a9",
+  account_number: "",
+  account_name: "",
+  bank_name: "",
+  amount_total: 31,
+  amount_net: 30,
+  withdraw_fee_final: 1,
+  currency: "USDT",
+  chain: "CELO",
+  withdraw_mode: "manual",
+  status: "paid",
+  method: "minipay_manual",
+  tx_hash: PAID_TX,
+  createdAt: new Date("2026-10-09T05:40:00.000Z"),
+};
+
+export const returnedBank: DataWithdrawsList = {
+  ...base,
+  _id: "w-returned",
+  user_id: {
+    _id: "66b6a5b4c3d2e1f0a9b8c7d6",
+    username: "dao.r",
+    email: "dao@example.com",
+    address: "",
+  },
+  account_number: "0011223344",
+  account_name: "Dao Rungrot",
+  bank_name: "Kasikorn Bank",
+  amount_total: 2320,
+  withdraw_fee_final: 20,
+  currency: "THB",
+  status: "returned",
+  method: "bank_transfer",
+  return_reason: "Bank reported the account as closed.",
+  return_evidence_file: "returns/kbank-return.jpg",
+  createdAt: new Date("2026-10-08T03:15:00.000Z"),
+};
+
+export const expiredBank: DataWithdrawsList = {
+  ...base,
+  _id: "w-expired",
+  user_id: {
+    _id: "66a5b4c3d2e1f0a9b8c7d6e5",
+    username: "arun.w",
+    email: "arun@example.com",
+    address: "",
+  },
+  account_number: "4455667788",
+  account_name: "Arun Wongsa",
+  bank_name: "Bangkok Bank",
+  amount_total: 660,
+  withdraw_fee_final: 20,
+  currency: "THB",
+  status: "expired",
+  method: "bank_transfer",
+  payout_correction_fields: ["account_name"],
+  payout_correction_requested_at: "2026-09-29T04:20:00.000Z",
+  createdAt: new Date("2026-09-28T09:00:00.000Z"),
+};
+
 export const summary: WithdrawSummary = {
   pending: {
     count: 3,

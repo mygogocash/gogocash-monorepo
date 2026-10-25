@@ -7,8 +7,10 @@ type Props = {
   /**
    * `cell` (default): date on line 1 in `body`, time under it in `caption`
    * `ink-faint`. `line`: one `dd/mm/yyyy · hh:mm` line for running text.
+   * `stack` (the Withdraw board): the time under the date in `body`
+   * `ink-faint`, to the second, with no gap.
    */
-  variant?: "cell" | "line";
+  variant?: "cell" | "line" | "stack";
 };
 
 /**
@@ -18,6 +20,15 @@ type Props = {
 export default function DateTimeCell({ value, variant = "cell" }: Props) {
   if (variant === "line") {
     return <span className="tabular-nums">{formatDateTimeLine(value)}</span>;
+  }
+  if (variant === "stack") {
+    const { date, time } = formatDateTimeParts(value, { seconds: true });
+    return (
+      <span className="flex min-w-0 flex-col items-start tabular-nums">
+        <span className="text-ggc-ink">{date}</span>
+        {time ? <span className="text-ggc-ink-faint">{time}</span> : null}
+      </span>
+    );
   }
   const { date, time } = formatDateTimeParts(value);
   return (

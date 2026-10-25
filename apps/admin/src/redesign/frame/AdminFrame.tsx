@@ -16,9 +16,12 @@ import RoutePermissionGuard from "@/components/auth/RoutePermissionGuard";
 import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
+import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import { FrameIcon } from "./frameIcons";
 import {
   frameBreadcrumbTrail,
+  frameContentShell,
+  frameSubPageCrumb,
   resolveFrameLocation,
   visibleFrameSections,
   type FrameNavSection,
@@ -166,13 +169,16 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
             </Suspense>
           }
         />
-        {/* The boards' content column: up to 1088px with its 24px sides, from
-            the panel's left edge, not centred. */}
-        <div className="w-full max-w-[1088px] min-w-0 px-4 pt-6 pb-12 sm:px-6">
-          <RoutePermissionGuard>
-            <PageTransition>{children}</PageTransition>
-          </RoutePermissionGuard>
-        </div>
+        {/* The boards' content column, from the panel's left edge, not
+            centred: each board's own width and bottom space. A page's side
+            panel docks in the layer around it, edge to edge. */}
+        <DetailPanelLayer>
+          <div className={frameContentShell(pathname)}>
+            <RoutePermissionGuard>
+              <PageTransition>{children}</PageTransition>
+            </RoutePermissionGuard>
+          </div>
+        </DetailPanelLayer>
       </main>
     </div>
   );
@@ -264,5 +270,6 @@ function FrameBreadcrumbFor({
   const trail = frameBreadcrumbTrail(
     resolveFrameLocation(sections, pathname, search),
   );
-  return <FrameBreadcrumb trail={trail} />;
+  const sub = trail.length > 0 ? frameSubPageCrumb(pathname, search) : null;
+  return <FrameBreadcrumb trail={sub ? [...trail, sub] : trail} />;
 }

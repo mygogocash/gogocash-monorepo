@@ -553,3 +553,34 @@ export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
     ? [section.label, item.label]
     : [section.label, group.title, item.label];
 }
+
+/** Pages whose `?view=` opens a sub-page the board names in the breadcrumb. */
+const SUB_PAGE_CRUMBS: Readonly<Record<string, Record<string, string>>> = {
+  "/withdraw": { pending: "Pending", transferred: "Transferred" },
+};
+
+/**
+ * The last crumb a sub-page adds after its page, as the Withdraw board draws
+ * "… › Withdraw requests › Pending"; null on the page itself.
+ */
+export function frameSubPageCrumb(
+  pathname: string,
+  search: string,
+): string | null {
+  const view = new URLSearchParams(search).get("view") ?? "";
+  return SUB_PAGE_CRUMBS[pathname]?.[view] ?? null;
+}
+
+/**
+ * The page area under the top bar. Each board draws its own: the dashboard
+ * board 1088px wide with 48px under the page, the Withdraw board 1240px with
+ * 40px. A page without its own board keeps the dashboard's.
+ */
+const CONTENT_SHELL = "w-full min-w-0 px-4 pt-6 sm:px-6";
+const PAGE_AREAS: Readonly<Record<string, string>> = {
+  "/withdraw": "max-w-[1240px] pb-10",
+};
+
+export function frameContentShell(pathname: string): string {
+  return `${CONTENT_SHELL} ${PAGE_AREAS[pathname] ?? "max-w-[1088px] pb-12"}`;
+}

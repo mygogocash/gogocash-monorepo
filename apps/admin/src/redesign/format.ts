@@ -18,11 +18,17 @@ export const EMPTY_VALUE = "—";
 
 export type DateTimeParts = { date: string; time: string };
 
-/** `{ date: "14/10/2026", time: "20:41" }`; time is "" for date-only input. */
-export function formatDateTimeParts(value: DateInput): DateTimeParts {
+/**
+ * `{ date: "14/10/2026", time: "20:41" }`; time is "" for date-only input.
+ * `seconds` gives "20:41:07", as the Withdraw board's Created column.
+ */
+export function formatDateTimeParts(
+  value: DateInput,
+  { seconds = false }: { seconds?: boolean } = {},
+): DateTimeParts {
   const date = formatDate(value, EMPTY_VALUE);
   if (date === EMPTY_VALUE) return { date: EMPTY_VALUE, time: "" };
-  return { date, time: formatTime(value, { seconds: false, fallback: "" }) };
+  return { date, time: formatTime(value, { seconds, fallback: "" }) };
 }
 
 /** `14/10/2026 · 20:41`, or just the date for date-only input. */

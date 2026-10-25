@@ -70,6 +70,7 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 
 function renderFrame() {
@@ -160,6 +161,27 @@ describe("admin frame > the open page", () => {
         "tabular-nums",
       ]),
     );
+  });
+
+  it("given a page's side panel > then it docks in the main panel under the top bar, edge to edge, outside the page column (Option2.dc.html)", () => {
+    render(
+      <AdminFrame>
+        <div data-testid="page-column">
+          <DetailPanelDock>
+            <button type="button">Close panel</button>
+          </DetailPanelDock>
+        </div>
+      </AdminFrame>,
+    );
+
+    const close = screen.getByRole("button", { name: "Close panel" });
+    expect(screen.getByTestId("page-column").contains(close)).toBe(false);
+    const layer = screen.getByTestId("detail-panel-layer");
+    expect(layer.contains(close)).toBe(true);
+    // The layer's area is the main panel's own child, right after the top bar.
+    const area = layer.parentElement;
+    expect(area?.parentElement?.tagName).toBe("MAIN");
+    expect(area?.previousElementSibling).toBe(screen.getByRole("banner"));
   });
 
   it("given the open menu > then the menu and the page share the width as the boards do (1 to 999 over 304px and 560px)", () => {

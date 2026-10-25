@@ -251,6 +251,82 @@ describe("DetailPanel", () => {
     expect(container.querySelectorAll(".border-t")).toHaveLength(0);
   });
 
+  it("roomy (the Withdraw board's panel) > 440px, 20px header top, 4px under the title, 20px body with 20px gaps, 8px footer gap", () => {
+    render(
+      <DetailPanel
+        open
+        density="roomy"
+        title="Review withdrawal"
+        closeLabel="Close withdrawal"
+        onClose={() => {}}
+        footer={<button type="button">Close</button>}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    const dialog = screen.getByRole("dialog");
+    expect(classes(dialog)).toContain("w-[440px]");
+    expect(classes(dialog)).not.toContain("w-[460px]");
+    const heading = screen.getByRole("heading", { name: "Review withdrawal" });
+    const header = heading.closest(".border-b");
+    expect(classes(header)).toEqual(
+      expect.arrayContaining(["px-5", "pt-5", "pb-4"]),
+    );
+    expect(classes(heading.parentElement?.parentElement)).toContain("gap-1");
+    const body = screen.getByText("Body").parentElement;
+    expect(classes(body)).toEqual(expect.arrayContaining(["p-5", "gap-5"]));
+    const footer = screen.getByRole("button", { name: "Close" }).parentElement;
+    expect(classes(footer)).toEqual(expect.arrayContaining(["gap-2", "px-5"]));
+  });
+
+  it("roomy > the close button is boxed, as that board draws it: line border, muted icon", () => {
+    render(
+      <DetailPanel
+        open
+        density="roomy"
+        title="Review withdrawal"
+        closeLabel="Close withdrawal"
+        onClose={() => {}}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const close = screen.getByRole("button", { name: "Close withdrawal" });
+    const classes = close.className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "border",
+        "border-ggc-line",
+        "text-ggc-ink-muted",
+      ]),
+    );
+    expect(classes).not.toContain("border-0");
+    expect(classes).not.toContain("text-ggc-ink");
+  });
+
+  it("meta > sits in the header under the title row (the member and their links)", () => {
+    render(
+      <DetailPanel
+        open
+        title="Review withdrawal"
+        meta={<span>somchai.p · somchai@example.com</span>}
+        onClose={() => {}}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Review withdrawal" });
+    const header = heading.closest(".border-b") as HTMLElement;
+    expect(
+      header.contains(screen.getByText("somchai.p · somchai@example.com")),
+    ).toBe(true);
+  });
+
   it("DetailPanelSection titles its block with an h3", () => {
     render(
       <DetailPanelSection

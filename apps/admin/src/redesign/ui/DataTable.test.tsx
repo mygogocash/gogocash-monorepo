@@ -230,6 +230,26 @@ describe("redesign DataTable", () => {
 });
 
 describe("redesign DataTable pager", () => {
+  it("given the pager inside the card > then only the columns scroll sideways; the pager stays across the card's visible width", () => {
+    renderTable({
+      pagerPlacement: "inside",
+      pager: { page: 1, pageSize: 10, total: 32, onPageChange: vi.fn() },
+    });
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    const scroller = screen.getByRole("table").parentElement;
+    const pager = screen.getByRole("navigation", { name: "Claims pages" });
+    expect(classes(scroller)).toContain("overflow-x-auto");
+    expect(scroller?.contains(pager)).toBe(false);
+    // The card keeps its border and corners and holds both, without scrolling.
+    const card = scroller?.parentElement;
+    expect(card?.contains(pager)).toBe(true);
+    expect(classes(card)).toEqual(
+      expect.arrayContaining(["border", "overflow-clip"]),
+    );
+    expect(classes(card)).not.toContain("overflow-x-auto");
+  });
+
   it("shows Show 10, the range, and Page 1 of 4 with the current page marked", () => {
     renderTable({
       pager: { page: 1, pageSize: 10, total: 32, onPageChange: vi.fn() },

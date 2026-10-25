@@ -16,6 +16,13 @@ type Props = {
   status?: ReactNode;
   /** Printed as "Filed 14/10/2026 · 20:41" under the title. */
   filedAt?: DateInput;
+  /** More header lines under the title row: Page 2's member and links. */
+  meta?: ReactNode;
+  /**
+   * `compact` is the Missing conversions board's panel (460px, 16px rows);
+   * `roomy` the Withdraw board's (440px, 20px header and body, boxed close).
+   */
+  density?: "compact" | "roomy";
   onClose: () => void;
   /** Both `aria-label` and `title` of the close button: "Close claim". */
   closeLabel?: string;
@@ -30,10 +37,28 @@ type Props = {
   footer?: ReactNode;
 };
 
+const LOOKS = {
+  compact: {
+    width: "w-[460px]",
+    header: "py-4",
+    titleGap: "gap-0.5",
+    body: "gap-4 px-5 pt-4 pb-6",
+    footer: "gap-2.5",
+  },
+  roomy: {
+    width: "w-[440px]",
+    header: "pt-5 pb-4",
+    titleGap: "gap-1",
+    body: "gap-5 p-5",
+    footer: "gap-2",
+  },
+} as const;
+
 /**
- * The DetailPanel card: the 460px side panel that slides in from the right
- * over a list to show one record, with `shadow-ggc-panel` and no scrim. Place
- * it inside a `relative` container (the main panel). A non-modal dialog named
+ * The DetailPanel card: the side panel (460px compact, 440px roomy) that
+ * slides in from the right over a list to show one record, with
+ * `shadow-ggc-panel` and no scrim. Place it in a DetailPanelDock, which docks
+ * it under the frame's top bar. A non-modal dialog named
  * by its title: focus moves in on open and back to the opener on close, and
  * Escape closes it. The slide is off under reduced motion.
  */
@@ -42,12 +67,15 @@ export default function DetailPanel({
   title,
   status,
   filedAt,
+  meta,
+  density = "compact",
   onClose,
   closeLabel = "Close",
   recordId,
   children,
   footer,
 }: Props) {
+  const look = LOOKS[density];
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -94,10 +122,12 @@ export default function DetailPanel({
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex w-[460px] max-w-full flex-col border-l tabular-nums transition-transform duration-200 ease-out outline-none motion-reduce:transition-none starting:translate-x-full"
+      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${look.width} max-w-full flex-col border-l tabular-nums transition-transform duration-200 ease-out outline-none motion-reduce:transition-none starting:translate-x-full`}
     >
-      <div className="border-ggc-line flex items-start gap-3 border-b px-5 py-4">
-        <div className="flex min-w-0 flex-auto flex-col gap-0.5">
+      <div
+        className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
+      >
+        <div className={`flex min-w-0 flex-auto flex-col ${look.titleGap}`}>
           <div className="flex flex-wrap items-center gap-2">
             <h2 id={titleId} className="text-ggc-section-title m-0 font-bold">
               {title}
@@ -109,19 +139,26 @@ export default function DetailPanel({
               {`Filed ${formatDateTimeLine(filedAt)}`}
             </span>
           ) : null}
+          {meta}
         </div>
         <IconButton
           label={closeLabel}
           icon="close"
           size={36}
           onClick={onClose}
+          bordered={density === "roomy"}
+          muted
         />
       </div>
-      <div className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto px-5 pt-4 pb-6">
+      <div
+        className={`flex min-h-0 flex-auto flex-col overflow-y-auto ${look.body}`}
+      >
         {children}
       </div>
       {footer ? (
-        <div className="border-ggc-line flex flex-col gap-2.5 border-t px-5 py-4">
+        <div
+          className={`border-ggc-line flex flex-col border-t px-5 py-4 ${look.footer}`}
+        >
           {footer}
         </div>
       ) : null}

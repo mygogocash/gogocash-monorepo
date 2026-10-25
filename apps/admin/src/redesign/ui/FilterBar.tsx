@@ -35,6 +35,12 @@ type Props = {
    * approved boards draw the row with no divider.
    */
   divider?: boolean;
+  /**
+   * 40 (the default) is the row the Rewards and Missing builds use. 36 is the
+   * Withdraw board's row: 36px controls, 170px selects, a search that starts
+   * at 280px, the browser's placeholder grey and 12px between everything.
+   */
+  height?: 36 | 40;
 };
 
 const FOCUS =
@@ -48,6 +54,17 @@ const SEARCH_BOX =
   "box-border flex h-10 items-center gap-2 rounded-ggc-md border border-ggc-line bg-ggc-field px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ggc-focus";
 
 const FIELD_LABEL = "font-ggc text-ggc-caption text-ggc-ink-muted";
+
+const ROW_36 = {
+  row: "flex flex-wrap items-end gap-3",
+  select: `box-border h-9 min-w-[170px] rounded-ggc-md border border-ggc-line bg-ggc-field px-2.5 font-ggc text-ggc-body text-ggc-ink ${FOCUS}`,
+  searchLabel: "flex flex-[1_1_280px] flex-col gap-1",
+  searchBox:
+    "box-border flex h-9 items-center gap-2 rounded-ggc-md border border-ggc-line bg-ggc-field px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ggc-focus",
+  // design-ok: #757575 is the placeholder grey the Withdraw board renders (it
+  // sets none); px-0.5 is the 2px the board's input keeps from the browser.
+  placeholder: "px-0.5 placeholder:text-[#757575]",
+};
 
 /**
  * The FilterBar card: the row above a list, in `role="search"`, with up to
@@ -63,14 +80,20 @@ export default function FilterBar({
   filters = [],
   onMoreFilters,
   divider = false,
+  height = 40,
 }: Props) {
+  const tight = height === 36;
   return (
     <div
       role="search"
       aria-label={searchLabel}
-      className={`flex flex-wrap items-end gap-x-3 gap-y-2.5 pb-1 ${
-        divider ? "border-ggc-line border-t pt-3" : "pt-0.5"
-      }`}
+      className={
+        tight
+          ? ROW_36.row
+          : `flex flex-wrap items-end gap-x-3 gap-y-2.5 pb-1 ${
+              divider ? "border-ggc-line border-t pt-3" : "pt-0.5"
+            }`
+      }
     >
       {filters.map((filter) => (
         <label key={filter.label} className="flex flex-col gap-1">
@@ -78,7 +101,7 @@ export default function FilterBar({
           <select
             value={filter.value}
             onChange={(event) => filter.onChange(event.target.value)}
-            className={SELECT}
+            className={tight ? ROW_36.select : SELECT}
           >
             {filter.options.map((option) => (
               <option key={option.value} value={option.value}>
@@ -88,9 +111,15 @@ export default function FilterBar({
           </select>
         </label>
       ))}
-      <label className="flex min-w-50 flex-[1_1_240px] flex-col gap-1">
+      <label
+        className={
+          tight
+            ? ROW_36.searchLabel
+            : "flex min-w-50 flex-[1_1_240px] flex-col gap-1"
+        }
+      >
         <span className={FIELD_LABEL}>Search</span>
-        <span className={SEARCH_BOX}>
+        <span className={tight ? ROW_36.searchBox : SEARCH_BOX}>
           <FrameIcon
             name="search"
             size={16}
@@ -103,7 +132,9 @@ export default function FilterBar({
             placeholder={searchPlaceholder}
             value={searchValue}
             onChange={(event) => onSearchChange(event.target.value)}
-            className="font-ggc text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint h-full min-w-0 flex-1 border-0 bg-transparent outline-none"
+            className={`font-ggc text-ggc-body text-ggc-ink h-full min-w-0 flex-1 border-0 bg-transparent outline-none ${
+              tight ? ROW_36.placeholder : "placeholder:text-ggc-ink-faint"
+            }`}
           />
         </span>
       </label>

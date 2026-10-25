@@ -63,6 +63,11 @@ export const FRAME_ICON_PATHS = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   check: "M5 12.5l4.5 4.5L19 7",
+  // Withdraw board (Option2): the sub-pages' back link and Transferred tile.
+  arrowLeft: "M19 12H5M11 6l-6 6 6 6",
+  // Withdraw panel board: the Attach payment slip box.
+  upload: "M12 16V4M7.5 8.5 12 4l4.5 4.5M5 20h14",
+  checkCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.5 2.5L16 9.5",
   // Admin menu (tab 9, "Admin menu bar, every section", 24 Oct 2026): the
   // rail's Quest and Store, and the page icons the menu adds. `world` and
   // `bellAlert` are that drawing's globe and bell; `globe` and `bell` stay as

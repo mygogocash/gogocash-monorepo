@@ -28,10 +28,14 @@ import WithdrawPanel from "./WithdrawPanel";
 import {
   approvedBank,
   awaitingBank,
+  expiredBank,
   manualCrypto,
+  PAID_TX,
+  paidCrypto,
   pendingBank,
   RECIPIENT,
   rejectedBank,
+  returnedBank,
 } from "./withdrawFixtures";
 
 const HASH = `0x${"9c".repeat(32)}`;
@@ -72,6 +76,90 @@ const slipFile = () =>
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+const classesOf = (el: Element | null | undefined) =>
+  (el?.className ?? "").split(/\s+/);
+
+describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2B)", () => {
+  it("is the board's roomy 440px panel", () => {
+    renderPanel(pendingBank);
+    expect(classesOf(screen.getByRole("dialog"))).toContain("w-[440px]");
+  });
+
+  it("the header holds the title, the dotted pill, the member and their two links; no Filed line", () => {
+    renderPanel(pendingBank);
+    const header = screen
+      .getByRole("heading", { name: "Review withdrawal" })
+      .closest(".border-b") as HTMLElement;
+    const pill = within(header).getByText("Pending");
+    expect(pill.querySelector("[aria-hidden='true']")).not.toBeNull();
+    expect(
+      within(header).getByText("somchai.p · somchai@example.com").className,
+    ).toContain("text-ggc-ink-muted");
+    for (const name of ["View user profile", "User withdrawal history"]) {
+      expect(classesOf(within(header).getByRole("link", { name }))).toEqual(
+        expect.arrayContaining(["text-ggc-accent", "font-medium", "underline"]),
+      );
+    }
+    expect(within(header).queryByText(/^Filed /)).toBeNull();
+  });
+
+  it("the amount box: deducted and fee in ink with their working lines, no rule, then Send to member and a boxed Copy", () => {
+    renderPanel(pendingBank);
+    expect(classesOf(screen.getByText("Wallet deducted"))).toContain(
+      "text-ggc-ink",
+    );
+    expect(classesOf(screen.getByText("2,000.00 THB"))).toContain(
+      "font-medium",
+    );
+    expect(classesOf(screen.getByText("GGC 1,500.00 + MCB 500.00"))).toEqual(
+      expect.arrayContaining(["text-ggc-caption", "text-ggc-ink-faint"]),
+    );
+    const box = screen
+      .getByText("Wallet deducted")
+      .closest(".bg-ggc-subtle") as HTMLElement;
+    expect(classesOf(box)).toEqual(
+      expect.arrayContaining(["rounded-ggc-xl", "p-4", "gap-3"]),
+    );
+    expect(box.querySelector(".h-px")).toBeNull();
+    expect(classesOf(screen.getByText("Send to member"))).toEqual(
+      expect.arrayContaining(["text-ggc-caption", "font-bold"]),
+    );
+    const copy = screen.getByRole("button", { name: "Copy amount to send" });
+    expect(copy.textContent).toBe("Copy");
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-8", "border", "text-ggc-control-sm"]),
+    );
+  });
+
+  it("Pay to: a card title over one bordered list, 140px labels, the account number in mono", () => {
+    renderPanel(pendingBank);
+    const title = screen.getByRole("heading", { name: "Pay to" });
+    expect(classesOf(title)).toContain("text-ggc-card-title");
+    const list = title.nextElementSibling as HTMLElement;
+    expect(classesOf(list)).toEqual(
+      expect.arrayContaining(["rounded-ggc-lg", "border", "pl-3.5", "py-2"]),
+    );
+    expect(classesOf(within(list).getByText("0123456789"))).toContain(
+      "font-ggc-mono",
+    );
+    expect(
+      classesOf(within(list).getByText("Bank name").parentElement),
+    ).toContain("grid-cols-[140px_minmax(0,1fr)_auto]");
+  });
+
+  it("the footer: Close beside the decision's own button", () => {
+    const { onClose } = renderPanel(pendingBank);
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(
+      close.parentElement?.contains(
+        screen.getByRole("button", { name: "Approve withdrawal" }),
+      ),
+    ).toBe(true);
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalled();
+  });
 });
 
 describe("WithdrawPanel: a pending bank transfer", () => {
@@ -204,7 +292,7 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     expect(onDone).toHaveBeenCalledWith("Rejected the request from somchai.p.");
   });
 
-  it("ask: one of the two reasons, then the fields and the note", async () => {
+  it("ask: tick what is wrong, then it sends those fields and the note", async () => {
     h.patch.mockResolvedValue({ data: {} });
     renderPanel(pendingBank);
     fireEvent.click(
@@ -212,10 +300,9 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     );
     const ask = screen.getByRole("button", { name: "Ask member to update" });
     expect(ask).toBeDisabled();
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Wrong bank or account no." }),
-    );
-    fireEvent.change(screen.getByLabelText("Note to member (optional)"), {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Bank name" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Account number" }));
+    fireEvent.change(screen.getByLabelText("Note to member"), {
       target: { value: "The bank finds no such account." },
     });
     await act(async () => {
@@ -224,7 +311,7 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     expect(sent().fields).toEqual([
       ["id", "w-pending"],
       ["status", "awaiting_payout_details"],
-      ["payout_correction_fields", "bank_name,account_number"],
+      ["payout_correction_fields", "account_number,bank_name"],
       ["payout_correction_note", "The bank finds no such account."],
     ]);
   });
@@ -266,27 +353,30 @@ describe("WithdrawPanel: a pending bank transfer", () => {
   });
 });
 
-describe("WithdrawPanel: awaiting details", () => {
+describe("WithdrawPanel: awaiting details (2F)", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("Approve is locked, there is no Move back to Pending, and Update what to fix waits for a change", async () => {
     h.patch.mockResolvedValue({ data: {} });
     const { onDone } = renderPanel(awaitingBank);
     expect(screen.getByRole("radio", { name: /^Approve/ })).toBeDisabled();
     expect(screen.queryByText(/Move back to Pending/)).toBeNull();
-    const ask = screen
-      .getByRole("heading", { name: "What the member must fix" })
-      .closest("section") as HTMLElement;
-    expect(within(ask).getByText("Account name")).toBeTruthy();
-    expect(within(ask).getByText("The bank shows another name.")).toBeTruthy();
 
     const update = screen.getByRole("button", { name: "Update what to fix" });
     expect(update).toBeDisabled();
-    // The stored ask is ticked as it stands.
     expect(
-      screen.getByRole("checkbox", { name: "Account name does not match" }),
+      screen.getByText(
+        "Already waiting for the member. Change what to fix, or pick another status.",
+      ),
+    ).toBeTruthy();
+    // The stored ask is ticked as it stands, its note filled in.
+    expect(
+      screen.getByRole("checkbox", { name: "Account name" }),
     ).toBeChecked();
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Wrong bank or account no." }),
+    expect(screen.getByLabelText("Note to member")).toHaveValue(
+      "The bank shows another name.",
     );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Account number" }));
     expect(update).toBeEnabled();
     await act(async () => {
       fireEvent.click(update);
@@ -294,10 +384,170 @@ describe("WithdrawPanel: awaiting details", () => {
     expect(sent().fields).toEqual([
       ["id", "w-awaiting"],
       ["status", "awaiting_payout_details"],
-      ["payout_correction_fields", "account_name,bank_name,account_number"],
+      ["payout_correction_fields", "account_number,account_name"],
       ["payout_correction_note", "The bank shows another name."],
     ]);
     expect(onDone).toHaveBeenCalledWith("Updated what nicha.w must fix.");
+  });
+
+  // Local times, as the panel prints them: the test machine's zone does not matter.
+  const askedAt = new Date(2026, 9, 13, 20, 10);
+
+  it("the blue expiry box: 15 days from the ask, counted down, in place of a fields list", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 14, 10, 0));
+    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
+
+    const title = screen.getByText("Expires in 14 days");
+    expect(classesOf(title)).toEqual(
+      expect.arrayContaining(["font-bold", "text-ggc-info"]),
+    );
+    expect(
+      screen.getByText(
+        "Asked the member on 13/10/2026 20:10. If they don’t update by 28/10/2026 20:10, the request expires.",
+      ),
+    ).toBeTruthy();
+    expect(classesOf(title.closest(".rounded-ggc-lg"))).toContain(
+      "bg-[#EAF0FB]",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "What the member must fix" }),
+    ).toBeNull();
+  });
+
+  it("the expiry box counts one day as a day", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 27, 10, 0));
+    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
+    expect(screen.getByText("Expires in 1 day")).toBeTruthy();
+  });
+});
+
+describe("WithdrawPanel: the decision as the panel board draws it (2B to 2E)", () => {
+  it("Status: a card-title legend, the help in muted body, bold choices, the picked one in the accent", () => {
+    renderPanel(pendingBank);
+    const group = screen.getByRole("group", { name: "Status" });
+    const legend = within(group).getByText("Status");
+    expect(classesOf(legend)).toEqual(
+      expect.arrayContaining(["text-ggc-card-title", "font-bold"]),
+    );
+    expect(
+      classesOf(
+        within(group).getByText(
+          "Approve once the money is sent, reject to decline, or ask the member to fix their bank details.",
+        ),
+      ),
+    ).toEqual(expect.arrayContaining(["text-ggc-body", "text-ggc-ink-muted"]));
+    const approve = within(group).getByText("Approve");
+    expect(classesOf(approve)).toContain("font-bold");
+    expect(
+      classesOf(
+        within(group).getByText(
+          "The money has been sent. Attach the payment slip.",
+        ),
+      ),
+    ).toContain("text-ggc-body");
+    expect(classesOf(approve.closest("label"))).toEqual(
+      expect.arrayContaining(["border-ggc-accent", "bg-[#F3FAF7]"]),
+    );
+  });
+
+  it("approve: a starred Payment slip, the dashed Attach box, then the slip's row with Remove", () => {
+    renderPanel(pendingBank);
+    expect(screen.getByText("*").className).toContain("text-ggc-danger");
+    const attach = screen.getByRole("button", { name: /Attach payment slip/ });
+    expect(attach.textContent).toContain("Image of the bank transfer");
+    expect(classesOf(attach)).toEqual(
+      expect.arrayContaining(["border-dashed", "border-ggc-line-strong"]),
+    );
+    expect(
+      screen.getByText("Required — attach proof that the payout was sent."),
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Payment slip"), {
+      target: { files: [slipFile()] },
+    });
+    expect(
+      screen.queryByRole("button", { name: /Attach payment slip/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("img", { name: "Payment slip preview" }),
+    ).toBeTruthy();
+    expect(screen.getByText("transfer-slip.jpg")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Slip attached. You will confirm the amount and account next.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByRole("button", { name: /Attach payment slip/ }));
+  });
+
+  it("reject: a starred label over the box and the board's help line", () => {
+    renderPanel(pendingBank);
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    const box = screen.getByLabelText("Reason for rejection");
+    expect(box).toHaveAttribute(
+      "placeholder",
+      "e.g. Account name does not match the member's verified name.",
+    );
+    expect(
+      screen.getByText(
+        "Required. Recorded against this request so the team can see why it was refused.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("ask: What is wrong, the board's three boxes and its note line", () => {
+    renderPanel(pendingBank);
+    fireEvent.click(
+      screen.getByRole("radio", { name: /^Ask member to update details/ }),
+    );
+    const group = screen.getByRole("group", { name: /What is wrong/ });
+    expect(
+      within(group)
+        .getAllByRole("checkbox")
+        .map((box) => box.closest("label")?.textContent),
+    ).toEqual(["Account number", "Account name", "Bank name"]);
+    expect(
+      within(group).getByText(
+        "The member will correct these fields. You never type their account number.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Note to member")).toHaveAttribute(
+      "placeholder",
+      "e.g. Account number must be digits, not a name.",
+    );
+  });
+
+  it("the footer: Close in regular weight, the decision's button bold, quiet until it can go", () => {
+    renderPanel(pendingBank);
+    expect(classesOf(screen.getByRole("button", { name: "Close" }))).toContain(
+      "font-normal",
+    );
+    const approve = screen.getByRole("button", { name: "Approve withdrawal" });
+    expect(classesOf(approve)).toEqual(
+      expect.arrayContaining([
+        "font-bold",
+        "disabled:bg-ggc-line",
+        "disabled:text-ggc-ink-faint",
+      ]),
+    );
+  });
+
+  it("approve's confirm sits in the footer in the warning fill", () => {
+    renderPanel(pendingBank);
+    fireEvent.change(screen.getByLabelText("Payment slip"), {
+      target: { files: [slipFile()] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve withdrawal" }));
+    const alert = screen.getByRole("alert");
+    expect(classesOf(alert)).toEqual(
+      expect.arrayContaining(["bg-ggc-warning-soft", "rounded-ggc-lg"]),
+    );
+    expect(
+      within(alert).getByText(/^Approve 1,980.00 THB/).className,
+    ).toContain("font-bold");
   });
 });
 
@@ -310,9 +560,12 @@ describe("WithdrawPanel: a manual crypto payout", () => {
 
     const confirm = screen.getByRole("button", { name: "Confirm paid" });
     const tick = screen.getByRole("checkbox", {
-      name: `I verified the exact tuple: CELO · 45 USDC · ${RECIPIENT}.`,
+      name: `I verified the exact tuple: CELO · 45.00 USDC · ${RECIPIENT}.`,
     });
-    expect(tick).toBeDisabled();
+    fireEvent.click(tick);
+    // Ticked without a valid hash, Confirm paid stays shut.
+    expect(confirm).toBeDisabled();
+    fireEvent.click(tick);
     fireEvent.change(
       screen.getByLabelText("Tx hash of the USDC payout on CELO"),
       {
@@ -383,6 +636,173 @@ describe("WithdrawPanel: a manual crypto payout", () => {
   });
 });
 
+describe("WithdrawPanel: the crypto payout as the board draws it (2G)", () => {
+  it("no Pay to: one bordered box with the Manual payout and token chips, the network line, wallet and amount", () => {
+    renderPanel(manualCrypto);
+    expect(screen.queryByRole("heading", { name: "Pay to" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Manual payout" })).toBeNull();
+    const chip = screen.getByText("Manual payout");
+    expect(classesOf(chip)).toEqual(
+      expect.arrayContaining([
+        "rounded-ggc-pill",
+        "border",
+        "text-ggc-caption",
+      ]),
+    );
+    const box = chip.closest(".rounded-ggc-xl") as HTMLElement;
+    expect(classesOf(box)).toEqual(expect.arrayContaining(["border", "p-4"]));
+    expect(within(box).getByText("USDC")).toBeTruthy();
+    expect(
+      within(box).getByText(
+        "CELO · send externally then record the tx hash here",
+      ),
+    ).toBeTruthy();
+    expect(classesOf(within(box).getByText(RECIPIENT))).toContain(
+      "font-ggc-mono",
+    );
+    expect(classesOf(within(box).getByText("45.00 USDC"))).toContain(
+      "font-bold",
+    );
+    expect(
+      screen.getByText(
+        "Approve, reject and ask-for-details are for bank transfers only.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("Mark as paid is the bold action; the tuple tick names the amount as drawn, and Cancel sits beside Confirm paid", () => {
+    renderPanel(manualCrypto);
+    const mark = screen.getByRole("button", { name: "Mark as paid" });
+    expect(classesOf(mark)).toEqual(
+      expect.arrayContaining(["font-bold", "self-start"]),
+    );
+    fireEvent.click(mark);
+    expect(
+      screen.getByRole("checkbox", {
+        name: `I verified the exact tuple: CELO · 45.00 USDC · ${RECIPIENT}.`,
+      }),
+    ).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Confirm paid" });
+    expect(
+      confirm.parentElement?.contains(
+        screen.getByRole("button", { name: "Cancel" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("the footer: Close only", () => {
+    renderPanel(manualCrypto);
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close.parentElement?.children).toHaveLength(1);
+  });
+});
+
+describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
+  it("every record closes from its footer", () => {
+    for (const row of [
+      approvedBank,
+      rejectedBank,
+      paidCrypto,
+      returnedBank,
+      expiredBank,
+    ]) {
+      const { onClose } = renderPanel(row);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(onClose).toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("approved (2H): Payment slip in bold over the 220px slip, then Transfer returned in the danger outline", () => {
+    renderPanel(approvedBank);
+    expect(classesOf(screen.getByText("Payment slip"))).toContain("font-bold");
+    const slip = screen.getByRole("img", { name: "Payment slip" });
+    expect(classesOf(slip)).toEqual(
+      expect.arrayContaining(["w-[220px]", "rounded-ggc-lg", "border"]),
+    );
+    const returned = screen.getByRole("button", { name: "Transfer returned" });
+    expect(classesOf(returned)).toEqual(
+      expect.arrayContaining([
+        "font-bold",
+        "text-ggc-danger",
+        "border-[#F3C2AE]",
+      ]),
+    );
+    expect(
+      screen.getByText(
+        "Use only when the bank sent this payout back. The full amount, fee included, goes back to the member's balance.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("paid crypto (2I): no Pay to, the transaction hash in mono", () => {
+    renderPanel(paidCrypto);
+    expect(screen.queryByRole("heading", { name: "Pay to" })).toBeNull();
+    expect(classesOf(screen.getByText("Transaction hash"))).toContain(
+      "font-bold",
+    );
+    expect(classesOf(screen.getByText(PAID_TX))).toContain("font-ggc-mono");
+  });
+
+  it("rejected (2J): the reason in the board's rejected fill", () => {
+    renderPanel(rejectedBank);
+    expect(classesOf(screen.getByText("Reason for rejection"))).toContain(
+      "font-bold",
+    );
+    expect(
+      classesOf(
+        screen.getByText("Account name does not match the member's name."),
+      ),
+    ).toContain("bg-[#FDEDE6]");
+  });
+
+  it("returned (2K): the balance line, the admin-only reason, the evidence and the member's bank details", () => {
+    renderPanel(returnedBank);
+    expect(
+      classesOf(
+        screen.getByText(
+          "Returned by the bank. The full amount, fee included, is back in the member's balance.",
+        ),
+      ),
+    ).toContain("bg-ggc-subtle");
+    expect(
+      screen.getByText("Reason for the return (admin only)").className,
+    ).toContain("font-bold");
+    expect(
+      classesOf(screen.getByText("Bank reported the account as closed.")),
+    ).toContain("border");
+    expect(screen.getByText("Return evidence")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Return evidence" })).toBeTruthy();
+    expect(screen.getByText("Member bank details")).toBeTruthy();
+    expect(
+      screen.getByText("Waiting for the member to update their bank details."),
+    ).toBeTruthy();
+  });
+
+  it("expired (2L): when it expired, why, and what the member was asked to fix", () => {
+    renderPanel({
+      ...expiredBank,
+      payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+    });
+    expect(
+      screen.getByText(
+        "Expired on 14/10/2026 11:20. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("What the member was asked to fix").className,
+    ).toContain("font-bold");
+    expect(
+      screen.getByText("Account name · asked on 29/09/2026 11:20"),
+    ).toBeTruthy();
+    const pill = within(
+      screen.getByRole("heading", { name: "Withdrawal record" })
+        .parentElement as HTMLElement,
+    ).getByText("Expired");
+    expect(classesOf(pill)).toContain("bg-[#EEF1EF]");
+  });
+});
+
 describe("WithdrawPanel: records", () => {
   it("an approved transfer shows its slip and can be recorded as returned", async () => {
     h.patch.mockResolvedValue({ data: {} });
@@ -390,9 +810,7 @@ describe("WithdrawPanel: records", () => {
     expect(
       screen.getByRole("dialog", { name: "Withdrawal record" }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "View payment slip photo" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Payment slip" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Transfer returned" }));
     const record = screen.getByRole("button", {
       name: "Record returned transfer",
@@ -412,7 +830,7 @@ describe("WithdrawPanel: records", () => {
       ["id", "w-approved"],
       ["status", "returned"],
       ["return_reason", "KBank returned it: account closed."],
-      ["payout_correction_fields", "bank_name,account_number"],
+      ["payout_correction_fields", "account_number,bank_name"],
       ["file", "file:transfer-slip.jpg"],
     ]);
     expect(onDone).toHaveBeenCalledWith(

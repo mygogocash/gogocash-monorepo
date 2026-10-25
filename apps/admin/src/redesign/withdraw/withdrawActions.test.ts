@@ -15,6 +15,7 @@ import {
   canMarkWithdrawPaid,
   confirmManualPayoutPaid,
   decisionFormData,
+  FIX_REASONS,
   fieldsFromReasons,
   markPaidErrorMessage,
   reasonsFromFields,
@@ -73,17 +74,24 @@ describe("who may act (mirrors the API's guards)", () => {
 });
 
 describe("what to fix", () => {
-  it("each reason names the payout fields the member re-checks", () => {
-    expect(fieldsFromReasons(["name"])).toEqual(["account_name"]);
-    expect(fieldsFromReasons(["account", "name"])).toEqual([
+  it("the panel board's three boxes, in its order: Account number, Account name, Bank name", () => {
+    expect(FIX_REASONS.map((reason) => reason.label)).toEqual([
+      "Account number",
+      "Account name",
+      "Bank name",
+    ]);
+  });
+
+  it("each box is one payout field the member re-checks, sent in the board's order", () => {
+    expect(fieldsFromReasons(["account_name"])).toEqual(["account_name"]);
+    expect(fieldsFromReasons(["bank_name", "account_number"])).toEqual([
+      "account_number",
+      "bank_name",
+    ]);
+    expect(reasonsFromFields(["account_number"])).toEqual(["account_number"]);
+    expect(reasonsFromFields(["bank_name", "account_name"])).toEqual([
       "account_name",
       "bank_name",
-      "account_number",
-    ]);
-    expect(reasonsFromFields(["account_number"])).toEqual(["account"]);
-    expect(reasonsFromFields(["account_name", "bank_name"])).toEqual([
-      "name",
-      "account",
     ]);
     expect(reasonsFromFields(undefined)).toEqual([]);
   });
@@ -128,14 +136,14 @@ describe("decisionFormData: the old page's fields, exactly", () => {
       entries(
         decisionFormData("w1", {
           status: "awaiting_payout_details",
-          reasons: ["account"],
+          reasons: ["bank_name", "account_number"],
           note: " ",
         }),
       ),
     ).toEqual([
       ["id", "w1"],
       ["status", "awaiting_payout_details"],
-      ["payout_correction_fields", "bank_name,account_number"],
+      ["payout_correction_fields", "account_number,bank_name"],
     ]);
   });
 
@@ -146,7 +154,7 @@ describe("decisionFormData: the old page's fields, exactly", () => {
           status: "returned",
           reason: "Account closed",
           evidence: slip,
-          reasons: ["name"],
+          reasons: ["account_name"],
           note: "Use your own account",
         }),
       ),

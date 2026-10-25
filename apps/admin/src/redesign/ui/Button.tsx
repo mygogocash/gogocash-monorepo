@@ -187,6 +187,8 @@ export type IconButtonProps = Omit<
   size?: IconButtonSize;
   /** The More actions look: `line` border on `surface-raised`, `ink` icon. */
   bordered?: boolean;
+  /** The bordered icon in `ink-muted`, as the Withdraw panel's close draws it. */
+  muted?: boolean;
   /** Stroke width; More actions uses 2.5 for its dots. */
   strokeWidth?: number;
 };
@@ -197,13 +199,14 @@ export function IconButton({
   icon,
   size = 36,
   bordered = false,
+  muted = false,
   strokeWidth = 2,
   className,
   type = "button",
   ...rest
 }: IconButtonProps) {
   const look = bordered
-    ? "border border-ggc-line bg-ggc-surface-raised text-ggc-ink"
+    ? `border border-ggc-line bg-ggc-surface-raised ${muted ? "text-ggc-ink-muted" : "text-ggc-ink"}`
     : "border-0 bg-transparent text-ggc-ink-muted";
   return (
     <button

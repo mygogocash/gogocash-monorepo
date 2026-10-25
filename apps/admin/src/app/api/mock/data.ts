@@ -463,6 +463,109 @@ const mcbPairWithdraw = {
   slip_file: "",
 };
 
+/**
+ * One request per Withdraw panel stage the generated rows never reach (panel
+ * board, Panel.dc.html): awaiting member details (2F), a manual crypto payout
+ * waiting to be sent (2G), a paid crypto record (2I), a returned transfer
+ * (2K) and an expired request (2L). Consts, as above, so their extra fields
+ * survive the `concat`.
+ */
+const SIXTEEN_DAYS_AGO = new Date(Date.now() - 16 * 86400000).toISOString();
+
+/** Every withdrawal status the sample rows carry. */
+type MockWithdrawStatus =
+  | "approved"
+  | "pending"
+  | "rejected"
+  | "awaiting_payout_details"
+  | "paid"
+  | "returned"
+  | "expired";
+
+const awaitingDetailsWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-awaiting-details",
+  user_id: userRefs[2],
+  address: userRefs[2].address,
+  account_number: "135-7-91357-9",
+  account_name: "Nicha Wongsa",
+  bank_name: "Siam Commercial Bank",
+  amount_total: 820,
+  amount_net: 820,
+  mycashback_companion: undefined,
+  status: "awaiting_payout_details" as const,
+  payout_correction_fields: ["account_name"],
+  payout_correction_note: "The bank shows another name.",
+  payout_correction_requested_at: yesterday,
+  createdAt: yesterday,
+};
+
+const manualCryptoWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-crypto-manual",
+  user_id: userRefs[3],
+  address: "0x7a3f9b2c4d5e6f708192a3b4c5d6e7f8091a2c91",
+  account_number: "",
+  account_name: "",
+  bank_name: "",
+  amount_total: 46,
+  amount_net: 45,
+  withdraw_fee_final: 1,
+  mycashback_companion: undefined,
+  method: "minipay_manual" as const,
+  withdraw_mode: "manual" as const,
+  chain: "CELO",
+  currency: "USDC" as const,
+  createdAt: yesterday,
+};
+
+const paidCryptoWithdraw = {
+  ...manualCryptoWithdraw,
+  _id: "w-crypto-paid",
+  user_id: userRefs[4],
+  address: "0x19c4e7a2b5d8f0a3c6e9b2d5f8a1c4e7b0d3f6a9",
+  amount_total: 31,
+  amount_net: 30,
+  currency: "USDT" as const,
+  status: "paid" as const,
+  tx_hash: `0x${"5f2c8a1e".repeat(8)}`,
+  createdAt: lastWeek,
+};
+
+const returnedWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-returned",
+  user_id: userRefs[5],
+  address: userRefs[5].address,
+  account_number: "001-1-22334-4",
+  account_name: "Dao Rungrot",
+  bank_name: "Kasikorn Bank",
+  amount_total: 2320,
+  amount_net: 2320,
+  mycashback_companion: undefined,
+  status: "returned" as const,
+  return_reason: "Bank reported the account as closed.",
+  return_evidence_file: "returns/kbank-return.jpg",
+  createdAt: lastWeek,
+};
+
+const expiredWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-expired",
+  user_id: userRefs[6],
+  address: userRefs[6].address,
+  account_number: "445-5-66778-8",
+  account_name: "Arun Wongsa",
+  bank_name: "Bangkok Bank",
+  amount_total: 660,
+  amount_net: 660,
+  mycashback_companion: undefined,
+  status: "expired" as const,
+  payout_correction_fields: ["account_name"],
+  payout_correction_requested_at: SIXTEEN_DAYS_AGO,
+  createdAt: SIXTEEN_DAYS_AGO,
+};
+
 export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
   const u = userRefs[i % userRefs.length];
   const amountTotal = 500 + (i % 50) * 200;
@@ -471,8 +574,7 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     Math.round(amountTotal * (1 - percentFee / 100) * 100) / 100;
   // i === 0 is u1's demo crypto withdrawal ("w1"); keep it pending so u1's
   // Total Withdrawn reflects only the approved THB bank withdrawal below.
-  const status = (i === 0 ? "pending" : statuses[i % 4]) as
-    "approved" | "pending" | "rejected";
+  const status = i === 0 ? "pending" : statuses[i % 4];
   const method = i % 5 === 0 ? "crypto" : "bank_transfer";
   const currency = i % 3 === 0 ? "USD" : "THB";
   const dt = i % 3 === 0 ? lastWeek : i % 3 === 1 ? yesterday : now;
@@ -497,7 +599,8 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     amount_total: amountTotal,
     amount_net: amountNet,
     percent_fee: percentFee,
-    status,
+    // Widened so the panel-stage rows below share the row type.
+    status: status as MockWithdrawStatus,
     method,
     tx_hash: status === "approved" && i % 2 === 0 ? `0xhash${i + 1}` : "",
     conversion_id: Array.from(
@@ -534,6 +637,11 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     slip_file: "slips/withdraw-u1-bank.jpg",
   },
   mcbPairWithdraw,
+  awaitingDetailsWithdraw,
+  manualCryptoWithdraw,
+  paidCryptoWithdraw,
+  returnedWithdraw,
+  expiredWithdraw,
 ]);
 const conversionOffers = [
   {

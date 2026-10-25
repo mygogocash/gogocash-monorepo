@@ -9,6 +9,8 @@ import type { Permission } from "@/lib/rbac";
 import {
   FRAME_SECTIONS,
   frameBreadcrumbTrail,
+  frameContentShell,
+  frameSubPageCrumb,
   resolveFrameLocation,
   visibleFrameSections,
   type FrameNavSection,
@@ -525,6 +527,38 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
         ?.groups.find((g) => g.title === "Accounts")
         ?.items.map((i) => i.path),
     ).toEqual(["/users", "/users/mycashback"]);
+  });
+});
+
+describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
+  it("given Withdraw's pending or transferred view > then Pending or Transferred", () => {
+    expect(frameSubPageCrumb("/withdraw", "view=pending&tab=review")).toBe(
+      "Pending",
+    );
+    expect(frameSubPageCrumb("/withdraw", "view=transferred&tab=all")).toBe(
+      "Transferred",
+    );
+  });
+
+  it("given the overview or another page > then none", () => {
+    expect(frameSubPageCrumb("/withdraw", "")).toBeNull();
+    expect(frameSubPageCrumb("/dashboard", "view=pending")).toBeNull();
+  });
+});
+
+describe("frameContentShell > the page area each board draws", () => {
+  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
+    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
+      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
+    );
+  });
+
+  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
+    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
+      expect(frameContentShell(path).split(/\s+/)).toEqual(
+        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
+      );
+    }
   });
 });
 

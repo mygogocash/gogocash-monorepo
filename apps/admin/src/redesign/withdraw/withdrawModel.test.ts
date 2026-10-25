@@ -5,9 +5,11 @@ import {
   isOpenRequest,
   manualPayoutTuple,
   memberName,
+  orderLine,
   payToLines,
   payToSummary,
   payoutKind,
+  withdrawBoardPill,
   withdrawPill,
 } from "./withdrawModel";
 import {
@@ -112,10 +114,65 @@ describe("payToLines", () => {
       RECIPIENT,
     ]);
     expect(payToSummary(manualCrypto)).toEqual({
-      name: "USDC on CELO",
+      name: "MiniPay · USDC on CELO",
       reference: "0x7a3f…a2c91",
       copyValue: RECIPIENT,
       manual: true,
+    });
+  });
+});
+
+describe("orderLine (the Withdraw board's Transfer cell)", () => {
+  it("given GoGoCash money with conversions > then the source and its IDs", () => {
+    expect(orderLine({ ...approvedBank, conversion_id: [48211, 48230] })).toBe(
+      "Order: GGC · Conversion IDs: 48211, 48230",
+    );
+  });
+
+  it("given both wallets and no conversions > then both sources, no IDs", () => {
+    expect(orderLine(pendingBank)).toBe("Order: GGC + MCB · No Conversion IDs");
+  });
+
+  it("given MyCashback money only > then MCB", () => {
+    expect(
+      orderLine({
+        ...approvedBank,
+        amount_total: 0,
+        mycashback_companion: { amount_total: 2320 },
+      }),
+    ).toBe("Order: MCB · No Conversion IDs");
+  });
+});
+
+describe("withdrawBoardPill (the Withdraw board's pill colours)", () => {
+  it.each([
+    ["pending", "Pending", "warning"],
+    ["approved", "Approved", "positive"],
+    ["paid", "Paid", "positive"],
+    ["returned", "Returned", "returned"],
+  ])("given %s > then %s on %s", (raw, label, tone) => {
+    expect(withdrawBoardPill(raw)).toEqual({ label, tone });
+  });
+
+  it.each([
+    ["rejected", "Rejected", "danger", "bg-[#FDEDE6] text-ggc-danger"],
+    [
+      "awaiting_payout_details",
+      "Awaiting details",
+      "info",
+      "bg-[#EAF0FB] text-ggc-info",
+    ],
+  ])(
+    "given %s > then %s in the board's own fill, kept out of the shared tokens",
+    (raw, label, tone, toneClass) => {
+      expect(withdrawBoardPill(raw)).toEqual({ label, tone, toneClass });
+    },
+  );
+
+  it("given a status the board does not draw > then its words, neutral", () => {
+    expect(withdrawBoardPill("on_hold")).toEqual({
+      label: "On hold",
+      tone: "neutral",
     });
   });
 });
