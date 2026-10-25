@@ -43,6 +43,10 @@ jest.mock('./firebase-admin.provider', () => ({
   // Cutover dual-project wrapper: same underlying verification mock, so
   // existing token fixtures drive both the direct and wrapped paths.
   verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
+  verifyFirebaseIdTokenWithProject: jest.fn(async (token: string) => ({
+    decoded: await verifyIdTokenMock(token),
+    project: 'primary',
+  })),
   // No cutover secondary project unless a test configures one.
   getSecondaryAdminAuth: jest.fn(() => null),
 }));
@@ -69,7 +73,11 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { AuthService } from './auth.service';
-import { getAdminAuth, getSecondaryAdminAuth } from './firebase-admin.provider';
+import {
+  getAdminAuth,
+  getSecondaryAdminAuth,
+  verifyFirebaseIdTokenWithProject,
+} from './firebase-admin.provider';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 import { TelegramAuthDto } from './dto/auth.dto';
 
@@ -1333,6 +1341,198 @@ describe('AuthService', () => {
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
     });
+  });
+
+  describe('signInFirebase with a staging-project token', () => {
+    // The staging Firebase project is accepted as a secondary login only. A
+    // token it verified signs in as the account that already holds that exact
+    // uid and nothing else: it never matches by phone, never creates an
+    // account and never writes to the account it signs in.
+    const STAGING_UID = 'stagingUid' + '0'.repeat(18);
+
+    beforeEach(() => {
+      const withProject = verifyFirebaseIdTokenWithProject as jest.Mock;
+      withProject.mockReset();
+      withProject.mockImplementation(async (token: string) => ({
+        decoded: await verifyIdTokenMock(token),
+        project: 'primary',
+      }));
+    });
+
+    const stagingToken = (decoded: Record<string, unknown>) => {
+      // The primary verifier is primed with the same token too, so a service
+      // that ignores the project still reaches its lookups.
+      verifyIdTokenMock.mockResolvedValue(decoded);
+      (verifyFirebaseIdTokenWithProject as jest.Mock).mockResolvedValueOnce({
+        decoded,
+        project: 'secondary',
+      });
+    };
+
+    it('signInFirebase > given a staging token whose uid is already the account uid > then signs in without writing to the account', async () => {
+      const victim = makeUser({ id_firebase: STAGING_UID });
+      const { service, userService, accountRegistration } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(victim) },
+      });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      stagingToken({
+        uid: STAGING_UID,
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result).toMatchObject({
+        auth_flow: 'login',
+        is_new_user: false,
+        token: 'signed.jwt.token',
+      });
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        `firebase_secondary_login path=sign_in outcome=allowed reason=- provider=phone user=${USER_ID}`,
+      );
+    });
+
+    it('signInFirebase > given a staging token that matches an account only by verified phone > then refuses it and signs nothing in', async () => {
+      const victim = makeUser({
+        id_firebase: 'fb-uid-1',
+        mobile: '+66812345678',
+      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        'verified_phone_e164' in query || 'mobile' in query ? victim : null,
+      );
+      const { service, userService, jwtService } = makeService({
+        userService: { findOne },
+      });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      stagingToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        'firebase_secondary_login path=sign_in outcome=refused reason=unlinked provider=phone user=-',
+      );
+      const logged = warn.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).not.toContain('+66812345678');
+      expect(logged).not.toContain(STAGING_UID);
+    });
+
+    it('signInFirebase > given a staging google token whose verified email matches an account > then refuses it', async () => {
+      const victim = makeUser({
+        id_firebase: 'fb-uid-1',
+        email: 'member@gogocash.co',
+        email_verified: true,
+      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        'email' in query ? victim : null,
+      );
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_firebase: STAGING_UID }),
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne },
+        accountRegistration,
+      });
+      stagingToken({
+        uid: STAGING_UID,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a staging token with no matching account on the register path > then refuses it and creates nothing', async () => {
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_firebase: STAGING_UID }),
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      stagingToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPhoneRegistration: true, allowPasswordRegistration: true },
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['email_victim@x.com'],
+      ['telegram_123456'],
+      ['minipay:0xabc'],
+      ['line_U123'],
+      ['deleted:abc'],
+      ['a'.repeat(29)],
+    ])(
+      'signInFirebase > given a staging token with the made-up uid %s that an account holds > then refuses it before any lookup',
+      async (uid) => {
+        const victim = makeUser({ id_firebase: uid });
+        const { service, userService } = makeService({
+          userService: { findOne: jest.fn().mockResolvedValue(victim) },
+        });
+        stagingToken({ uid, firebase: { sign_in_provider: 'google.com' } });
+
+        await expect(
+          service.signInFirebase('id-token', { country: 'TH' } as any),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+        });
+
+        expect(userService.findOne).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('verifyPhone', () => {

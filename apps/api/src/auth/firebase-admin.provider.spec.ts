@@ -250,7 +250,7 @@ describe('getAdminAuth', () => {
       expect(secondary.verifyIdToken).not.toHaveBeenCalled();
     });
 
-    it('verifyFirebaseIdToken > given primary rejects and a secondary is configured > then the secondary verdict is used', async () => {
+    it('verifyFirebaseIdToken > given primary rejects and a secondary is configured > then the primary error propagates and the secondary is never consulted', async () => {
       process.env.FIREBASE_PROJECT_ID = 'gogocash-7518f';
       process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
       const { adminApp, adminAuth, provider } = requireFresh();
@@ -264,13 +264,71 @@ describe('getAdminAuth', () => {
       };
       wireAuths(adminAuth, primary, secondary);
 
-      await expect(provider.verifyFirebaseIdToken('tok')).resolves.toEqual({
-        uid: 'staging-uid',
-      });
-      expect(adminApp.initializeApp).toHaveBeenCalledWith(
+      await expect(provider.verifyFirebaseIdToken('tok')).rejects.toThrow(
+        'aud mismatch (staging token)',
+      );
+      expect(secondary.verifyIdToken).not.toHaveBeenCalled();
+      expect(adminApp.initializeApp).not.toHaveBeenCalledWith(
         { projectId: 'gogocash-staging' },
         expect.any(String),
       );
+    });
+
+    it('verifyFirebaseIdTokenWithProject > given the primary project verifies > then reports primary and never consults the secondary', async () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-7518f';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      const { adminAuth, provider } = requireFresh();
+      const primary = {
+        verifyIdToken: jest.fn().mockResolvedValue({ uid: 'prod-uid' }),
+      };
+      const secondary = { verifyIdToken: jest.fn() };
+      wireAuths(adminAuth, primary, secondary);
+
+      await expect(
+        provider.verifyFirebaseIdTokenWithProject('tok'),
+      ).resolves.toEqual({ decoded: { uid: 'prod-uid' }, project: 'primary' });
+      expect(secondary.verifyIdToken).not.toHaveBeenCalled();
+    });
+
+    it('verifyFirebaseIdTokenWithProject > given only the secondary project verifies > then reports secondary', async () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-7518f';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      const { adminAuth, provider } = requireFresh();
+      const primary = {
+        verifyIdToken: jest
+          .fn()
+          .mockRejectedValue(new Error('aud mismatch (staging token)')),
+      };
+      const secondary = {
+        verifyIdToken: jest.fn().mockResolvedValue({ uid: 'staging-uid' }),
+      };
+      wireAuths(adminAuth, primary, secondary);
+
+      await expect(
+        provider.verifyFirebaseIdTokenWithProject('tok'),
+      ).resolves.toEqual({
+        decoded: { uid: 'staging-uid' },
+        project: 'secondary',
+      });
+    });
+
+    it('verifyFirebaseIdTokenWithProject > given BOTH projects reject > then the primary error propagates', async () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-7518f';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      const { adminAuth, provider } = requireFresh();
+      const primary = {
+        verifyIdToken: jest.fn().mockRejectedValue(new Error('primary-error')),
+      };
+      const secondary = {
+        verifyIdToken: jest
+          .fn()
+          .mockRejectedValue(new Error('secondary-error')),
+      };
+      wireAuths(adminAuth, primary, secondary);
+
+      await expect(
+        provider.verifyFirebaseIdTokenWithProject('tok'),
+      ).rejects.toThrow('primary-error');
     });
 
     it('verifyFirebaseIdToken > given primary rejects and NO secondary configured > then the primary error propagates', async () => {

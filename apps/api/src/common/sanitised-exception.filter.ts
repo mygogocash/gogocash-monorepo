@@ -172,6 +172,8 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,
+  // Sign-in refuses a staging-project Firebase token it cannot bind to an account (security decision 15). Only the code passes.
+  'APP_UPDATE_REQUIRED',
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
