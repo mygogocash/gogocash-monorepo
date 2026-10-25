@@ -27,10 +27,7 @@ const QUERY_BEARING_ATTRIBUTES = [
  * secret>`, and a name-based denylist fails the next time a secret arrives
  * under an unlisted name.
  */
-export function redactQueryBearingAttribute(
-  key: string,
-  value: string,
-): string {
+function redactQueryBearingAttribute(key: string, value: string): string {
   // `url.query` is the bare query (`a=1&b=2`) on server spans and the
   // `?`-prefixed search on undici client spans; every other key is a URL.
   if (key === 'url.query' && !value.startsWith('?')) {
