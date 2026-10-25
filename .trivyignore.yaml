@@ -55,6 +55,55 @@ vulnerabilities:
       entry with the upstream pin once a fixed version clears
       min-release-age=7.
 
+  - id: CVE-2026-111181
+    purls:
+      - "pkg:npm/body-parser@2.3.0"
+    expired_at: 2026-11-05
+    statement: >-
+      Security/CTO reviewed 2026-10-25: body-parser 2.3.0 can crash on an
+      unhandled decompression stream error. The fixed 2.4.0 was published
+      2026-10-22 and is held by min-release-age=7 until 2026-10-29. The only
+      runtime copy is the API's Express 5 JSON and urlencoded parsers, which
+      now set inflate: false (apps/api/src/common/register-api-body-parsers.ts),
+      so a gzip or deflate request body gets 415 and never reaches the
+      decompression path. No client or provider compresses request bodies.
+      The firebase-tools copy (1.20.6) is not flagged. Residual risk accepted:
+      none reachable from the API after the inflate change. Replace this
+      entry with an override pin to ^2.4.0 once it clears min-release-age=7;
+      do not extend it.
+  - id: CVE-2026-113872
+    purls:
+      - "pkg:npm/multer@2.4.0"
+    expired_at: 2026-11-05
+    statement: >-
+      Security/CTO reviewed 2026-10-25: multer 2.4.0 can be stopped by an
+      aborted request during asynchronous file filtering. The fixed 2.5.0
+      was published 2026-10-22 and is held by min-release-age=7 until
+      2026-10-29. The API's 15 upload interceptors pass no fileFilter, so
+      multer uses its synchronous allow-all filter and the asynchronous
+      filtering path is not reached; uploads are also capped per file and
+      kept in memory (apps/api/src/common/multer-limits.ts). Residual risk
+      accepted: none reachable without a fileFilter. Replace this entry by
+      moving the root overrides pin from 2.4.0 to 2.5.0 once it clears
+      min-release-age=7; do not extend it.
+  - id: CVE-2023-54404
+    purls:
+      - "pkg:npm/zod@3.25.76"
+    expired_at: 2026-11-24
+    statement: >-
+      Security/CTO reviewed 2026-10-25: zod 3.25.76 can spend unbounded time
+      validating very large arrays. The only fixed line is zod 4 (4.6.6);
+      there is no fixed 3.x. The root 3.25.76 copy is required by @expo/cli
+      (^3.25.76, build tooling), eslint-plugin-react-hooks (lint),
+      zod-to-json-schema and zod-validation-error, and by
+      @modelcontextprotocol/sdk inside the two MCP servers, whose own tool
+      schemas use their zod 4.6.6 copies. No app, API or admin runtime code
+      imports zod. The MCP servers only parse requests from authenticated
+      operators or the member's own token, so an oversized array costs the
+      caller's own session. Residual risk accepted: a tooling or MCP process
+      slowed by its own caller. Re-review by 2026-11-24, or immediately when
+      @expo/cli moves to zod 4; replace this entry with an override then.
+
 # CVE-2025-71329 / CVE-2025-71330 (image-size 1.2.1) retired 2026-09-09 with
 # Expo SDK 57.0.19. metro@0.84.5 dropped the image-size dependency; the
 # lockfile has zero image-size copies. The waiver's own statement said

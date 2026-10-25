@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   haptic: vi.fn(),
   prompt: vi.fn(() => 1),
+  /** The rewarded-ad double UI flag (`rewarded-ad-double-v1`); on unless a test turns it off. */
+  doubleFlag: true,
 }));
 
 vi.mock("@mobile/config/env", async (importOriginal) => {
@@ -45,6 +47,11 @@ vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/legal/legalAcceptanceRecheck")>();
   return { ...actual, requestLegalAcceptancePrompt: () => state.prompt() };
 });
+vi.mock("@mobile/analytics/uiFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/uiFlags")>()),
+  useUiFlag: <T,>(key: string, safeDefault: T) =>
+    (key === "rewarded-ad-double-v1" ? state.doubleFlag : safeDefault) as T,
+}));
 vi.mock("expo-router", () => ({
   Link: ({ children, href }: { children: ReactElement; href: string }) =>
     createElement("span", { "data-href": String(href) }, children),
@@ -441,6 +448,18 @@ describe("HomeV2DailyRewardsCard — ad boost (boost, never gate)", () => {
     renderCard({ adsEnabled: false, adClient: fakeAdClient("rewarded", true) });
     await screen.findByText("Come back tomorrow for +20");
     expect(screen.queryByTestId("daily-rewards-boost")).toBeNull();
+  });
+
+  it("stays hidden while the rewarded-ad double UI flag is off", async () => {
+    state.doubleFlag = false;
+    try {
+      state.get.mockResolvedValue(claimedWithBoost());
+      renderCard({ adsEnabled: true, adClient: fakeAdClient("rewarded", true) });
+      await screen.findByText("Come back tomorrow for +20");
+      expect(screen.queryByTestId("daily-rewards-boost")).toBeNull();
+    } finally {
+      state.doubleFlag = true;
+    }
   });
 
   it("stays hidden on a platform without rewarded ads (web)", async () => {

@@ -4,6 +4,8 @@ import {
 } from "./rewardedAdClient.types";
 import {
   REWARDED_ADS_DAILY_BONUS_PLACEMENT,
+  type RewardedAdsGrantRef,
+  type RewardedAdsPermitRequest,
   type RewardedAdsPermitResponse,
   type RewardedAdsStatusResponse,
 } from "./rewardedAdsApi";
@@ -17,9 +19,9 @@ export type RewardedAdPlayResult =
     };
 
 type RewardedAdsSessionApi = {
-  requestPermit(request: {
-    placementId: string;
-  }): Promise<RewardedAdsPermitResponse>;
+  requestPermit(
+    request: RewardedAdsPermitRequest,
+  ): Promise<RewardedAdsPermitResponse>;
   getStatus(): Promise<RewardedAdsStatusResponse>;
 };
 
@@ -39,6 +41,8 @@ export async function playRewardedAd(input: {
   userId: string;
   adUnitId: string;
   placementId?: string;
+  /** Double reward only: the member's own grant this ad doubles. */
+  grant?: RewardedAdsGrantRef;
   nonPersonalised?: boolean;
 }): Promise<RewardedAdPlayResult> {
   if (!input.client.supportsRewardedAd) {
@@ -57,7 +61,9 @@ export async function playRewardedAd(input: {
   }
   const placementId = input.placementId ?? REWARDED_ADS_DAILY_BONUS_PLACEMENT;
   const startedAtMs = Date.now();
-  const permit = await input.api.requestPermit({ placementId });
+  const permit = await input.api.requestPermit(
+    input.grant ? { placementId, grant: input.grant } : { placementId },
+  );
   await input.client.configure({
     adUnitId,
     nonPersonalised: true,
