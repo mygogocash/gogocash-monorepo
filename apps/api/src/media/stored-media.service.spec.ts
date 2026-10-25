@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { ADMIN_STORED_MEDIA_READ_SCOPE } from 'src/admin/admin-stored-media-read-scope';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 
 import { R2ObjectStorageService } from './r2-object-storage.service';
@@ -588,6 +589,16 @@ describe('StoredMediaService', () => {
     it('getReadableStream > given an avatar-scoped read of a legacy Drive id > then refuses without calling Drive', async () => {
       await expect(
         service.getReadableStream('1AbCdEfGhIjKlMnOpQrStUvWxYz', avatarScope),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(googleDriveService.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('getReadableStream > given the admin stream scope and a legacy Drive id > then refuses without calling Drive', async () => {
+      await expect(
+        service.getReadableStream(
+          '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+          ADMIN_STORED_MEDIA_READ_SCOPE,
+        ),
       ).rejects.toMatchObject({ status: 400 });
       expect(googleDriveService.getFileStream).not.toHaveBeenCalled();
     });

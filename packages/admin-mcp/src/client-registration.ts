@@ -8,7 +8,8 @@
  * therefore only accepts redirect URIs that cannot reach a third-party web
  * origin:
  * - loopback HTTP on any port (RFC 8252 §7.3): Claude Code, MCP inspectors;
- * - private-use schemes of native apps (RFC 8252 §7.1): cursor://, vscode://;
+ * - private-use schemes of native apps (RFC 8252 §7.1): the known clients in
+ *   NATIVE_CLIENT_SCHEMES, or a reverse-DNS scheme such as com.example.app:;
  * - the hosted MCP clients listed exactly in HOSTED_CLIENT_REDIRECTS.
  */
 import type {
@@ -23,18 +24,17 @@ const HOSTED_CLIENT_REDIRECTS: ReadonlySet<string> = new Set([
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-// Schemes that are not an installed app's callback.
-const NON_APP_SCHEMES: ReadonlySet<string> = new Set([
-  "about:",
-  "blob:",
-  "data:",
-  "file:",
-  "ftp:",
-  "javascript:",
-  "vbscript:",
-  "ws:",
-  "wss:",
+// An allowlist, not a denylist: browsers and operating systems route some
+// schemes (x-safari-https:, intent:, googlechrome:) back to a web origin, and
+// no denylist can name them all.
+const NATIVE_CLIENT_SCHEMES: ReadonlySet<string> = new Set([
+  "cursor:",
+  "vscode:",
+  "vscode-insiders:",
 ]);
+
+// RFC 8252 §7.1: a private-use scheme in reverse-DNS form, e.g. com.example.app:.
+const REVERSE_DNS_SCHEME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+:$/;
 
 export function isAllowedRedirectUri(value: unknown): boolean {
   if (typeof value !== "string") return false;
@@ -47,7 +47,7 @@ export function isAllowedRedirectUri(value: unknown): boolean {
   if (url.username || url.password) return false;
   if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
   if (url.protocol === "https:") return HOSTED_CLIENT_REDIRECTS.has(url.href);
-  return !NON_APP_SCHEMES.has(url.protocol);
+  return NATIVE_CLIENT_SCHEMES.has(url.protocol) || REVERSE_DNS_SCHEME.test(url.protocol);
 }
 
 export function checkClientRegistration({

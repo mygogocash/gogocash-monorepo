@@ -13,6 +13,40 @@ import { isAdminSessionOrigin } from './admin-session-origin';
  * session compromise.
  */
 describe('admin session origin policy', () => {
+  /**
+   * The production API shares one credentialed CORS allowlist with every
+   * environment, and admin-staging / admin-preview / admin-ai-test are the
+   * same site as api.gogocash.co, so the Strict refresh cookie rides their
+   * requests too. Only the production admin origin may exchange it there.
+   */
+  describe('on a production deployment', () => {
+    const PROD = { RAILWAY_ENVIRONMENT_NAME: 'production' };
+
+    it('allows the production admin origin', () => {
+      expect(isAdminSessionOrigin('https://admin.gogocash.co', PROD)).toBe(
+        true,
+      );
+    });
+
+    it.each([
+      ['https://admin-staging.gogocash.co'],
+      ['https://admin.staging.gogocash.co'],
+      ['https://admin-preview.gogocash.co'],
+      ['https://admin-ai-test.gogocash.co'],
+      ['http://localhost:3000'],
+    ])('refuses a non-production admin origin: %s', (origin) => {
+      expect(isAdminSessionOrigin(origin, PROD)).toBe(false);
+    });
+
+    it('treats NODE_ENV=production without a Railway name as production', () => {
+      expect(
+        isAdminSessionOrigin('https://admin-preview.gogocash.co', {
+          NODE_ENV: 'production',
+        }),
+      ).toBe(false);
+    });
+  });
+
   it.each([
     ['https://admin.gogocash.co'],
     ['https://admin-staging.gogocash.co'],
