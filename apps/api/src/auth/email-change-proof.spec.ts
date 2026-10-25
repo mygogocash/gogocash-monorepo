@@ -1112,6 +1112,7 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
             getResponse: () => ({ setHeader: jest.fn() }),
           }),
           getHandler: () => proto[handler],
+          getClass: () => AuthController,
         }) as unknown as ExecutionContext;
 
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[handler])).toMatchObject(

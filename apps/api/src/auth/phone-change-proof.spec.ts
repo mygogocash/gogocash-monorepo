@@ -539,6 +539,7 @@ describe('route wiring and rate limits (#3665)', () => {
             getResponse: () => ({ setHeader: jest.fn() }),
           }),
           getHandler: () => proto[handler],
+          getClass: () => AuthController,
         }) as unknown as ExecutionContext;
 
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[handler])).toMatchObject(

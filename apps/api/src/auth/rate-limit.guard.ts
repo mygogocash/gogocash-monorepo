@@ -23,8 +23,9 @@ import {
  * (isolated in tests via the Reflector identity). Production installs
  * MongoRateLimitHitStore (#2068) so API replicas share one budget.
  *
- * Applied via `@RateLimit({ windowMs, max })` on a route; falls back to the
- * defaults below when the decorator is omitted.
+ * Applied via `@RateLimit({ windowMs, max })` on a route or on its controller
+ * class; a handler-level decorator overrides a class-level one. Falls back to
+ * the defaults below when neither is present.
  */
 
 export const RATE_LIMIT_KEY = 'rate-limit:config';
@@ -113,11 +114,13 @@ export class RateLimitGuard implements CanActivate {
       body?: unknown;
     }>();
 
+    // Handler metadata wins over class metadata. A class-level budget still
+    // buckets per route below (routeKey), unless it sets an explicit `key`.
     const opts =
-      this.reflector.get<RateLimitOptions>(
-        RATE_LIMIT_KEY,
+      this.reflector.getAllAndOverride<RateLimitOptions>(RATE_LIMIT_KEY, [
         context.getHandler(),
-      ) ?? DEFAULTS;
+        context.getClass(),
+      ]) ?? DEFAULTS;
 
     // Two independent dimensions, composed: `opts.key` groups distinct Express
     // routes into one shared budget (see RateLimitOptions.key), while

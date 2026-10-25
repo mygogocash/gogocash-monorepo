@@ -53,7 +53,8 @@ export class UniversalSearchController {
   @Get()
   @Roles('viewer')
   @RequirePermission(...UNIVERSAL_SEARCH_PERMISSIONS)
-  // Handler-level: RateLimitGuard reads the handler's metadata only. The
+  // Handler-level: this budget overrides any class-level @RateLimit, because
+  // RateLimitGuard reads the handler's metadata before the class's. The
   // header box searches as the admin types (debounced), so the budget is per
   // signed-in admin, with a wider ceiling per client so admins behind one
   // office address do not share it.
