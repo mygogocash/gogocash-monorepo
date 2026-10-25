@@ -101,15 +101,16 @@ describe("WebMCP stress · confirm then mint order", () => {
   it("given 40 sequential Activate loops > then checkout never opens before markMinted", async () => {
     const session = new WebMcpSession(OVERLAP);
     let opened = 0;
-    session.setCheckoutOpener(() => {
-      opened += 1;
-    });
 
     for (let i = 0; i < 40; i += 1) {
       const target = OVERLAP[i % OVERLAP.length];
       const match = session.matchShop({ shopHint: target.brand });
       expect(match.ok).toBe(true);
       if (!match.ok) return;
+      // The matched shop's screen owns the opener, as staging navigates there.
+      session.setCheckoutOpener(match.shopId, () => {
+        opened += 1;
+      });
       expect(session.getSnapshot().mintedShopId).toBeNull();
       expect(session.openTrackedCheckout().ok).toBe(false);
 
@@ -133,7 +134,7 @@ describe("WebMCP stress · confirm then mint order", () => {
   it("given rematch > then a previous mint cannot open checkout", () => {
     const session = new WebMcpSession(OVERLAP);
     let opened = 0;
-    session.setCheckoutOpener(() => {
+    session.setCheckoutOpener("konvy", () => {
       opened += 1;
     });
     session.matchShop({ shopHint: "Konvy" });

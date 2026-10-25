@@ -22,7 +22,9 @@ This is **not** `@gogocash/gototrack-mcp` and **not**
 3. `stage_activate` — open the confirm sheet. **Does not mint**
 4. Human taps **Turn on tracking**
 5. Existing Shop Now mint (`POST /affiliate/tracking-link`) runs
-6. `open_tracked_checkout` — only after that mint
+6. `open_tracked_checkout` — only after that mint, only for the shop the
+   shopper confirmed, and once per confirmation. Moving to another shop drops
+   the confirmation
 
 ## Agent must refuse
 

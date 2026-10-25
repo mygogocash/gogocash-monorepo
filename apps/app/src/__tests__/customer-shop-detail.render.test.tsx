@@ -241,6 +241,7 @@ import {
   getWebMcpSession,
   resetWebMcpSessionForTests,
 } from "@mobile/webmcp/session";
+import { executeSiteTool } from "@mobile/webmcp/tools";
 
 // Wave B (B4 — discovery cluster) per-screen UX adoption for the merchant/SHOP DETAIL
 // screen. RENDER suite: it MOUNTS the screen (react-native -> react-native-web, happy-dom)
@@ -3407,6 +3408,68 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(screen.queryByText("Confirm cashback tracking")).toBeNull();
       expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
       expect(session.getSnapshot().mintedShopId).toBeNull();
+    });
+
+    // The opener this screen installs re-runs Shop Now for ITS shop, so it may
+    // only fire for the shop the shopper confirmed, and only once.
+    it("given another shop was confirmed and minted > then this screen's opener refuses and mints nothing", async () => {
+      const otherId = "brand-other-mart-2002";
+      const session = resetWebMcpSessionForTests([
+        {
+          id: groceryId,
+          brand: "Grocery Galaxy",
+          cashback: "26.5%",
+          category: "others",
+          href: `/shop/${groceryId}`,
+        },
+        {
+          id: otherId,
+          brand: "Other Mart",
+          cashback: "3%",
+          category: "others",
+          href: `/shop/${otherId}`,
+        },
+      ]);
+      renderScreen();
+      expect(session.matchShop({ shopId: otherId }).ok).toBe(true);
+      expect(session.stageActivate({ shopId: otherId }).ok).toBe(true);
+      expect(session.confirmActivate(otherId).ok).toBe(true);
+      session.markMinted(otherId);
+
+      let result: unknown;
+      await act(async () => {
+        result = await executeSiteTool(session, "open_tracked_checkout");
+      });
+
+      expect(result).toMatchObject({ ok: false });
+      expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it("given the shopper confirmed this shop > then open_tracked_checkout re-runs Shop Now once and a second call is refused", async () => {
+      const session = getWebMcpSession();
+      session.matchShop({ shopId: groceryId });
+      session.stageActivate({ shopId: groceryId });
+      renderScreen();
+
+      fireEvent.click(screen.getByText("Turn on tracking"));
+      await waitFor(() => {
+        expect(session.getSnapshot().mintedShopId).toBe(groceryId);
+      });
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+
+      let first: unknown;
+      await act(async () => {
+        first = await executeSiteTool(session, "open_tracked_checkout");
+      });
+      expect(first).toEqual({ ok: true, shopId: groceryId });
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+
+      let second: unknown;
+      await act(async () => {
+        second = await executeSiteTool(session, "open_tracked_checkout");
+      });
+      expect(second).toMatchObject({ ok: false });
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
     });
   });
 });

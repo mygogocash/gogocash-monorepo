@@ -35,7 +35,7 @@ export type WebMcpSnapshot = {
 };
 
 export class WebMcpSession {
-  private checkoutOpener: (() => void) | null = null;
+  private checkoutOpener: { shopId: string; open: () => void } | null = null;
   private confirmedShopId: string | null = null;
   private filter: CatalogSearchQuery = {};
   private filterEpoch = 0;
@@ -75,8 +75,17 @@ export class WebMcpSession {
     this.localShops = [...shops];
   }
 
-  setCheckoutOpener(opener: (() => void) | null) {
+  // One slot, owned by the shop screen that mounted last. A screen for another
+  // shop drops any authorisation it does not own, and the returned release
+  // clears the slot only while this opener still holds it, so an older screen
+  // unmounting late cannot strip a newer screen's opener.
+  setCheckoutOpener(shopId: string, open: () => void): () => void {
+    const opener = { shopId, open };
     this.checkoutOpener = opener;
+    if (this.dropAuthorisationOutside(shopId)) this.emit();
+    return () => {
+      if (this.checkoutOpener === opener) this.checkoutOpener = null;
+    };
   }
 
   registeredToolNames(): string[] {
@@ -120,6 +129,7 @@ export class WebMcpSession {
     }
     this.highlightedShopId = resolved.shopId;
     this.navigationHref = resolved.href;
+    this.dropAuthorisationOutside(resolved.shopId);
     this.emit();
     return { ok: true as const, shopId: resolved.shopId, href: resolved.href };
   }
@@ -186,22 +196,58 @@ export class WebMcpSession {
   }
 
   openTrackedCheckout() {
-    if (!this.mintedShopId) {
+    const shopId = this.mintedShopId;
+    if (!shopId) {
       return {
         ok: false as const,
         reason:
           "No minted checkout yet. The shopper must confirm Activate first.",
       };
     }
-    this.checkoutOpener?.();
-    this.emit();
-    return { ok: true as const, shopId: this.mintedShopId };
+    // The opener re-runs Shop Now for the screen that installed it, so it may
+    // only fire when that screen is the shop the shopper confirmed.
+    const opener = this.checkoutOpener;
+    if (
+      !opener ||
+      opener.shopId !== shopId ||
+      this.confirmedShopId !== shopId
+    ) {
+      return {
+        ok: false as const,
+        reason:
+          "The confirmed shop is not open. The shopper must confirm Activate again.",
+      };
+    }
+    // One confirmation buys one open. Consumed even if the opener throws; it
+    // runs first so Shop Now still labels this click-out as WebMCP-confirmed.
+    try {
+      opener.open();
+    } finally {
+      this.confirmedShopId = null;
+      this.mintedShopId = null;
+      this.emit();
+    }
+    return { ok: true as const, shopId };
   }
 
   clearNavigation() {
     if (this.navigationHref == null) return;
     this.navigationHref = null;
     this.emit();
+  }
+
+  // A confirmation authorises one shop. Moving to any other shop drops it, so a
+  // tap for A can never open a tracked checkout for B. Returns whether it did.
+  private dropAuthorisationOutside(shopId: string): boolean {
+    if (
+      (this.confirmedShopId ?? shopId) === shopId &&
+      (this.mintedShopId ?? shopId) === shopId
+    ) {
+      return false;
+    }
+    this.confirmedShopId = null;
+    this.mintedShopId = null;
+    return true;
   }
 
   private catalogPool(): readonly CatalogShop[] {
