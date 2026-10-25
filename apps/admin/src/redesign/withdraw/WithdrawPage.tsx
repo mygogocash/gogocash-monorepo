@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import {
@@ -14,9 +15,8 @@ import {
 import { marketCellLabel } from "@/lib/marketFilter";
 import type { DataWithdrawsList, WithdrawSummary } from "@/types/api";
 
-import PageHeader from "../PageHeader";
 import { formatDateTimeLine, formatMoney } from "../format";
-import Button, { ButtonLink } from "../ui/Button";
+import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -24,23 +24,20 @@ import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
 } from "../ui/FilterBar";
-import { CopyButton } from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StatusPill from "../ui/StatusPill";
-import SummaryFrames, {
-  type ChartColor,
-  type SummaryTotal,
-  type SummaryType,
-} from "../ui/SummaryFrames";
+import { WithdrawLeadHeader, WithdrawSubHeader } from "./WithdrawHeader";
 import WithdrawPanel from "./WithdrawPanel";
+import WithdrawTotals from "./WithdrawTotals";
 import { canDecideWithdrawals, canMarkWithdrawPaid } from "./withdrawActions";
 import {
   amountLines,
   isOpenRequest,
   memberName,
+  orderLine,
   payToSummary,
-  withdrawPill,
+  withdrawBoardPill,
   type PayoutKind,
 } from "./withdrawModel";
 import {
@@ -59,18 +56,20 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+/**
+ * The table's least width: its 16px sides, six 12px gaps and every column at
+ * its least size (192 + 140 + 160 + 64 + 100 + 140 + 108). Below it the table
+ * scrolls whole, its edges and the Action column intact.
+ */
+const TABLE_MIN_WIDTH = 32 + 6 * 12 + 904;
+
 const METHOD_LABELS: Record<PayoutKind, string> = {
   bank: "Bank transfer",
   promptpay: "PromptPay",
   crypto: "Crypto",
 };
 
-/** Swatches and bar segments: `chart-*` tokens only, never text. */
-const METHOD_COLORS: Record<PayoutKind, ChartColor> = {
-  bank: "grey",
-  promptpay: "blue",
-  crypto: "mint",
-};
+const METHODS = ["bank", "promptpay", "crypto"] as const;
 
 const METHOD_FILTER_OPTIONS = [
   { value: "", label: "All methods" },
@@ -230,17 +229,16 @@ export default function WithdrawPage() {
         ? [methodSelect, marketSelect]
         : [marketSelect];
 
+  // The Withdraw board's columns, in its order. Member, Transfer and Pay to
+  // share the room 210:160:180, which at the board's 1440 is exactly its
+  // 210, 160 and 180px; on a narrower screen they shrink to their widest line
+  // (a full member ID and its copy button is 192px), so Action is never cut
+  // off (owner, 25 Oct 2026).
   const columns: DataTableColumn<DataWithdrawsList>[] = [
-    {
-      key: "created",
-      header: "Created",
-      width: "104px",
-      cell: (row) => <DateTimeCell value={row.createdAt} />,
-    },
     {
       key: "member",
       header: "Member",
-      width: "204px",
+      width: "minmax(192px, 210fr)",
       cell: (row) =>
         row.user_id?._id ? (
           <MemberCell name={memberName(row)} id={row.user_id._id} />
@@ -249,29 +247,34 @@ export default function WithdrawPage() {
         ),
     },
     {
+      key: "transfer",
+      header: "Transfer",
+      width: "minmax(140px, 160fr)",
+      cell: (row) => {
+        const amounts = amountLines(row);
+        return (
+          <TextCell strong sub={amounts.breakdown} foot={orderLine(row)}>
+            {amounts.transfer}
+          </TextCell>
+        );
+      },
+    },
+    {
       key: "payTo",
       header: "Pay to",
-      width: "minmax(0, 1.2fr)",
+      width: "minmax(160px, 180fr)",
       cell: (row) => {
         const payTo = payToSummary(row);
         return (
           <span className="flex min-w-0 flex-col items-start gap-0.5">
-            <span className="text-ggc-body text-ggc-ink [overflow-wrap:anywhere]">
+            <span className="text-ggc-ink [overflow-wrap:anywhere]">
               {payTo.name}
             </span>
-            <span className="flex max-w-full items-center gap-0.5">
-              <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted whitespace-nowrap">
-                {payTo.reference}
-              </span>
-              {payTo.copyValue ? (
-                <CopyButton
-                  value={payTo.copyValue}
-                  label={`Copy payout account of ${memberName(row)}`}
-                />
-              ) : null}
+            <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted">
+              {payTo.reference}
             </span>
             {payTo.manual ? (
-              <span className="text-ggc-caption text-ggc-ink-faint">
+              <span className="rounded-ggc-pill border-ggc-line text-ggc-caption text-ggc-ink-muted border px-2">
                 Manual payout
               </span>
             ) : null}
@@ -283,32 +286,25 @@ export default function WithdrawPage() {
       key: "market",
       header: "Market",
       width: "64px",
-      cell: (row) => <TextCell>{marketCellLabel(row.market)}</TextCell>,
+      cell: (row) => <span>{marketCellLabel(row.market)}</span>,
     },
     {
-      key: "transfer",
-      header: "Transfer",
-      width: "minmax(0, 1fr)",
-      cell: (row) => {
-        const amounts = amountLines(row);
-        return (
-          <TextCell strong sub={amounts.breakdown}>
-            {amounts.transfer}
-          </TextCell>
-        );
-      },
+      key: "created",
+      header: "Created",
+      width: "100px",
+      cell: (row) => <DateTimeCell value={row.createdAt} variant="stack" />,
     },
     {
       key: "status",
       header: "Status",
-      width: "132px",
-      cell: (row) => <StatusPill {...withdrawPill(row.status)} />,
+      width: "140px",
+      cell: (row) => <StatusPill dot {...withdrawBoardPill(row.status)} />,
     },
     {
       key: "action",
       header: "Action",
-      hideHeader: true,
-      width: "88px",
+      align: "end",
+      width: "108px",
       cell: (row) => {
         const verb = isOpenRequest(row.status) ? "Review" : "View";
         return (
@@ -325,6 +321,10 @@ export default function WithdrawPage() {
     },
   ];
 
+  const overviewHref = withdrawHref(
+    { view: "overview" },
+    { market: filters.market },
+  );
   let header: ReactNode;
   let tableTitle = "All requests";
   let tableNote: string | null = null;
@@ -334,82 +334,31 @@ export default function WithdrawPage() {
     const pending = data?.pending;
     const transferred = data?.transferred;
     const dash = summary.isPending ? "—" : 0;
-    const totals: SummaryTotal[] = [
-      {
-        label: "Pending",
-        value: pending?.count ?? dash,
-        unit: requestsUnit(pending?.count ?? 0),
-        sub: pending
-          ? `${thbLine(pending.totalThb, pending.approx)} to transfer`
-          : undefined,
-        foot: pending?.oldestAt
-          ? `Oldest waiting since ${formatDateTimeLine(pending.oldestAt)}`
-          : undefined,
-        open: {
-          label: pending
-            ? `Pending: ${pending.count} ${requestsUnit(pending.count)}, ${thbLine(pending.totalThb, pending.approx)} to transfer. Opens the pending requests.`
-            : "Opens the pending requests.",
-          onOpen: () => go({ view: "pending", tab: "review" }),
-        },
-      },
-      {
-        label: "Transferred",
-        value: transferred?.count ?? dash,
-        unit: requestsUnit(transferred?.count ?? 0),
-        sub: transferred
-          ? `${thbLine(transferred.totalThb, transferred.approx)} · all methods`
-          : undefined,
-        barLabel: (["bank", "promptpay", "crypto"] as const)
-          .map(
-            (key) =>
-              `${METHOD_LABELS[key]} ${methodBucket(data, key)?.count ?? 0}`,
-          )
-          .join(", "),
-        segments: (["bank", "promptpay", "crypto"] as const).map((key) => ({
-          value: methodBucket(data, key)?.count ?? 0,
-          color: METHOD_COLORS[key],
-        })),
-        open: {
-          label: transferred
-            ? `Transferred: ${transferred.count} ${requestsUnit(transferred.count)}, ${thbLine(transferred.totalThb, transferred.approx)}. Opens transferred requests.`
-            : "Opens transferred requests.",
-          onOpen: () => go({ view: "transferred", tab: "all" }),
-        },
-      },
-    ];
-    const types: SummaryType[] = (["bank", "promptpay", "crypto"] as const).map(
-      (key) => {
-        const bucket = methodBucket(data, key);
-        const share =
-          bucket && transferred && transferred.count > 0
-            ? `${Math.round((bucket.count / transferred.count) * 100)}%`
-            : undefined;
-        const label = bucket
+    const methods = METHODS.map((key) => {
+      const bucket = methodBucket(data, key);
+      const share =
+        bucket && transferred && transferred.count > 0
+          ? `${Math.round((bucket.count / transferred.count) * 100)}%`
+          : undefined;
+      return {
+        key,
+        title: METHOD_LABELS[key],
+        value: bucket?.count ?? dash,
+        unit: requestsUnit(bucket?.count ?? 0),
+        total: bucket ? thbLine(bucket.totalThb, bucket.approx) : undefined,
+        pct: share,
+        label: bucket
           ? `${METHOD_LABELS[key]}: ${bucket.count} ${requestsUnit(bucket.count)}, ${thbLine(bucket.totalThb, bucket.approx)}${share ? `, ${share} of transferred` : ""}. Opens ${METHOD_LABELS[key]} transfers.`
-          : `Opens ${METHOD_LABELS[key]} transfers.`;
-        return {
-          key,
-          label: METHOD_LABELS[key],
-          color: METHOD_COLORS[key],
-          value: bucket?.count ?? dash,
-          unit: requestsUnit(bucket?.count ?? 0),
-          sub: bucket ? thbLine(bucket.totalThb, bucket.approx) : undefined,
-          pct: share,
-          title: label,
-          pressedTitle: label,
-          open: {
-            label,
-            onOpen: () => go({ view: "transferred", tab: key }),
-          },
-        };
-      },
-    );
+          : `Opens ${METHOD_LABELS[key]} transfers.`,
+        onOpen: () => go({ view: "transferred", tab: key }),
+      };
+    });
     header = (
       <>
-        <PageHeader
+        <WithdrawLeadHeader
           title="Withdrawal requests"
-          icon="wallet"
           subtitle="Status and method narrow the list; search matches text in the rows below."
+          sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         />
         {summary.isError ? (
           <ErrorLine
@@ -418,7 +367,44 @@ export default function WithdrawPage() {
             onRetry={() => void summary.refetch()}
           />
         ) : (
-          <SummaryFrames totals={totals} types={types} />
+          <WithdrawTotals
+            pending={{
+              title: "Pending",
+              value: pending?.count ?? dash,
+              unit: requestsUnit(pending?.count ?? 0),
+              total: pending
+                ? `${thbLine(pending.totalThb, pending.approx)} to transfer`
+                : undefined,
+              oldest: pending?.oldestAt
+                ? `Oldest waiting since ${formatDateTimeLine(pending.oldestAt)}`
+                : undefined,
+              label: pending
+                ? `Pending: ${pending.count} ${requestsUnit(pending.count)}, ${thbLine(pending.totalThb, pending.approx)} to transfer. Opens the pending requests.`
+                : "Opens the pending requests.",
+              onOpen: () => go({ view: "pending", tab: "review" }),
+            }}
+            transferred={{
+              title: "Transferred",
+              value: transferred?.count ?? dash,
+              unit: requestsUnit(transferred?.count ?? 0),
+              total: transferred
+                ? `${thbLine(transferred.totalThb, transferred.approx)} · all methods`
+                : undefined,
+              barLabel: METHODS.map(
+                (key) =>
+                  `${METHOD_LABELS[key]} ${methodBucket(data, key)?.count ?? 0}`,
+              ).join(", "),
+              segments: METHODS.map((key) => ({
+                key,
+                value: methodBucket(data, key)?.count ?? 0,
+              })),
+              label: transferred
+                ? `Transferred: ${transferred.count} ${requestsUnit(transferred.count)}, ${thbLine(transferred.totalThb, transferred.approx)}. Opens transferred requests.`
+                : "Opens transferred requests.",
+              onOpen: () => go({ view: "transferred", tab: "all" }),
+            }}
+            methods={methods}
+          />
         )}
       </>
     );
@@ -431,36 +417,35 @@ export default function WithdrawPage() {
     tableNote =
       view.tab === "review"
         ? "Oldest first"
-        : "Back in To review when the member updates their details";
+        : "Back in this list when the member updates";
     emptyText =
       view.tab === "review"
         ? "Nothing to review. Every pending request has been handled."
         : "No request is waiting for the member.";
     header = (
-      <PageHeader
+      <WithdrawSubHeader
+        look="pending"
         title="Pending"
-        icon="clock"
-        tile="warning"
-        subtitle={
+        backHref={overviewHref}
+        chip={pending ? `${pending.count} to review` : undefined}
+        total={
           pending
-            ? `${pending.count} to review · To transfer: ${thbLine(pending.totalThb, pending.approx)}`
+            ? {
+                label: "To transfer:",
+                value: thbLine(pending.totalThb, pending.approx),
+              }
             : undefined
         }
-        tabsLabel="Pending views"
         tabs={[
           {
-            label:
-              reviewCount === undefined
-                ? "To review"
-                : `To review · ${reviewCount}`,
+            label: "To review",
+            count: reviewCount,
             href: withdrawHref({ view: "pending", tab: "review" }, filters),
             current: view.tab === "review",
           },
           {
-            label:
-              awaitingCount === undefined
-                ? "Awaiting member details"
-                : `Awaiting member details · ${awaitingCount}`,
+            label: "Awaiting member details",
+            count: awaitingCount,
             href: withdrawHref({ view: "pending", tab: "awaiting" }, filters),
             current: view.tab === "awaiting",
           },
@@ -478,43 +463,39 @@ export default function WithdrawPage() {
     tableNote = "Newest first";
     emptyText = "No transferred request matches these filters.";
     const tabs = (["all", "bank", "promptpay", "crypto"] as const).map(
-      (tab) => {
-        const count =
-          tab === "all" ? transferred?.count : methodBucket(data, tab)?.count;
-        const label = tab === "all" ? "All methods" : METHOD_LABELS[tab];
-        return {
-          label: count === undefined ? label : `${label} · ${count}`,
-          href: withdrawHref({ view: "transferred", tab }, filters),
-          current: view.tab === tab,
-        };
-      },
+      (tab) => ({
+        label: tab === "all" ? "All methods" : METHOD_LABELS[tab],
+        count:
+          tab === "all" ? transferred?.count : methodBucket(data, tab)?.count,
+        href: withdrawHref({ view: "transferred", tab }, filters),
+        current: view.tab === tab,
+      }),
     );
     header = (
-      <PageHeader
+      <WithdrawSubHeader
+        look="transferred"
         title="Transferred"
-        icon="check"
-        subtitle={
-          current
-            ? `${current.count} ${requestsUnit(current.count)} · Sent: ${thbLine(current.totalThb, current.approx)}`
+        backHref={overviewHref}
+        chip={
+          transferred
+            ? `${transferred.count} ${requestsUnit(transferred.count)}`
             : undefined
         }
-        tabsLabel="Transferred views"
+        total={
+          current
+            ? {
+                label: "Sent:",
+                value: thbLine(current.totalThb, current.approx),
+              }
+            : undefined
+        }
         tabs={tabs}
       />
     );
   }
 
   return (
-    <div className="font-ggc text-ggc-body text-ggc-ink relative mx-auto flex w-full max-w-[1040px] flex-col gap-6">
-      {view.view !== "overview" ? (
-        <ButtonLink
-          variant="text"
-          href={withdrawHref({ view: "overview" }, { market: filters.market })}
-          className="w-fit"
-        >
-          All withdrawal requests
-        </ButtonLink>
-      ) : null}
+    <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       {header}
       {view.view === "overview" ? (
         <div className="bg-ggc-line h-px" aria-hidden="true" />
@@ -528,29 +509,24 @@ export default function WithdrawPage() {
         aria-labelledby="withdraw-list-title"
         className="flex flex-col gap-3"
       >
-        <div className="flex flex-wrap items-baseline gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2
             id="withdraw-list-title"
-            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+            className="text-ggc-section-title text-ggc-ink m-0 font-bold"
           >
             {tableTitle}
           </h2>
-          <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted px-2 py-0.5 tabular-nums">
-            {`${total} total`}
+          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+            {tableNote ?? `${total} total`}
           </span>
-          {tableNote ? (
-            <span className="text-ggc-caption text-ggc-ink-faint">
-              {tableNote}
-            </span>
-          ) : null}
         </div>
         <FilterBar
           searchLabel="Search requests"
-          searchPlaceholder="Name, email, user ID, bank, account…"
+          searchPlaceholder="Name, user ID, bank, account…"
           searchValue={search}
           onSearchChange={onSearchChange}
           filters={selects}
-          divider
+          height={36}
         />
         {list.isError ? (
           <ErrorLine
@@ -576,6 +552,10 @@ export default function WithdrawPage() {
             rows={rows}
             rowKey={(row) => row._id}
             selectedKey={openRow?._id ?? null}
+            density="comfortable"
+            radius="lg"
+            minWidth={TABLE_MIN_WIDTH}
+            pagerPlacement="inside"
             pager={{
               page,
               pageSize,

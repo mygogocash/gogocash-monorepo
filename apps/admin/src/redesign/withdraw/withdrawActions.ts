@@ -49,22 +49,20 @@ export function canMarkWithdrawPaid(apiRole: unknown, can: Can): boolean {
 }
 
 /**
- * The two things an admin can ask the member to fix (owner's rule, 20 Oct
- * 2026, canvas note on Page 2). The admin checks the account in the bank
- * app; the bank shows the real account name. Each reason names the payout
- * fields the member re-checks; the admin never types the account number.
+ * What an admin can ask the member to fix: the panel board's three boxes, one
+ * payout field each (Panel.dc.html, stage 2E; owner, 25 Oct 2026: the drawing
+ * wins). The admin checks the account in the bank app: a name the bank does
+ * not show is Account name, no account found is Bank name or Account number.
+ * The member re-checks what is ticked; the admin never types the number.
  */
 export const FIX_REASONS = [
   {
-    key: "name",
-    label: "Account name does not match",
-    fields: ["account_name"],
+    key: "account_number",
+    label: "Account number",
+    fields: ["account_number"],
   },
-  {
-    key: "account",
-    label: "Wrong bank or account no.",
-    fields: ["bank_name", "account_number"],
-  },
+  { key: "account_name", label: "Account name", fields: ["account_name"] },
+  { key: "bank_name", label: "Bank name", fields: ["bank_name"] },
 ] as const;
 
 export type FixReasonKey = (typeof FIX_REASONS)[number]["key"];

@@ -31,6 +31,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 import {
@@ -64,24 +65,27 @@ import { NotificationCampaignService } from './notification-campaign.service';
 export class NotificationCampaignAdminController {
   constructor(
     private readonly service: NotificationCampaignService,
-    @Optional() private readonly adminScope?: AdminScopeService,
+    // Required, not @Optional: the reads below are viewer-rank and the preview
+    // lists member emails, so a missing scope must fail loudly, never fall
+    // back to reading every market.
+    private readonly adminScope: AdminScopeService,
     @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
-  private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(undefined);
+  private resolveAccess(req?: Request): Promise<AdminGeoAccess> {
+    return this.adminScope.resolveFromRequest(req ?? {});
   }
 
   @Get()
   @Roles('viewer')
   @RequirePermission('notification:view')
   @ApiOperation({ summary: 'Campaigns in the scoped market, newest first.' })
-  list(
+  async list(
     @Query('market') market?: string,
+    @Req() req?: Request,
   ): Promise<NotificationCampaignListResponse> {
-    return this.service.list(market);
+    const access = await this.resolveAccess(req);
+    return this.service.list(market, access);
   }
 
   @Get(':id')
@@ -91,8 +95,10 @@ export class NotificationCampaignAdminController {
   async get(
     @Param('id') id: string,
     @Query('market') market?: string,
+    @Req() req?: Request,
   ): Promise<NotificationCampaignResponse> {
-    return { campaign: await this.service.get(id, market) };
+    const access = await this.resolveAccess(req);
+    return { campaign: await this.service.get(id, market, access) };
   }
 
   /**
@@ -117,11 +123,19 @@ export class NotificationCampaignAdminController {
     @Req() req?: Request,
   ): Promise<NotificationCampaignAudiencePreview> {
     const listEmails = dto.list_emails === true;
-    const preview = await this.service.previewAudience(dto.audience, market, {
-      listEmails,
-      emailsCursor: dto.emails_cursor,
-      ...(dto.category ? { category: dto.category } : {}),
-    });
+    // Resolved before the service reads anything: the market is checked
+    // against the admin's markets (403 outside them) ahead of any member query.
+    const access = await this.resolveAccess(req);
+    const preview = await this.service.previewAudience(
+      dto.audience,
+      market,
+      {
+        listEmails,
+        emailsCursor: dto.emails_cursor,
+        ...(dto.category ? { category: dto.category } : {}),
+      },
+      access,
+    );
     if (listEmails && this.adminActivity) {
       await recordAdminRead(this.adminActivity, req, {
         action: 'notification.email_list_viewed',
@@ -147,12 +161,7 @@ export class NotificationCampaignAdminController {
     const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.create(
-        dto,
-        access ?? undefined,
-        market,
-        actor.id,
-      ),
+      campaign: await this.service.create(dto, access, market, actor.id),
     };
   }
 
@@ -173,13 +182,7 @@ export class NotificationCampaignAdminController {
     const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.update(
-        id,
-        dto,
-        access ?? undefined,
-        market,
-        actor.id,
-      ),
+      campaign: await this.service.update(id, dto, access, market, actor.id),
     };
   }
 
@@ -210,13 +213,7 @@ export class NotificationCampaignAdminController {
     const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.send(
-        id,
-        dto,
-        access ?? undefined,
-        market,
-        actor.id,
-      ),
+      campaign: await this.service.send(id, dto, access, market, actor.id),
     };
   }
 
@@ -246,7 +243,7 @@ export class NotificationCampaignAdminController {
     const result = await this.service.approve(
       id,
       actor.id,
-      access ?? undefined,
+      access,
       market,
       dto.expected_updated_at,
     );
@@ -288,7 +285,7 @@ export class NotificationCampaignAdminController {
       id,
       dto.reason,
       actor.id,
-      access ?? undefined,
+      access,
       market,
     );
     if (result.changed) {
@@ -324,7 +321,7 @@ export class NotificationCampaignAdminController {
   ): Promise<NotificationCampaignResponse> {
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.cancel(id, access ?? undefined, market),
+      campaign: await this.service.cancel(id, access, market),
     };
   }
 }

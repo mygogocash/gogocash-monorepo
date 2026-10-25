@@ -11,6 +11,7 @@ import {
 } from '@gogocash/contracts';
 
 import {
+  assertMarketWithdrawalOpen,
   assertPayoutRailAllowedForMarket,
   assertProductionClosedWithdrawalContainment,
   assertWithdrawalRequestsEnabled,
@@ -21,6 +22,7 @@ import {
   isWithdrawalRequestsEnabledForMarket,
   isWithdrawalSettlementsEnabled,
   isWithdrawalsEnabled,
+  isMarketWithdrawalOpen,
 } from './withdraw-gate';
 
 describe('isWithdrawalsEnabled', () => {
@@ -337,6 +339,54 @@ describe('per-market launch gating (#1923)', () => {
     expect(isWithdrawalRequestsEnabledForMarket('SG', NO_ROWS, NO_ENV)).toBe(
       false,
     );
+  });
+});
+
+// Signature issuance honours the market's own state but not the global
+// request switch, which the runbook scopes to bank-transfer and MiniPay.
+describe('market-only valve (getSign)', () => {
+  it('given a closed or braked market > then it refuses', () => {
+    expect(
+      isMarketWithdrawalOpen(
+        'VN',
+        availabilityOf({ market: 'VN', launched: false }),
+      ),
+    ).toBe(false);
+    expect(() =>
+      assertMarketWithdrawalOpen(
+        'VN',
+        availabilityOf({
+          market: 'VN',
+          launched: true,
+          withdrawals_enabled: false,
+        }),
+      ),
+    ).toThrow(ServiceUnavailableException);
+  });
+
+  it('given WITHDRAWAL_REQUESTS_ENABLED=false > then an open market stays open', () => {
+    const previous = process.env.WITHDRAWAL_REQUESTS_ENABLED;
+    process.env.WITHDRAWAL_REQUESTS_ENABLED = 'false';
+    try {
+      expect(
+        isMarketWithdrawalOpen(
+          'VN',
+          availabilityOf({ market: 'VN', launched: true }),
+        ),
+      ).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WITHDRAWAL_REQUESTS_ENABLED;
+      } else {
+        process.env.WITHDRAWAL_REQUESTS_ENABLED = previous;
+      }
+    }
+  });
+
+  it('given the home market or an absent market > then it stays open', () => {
+    for (const market of ['TH', undefined, '', 'SEA']) {
+      expect(isMarketWithdrawalOpen(market, NO_ROWS)).toBe(true);
+    }
   });
 });
 

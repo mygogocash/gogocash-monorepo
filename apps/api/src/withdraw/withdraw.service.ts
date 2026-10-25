@@ -62,6 +62,7 @@ import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
+  assertMarketWithdrawalOpen,
   assertWithdrawalRequestsEnabled,
   assertPayoutRailAllowedForMarket,
   assertWithdrawalRequestsEnabledForMarket,
@@ -1118,6 +1119,16 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // The signature reservation is the USD/stablecoin intake the per-market
+    // launch valve exists to keep shut, and like create() (#1912 item 4) it
+    // checked only the global switches, so a closed or braked market still got
+    // a signed authorization. Only the market's own state is added: the
+    // runbook keeps this lane under the settlement switch, not
+    // WITHDRAWAL_REQUESTS_ENABLED. Before any reservation or signing.
+    assertMarketWithdrawalOpen(
+      (user as { market?: string }).market,
+      await this.marketAvailability.getAvailability(),
+    );
     if (user.wallet_frozen) {
       throw new ForbiddenException({
         message: 'Your wallet is frozen. Contact support before withdrawing.',

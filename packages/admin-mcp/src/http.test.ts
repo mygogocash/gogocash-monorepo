@@ -6,6 +6,7 @@ import {
   handleAdminMcpHttp,
   type AdminMcpWorkerEnv,
 } from "./http.js";
+import { listRegisteredToolNames } from "./tools.js";
 
 function env(overrides: Partial<AdminMcpWorkerEnv> = {}): AdminMcpWorkerEnv {
   return {
@@ -153,6 +154,35 @@ describe("handleAdminMcpHttp", () => {
       error?: { code: number };
     };
     assert.equal(unknownBody.error?.code, -32601);
+  });
+
+  it("never advertises write tools against a production API, even with both flags", async () => {
+    const readNames = new Set(listRegisteredToolNames(false));
+    const writeOnly = listRegisteredToolNames(true).filter(
+      (name) => !readNames.has(name),
+    );
+    assert.ok(writeOnly.length > 0, "no write-only tools to check");
+
+    const listed = await rpcRequest(
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      {
+        authorization: "Bearer access-jwt",
+        env: env({
+          GOGOCASH_API_URL: "https://api.gogocash.co",
+          GOGOCASH_ADMIN_MCP_ALLOW_PRODUCTION: "1",
+          GOGOCASH_ADMIN_MCP_WRITES: "1",
+        }),
+      },
+    );
+    assert.equal(listed.status, 200);
+    const listBody = (await listed.json()) as {
+      result: { tools: Array<{ name: string }> };
+    };
+    const names = listBody.result.tools.map((tool) => tool.name);
+    assert.deepEqual(
+      names.filter((name) => writeOnly.includes(name)),
+      [],
+    );
   });
 
   it("rejects an unsupported MCP-Protocol-Version after initialize", async () => {

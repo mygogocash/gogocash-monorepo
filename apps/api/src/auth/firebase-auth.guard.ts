@@ -10,7 +10,12 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
-import { verifyFirebaseIdToken } from './firebase-admin.provider';
+import { verifyFirebaseIdTokenWithProject } from './firebase-admin.provider';
+import {
+  isLinkableSecondaryLogin,
+  secondaryLoginLogLine,
+  secondaryLoginRefused,
+} from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { firebaseSocialIdentityField } from './social-link-policy';
 
@@ -226,7 +231,23 @@ export class FirebaseAuthGuard implements CanActivate {
         return true;
       }
 
-      const decoded = await verifyFirebaseIdToken(token);
+      const { decoded, project } =
+        await verifyFirebaseIdTokenWithProject(token);
+      const viaSecondary = project === 'secondary';
+      // The staging project is a secondary login only, and it matches by uid
+      // alone. A uid not shaped like a real Firebase uid is refused before any
+      // lookup (security decision 15).
+      if (viaSecondary && !isLinkableSecondaryLogin(decoded)) {
+        this.logger.warn(
+          secondaryLoginLogLine({
+            path: 'guard',
+            outcome: 'refused',
+            reason: 'unlinkable_uid',
+            provider: decoded.firebase?.sign_in_provider,
+          }),
+        );
+        throw secondaryLoginRefused();
+      }
       // Email fallback only when BOTH sides proved the address. The token
       // must carry `email_verified`, so an unverified token holding someone
       // else's address never resolves to that victim's account. The stored row
@@ -234,7 +255,7 @@ export class FirebaseAuthGuard implements CanActivate {
       // Firebase password sign-up holds an address nobody proved, and the real
       // owner's verified token must not land in it.
       const emailFallback =
-        decoded.email && decoded.email_verified === true
+        !viaSecondary && decoded.email && decoded.email_verified === true
           ? [{ email: decoded.email, email_verified: true }]
           : [];
       // A Google/Facebook identity linked from Profile is stored in its own
@@ -268,6 +289,16 @@ export class FirebaseAuthGuard implements CanActivate {
         .lean();
 
       if (!user) {
+        if (viaSecondary) {
+          this.logger.warn(
+            secondaryLoginLogLine({
+              path: 'guard',
+              outcome: 'refused',
+              reason: 'unlinked',
+              provider: decoded.firebase?.sign_in_provider,
+            }),
+          );
+        }
         throw new UnauthorizedException('User not found');
       }
       // Same account-state rule as Path 1 (`resolveSessionVersion`): a disabled
@@ -304,6 +335,17 @@ export class FirebaseAuthGuard implements CanActivate {
       ) {
         this.logger.warn(
           `Firebase uid mismatch on email-fallback login: token uid ${decoded.uid} resolved user ${String(user._id)} (stored uid differs)`,
+        );
+      }
+
+      if (viaSecondary) {
+        this.logger.warn(
+          secondaryLoginLogLine({
+            path: 'guard',
+            outcome: 'allowed',
+            provider: decoded.firebase?.sign_in_provider,
+            userId: user._id,
+          }),
         );
       }
 

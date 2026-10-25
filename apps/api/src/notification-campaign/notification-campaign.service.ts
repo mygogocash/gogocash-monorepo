@@ -34,12 +34,12 @@ import { Model, Types } from 'mongoose';
 import {
   assertCanMutateGlobal,
   HQ_ACCESS,
+  isEmptyCountryAssignment,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { CountriesService } from 'src/countries/countries.service';
 import { User } from 'src/user/schemas/user.schema';
-import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
 import {
   arePromoUpdatesEnabled,
@@ -67,6 +67,7 @@ import {
   emailDeliverableUserMatch,
   normalizeAudienceValues,
   normalizeCampaignChannels,
+  scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
 import {
@@ -300,13 +301,23 @@ export class NotificationCampaignService {
     return this.indexSetup;
   }
 
-  async list(market?: string): Promise<NotificationCampaignListResponse> {
-    const scope = await this.resolveMarket(market);
-    const rows = (await this.campaignModel
-      .find({ market: scope })
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean()) as unknown as CampaignRow[];
+  /**
+   * Campaigns in one market, inside the admin's markets (`resolveMarket`). An
+   * assignment that resolved to no markets lists nothing rather than TH.
+   */
+  async list(
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<NotificationCampaignListResponse> {
+    let rows: CampaignRow[] = [];
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const scope = await this.resolveMarket(market, access);
+      rows = (await this.campaignModel
+        .find({ market: scope })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .lean()) as unknown as CampaignRow[];
+    }
     return {
       campaigns: (rows ?? []).map(toContract),
       sending_enabled: areNotificationCampaignsEnabled(),
@@ -315,8 +326,12 @@ export class NotificationCampaignService {
     };
   }
 
-  async get(id: string, market?: string): Promise<NotificationCampaign> {
-    const scope = await this.resolveMarket(market);
+  async get(
+    id: string,
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<NotificationCampaign> {
+    const scope = await this.resolveMarket(market, access);
     return toContract(await this.requireCampaign(id, scope));
   }
 
@@ -330,6 +345,7 @@ export class NotificationCampaignService {
     const { scope, audience } = await this.resolveScopedAudience(
       market,
       dto.audience,
+      access,
     );
     const scheduledRecipientCount = this.scheduledApproval(dto);
     const copy = this.toStoredCopy(dto);
@@ -375,6 +391,7 @@ export class NotificationCampaignService {
     const { scope, audience } = await this.resolveScopedAudience(
       market,
       dto.audience,
+      access,
     );
     const scheduledRecipientCount = this.scheduledApproval(dto);
     const campaignId = this.toObjectId(id);
@@ -451,6 +468,10 @@ export class NotificationCampaignService {
    * the gate: a member who opts in an hour after the send is not reachable now,
    * and an operator reviewing a blast needs the audience size, not a moving
    * delivery estimate.
+   *
+   * The preview is open to viewer rank and can page through deliverable member
+   * emails, so the market is checked against the admin's markets before any
+   * member is read.
    */
   async previewAudience(
     audience: NotificationCampaignAudience,
@@ -460,10 +481,12 @@ export class NotificationCampaignService {
       emailsCursor?: string;
       category?: string;
     } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<NotificationCampaignAudiencePreview> {
     const { scope, audience: scoped } = await this.resolveScopedAudience(
       market,
       audience,
+      access,
     );
     const filter = buildCampaignAudienceFilter(scope, scoped);
     const recipientCount = await this.userModel.countDocuments(filter);
@@ -522,7 +545,7 @@ export class NotificationCampaignService {
       );
     }
 
-    const scope = await this.resolveMarket(market);
+    const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
     const existing = await this.requireCampaign(id, scope);
 
@@ -867,7 +890,7 @@ export class NotificationCampaignService {
     market?: string,
   ): Promise<NotificationCampaign> {
     assertCanMutateGlobal(access);
-    const scope = await this.resolveMarket(market);
+    const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
 
     const cancelled = (await this.campaignModel
@@ -937,7 +960,7 @@ export class NotificationCampaignService {
         'expected_updated_at must be an ISO-8601 timestamp.',
       );
     }
-    const scope = await this.resolveMarket(market);
+    const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
     const existing = await this.requireCampaign(id, scope);
 
@@ -1034,7 +1057,7 @@ export class NotificationCampaignService {
         `Give a reason of 1 to ${CAMPAIGN_RETRACT_REASON_MAX} characters.`,
       );
     }
-    const scope = await this.resolveMarket(market);
+    const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
     const existing = await this.requireCampaign(id, scope);
     if (existing.retracted_at) {
@@ -1438,10 +1461,13 @@ export class NotificationCampaignService {
     return count;
   }
 
-  private async resolveMarket(market?: string): Promise<string> {
+  /** The CMS market of a request, inside `access` (403 outside it). */
+  private async resolveMarket(
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<string> {
     const registered = await this.countries.listIso2Codes();
-    const parsed = requireAdminCmsMarket(market, registered);
-    return parsed.kind === 'market' ? parsed.code : 'TH';
+    return scopedAdminCampaignMarket(market, registered, access);
   }
 
   /**
@@ -1456,10 +1482,10 @@ export class NotificationCampaignService {
   private async resolveScopedAudience(
     market: string | undefined,
     audience: NotificationCampaignAudience | undefined,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ scope: string; audience: NotificationCampaignAudience }> {
     const registered = await this.countries.listIso2Codes();
-    const parsed = requireAdminCmsMarket(market, registered);
-    const scope = parsed.kind === 'market' ? parsed.code : 'TH';
+    const scope = scopedAdminCampaignMarket(market, registered, access);
 
     const markets = normalizeAudienceValues(audience?.markets);
     const foreign = markets.filter((code) => code !== scope);

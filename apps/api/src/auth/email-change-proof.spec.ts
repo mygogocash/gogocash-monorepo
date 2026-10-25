@@ -18,6 +18,10 @@ jest.mock('./firebase-admin.provider', () => ({
   __esModule: true,
   getAdminAuth: jest.fn(() => ({ verifyIdToken: verifyIdTokenMock })),
   verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
+  verifyFirebaseIdTokenWithProject: jest.fn(async (token: string) => ({
+    decoded: await verifyIdTokenMock(token),
+    project: 'primary',
+  })),
   getSecondaryAdminAuth: jest.fn(() => null),
 }));
 

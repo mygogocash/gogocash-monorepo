@@ -43,6 +43,10 @@ jest.mock('./firebase-admin.provider', () => ({
   // Cutover dual-project wrapper: same underlying verification mock, so
   // existing token fixtures drive both the direct and wrapped paths.
   verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
+  verifyFirebaseIdTokenWithProject: jest.fn(async (token: string) => ({
+    decoded: await verifyIdTokenMock(token),
+    project: 'primary',
+  })),
   // No cutover secondary project unless a test configures one.
   getSecondaryAdminAuth: jest.fn(() => null),
 }));
@@ -69,7 +73,11 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { AuthService } from './auth.service';
-import { getAdminAuth, getSecondaryAdminAuth } from './firebase-admin.provider';
+import {
+  getAdminAuth,
+  getSecondaryAdminAuth,
+  verifyFirebaseIdTokenWithProject,
+} from './firebase-admin.provider';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 import { TelegramAuthDto } from './dto/auth.dto';
 
@@ -1335,6 +1343,198 @@ describe('AuthService', () => {
     });
   });
 
+  describe('signInFirebase with a staging-project token', () => {
+    // The staging Firebase project is accepted as a secondary login only. A
+    // token it verified signs in as the account that already holds that exact
+    // uid and nothing else: it never matches by phone, never creates an
+    // account and never writes to the account it signs in.
+    const STAGING_UID = 'stagingUid' + '0'.repeat(18);
+
+    beforeEach(() => {
+      const withProject = verifyFirebaseIdTokenWithProject as jest.Mock;
+      withProject.mockReset();
+      withProject.mockImplementation(async (token: string) => ({
+        decoded: await verifyIdTokenMock(token),
+        project: 'primary',
+      }));
+    });
+
+    const stagingToken = (decoded: Record<string, unknown>) => {
+      // The primary verifier is primed with the same token too, so a service
+      // that ignores the project still reaches its lookups.
+      verifyIdTokenMock.mockResolvedValue(decoded);
+      (verifyFirebaseIdTokenWithProject as jest.Mock).mockResolvedValueOnce({
+        decoded,
+        project: 'secondary',
+      });
+    };
+
+    it('signInFirebase > given a staging token whose uid is already the account uid > then signs in without writing to the account', async () => {
+      const victim = makeUser({ id_firebase: STAGING_UID });
+      const { service, userService, accountRegistration } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(victim) },
+      });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      stagingToken({
+        uid: STAGING_UID,
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result).toMatchObject({
+        auth_flow: 'login',
+        is_new_user: false,
+        token: 'signed.jwt.token',
+      });
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        `firebase_secondary_login path=sign_in outcome=allowed reason=- provider=phone user=${USER_ID}`,
+      );
+    });
+
+    it('signInFirebase > given a staging token that matches an account only by verified phone > then refuses it and signs nothing in', async () => {
+      const victim = makeUser({
+        id_firebase: 'fb-uid-1',
+        mobile: '+66812345678',
+      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        'verified_phone_e164' in query || 'mobile' in query ? victim : null,
+      );
+      const { service, userService, jwtService } = makeService({
+        userService: { findOne },
+      });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      stagingToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        'firebase_secondary_login path=sign_in outcome=refused reason=unlinked provider=phone user=-',
+      );
+      const logged = warn.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).not.toContain('+66812345678');
+      expect(logged).not.toContain(STAGING_UID);
+    });
+
+    it('signInFirebase > given a staging google token whose verified email matches an account > then refuses it', async () => {
+      const victim = makeUser({
+        id_firebase: 'fb-uid-1',
+        email: 'member@gogocash.co',
+        email_verified: true,
+      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        'email' in query ? victim : null,
+      );
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_firebase: STAGING_UID }),
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne },
+        accountRegistration,
+      });
+      stagingToken({
+        uid: STAGING_UID,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a staging token with no matching account on the register path > then refuses it and creates nothing', async () => {
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: makeUser({ id_firebase: STAGING_UID }),
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      stagingToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPhoneRegistration: true, allowPasswordRegistration: true },
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+      });
+
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['email_victim@x.com'],
+      ['telegram_123456'],
+      ['minipay:0xabc'],
+      ['line_U123'],
+      ['deleted:abc'],
+      ['a'.repeat(29)],
+    ])(
+      'signInFirebase > given a staging token with the made-up uid %s that an account holds > then refuses it before any lookup',
+      async (uid) => {
+        const victim = makeUser({ id_firebase: uid });
+        const { service, userService } = makeService({
+          userService: { findOne: jest.fn().mockResolvedValue(victim) },
+        });
+        stagingToken({ uid, firebase: { sign_in_provider: 'google.com' } });
+
+        await expect(
+          service.signInFirebase('id-token', { country: 'TH' } as any),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'APP_UPDATE_REQUIRED' }),
+        });
+
+        expect(userService.findOne).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('verifyPhone', () => {
     it('given a verified Thai phone > stores one canonical E.164 identity', async () => {
       const currentUser = makeUser({ mobile: '' });
@@ -2353,6 +2553,59 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
+    // SEC-7, as for the Mini App: a widget payload is redeemable for
+    // TELEGRAM_WIDGET_MAX_AGE_SECONDS, so one signed just before a sign out
+    // everywhere must not mint a session inside that window.
+    describe('given the account signed out everywhere', () => {
+      const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+      const serviceWithRevokedAccount = (revokedAt: Date) => {
+        const existing = {
+          ...makeUser({ id_telegram: '999', provider: 'telegram' }),
+          sessions_revoked_at: revokedAt,
+        };
+        return makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      };
+
+      it('signInTelegram > given a payload signed before the revocation > then it cannot mint a session and is refused before any write', async () => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const { service, userService, jwtService, telegramAuthReplayModel } =
+          serviceWithRevokedAccount(new Date((nowSeconds() - 10) * 1000));
+        const payload = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: nowSeconds() - 30,
+        });
+
+        await expect(service.signInTelegram(payload)).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SESSION_REVOKED' }),
+        });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('signInTelegram > given a payload signed after the revocation > then it signs in', async () => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const { service } = serviceWithRevokedAccount(
+          new Date((nowSeconds() - 3600) * 1000),
+        );
+        const payload = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: nowSeconds() - 5,
+        });
+
+        await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+          token: 'signed.jwt.token',
+          auth_flow: 'login',
+        });
+      });
+    });
+
     it('signInTelegram > given a disabled existing identity > then it rejects before mutation or token issuance', async () => {
       process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
       const disabledUser = makeUser({
@@ -2926,6 +3179,70 @@ describe('AuthService', () => {
         auth_flow: 'login',
       });
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // --- sign out everywhere (SEC-7) -----------------------------------------
+    // initData stays acceptable for TELEGRAM_INITDATA_MAX_AGE_SECONDS (24 h by
+    // default), and the app skips the exchange when a session is already
+    // stored, so a launch's initData can sit unredeemed past a sign out
+    // everywhere. Its auth_date is compared with sessions_revoked_at the same
+    // way a Firebase auth_time is.
+    describe('given the account signed out everywhere', () => {
+      const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+      const initDataSignedAt = (authDate: number) =>
+        signMiniAppInitData(
+          {
+            query_id: 'AAETEST',
+            user: TG_USER_JSON,
+            auth_date: String(authDate),
+          },
+          MINI_BOT_TOKEN,
+        );
+
+      const serviceWithRevokedAccount = (revokedAt: Date) => {
+        const existing = {
+          ...makeUser({ id_telegram: String(TG_ID), provider: 'telegram' }),
+          sessions_revoked_at: revokedAt,
+        };
+        return makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+            countBy: jest.fn().mockResolvedValue(1),
+          },
+        });
+      };
+
+      it('signInTelegramMiniApp > given initData signed before the revocation > then it cannot mint a session and is refused before any write', async () => {
+        process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+        const { service, userService, jwtService, telegramAuthReplayModel } =
+          serviceWithRevokedAccount(new Date((nowSeconds() - 60) * 1000));
+
+        await expect(
+          service.signInTelegramMiniApp(initDataSignedAt(nowSeconds() - 3600)),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SESSION_REVOKED' }),
+        });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('signInTelegramMiniApp > given initData signed after the revocation > then it signs in', async () => {
+        process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+        const { service, jwtService } = serviceWithRevokedAccount(
+          new Date((nowSeconds() - 3600) * 1000),
+        );
+
+        await expect(
+          service.signInTelegramMiniApp(initDataSignedAt(nowSeconds() - 10)),
+        ).resolves.toMatchObject({
+          token: 'signed.jwt.token',
+          auth_flow: 'login',
+        });
+        expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      });
     });
 
     // --- single-use replay protection (#620B) -------------------------------

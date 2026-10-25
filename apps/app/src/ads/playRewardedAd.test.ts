@@ -113,4 +113,33 @@ describe("playRewardedAd", () => {
       permitId: "permit-1",
     });
   });
+
+  it("asks for a double_reward permit naming the grant, and shows the ad on that placement", async () => {
+    const api = {
+      requestPermit: vi.fn(async () => ({
+        permitId: "permit-9",
+        remainingToday: 2,
+        expiresAt: "2026-10-24T10:15:00.000Z",
+      })),
+      getStatus: vi.fn(async () => ({
+        remainingToday: 2,
+        lastGrantAt: new Date().toISOString(),
+        dailyCap: 5,
+      })),
+    };
+    const platform = client();
+    const grant = { source: "daily_checkin" as const };
+    await expect(
+      playRewardedAd({
+        api,
+        client: platform,
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        placementId: "double_reward",
+        grant,
+      }),
+    ).resolves.toMatchObject({ minted: true, permitId: "permit-9" });
+    expect(api.requestPermit).toHaveBeenCalledWith({ placementId: "double_reward", grant });
+    expect(platform.show).toHaveBeenCalledWith(expect.objectContaining({ placementId: "double_reward" }));
+  });
 });

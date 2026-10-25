@@ -136,6 +136,7 @@ export const REDESIGN_TEXT_SIZES = Object.freeze([
   "text-ggc-stat",
   "text-ggc-id",
   "text-ggc-id-body",
+  "text-ggc-control-sm",
 ]);
 
 export const REDESIGN_TEXT_COLORS = Object.freeze([

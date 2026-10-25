@@ -10,6 +10,13 @@ describe('admin stored-media read scope', () => {
     );
   });
 
+  // A bare Drive id is fetched with the API's own Google OAuth account, so it
+  // would let any viewer stream any file that account can read. The admin web
+  // maps legacy Drive ids to Drive thumbnails and never sends them here.
+  it('given the admin stream scope > then bare legacy Drive file ids are refused', () => {
+    expect(ADMIN_STORED_MEDIA_READ_SCOPE.legacyDriveIds).toBe(false);
+  });
+
   it('streamStoredMedia > given a ref > then reads it through the admin scope', async () => {
     const storedMediaService = {
       getReadableStream: jest

@@ -339,21 +339,6 @@ export function moneyCoverage(input: {
   return { kind: "counted" };
 }
 
-/** The line under the range sentence when money leaves something out. */
-export function moneyCoverageNote(coverage: MoneyCoverage): string | null {
-  if (coverage.kind === "thbOnly") {
-    return `Sales and payout add up THB conversions only. ${plural(
-      coverage.otherConversions,
-      "conversion",
-      "conversions",
-    )} in other currencies are counted above but not in the money.`;
-  }
-  if (coverage.kind === "notCounted") {
-    return "Sales and payout are not available here: the conversions in view are in other currencies, and money is added up in THB only for now.";
-  }
-  return null;
-}
-
 export const NOT_AVAILABLE = "Not available";
 
 export type KpiFrame = {

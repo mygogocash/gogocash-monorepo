@@ -379,16 +379,18 @@ describe("PlatformDashboard", () => {
       ),
     ).toBeNull();
     expect(screen.queryByText("0.00")).toBeNull();
+    // The board has no money note under the range sentence (owner, 25 Oct
+    // 2026: follow the drawing; the THB-only server gap is a ticket).
     expect(
-      screen.getByText(/Sales and payout are not available here/),
-    ).toBeTruthy();
+      screen.queryByText(/Sales and payout are not available here/),
+    ).toBeNull();
     // The tasks still read every country.
     expect(
       screen.getByRole("button", { name: /5 tasks need your action/ }),
     ).toBeTruthy();
   });
 
-  it("keeps the THB totals and says what they leave out when currencies mix", async () => {
+  it("keeps the THB totals and adds no money note when currencies mix, as on the board", async () => {
     api.getDashboardInsights.mockResolvedValue(
       insights({
         currencyBreakdown: [
@@ -401,10 +403,8 @@ describe("PlatformDashboard", () => {
 
     expect(await screen.findByText("2,480,320.00")).toBeTruthy();
     expect(
-      screen.getByText(
-        /84 conversions in other currencies are counted above but not in the money/,
-      ),
-    ).toBeTruthy();
+      screen.queryByText(/conversions in other currencies are counted above/),
+    ).toBeNull();
   });
 
   it("lists only the admin's own countries", async () => {

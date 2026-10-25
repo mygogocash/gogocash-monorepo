@@ -20,6 +20,17 @@ const dmSans = DM_Sans({
   variable: "--font-customer-app",
 });
 
+/**
+ * The admin redesign's face: DM Sans with its optical-size axis, as the design
+ * boards load it (opsz 9..40), so titles and captions take the same shapes and
+ * widths as on the canvas. Kept apart from the coupon preview's face above.
+ */
+const ggcFace = DM_Sans({
+  subsets: ["latin"],
+  variable: "--font-ggc-face",
+  axes: ["opsz"],
+});
+
 export const metadata: Metadata = {
   applicationName: "GoGoCash Admin",
   manifest: "/site.webmanifest",
@@ -58,7 +69,7 @@ export default function RootLayout({
         ) : null}
       </head>
       <body
-        className={`${outfit.className} ${dmSans.variable} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
+        className={`${outfit.className} ${dmSans.variable} ${ggcFace.variable} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
         style={{ "--app-top-inset": topInset } as React.CSSProperties}
         suppressHydrationWarning
       >

@@ -12,7 +12,6 @@ import {
   countryOptions,
   deltaLabel,
   moneyCoverage,
-  moneyCoverageNote,
   pageSubtitle,
   rangeSentence,
   taskCountLabel,
@@ -68,9 +67,6 @@ describe("moneyCoverage (#3679)", () => {
       ],
     });
     expect(coverage).toEqual({ kind: "thbOnly", otherConversions: 3 });
-    expect(moneyCoverageNote(coverage)).toBe(
-      "Sales and payout add up THB conversions only. 3 conversions in other currencies are counted above but not in the money.",
-    );
   });
 
   it("marks the money not available when no conversion in view is THB", () => {
@@ -97,7 +93,6 @@ describe("moneyCoverage (#3679)", () => {
     expect(moneyCoverage({ ...zero, market: "VN", conversions: 0 })).toEqual(
       COUNTED,
     );
-    expect(moneyCoverageNote(COUNTED)).toBeNull();
   });
 });
 

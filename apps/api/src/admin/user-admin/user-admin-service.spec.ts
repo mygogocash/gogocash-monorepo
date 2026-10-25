@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Model } from 'mongoose';
@@ -9,6 +13,7 @@ import {
   ADMIN_WEB_SESSION_CHANNEL,
 } from '../session/admin-session.service';
 import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   AdminLoginLockedException,
   AdminLoginLockout,
@@ -62,6 +67,65 @@ describe('UserAdminService activity provenance', () => {
       append.mock.invocationCallOrder[0],
     );
   });
+
+  // A stored account with no scope reads as HQ, so register has to say which
+  // scope it gives and who may give it. The DTO carries no scope, so the
+  // account is HQ, and only an actor the invite path lets assign HQ may
+  // create one.
+  it('register > given an HQ actor > then it stores an explicit HQ scope', async () => {
+    create.mockResolvedValue({ _id: 'new-admin', email: 'new@gogocash.co' });
+
+    await service.register(
+      {
+        email: 'new@gogocash.co',
+        username: 'new-admin',
+        password: 'secret-pass',
+      },
+      actor,
+      HQ_ACCESS,
+    );
+
+    expect(create.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ scope: { kind: 'hq' } }),
+    );
+  });
+
+  it.each([
+    [
+      'a country-scoped',
+      {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      },
+    ],
+    [
+      'a region-scoped',
+      {
+        scope: { kind: 'region' as const, regionIds: ['sea'] },
+        countrySet: ['TH', 'VN'],
+      },
+    ],
+  ])(
+    'register > given %s actor > then it refuses with 403 and creates nothing',
+    async (_label, access) => {
+      create.mockResolvedValue({ _id: 'new-admin', email: 'new@gogocash.co' });
+
+      await expect(
+        service.register(
+          {
+            email: 'new@gogocash.co',
+            username: 'new-admin',
+            password: 'secret-pass',
+          },
+          actor,
+          access,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(create).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('UserAdminService own-profile updates', () => {

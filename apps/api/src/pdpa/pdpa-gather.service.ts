@@ -19,6 +19,7 @@ import {
 } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { toMemberWithdraw } from 'src/withdraw/member-withdraw';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
@@ -305,7 +306,12 @@ export class PdpaGatherService {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
       withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
-      withdrawals: withdrawals as unknown as Record<string, unknown>[],
+      // The same allowlist the member withdraw routes answer with: staff notes,
+      // admin ids and signing and command internals stay out, like commerce
+      // `admin_note` below.
+      withdrawals: withdrawals.map(
+        (row) => toMemberWithdraw(row) as Record<string, unknown>,
+      ),
       favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
       missionOrders: missionOrders.map((row) =>
         this.pickMissionOrder(row as unknown as Record<string, unknown>),

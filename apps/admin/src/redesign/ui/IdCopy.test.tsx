@@ -111,6 +111,29 @@ describe("redesign IdCopy", () => {
     expect(screen.getByRole("status").textContent).toBe("Not copied");
   });
 
+  it("given withText > then the Withdraw panel's boxed 32px Copy: line border, 13px word, and it still copies", async () => {
+    render(<CopyButton value="1980.00" label="Copy amount to send" withText />);
+    const button = screen.getByRole("button", { name: "Copy amount to send" });
+    expect(button.textContent).toBe("Copy");
+    expect(button.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "h-8",
+        "px-3",
+        "border",
+        "border-ggc-line",
+        "rounded-ggc-md",
+        "text-ggc-control-sm",
+        "text-ggc-ink",
+      ]),
+    );
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(writeText).toHaveBeenCalledWith("1980.00");
+    expect(screen.getByRole("status").textContent).toBe("Copied");
+  });
+
   it("given no clipboard API > then says Not copied", async () => {
     stubClipboard(undefined);
     render(<CopyButton value="990000021" label="Copy conversion ID" />);

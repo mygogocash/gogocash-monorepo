@@ -113,6 +113,7 @@ describe("handleAccessOAuthRequest", () => {
         OAUTH_PROVIDER: {
           parseAuthRequest: async () => ({
             clientId: "cursor",
+            redirectUri: "cursor://anysphere.cursor-mcp/oauth/callback",
             scope: ["mcp"],
           }),
           completeAuthorization: async () => ({
@@ -146,6 +147,7 @@ describe("handleAccessOAuthRequest", () => {
         OAUTH_PROVIDER: {
           parseAuthRequest: async () => ({
             clientId: "cursor",
+            redirectUri: "cursor://anysphere.cursor-mcp/oauth/callback",
             scope: ["mcp"],
           }),
           completeAuthorization: async () => ({
@@ -159,6 +161,45 @@ describe("handleAccessOAuthRequest", () => {
     assert.match(location, /mcp-admin-preview.gogocash.co/);
   });
 
+  // Registration checks redirects, but a client registered before the
+  // allowlist keeps its stored redirect, and parseAuthRequest only matches
+  // the request against that stored value. /authorize applies the policy too.
+  for (const redirectUri of [
+    "microsoft-edge:https://evil.example/cb",
+    "web+x://cb",
+  ]) {
+    it(`refuses /authorize for a stored redirect the policy no longer allows: ${redirectUri}`, async () => {
+      const kv = new Map<string, string>();
+      const response = await handleAccessOAuthRequest(
+        new Request(
+          `https://mcp-admin-preview.gogocash.co/authorize?client_id=legacy&redirect_uri=${encodeURIComponent(redirectUri)}`,
+        ),
+        {
+          ...accessEnv,
+          OAUTH_KV: {
+            get: async (key) => kv.get(key) ?? null,
+            put: async (key, value) => {
+              kv.set(key, value);
+            },
+          },
+          OAUTH_PROVIDER: {
+            parseAuthRequest: async () => ({
+              clientId: "legacy",
+              redirectUri,
+              scope: ["mcp"],
+            }),
+            completeAuthorization: async () => {
+              throw new Error("authorize must not complete");
+            },
+          },
+        },
+      );
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("location"), null);
+      assert.equal(kv.size, 0);
+    });
+  }
+
   it("rejects a callback without state", async () => {
     const response = await handleAccessOAuthRequest(
       new Request("https://mcp-admin-preview.gogocash.co/callback?code=abc"),
@@ -169,7 +210,11 @@ describe("handleAccessOAuthRequest", () => {
           put: async () => undefined,
         },
         OAUTH_PROVIDER: {
-          parseAuthRequest: async () => ({ clientId: "x", scope: [] }),
+          parseAuthRequest: async () => ({
+            clientId: "x",
+            redirectUri: "cursor://anysphere.cursor-mcp/oauth/callback",
+            scope: [],
+          }),
           completeAuthorization: async () => ({ redirectTo: "/" }),
         },
       },

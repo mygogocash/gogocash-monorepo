@@ -9,17 +9,22 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import {
+  HQ_ACCESS,
+  isEmptyCountryAssignment,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
 import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { User } from 'src/user/schemas/user.schema';
-import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
 import {
   buildCampaignAudienceFilter,
   emailDeliverableUserMatch,
+  scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,15 +53,23 @@ export class AdminEmailsService {
     market?: string,
     page = 1,
     limit = DEFAULT_LIMIT,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AdminEmailMemberListResponse> {
-    const registered = await this.countries.listIso2Codes();
-    const parsed = requireAdminCmsMarket(market, registered);
-    const scope = parsed.kind === 'market' ? parsed.code : 'TH';
     const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
     const safeLimit = Math.min(
       MAX_LIMIT,
       Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : DEFAULT_LIMIT,
     );
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        members: [],
+        pagination: { page: safePage, limit: safeLimit, total: 0 },
+      };
+    }
+    const registered = await this.countries.listIso2Codes();
+    // A non-HQ admin reads only its own markets: an explicit market, TH
+    // included, must be in scope, and no market means TH only when TH is.
+    const scope = scopedAdminCampaignMarket(market, registered, access);
     const filter = {
       ...buildCampaignAudienceFilter(scope, {}),
       ...emailDeliverableUserMatch(),

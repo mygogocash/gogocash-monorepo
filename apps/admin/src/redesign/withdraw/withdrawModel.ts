@@ -19,7 +19,7 @@ import {
 } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { DataWithdrawsList } from "@/types/api";
 
-import { EMPTY_VALUE, formatMoney } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 
 export type WithdrawPill =
@@ -51,6 +51,60 @@ export function withdrawPill(raw: unknown): WithdrawPill {
     label: text ? text.charAt(0).toUpperCase() + text.slice(1) : "No status",
     tone: "neutral",
   };
+}
+
+/**
+ * The pill as the Withdraw board colours it (Option2), which differs from the
+ * guide's pick on two states: Rejected in `danger` on its own light fill, and
+ * Awaiting details on a lighter blue. Those two fills are no token, so they
+ * stay here rather than in the shared tones.
+ */
+const BOARD_TONES: Partial<Record<StatusName, StatusTone>> = {
+  Pending: "warning",
+  "Awaiting details": "info",
+  Approved: "positive",
+  Paid: "positive",
+  Rejected: "danger",
+  Returned: "returned",
+};
+
+const BOARD_FILLS: Partial<Record<StatusName, string>> = {
+  // design-ok: #EAF0FB is the Withdraw board's Awaiting fill; no token carries it.
+  "Awaiting details": "bg-[#EAF0FB] text-ggc-info",
+  // design-ok: #FDEDE6 is the Withdraw board's Rejected fill; no token carries it.
+  Rejected: "bg-[#FDEDE6] text-ggc-danger",
+  // design-ok: #EEF1EF is the panel board's Expired fill (2L); no token carries it.
+  Expired: "bg-[#EEF1EF] text-ggc-ink-muted",
+};
+
+export function withdrawBoardPill(raw: unknown): {
+  label: string;
+  tone: StatusTone;
+  toneClass?: string;
+} {
+  const pill = withdrawPill(raw);
+  if ("label" in pill) return pill;
+  const toneClass = BOARD_FILLS[pill.status];
+  return {
+    label: pill.status,
+    tone: BOARD_TONES[pill.status] ?? "neutral",
+    ...(toneClass ? { toneClass } : {}),
+  };
+}
+
+/**
+ * "Order: GGC · Conversion IDs: 48211, 48230": which wallet the money came
+ * from and the conversions behind it (the Withdraw board's Transfer cell).
+ */
+export function orderLine(row: DataWithdrawsList): string {
+  const { ggc, mcb } = resolveWithdrawAmountBreakdown(row);
+  const fromGgc = ggc > 0;
+  const fromMcb = mcb !== null && mcb > 0;
+  const source = fromGgc && fromMcb ? "GGC + MCB" : fromMcb ? "MCB" : "GGC";
+  const ids = (row.conversion_id ?? []).filter((id) => id !== null);
+  return `Order: ${source} · ${
+    ids.length ? `Conversion IDs: ${ids.join(", ")}` : "No Conversion IDs"
+  }`;
 }
 
 /** The member's display name: accounts have no full name yet (#3667). */
@@ -250,8 +304,11 @@ export function payToSummary(row: DataWithdrawsList): {
     .trim()
     .toUpperCase();
   const address = row.address?.trim() ?? "";
+  const asset =
+    [token, chain].filter(Boolean).join(" on ") || row.method || "Crypto";
   return {
-    name: [token, chain].filter(Boolean).join(" on ") || row.method || "Crypto",
+    // Crypto payouts go to the member's MiniPay wallet on CELO (the board).
+    name: chain === "CELO" ? `MiniPay · ${asset}` : asset,
     reference: address ? shortWallet(address) : EMPTY_VALUE,
     copyValue: address,
     manual: row.withdraw_mode === "manual",
@@ -306,6 +363,51 @@ export function manualPayoutTuple(
     return null;
   }
   return { chain: "CELO", currency, amount, recipient };
+}
+
+/**
+ * Days a member has to fix their payout details before the request expires,
+ * as the panel board draws it (2F, 2L) and #3473 asks the server to enforce.
+ */
+const EXPIRY_DAYS = 15;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "13/10/2026 20:10": the panel board's date and time, no dot between. */
+function boardDateTime(value: Date): string {
+  const { date, time } = formatDateTimeParts(value);
+  return time ? `${date} ${time}` : date;
+}
+
+export type PayoutExpiry = {
+  /** "Expires in 14 days" */
+  title: string;
+  /** When the member was asked, and when the request expires. */
+  askedAt: string;
+  expiresAt: string;
+};
+
+/**
+ * The countdown on an Awaiting details request: 15 days from the ask, in
+ * whole days left (never below 0). `null` when the ask has no date.
+ */
+export function payoutExpiry(
+  row: Pick<DataWithdrawsList, "payout_correction_requested_at">,
+  now: Date = new Date(),
+): PayoutExpiry | null {
+  const asked = row.payout_correction_requested_at
+    ? new Date(row.payout_correction_requested_at)
+    : null;
+  if (!asked || Number.isNaN(asked.getTime())) return null;
+  const expires = new Date(asked.getTime() + EXPIRY_DAYS * DAY_MS);
+  const days = Math.max(
+    0,
+    Math.floor((expires.getTime() - now.getTime()) / DAY_MS),
+  );
+  return {
+    title: `Expires in ${days} ${days === 1 ? "day" : "days"}`,
+    askedAt: boardDateTime(asked),
+    expiresAt: boardDateTime(expires),
+  };
 }
 
 /** Only a pending manual payout is marked paid; every other row has no such action. */

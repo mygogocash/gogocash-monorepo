@@ -1,8 +1,10 @@
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import {
   _resetPostHogTracingForTests,
   startPostHogTracing,
   shutdownPostHogTracing,
 } from './tracing';
+import { QueryRedactingSpanProcessor } from './tracing-query-redaction';
 
 const mockRegister = jest.fn();
 const mockShutdown = jest.fn().mockResolvedValue(undefined);
@@ -62,6 +64,20 @@ describe('startPostHogTracing', () => {
     expect(startPostHogTracing()).toBe(true);
     expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(mockEnable).toHaveBeenCalled();
+  });
+
+  it('given kill switch on + key > then query values are redacted before the exporting processor', () => {
+    process.env.POSTHOG_TRACING_ENABLED = 'true';
+    process.env.POSTHOG_KEY = 'phc_test';
+
+    startPostHogTracing();
+
+    const [options] = (NodeTracerProvider as unknown as jest.Mock).mock
+      .calls[0] as [{ spanProcessors: unknown[] }];
+    expect(options.spanProcessors).toHaveLength(2);
+    expect(options.spanProcessors[0]).toBeInstanceOf(
+      QueryRedactingSpanProcessor,
+    );
   });
 
   it('given already started > then is idempotent', () => {

@@ -19,6 +19,7 @@ import { IS_PUBLIC_KEY } from '../admin/public.decorator';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import { ApiKeyGuard } from '../common/api-key.guard';
+import { AdminForwarderGuard } from '../auth/admin-forwarder.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
 import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled.guard';
@@ -91,6 +92,7 @@ type GuardConstructor = Type<unknown>;
 
 const GUARD_NAMES = new Map<GuardConstructor, string>([
   [AccesstradePostbackTokenGuard, 'AccesstradePostbackTokenGuard'],
+  [AdminForwarderGuard, 'AdminForwarderGuard'],
   [ApiKeyGuard, 'ApiKeyGuard'],
   [AuthAdminGuard, 'AuthAdminGuard'],
   [CategoryIntegrityReadinessGuard, 'CategoryIntegrityReadinessGuard'],
@@ -119,6 +121,7 @@ const ADMIN_AUTH_GUARDS = new Set<GuardConstructor>([AuthAdminGuard]);
 const PARTNER_AUTH_GUARDS = new Set<GuardConstructor>([PartnerCredentialGuard]);
 const INTERNAL_AUTH_GUARDS = new Set<GuardConstructor>([
   AccesstradePostbackTokenGuard,
+  AdminForwarderGuard,
   ApiKeyGuard,
   InvolvePostbackTokenGuard,
   OptimisePostbackTokenGuard,
@@ -322,12 +325,20 @@ export function classifyRouteSecurity(input: {
 
   if (input.isPublic) {
     if (
-      [...primaryKinds].some((kind) => kind !== 'admin') ||
+      [...primaryKinds].some(
+        (kind) => kind !== 'admin' && kind !== 'internal',
+      ) ||
       roles.length > 0
     ) {
       return fail('CONFLICTING_GUARDS');
     }
-    return { classification: 'public', guards, roles };
+    // A @Public() route behind an internal secret (AdminForwarderGuard, decision
+    // 05) is internal, not open.
+    return {
+      classification: primaryKinds.has('internal') ? 'internal' : 'public',
+      guards,
+      roles,
+    };
   }
   if (primaryKinds.size > 1) {
     return fail('CONFLICTING_GUARDS');

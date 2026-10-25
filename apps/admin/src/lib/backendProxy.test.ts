@@ -651,10 +651,53 @@ describe("rejectCrossSiteMutation", () => {
     },
   );
 
-  it("given a safe method > never blocks reads, even cross-site", () => {
+  // Some legacy superadmin API routes still change state on GET (for example
+  // /point/save-points), and the BFF attaches the operator's bearer to every
+  // forwarded GET. A sibling *.gogocash.co page could trigger them, so reads
+  // from another site are refused too.
+  it.each(["cross-site", "same-site"])(
+    "given a GET with sec-fetch-site %s > refuses it",
+    (site) => {
+      const res = rejectCrossSiteMutation(
+        "GET",
+        headers({ "sec-fetch-site": site }),
+      );
+      expect(res?.status).toBe(403);
+    },
+  );
+
+  it.each(["same-origin", "none"])(
+    "given a GET with sec-fetch-site %s > lets it through",
+    (site) => {
+      expect(
+        rejectCrossSiteMutation("GET", headers({ "sec-fetch-site": site })),
+      ).toBeNull();
+    },
+  );
+
+  it("given a GET with no fetch metadata > lets it through", () => {
+    expect(rejectCrossSiteMutation("GET", headers({}))).toBeNull();
+  });
+
+  it("given a HEAD > applies the same read check as GET", () => {
     expect(
       rejectCrossSiteMutation(
-        "GET",
+        "HEAD",
+        headers({ "sec-fetch-site": "cross-site" }),
+      )?.status,
+    ).toBe(403);
+    expect(
+      rejectCrossSiteMutation(
+        "HEAD",
+        headers({ "sec-fetch-site": "same-origin" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("given an OPTIONS preflight from another site > lets it through", () => {
+    expect(
+      rejectCrossSiteMutation(
+        "OPTIONS",
         headers({ "sec-fetch-site": "cross-site" }),
       ),
     ).toBeNull();

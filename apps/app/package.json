@@ -52,10 +52,10 @@
     "@react-native-firebase/app": "^26.4.0",
     "@react-native-firebase/auth": "^26.4.0",
     "@react-native-google-signin/google-signin": "16.1.5",
-    "@revenuecat/purchases-js": "1.70.0",
+    "@revenuecat/purchases-js": "1.71.0",
     "@sentry/react-native": "~8.28.0",
     "@shopify/flash-list": "2.3.2",
-    "@tanstack/react-query": "5.104.2",
+    "@tanstack/react-query": "5.104.3",
     "@xmartlabs/react-native-line": "6.0.1",
     "expo": "~58.0.7",
     "expo-age-range": "58.0.0",
@@ -87,8 +87,8 @@
     "firebase": "^12.19.0",
     "libphonenumber-js": "^1.13.15",
     "phosphor-react-native": "^3.0.6",
-    "posthog-js": "1.438.7",
-    "posthog-react-native": "4.81.0",
+    "posthog-js": "1.438.12",
+    "posthog-react-native": "4.81.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-intl": "^12.1.4",
@@ -109,16 +109,16 @@
   "devDependencies": {
     "@gogocash/contracts": "0.1.0",
     "@gogocash/tsconfig": "0.1.0",
-    "@playwright/test": "^1.64.0",
+    "@playwright/test": "^1.64.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/react-native": "14.1.0",
     "@types/node": "^26.6.1",
     "@types/react": "^19",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "happy-dom": "^20.14.6",
     "react-test-renderer": "19.3.0",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "expo": {
     "autolinking": {

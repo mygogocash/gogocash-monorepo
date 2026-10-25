@@ -109,6 +109,7 @@ import {
   addConversionRefusedActivity,
 } from './add-conversion-frozen';
 import { Public } from './public.decorator';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
 import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
@@ -325,8 +326,10 @@ export class AdminController {
    * the existing client and consumed by the static SPA that replaces it. The
    * body token gets shortened in Phase 1, once the SPA is the only caller.
    */
+  // Decision 05: AdminForwarderGuard runs first on the four pre-auth routes, so
+  // a refused call never reaches the Mongo-backed RateLimitGuard budget.
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   // FE-1: budget each (client, normalized email) pair so one client's flood
   // cannot spend another client's attempts; 20/min caps spraying from one
   // client. The backoff lives in UserAdminService.login (AdminLoginLockout).
@@ -424,7 +427,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AcceptInviteDto })
   @Post('accept-invite')
@@ -433,7 +436,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminForgotPasswordDto })
   @Post('forgot-password')
@@ -442,7 +445,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminResetPasswordDto })
   @Post('reset-password')
@@ -686,10 +689,17 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: RegisterAdminDto })
   @Post('register')
-  register(@Body() createAdminDto: RegisterAdminDto, @Req() req: Request) {
+  async register(
+    @Body() createAdminDto: RegisterAdminDto,
+    @Req() req: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
     return this.userAdminService.register(
       createAdminDto,
       requireAdminActor(req),
+      access,
     );
   }
 
@@ -954,12 +964,20 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id')
-  update(
+  async update(
     @Param('id') id: string,
     @Body() updateAdminDto: UpdateAdminDto,
     @Req() req: Request,
   ) {
-    return this.adminService.update(id, updateAdminDto, requireAdminActor(req));
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.update(
+      id,
+      updateAdminDto,
+      requireAdminActor(req),
+      access,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -967,8 +985,11 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Delete(':id')
-  remove(@Param('id') id: string, @Req() req: Request) {
-    return this.adminService.remove(id, requireAdminActor(req));
+  async remove(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.remove(id, requireAdminActor(req), access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1344,8 +1365,21 @@ export class AdminController {
   @ApiBody({ type: UpdateUserDto })
   @Roles('superadmin')
   @Post('update-user/:id')
-  updateUser(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.adminService.updateUser(id, updateUserDto?.mobile);
+  async updateUser(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @Req() req: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.updateUser(
+      id,
+      updateUserDto?.mobile,
+      access,
+      // The admin's email, so nobody edits their own member account (#3113).
+      requireMoneyApprovalActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1595,9 +1629,19 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('get-deep-link-list')
-  getDeepLinkList() {
-    // console.log('Updating conversion data for ID:', id);
-    return this.adminService.getDeepLinkList();
+  async getDeepLinkList(@Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    const result = await this.adminService.getDeepLinkList(access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'tracking_link.list_viewed',
+      entity_type: 'tracking_link',
+      summary: 'Viewed member deep links',
+      result,
+      subjectField: 'user_id',
+    });
+    return result;
   }
 
   /**

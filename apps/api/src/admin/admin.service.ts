@@ -86,7 +86,10 @@ import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
 import { assertCanGrantAdminRole } from './admin-role-grant';
-import { assertTwoPersonApproval } from './two-person-approval';
+import {
+  assertNotOwnMemberContact,
+  assertTwoPersonApproval,
+} from './two-person-approval';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -153,6 +156,7 @@ import {
   HQ_ACCESS,
   activityGeoMetadata,
   adminRosterScopeFilter,
+  assertActorCanManageAdmin,
   assertCanMutateGlobal,
   assertInScope,
   assertMintingIsHq,
@@ -162,6 +166,7 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
+  marketScopeFilter,
   mergeMarketScope,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -790,7 +795,12 @@ export class AdminService {
       .exec();
   }
 
-  async update(id: string, updateAdminDto: UpdateAdminDto, actor: AdminActor) {
+  async update(
+    id: string,
+    updateAdminDto: UpdateAdminDto,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const adminId = requireObjectId(id, 'admin id');
     const role = requireOneOf(
       requireTrimmedString(updateAdminDto.role, 32, 'admin role'),
@@ -821,11 +831,20 @@ export class AdminService {
           updateAdminDto.scope !== undefined
             ? requireInviteAdminGeoScope(updateAdminDto.scope)
             : undefined;
-        const previousRole = storedAdminRole(previous.role);
-        const roleUnchanged = previousRole === role;
         const scopeUnchanged =
           nextScope === undefined ||
           adminGeoScopesEqual(previous.scope, nextScope);
+        // The admin UI resends the target's current scope on every role
+        // change, so only a scope that differs from the stored one is a scope
+        // change and gets the invite cap.
+        assertActorCanManageAdmin(
+          access,
+          actorId,
+          { id: String(previous._id), scope: previous.scope },
+          scopeUnchanged ? undefined : nextScope,
+        );
+        const previousRole = storedAdminRole(previous.role);
+        const roleUnchanged = previousRole === role;
         if (roleUnchanged && scopeUnchanged) {
           return { previous, updated: previous, changed: false };
         }
@@ -1752,7 +1771,11 @@ export class AdminService {
       );
   }
 
-  async remove(id: string, actor: AdminActor) {
+  async remove(
+    id: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const adminId = requireObjectId(id, 'admin id');
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
@@ -1770,6 +1793,10 @@ export class AdminService {
       if (!existing) {
         throw new NotFoundException('Admin user not found.');
       }
+      assertActorCanManageAdmin(access, actorId, {
+        id: String(existing._id),
+        scope: existing.scope,
+      });
       const existingRole = storedAdminRole(existing.role);
       if (isSuperadminRole(existingRole)) {
         await this.assertAnotherSuperadminExists(session);
@@ -3667,22 +3694,31 @@ export class AdminService {
     );
   }
 
-  async updateUser(id: string, mobile: string) {
+  async updateUser(
+    id: string,
+    mobile: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
+  ) {
     const userId = requireObjectId(id);
-    const normalizedMobile = mobile.trim();
-    const userMobile = await this.userModel
-      .findOne({ mobile: normalizedMobile })
-      .lean();
-    if (userMobile?._id && String(userMobile._id) !== String(userId)) {
-      throw new HttpException({ message: 'Mobile number already in use' }, 400);
+    const user = await this.userModel.findById(userId).lean();
+    if (!user) {
+      throw new NotFoundException('User not found');
     }
-    return this.userModel
-      .findByIdAndUpdate(
-        userId,
-        { mobile: normalizedMobile },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    assertInScope(marketCodesOf(user), access.countrySet);
+    assertNotOwnMemberContact({
+      adminEmail: actor?.email,
+      memberEmail: user.email,
+    });
+    // users.mobile is a phone sign-in identifier (findUserByPhone falls back to
+    // it), so rewriting it lets an admin sign in as the member. Same rule as
+    // update-withdraw-user: no mobile change until SMS proof exists.
+    if (mobile.trim() !== String(user.mobile ?? '').trim()) {
+      throw new BadRequestException(
+        'Phone OTP delivery is not available yet. Keep the existing mobile, or contact an engineer to enable SMS before changing it.',
+      );
+    }
+    return user;
   }
 
   /**
@@ -4437,7 +4473,9 @@ export class AdminService {
     return this.jobService.syncConversionByConversionId(id);
   }
 
-  async getDeepLinkList() {
+  async getDeepLinkList(access: AdminGeoAccess = HQ_ACCESS) {
+    if (isEmptyCountryAssignment(access.countrySet)) return [];
+    const memberScope = marketScopeFilter(access.countrySet);
     return this.deeplinkModel.aggregate([
       {
         // offer_id is unique only WITHIN a source; key the join off the
@@ -4468,10 +4506,17 @@ export class AdminService {
       },
       { $unwind: '$offer' },
       {
+        // Same shape as the tracking-links list: in-scope members only, and
+        // only their email. The bare join returned the raw users document.
+        // The $unwind below drops deeplinks whose member is out of scope.
         $lookup: {
           from: 'users',
           localField: 'user_id',
           foreignField: '_id',
+          pipeline: [
+            ...(memberScope ? [{ $match: memberScope }] : []),
+            { $project: { email: 1 } },
+          ],
           as: 'user',
         },
       },

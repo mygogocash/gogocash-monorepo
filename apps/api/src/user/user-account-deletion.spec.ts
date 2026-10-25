@@ -37,6 +37,8 @@ const {
 } = require('src/auth/firebase-admin.provider');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The public base of our own R2 media, as the stored-media mock sees it. */
+const MEDIA_BASE = 'https://media-staging.gogocash.co';
 
 /**
  * Google Play account-deletion policy (launch blocker, 2026-07-11): users who
@@ -69,6 +71,12 @@ describe('UserService account deletion', () => {
   let campaignInboxData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
   let trackingTapData: { purgeForUser: jest.Mock };
+  let storedMedia: {
+    replace: jest.Mock;
+    getReadableStream: jest.Mock;
+    isStoredInFolder: jest.Mock;
+    deleteStoredInFolderStrict: jest.Mock;
+  };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -124,6 +132,16 @@ describe('UserService account deletion', () => {
     trackingTapData = {
       purgeForUser: jest.fn().mockResolvedValue({ taps: 0 }),
     };
+    storedMedia = {
+      replace: jest.fn(),
+      getReadableStream: jest.fn(),
+      // Mirrors the real check: an object of ours inside that folder.
+      isStoredInFolder: jest.fn(
+        (ref: unknown, folder: string) =>
+          typeof ref === 'string' && ref.startsWith(`${MEDIA_BASE}/${folder}/`),
+      ),
+      deleteStoredInFolderStrict: jest.fn().mockResolvedValue(true),
+    };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
     (getSecondaryAdminAuth as jest.Mock).mockClear();
@@ -160,10 +178,7 @@ describe('UserService account deletion', () => {
           provide: getModelToken(WithdrawMethod.name),
           useValue: { deleteMany: deleteManyWithdrawMethods },
         },
-        {
-          provide: StoredMediaService,
-          useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
-        },
+        { provide: StoredMediaService, useValue: storedMedia },
         { provide: AnalyticsService, useValue: analytics },
         {
           provide: PosthogPersonDeletionService,
@@ -590,6 +605,106 @@ describe('UserService account deletion', () => {
     // the R2 dossier survives would never be retried.
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // The uploaded avatar is a public object in profile-avatars. Blanking
+  // avatar_url alone left the photo served at its URL after erasure.
+  describe('uploaded avatar', () => {
+    const AVATAR = `${MEDIA_BASE}/profile-avatars/1700000000000-me.jpg`;
+
+    it('purgeDueAccountDeletions > given an uploaded avatar > then deletes that object before the anonymizing write', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-avatar',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).toHaveBeenCalledTimes(1);
+      expect(storedMedia.deleteStoredInFolderStrict).toHaveBeenCalledWith(
+        AVATAR,
+        'profile-avatars',
+      );
+      // Only another account pointing at the same object stops the delete.
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: dueUser._id },
+        avatar_url: AVATAR,
+      });
+      expect(
+        storedMedia.deleteStoredInFolderStrict.mock.invocationCallOrder[0],
+      ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+      expect(updateOne.mock.calls[0][1].$set.avatar_url).toBe('');
+      expect(purged).toBe(1);
+    });
+
+    it('purgeDueAccountDeletions > given the avatar delete fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-avatar-fail',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      storedMedia.deleteStoredInFolderStrict.mockRejectedValue(
+        new Error('r2 unreachable'),
+      );
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      // An anonymized row is never retried, so blanking avatar_url while the
+      // object survives would leave it for good.
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+
+    it('purgeDueAccountDeletions > given an avatar that is not our own profile-avatars object > then nothing is deleted', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-line-avatar',
+        // A LINE picture, then a slip of ours outside profile-avatars.
+        avatar_url: 'https://profile.line-scdn.net/abc',
+      };
+      const slipUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-slip-avatar',
+        avatar_url: `${MEDIA_BASE}/withdraw-slips/1700000000000-slip.png`,
+      };
+      find.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([dueUser, slipUser]),
+      });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).not.toHaveBeenCalled();
+      expect(purged).toBe(2);
+    });
+
+    it('purgeDueAccountDeletions > given another account points at the same avatar > then the object is left in place', async () => {
+      // The key carries no owner, and avatar_url once took client-supplied
+      // values, so a shared ref is not provably this member's own photo.
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-shared-avatar',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).not.toHaveBeenCalled();
+      expect(updateOne.mock.calls[0][1].$set.avatar_url).toBe('');
+      expect(purged).toBe(1);
+    });
   });
 
   it('purgeDueAccountDeletions > given an account with linked PDPA consent > then detaches the ACCOUNT_LINK mapping (#2292)', async () => {

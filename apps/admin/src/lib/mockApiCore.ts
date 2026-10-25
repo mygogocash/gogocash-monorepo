@@ -1520,6 +1520,54 @@ function buildMockWithdrawSummary(
   return summary;
 }
 
+/**
+ * Four held conversions, the dashboard board's "4 conversions · held since …"
+ * row (Dashboard.dc.html), in the shape of GET
+ * /admin/money-operations/held-conversions. Dates count back from today.
+ */
+function buildMockHeldConversions() {
+  const day = 24 * 60 * 60 * 1000;
+  const held = [
+    { id: 90411, offer: "Shopee TH", payout: "128.40", daysAgo: 12 },
+    { id: 90418, offer: "Lazada TH", payout: "96.20", daysAgo: 10 },
+    { id: 90452, offer: "Agoda", payout: "141.00", daysAgo: 6 },
+    { id: 90467, offer: "Klook", payout: "47.00", daysAgo: 3 },
+  ];
+  const rows = held.map((row) => ({
+    conversion_id: row.id,
+    offer_id: null,
+    offer_name: row.offer,
+    member_ref: `member-${row.id}`,
+    market: "TH",
+    payout: row.payout,
+    currency: "THB",
+    flag_reason: "unmatched_attribution",
+    awaiting_fx: false,
+    held_since: new Date(Date.now() - row.daysAgo * day).toISOString(),
+    evidence: "same_offer",
+    open_hold: true,
+    original_conversion_status: "approved",
+    release: { possible: true, restores_to: "approved", refusal: null },
+    release_refused_reason: null,
+    kept: null,
+  }));
+  const total = held.reduce((sum, row) => sum + Number(row.payout), 0);
+  return {
+    rows,
+    total: rows.length,
+    truncated: false,
+    evidence: {
+      same_offer: rows.length,
+      same_brand_other_offer: 0,
+      other_brand_only: 0,
+      no_deeplink: 0,
+      no_user: 0,
+    },
+    by_reason: { unmatched_attribution: rows.length },
+    payout_by_currency: { THB: total.toFixed(2) },
+  };
+}
+
 function paginateFlat<T>(items: T[], page = 1, limit = 10) {
   const start = (page - 1) * limit;
   return {
@@ -1634,6 +1682,10 @@ function handleMockGET(
         )
         .map((admin) => ({ email: admin.email, role: admin.role })),
     });
+  }
+
+  if (joined === "admin/money-operations/held-conversions") {
+    return ok(buildMockHeldConversions());
   }
 
   if (joined === "admin/regions") {

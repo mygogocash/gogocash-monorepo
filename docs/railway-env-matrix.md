@@ -458,15 +458,15 @@ railway variables --set 'CF_ACCESS_AUD=<AUD tag of the Access application for th
 railway variables --set 'ADMIN_FORWARDER_SECRET=<SET_ME: same value as gogocash-api>' --service gogocash-admin
 ```
 
-| Variable                 | Staging                                     | Production                                  | Notes                                         |
-| ------------------------ | ------------------------------------------- | ------------------------------------------- | --------------------------------------------- |
-| `NEXT_PUBLIC_API_URL`    | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal          |
-| `NEXT_PUBLIC_APP_URL`    | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin        |
-| `API_URL`                | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*`  |
-| `NEXTAUTH_URL`           | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash         |
-| `CF_ACCESS_TEAM_DOMAIN`  | `https://gogocash.cloudflareaccess.com`     | `https://gogocash.cloudflareaccess.com`     | Runtime — Access gate, fail-closed            |
-| `CF_ACCESS_AUD`          | AUD of the staging/preview Access app       | AUD of the `admin.gogocash.co` Access app   | Runtime — comma-separated, 64-hex each        |
-| `ADMIN_FORWARDER_SECRET` | secret, same as `gogocash-api`              | secret, same as `gogocash-api`              | Runtime — per-client login rate limits (FE-1) |
+| Variable                 | Staging                                     | Production                                  | Notes                                                                                        |
+| ------------------------ | ------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`    | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal                                                         |
+| `NEXT_PUBLIC_APP_URL`    | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin                                                       |
+| `API_URL`                | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*`                                                 |
+| `NEXTAUTH_URL`           | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash                                                        |
+| `CF_ACCESS_TEAM_DOMAIN`  | `https://gogocash.cloudflareaccess.com`     | `https://gogocash.cloudflareaccess.com`     | Runtime — Access gate, fail-closed                                                           |
+| `CF_ACCESS_AUD`          | AUD of the staging/preview Access app       | AUD of the `admin.gogocash.co` Access app   | Runtime — comma-separated, 64-hex each                                                       |
+| `ADMIN_FORWARDER_SECRET` | secret, same as `gogocash-api`              | secret, same as `gogocash-api`              | Runtime: REQUIRED, gates admin login, invites and resets (05); per-client rate limits (FE-1) |
 
 **Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
 That path was the residual #407 admin-beta failure mode after Atlas integrity was

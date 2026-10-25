@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AdminEmailsService } from './admin-emails.service';
 
 describe('AdminEmailsService', () => {
@@ -57,6 +58,82 @@ describe('AdminEmailsService', () => {
     expect(JSON.stringify(pipeline)).toContain('email_verified');
     expect(JSON.stringify(pipeline)).toContain('email_enabled');
     expect(JSON.stringify(pipeline)).toContain('$limit');
+  });
+
+  // A country-scoped admin used to list any market's deliverable member
+  // emails by passing ?market=. The list now stays inside the admin's markets.
+  describe('geo scope', () => {
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+    const VN_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['VN'] },
+      countrySet: ['VN'] as const,
+    };
+
+    it('refuses a market outside the admin scope with 403 and reads nothing', async () => {
+      const { service, aggregate } = build();
+      await expect(
+        service.listMembers('VN', 1, 50, TH_ACCESS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(aggregate).not.toHaveBeenCalled();
+    });
+
+    it('defaults to the admin first market instead of TH when no market is given', async () => {
+      const { service, aggregate } = build({ facet: { total: [], page: [] } });
+      await service.listMembers(undefined, 1, 50, VN_ACCESS);
+      const match = JSON.stringify(aggregate.mock.calls[0][0]);
+      expect(match).toContain('VN');
+      expect(match).not.toContain('"TH"');
+    });
+
+    // `?market=TH` parses to the TH kind, not to a market code, so it used to
+    // fall through to the non-HQ default and answer with another market.
+    const VN_TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['VN', 'TH'] },
+      countrySet: ['VN', 'TH'] as const,
+    };
+
+    it('reads TH when a multi-market admin asks for TH explicitly', async () => {
+      const { service, aggregate } = build({ facet: { total: [], page: [] } });
+      await service.listMembers('TH', 1, 50, VN_TH_ACCESS);
+      const match = JSON.stringify(aggregate.mock.calls[0][0]);
+      expect(match).toContain('"market":"TH"');
+      expect(match).not.toContain('"VN"');
+    });
+
+    it('refuses an explicit TH outside the admin scope with 403 and reads nothing', async () => {
+      const { service, aggregate } = build();
+      await expect(
+        service.listMembers('TH', 1, 50, VN_ACCESS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(aggregate).not.toHaveBeenCalled();
+    });
+
+    // The admin client leaves `market` off for TH, so no market must still
+    // mean TH whenever the admin may read it.
+    it('defaults to TH when no market is given and TH is in scope', async () => {
+      const { service, aggregate } = build({ facet: { total: [], page: [] } });
+      await service.listMembers(undefined, 1, 50, VN_TH_ACCESS);
+      const match = JSON.stringify(aggregate.mock.calls[0][0]);
+      expect(match).toContain('"market":"TH"');
+      expect(match).not.toContain('"VN"');
+    });
+
+    it('reads nothing for an empty country assignment', async () => {
+      const { service, aggregate } = build();
+      await expect(
+        service.listMembers(undefined, 1, 50, {
+          scope: { kind: 'region', regionIds: ['missing-region'] },
+          countrySet: [],
+        }),
+      ).resolves.toEqual({
+        members: [],
+        pagination: { page: 1, limit: 50, total: 0 },
+      });
+      expect(aggregate).not.toHaveBeenCalled();
+    });
   });
 
   it('omits unverified rows by requiring email_verified in the match', async () => {

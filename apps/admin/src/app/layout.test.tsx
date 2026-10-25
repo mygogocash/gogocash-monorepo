@@ -5,10 +5,17 @@ import { metadata } from "./layout";
 
 // `next/font/google` ships an empty module outside a Next build, so importing
 // the layout without this throws "Outfit is not a function".
+const fontCalls = vi.hoisted(
+  () => [] as Array<{ variable?: string; axes?: string[] }>,
+);
 vi.mock("next/font/google", () => ({
   // DM Sans is the customer app's face, loaded as a variable for the coupon
-  // preview to render in (owner, 2026-09-05).
-  DM_Sans: () => ({ variable: "font-customer-app" }),
+  // preview to render in (owner, 2026-09-05), and again with its optical-size
+  // axis for the admin redesign, as the boards load it.
+  DM_Sans: (options: { variable?: string; axes?: string[] }) => {
+    fontCalls.push(options);
+    return { variable: (options.variable ?? "").replace(/^--/, "") };
+  },
   Outfit: () => ({ className: "font-outfit" }),
 }));
 vi.mock("next/script", () => ({
@@ -87,5 +94,28 @@ describe("RootLayout top inset", () => {
 
     expect(production).toContain("--app-top-inset:0px");
     expect(mock).toContain("--app-top-inset:2rem");
+  });
+});
+
+describe("RootLayout fonts", () => {
+  it("given the redesign > then DM Sans loads with its optical-size axis, as the boards load it (opsz 9..40)", async () => {
+    await renderRootLayout("https://api.gogocash.co");
+    expect(fontCalls).toContainEqual(
+      expect.objectContaining({ variable: "--font-ggc-face", axes: ["opsz"] }),
+    );
+  });
+
+  it("given the coupon preview > then its customer-app face stays as it was, without the axis", async () => {
+    await renderRootLayout("https://api.gogocash.co");
+    const customer = fontCalls.find(
+      (call) => call.variable === "--font-customer-app",
+    );
+    expect(customer?.axes).toBeUndefined();
+  });
+
+  it("given both faces > then the body carries both variables", async () => {
+    const html = await renderRootLayout("https://api.gogocash.co");
+    expect(html).toContain("font-customer-app");
+    expect(html).toContain("font-ggc-face");
   });
 });

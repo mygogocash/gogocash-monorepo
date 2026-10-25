@@ -163,6 +163,9 @@ const GUIDE_SIZES: Array<[className: string, px: number, lineHeight: number]> =
     ["text-ggc-stat", 20, 28],
     ["text-ggc-id", 12, 16],
     ["text-ggc-id-body", 14, 20],
+    // The small control's text: 32px buttons in table rows, pagers and
+    // attention rows (our guide's Button card, owner, 24 Oct 2026).
+    ["text-ggc-control-sm", 13, 18],
   ];
 
 describe("admin redesign exception", () => {
@@ -191,6 +194,16 @@ describe("admin redesign exception", () => {
         `--text-${token}--line-height: ${lineHeight}px;`,
       );
     }
+  });
+
+  it("given the redesign font > then it is declared inline, so it resolves on the element where next/font sets the face", () => {
+    const css = globals();
+    const inline = /@theme inline\s*{([^}]*)}/.exec(css)?.[1] ?? "";
+    expect(inline).toMatch(/--font-ggc:\s*var\(--font-ggc-face\)/);
+    // Not in the plain @theme too: there it resolves on :root, where the
+    // face's variable does not exist, and the pages fall back to Outfit.
+    const plain = css.replace(/@theme inline\s*{[^}]*}/g, "");
+    expect(plain).not.toMatch(/--font-ggc:/);
   });
 
   it("given the guide's colours > then all forty-one are registered, no repeats", () => {

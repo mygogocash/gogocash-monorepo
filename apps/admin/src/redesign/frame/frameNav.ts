@@ -4,24 +4,39 @@ import {
   navItems,
   type NavSubItem,
 } from "@/layout/AppSidebarContent";
-import type { Permission } from "@/lib/rbac";
+import { permissionForRoute, type Permission } from "@/lib/rbac";
 
 import type { FrameIconName } from "./frameIcons";
 
 /**
- * The admin frame's menu (#3508): six sections, each a list of titled groups.
- * Sections, groups, order, labels and icons follow the board's `SECTIONS`
- * (`docs/design/admin-redesign/canvas/project/Main.dc.html`, 14 Oct 2026).
- * Paths come from today's sidebar (`navItems`): every sidebar page sits in
- * exactly one frame item and no frame item invents a route (frameNav.test.ts
- * pins both). Permissions are not copied here; `visibleFrameSections` asks the
- * sidebar's own entry for each path.
+ * The admin frame's menu: eleven rail sections, each a list of groups. Sections,
+ * groups, order, labels and icons follow the owner's menu drawing (canvas tab 9,
+ * "Admin menu bar, every section", `MenuBars.dc.html`, 24 Oct 2026); the page
+ * each item opens follows that drawing's map (`MenuPages.dc.html`). Every
+ * sidebar page sits in exactly one item, and every item opens a page the app
+ * has (frameNav.test.ts pins both). Cash flow and four Quest pages (home, tasks,
+ * winners, rank prizes) are drawn but not built: they open blank pages until
+ * their server is ready (owner, 25 Oct 2026).
+ *
+ * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
+ * own entry for each path, and the route guard for the pages the sidebar hides.
  */
 
 export type FrameSectionKey =
-  "home" | "money" | "members" | "brands" | "growth" | "settings";
+  | "home"
+  | "inbox"
+  | "money"
+  | "conversions"
+  | "members"
+  | "brands"
+  | "partners"
+  | "marketing"
+  | "quest"
+  | "store"
+  | "settings";
 export type FrameNavItem = { label: string; path: string; icon: FrameIconName };
-export type FrameNavGroup = { title: string; items: FrameNavItem[] };
+/** A group the drawing leaves untitled (Home, Inbox, Store) has no title. */
+export type FrameNavGroup = { title?: string; items: FrameNavItem[] };
 export type FrameNavSection = {
   key: FrameSectionKey;
   label: string;
@@ -32,15 +47,26 @@ export type FrameNavSection = {
 export const FRAME_SECTIONS: readonly FrameNavSection[] = [
   {
     key: "home",
-    label: "Overview",
+    label: "Home",
     icon: "home",
     groups: [
       {
-        title: "Overview",
         items: [
           { label: "Platform dashboard", path: "/dashboard", icon: "chart" },
+          { label: "Executive overview", path: "/executive", icon: "grid" },
           { label: "Platform activity", path: "/activity", icon: "pulse" },
-          { label: "Feature status", path: "/feature-status", icon: "flag" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "inbox",
+    label: "Inbox",
+    icon: "inbox",
+    groups: [
+      {
+        items: [
+          { label: "Customer inbox", path: "/customer-inbox", icon: "chat" },
         ],
       },
     ],
@@ -51,46 +77,59 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     icon: "wallet",
     groups: [
       {
-        title: "Payouts",
+        title: "Money out",
         items: [
-          { label: "Withdraw", path: "/withdraw", icon: "wallet" },
+          { label: "Withdraw requests", path: "/withdraw", icon: "wallet" },
           {
             label: "Referral payouts",
             path: "/referral-payouts",
             icon: "gift",
           },
+          { label: "Give rewards", path: "/reward", icon: "coins" },
           {
-            label: "Stuck reservations",
-            path: "/stuck-reservations",
-            icon: "lock",
+            label: "MyCashback contested",
+            path: "/users/mycashback/contested",
+            icon: "warning",
           },
         ],
       },
       {
-        title: "Conversions",
+        title: "Records and fees",
         items: [
-          { label: "Conversion lists", path: "/conversion", icon: "swap" },
           {
-            label: "Created conversions",
-            path: "/conversion?tab=created",
-            icon: "plus",
+            label: "Cash flow",
+            path: "/transactions/cash-flow",
+            icon: "swap",
           },
+          { label: "Transactions", path: "/transactions", icon: "receipt" },
+          { label: "Fee structure", path: "/fee", icon: "tag" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "conversions",
+    label: "Conversions",
+    icon: "refresh",
+    groups: [
+      {
+        title: "To check",
+        items: [
           {
             label: "Held conversions",
             path: "/conversion/held",
             icon: "clock",
           },
           {
+            label: "Missing conversions",
+            path: "/missing-orders",
+            icon: "warning",
+          },
+          {
             label: "Untagged orders",
             path: "/conversion/untagged",
             icon: "tag",
           },
-          {
-            label: "Refresh from partner",
-            path: "/conversion/refresh",
-            icon: "refresh",
-          },
-          // Added since the board (#3131): partner notes on rejected orders.
           {
             label: "Rejection notes",
             path: "/conversion/rejection-notes",
@@ -99,12 +138,22 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
         ],
       },
       {
-        title: "Investigate",
+        title: "All conversions",
         items: [
-          { label: "Transactions", path: "/transactions", icon: "receipt" },
+          { label: "Conversion lists", path: "/conversion", icon: "grid" },
           {
-            label: "Missing conversions",
-            path: "/missing-orders",
+            label: "Created conversions",
+            path: "/conversion?tab=created",
+            icon: "plus",
+          },
+          {
+            label: "Refresh from partner",
+            path: "/conversion/refresh",
+            icon: "refresh",
+          },
+          {
+            label: "Find linked records",
+            path: "/ops-search",
             icon: "search",
           },
         ],
@@ -117,41 +166,36 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     icon: "users",
     groups: [
       {
-        title: "Members",
+        title: "Accounts",
         items: [
-          { label: "GoGoCash users", path: "/users", icon: "users" },
+          { label: "GoGoCash users", path: "/users", icon: "user" },
           {
-            label: "MyCashBack users",
+            label: "MyCashback users",
             path: "/users/mycashback",
-            icon: "wallet",
+            icon: "users",
           },
-          {
-            label: "MyCashBack contested",
-            path: "/users/mycashback/contested",
-            icon: "flag",
-          },
-        ],
-      },
-      {
-        // The board also lists GoGoPass here; no sidebar page backs it yet.
-        title: "Plans",
-        items: [
-          { label: "Membership", path: "/membership", icon: "star" },
-          { label: "Subscription", path: "/subscription", icon: "refresh" },
           { label: "Credit score", path: "/credit-score", icon: "chart" },
         ],
       },
       {
-        title: "Support",
+        title: "Plans",
         items: [
-          { label: "Customer inbox", path: "/customer-inbox", icon: "inbox" },
+          { label: "Membership", path: "/membership", icon: "star" },
+          { label: "Subscription", path: "/subscription", icon: "refresh" },
+          { label: "GoGoPass", path: "/gogopass", icon: "key" },
+        ],
+      },
+      {
+        title: "Access",
+        items: [
+          { label: "Product access", path: "/product-access", icon: "lock" },
         ],
       },
     ],
   },
   {
     key: "brands",
-    label: "Brands and catalog",
+    label: "Brands",
     icon: "store",
     groups: [
       {
@@ -160,70 +204,123 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           { label: "Brands", path: "/brands", icon: "store" },
           { label: "Create brand", path: "/brands/create-brand", icon: "plus" },
           {
+            label: "Group links into a brand",
+            path: "/brands/grouping",
+            icon: "link",
+          },
+          {
+            label: "No-offer brands",
+            path: "/brands/parents",
+            icon: "warning",
+          },
+        ],
+      },
+      {
+        title: "Shop pages",
+        items: [
+          { label: "Top brands", path: "/brands?tab=top-brands", icon: "star" },
+          {
+            label: "Landing rails",
+            path: "/brands?tab=landing-rails",
+            icon: "layers",
+          },
+          { label: "Category", path: "/category", icon: "grid" },
+          { label: "Discover", path: "/discover", icon: "world" },
+          { label: "Search", path: "/search-config", icon: "search" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "partners",
+    label: "Partners",
+    icon: "link",
+    groups: [
+      {
+        title: "Programs",
+        items: [
+          {
             label: "Commission",
             path: "/brands?tab=commission",
-            icon: "receipt",
+            icon: "coins",
           },
-          { label: "Policy", path: "/brands?tab=policy", icon: "doc" },
+          {
+            label: "Program rules",
+            path: "/brands/programme-rules",
+            icon: "doc",
+          },
+          {
+            label: "Terms by category",
+            path: "/brands?tab=policy",
+            icon: "doc",
+          },
+          { label: "Marketplace shops", path: "/shops", icon: "cart" },
+        ],
+      },
+      {
+        title: "Tracking",
+        items: [
           {
             label: "User tracking links",
             path: "/brands?tab=deeplink",
             icon: "link",
           },
-          { label: "Top brands", path: "/brands?tab=top-brands", icon: "star" },
           {
-            label: "Landing rails",
-            path: "/brands?tab=landing-rails",
-            icon: "image",
+            label: "Stuck tracking links",
+            path: "/stuck-reservations",
+            icon: "clock",
           },
           {
             label: "Tracking liveness",
             path: "/brands/tracking-liveness",
             icon: "pulse",
           },
-          // Added since the board (#3130): live programmes' promotion rules.
           {
-            label: "Programme rules",
-            path: "/brands/programme-rules",
-            icon: "doc",
+            label: "Bulk attach Impact links",
+            path: "/brands/bulk-attach-tracking",
+            icon: "layers",
           },
         ],
-      },
-      {
-        title: "Commerce",
-        items: [
-          { label: "Shops (Shopee / Lazada)", path: "/shops", icon: "store" },
-          { label: "Catalog overview", path: "/catalog", icon: "chart" },
-          // Added since the board; "Catalog" keeps it apart from Growth banners.
-          { label: "Catalog banners", path: "/catalog/banners", icon: "image" },
-          // Added since the board; "Catalog" keeps it apart from /shops above.
-          { label: "Catalog shops", path: "/catalog/shops", icon: "store" },
-          { label: "Products", path: "/catalog/products", icon: "tag" },
-          { label: "Inventory", path: "/catalog/inventory", icon: "receipt" },
-          { label: "Orders", path: "/catalog/orders", icon: "inbox" },
-        ],
-      },
-      {
-        title: "Discovery",
-        items: [
-          { label: "Search", path: "/search-config", icon: "search" },
-          { label: "Category", path: "/category", icon: "tag" },
-          { label: "Discover", path: "/discover", icon: "globe" },
-        ],
-      },
-      {
-        title: "Partners",
-        items: [{ label: "Partner program", path: "/partners", icon: "link" }],
       },
     ],
   },
   {
-    key: "growth",
-    label: "Growth",
+    key: "marketing",
+    label: "Marketing",
     icon: "megaphone",
     groups: [
       {
-        title: "Banners",
+        title: "Referral",
+        items: [
+          { label: "Referral program", path: "/referral", icon: "gift" },
+          {
+            label: "Referral offer",
+            path: "/referral-programme",
+            icon: "tag",
+          },
+          { label: "Invite funnel", path: "/invite-funnel", icon: "chart" },
+          { label: "Invite claims", path: "/invite-claims", icon: "inbox" },
+        ],
+      },
+      {
+        title: "Offers and messages",
+        items: [
+          { label: "Coupons", path: "/coupon", icon: "ticket" },
+          {
+            label: "Withdraw fee coupons",
+            path: "/coupon/withdraw-fee",
+            icon: "ticket",
+          },
+          {
+            label: "Campaigns and email",
+            path: "/notifications",
+            icon: "chat",
+          },
+          { label: "Flash sale", path: "/banner/flash-sale", icon: "flag" },
+        ],
+      },
+      {
+        title: "Banners and pop-ups",
         items: [
           { label: "Home page banner", path: "/banner", icon: "image" },
           {
@@ -231,51 +328,66 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             path: "/banner/all-brand-page",
             icon: "image",
           },
-          { label: "Modal popups", path: "/banner/modal-popups", icon: "doc" },
           {
-            label: "Popup status",
+            label: "Modal pop-ups",
+            path: "/banner/modal-popups",
+            icon: "layers",
+          },
+          {
+            label: "Pop-up status",
             path: "/banner/popup-history",
             icon: "pulse",
           },
-          { label: "Flash sale", path: "/banner/flash-sale", icon: "clock" },
           {
             label: "Floating widget",
             path: "/banner/floating-widget",
-            icon: "plus",
+            icon: "star",
           },
         ],
       },
+    ],
+  },
+  {
+    key: "quest",
+    label: "Quest",
+    icon: "trophy",
+    groups: [
       {
-        title: "Engagement",
+        title: "Quests",
         items: [
-          { label: "Quest", path: "/quest", icon: "flag" },
-          { label: "Create reward", path: "/reward", icon: "gift" },
-          { label: "Create points", path: "/points", icon: "star" },
-          { label: "Sponsors", path: "/sponsors", icon: "megaphone" },
-          {
-            label: "Campaigns and email",
-            path: "/notifications",
-            icon: "mail",
-          },
+          { label: "Quest home", path: "/quest/home", icon: "trophy" },
+          { label: "Quest list", path: "/quest", icon: "grid" },
+          { label: "Create quest", path: "/quest/create", icon: "plus" },
+          { label: "Quest tasks", path: "/quest/tasks", icon: "flag" },
         ],
       },
       {
-        title: "Coupons",
+        title: "Results",
         items: [
-          { label: "Coupon history", path: "/coupon", icon: "ticket" },
-          {
-            label: "Withdraw fee coupons",
-            path: "/coupon/withdraw-fee",
-            icon: "ticket",
-          },
+          { label: "Winners", path: "/quest/winners", icon: "star" },
+          { label: "Rank prizes", path: "/quest/rank-prizes", icon: "gift" },
+          { label: "Give points", path: "/points", icon: "coins" },
         ],
       },
       {
-        title: "Referral",
+        title: "Partners",
+        items: [{ label: "Sponsors", path: "/sponsors", icon: "users" }],
+      },
+    ],
+  },
+  {
+    key: "store",
+    label: "Store",
+    icon: "cart",
+    groups: [
+      {
         items: [
-          { label: "Referral", path: "/referral", icon: "users" },
-          { label: "Invite funnel", path: "/invite-funnel", icon: "chart" },
-          { label: "Invite claims", path: "/invite-claims", icon: "inbox" },
+          { label: "Store overview", path: "/catalog", icon: "chart" },
+          { label: "Store banners", path: "/catalog/banners", icon: "image" },
+          { label: "Shops", path: "/catalog/shops", icon: "store" },
+          { label: "Products", path: "/catalog/products", icon: "box" },
+          { label: "Inventory", path: "/catalog/inventory", icon: "layers" },
+          { label: "Orders", path: "/catalog/orders", icon: "receipt" },
         ],
       },
     ],
@@ -288,27 +400,35 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
       {
         title: "Platform",
         items: [
-          { label: "Markets", path: "/markets", icon: "globe" },
-          { label: "Product access", path: "/product-access", icon: "key" },
-          { label: "Social login", path: "/auth-providers", icon: "shield" },
-          { label: "Fee structure", path: "/fee", icon: "receipt" },
-          {
-            label: "Referral program",
-            path: "/referral-programme",
-            icon: "gift",
-          },
+          { label: "Markets", path: "/markets", icon: "world" },
+          { label: "Sign-in options", path: "/auth-providers", icon: "key" },
+          { label: "Legal", path: "/legal", icon: "doc" },
+          { label: "Feature status", path: "/feature-status", icon: "flag" },
+          { label: "Partner apps", path: "/partners", icon: "link" },
         ],
       },
       {
         title: "Access",
         items: [
-          { label: "Admin users", path: "/admin-users", icon: "users" },
+          { label: "Admin users", path: "/admin-users", icon: "user" },
           { label: "Roles", path: "/roles", icon: "shield" },
         ],
       },
       {
-        title: "Compliance",
-        items: [{ label: "Legal", path: "/legal", icon: "doc" }],
+        title: "Alerts and help",
+        items: [
+          {
+            label: "Alert routing",
+            path: "/notifications?tab=ops",
+            icon: "bellAlert",
+          },
+          {
+            label: "Transactional emails",
+            path: "/notifications?tab=catalog",
+            icon: "chat",
+          },
+          { label: "Admin guide", path: "/support", icon: "doc" },
+        ],
       },
     ],
   },
@@ -336,9 +456,21 @@ const SIDEBAR_GATES: ReadonlyMap<string, NavSubItem> = new Map(
   ]),
 );
 
+/**
+ * The gate for one menu path: the sidebar's own entry when it lists the page,
+ * otherwise the permission the route guard asks before the page opens (the
+ * pages the sidebar hides, such as /executive, and the Notifications tabs).
+ */
+function frameGate(path: string): NavSubItem {
+  const sidebar = SIDEBAR_GATES.get(path);
+  if (sidebar) return sidebar;
+  const permission = permissionForRoute(path.split("?")[0]);
+  return { name: path, path, ...(permission ? { permission } : {}) };
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
- *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. A path the sidebar
- *  does not know stays hidden. Empty groups and sections are dropped. */
+ *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
+ *  sections are dropped. */
 export function visibleFrameSections(
   can: (p: Permission) => boolean,
   apiRole?: string | null,
@@ -349,10 +481,9 @@ export function visibleFrameSections(
       .map((group) => ({
         ...group,
         items: filterHiddenAdminItems(
-          group.items.filter((item) => {
-            const gate = SIDEBAR_GATES.get(item.path);
-            return gate ? isNavSubItemVisible(gate, can, apiRole) : false;
-          }),
+          group.items.filter((item) =>
+            isNavSubItemVisible(frameGate(item.path), can, apiRole),
+          ),
         ),
       }))
       .filter((group) => group.items.length > 0),
@@ -408,4 +539,48 @@ export function resolveFrameLocation(
     if (!best || entry.pathname.length > best.pathname.length) best = entry;
   }
   return best ? best.location : null;
+}
+
+/**
+ * The breadcrumb for a menu location: section, group, then the page. An
+ * untitled group, or one named like its section, adds no crumb of its own
+ * ("Home › Platform dashboard", "Brands › Create brand").
+ */
+export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+  if (!location) return [];
+  const { section, group, item } = location;
+  return !group.title || group.title === section.label
+    ? [section.label, item.label]
+    : [section.label, group.title, item.label];
+}
+
+/** Pages whose `?view=` opens a sub-page the board names in the breadcrumb. */
+const SUB_PAGE_CRUMBS: Readonly<Record<string, Record<string, string>>> = {
+  "/withdraw": { pending: "Pending", transferred: "Transferred" },
+};
+
+/**
+ * The last crumb a sub-page adds after its page, as the Withdraw board draws
+ * "… › Withdraw requests › Pending"; null on the page itself.
+ */
+export function frameSubPageCrumb(
+  pathname: string,
+  search: string,
+): string | null {
+  const view = new URLSearchParams(search).get("view") ?? "";
+  return SUB_PAGE_CRUMBS[pathname]?.[view] ?? null;
+}
+
+/**
+ * The page area under the top bar. Each board draws its own: the dashboard
+ * board 1088px wide with 48px under the page, the Withdraw board 1240px with
+ * 40px. A page without its own board keeps the dashboard's.
+ */
+const CONTENT_SHELL = "w-full min-w-0 px-4 pt-6 sm:px-6";
+const PAGE_AREAS: Readonly<Record<string, string>> = {
+  "/withdraw": "max-w-[1240px] pb-10",
+};
+
+export function frameContentShell(pathname: string): string {
+  return `${CONTENT_SHELL} ${PAGE_AREAS[pathname] ?? "max-w-[1088px] pb-12"}`;
 }

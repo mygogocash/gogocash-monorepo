@@ -12,6 +12,7 @@ import CopyButton from "@/components/ui/CopyButton";
 import StatusTag from "@/components/ui/StatusTag";
 import { formatMoney } from "@/lib/currencyFormat";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
+import { privateMediaUrl } from "@/utils/helper";
 
 import {
   failedTapCountText,
@@ -30,10 +31,6 @@ const FRAME_CLASS =
 const TERM_CLASS = "text-head-sm-desc text-gray-600 dark:text-gray-400";
 const CAPTION_CLASS = "text-head-sm-desc text-gray-600 dark:text-gray-400";
 const GRID_CLASS = "grid grid-cols-2 gap-x-4 gap-y-3";
-
-function privateEvidenceUrl(ref: string): string {
-  return `/api/backend/admin/stored-media/stream?ref=${encodeURIComponent(ref)}`;
-}
 
 function copyAll(text: string) {
   navigator.clipboard.writeText(text).then(
@@ -295,7 +292,7 @@ export default function PartnerTrackingFrame({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     key={i}
-                    src={privateEvidenceUrl(src)}
+                    src={privateMediaUrl(src)}
                     alt=""
                     className="h-24 rounded border border-gray-200 dark:border-gray-800"
                   />

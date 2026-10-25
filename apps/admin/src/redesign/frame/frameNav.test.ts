@@ -1,3 +1,6 @@
+import { readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isNavSubItemVisible, navItems } from "@/layout/AppSidebarContent";
@@ -5,6 +8,9 @@ import type { Permission } from "@/lib/rbac";
 
 import {
   FRAME_SECTIONS,
+  frameBreadcrumbTrail,
+  frameContentShell,
+  frameSubPageCrumb,
   resolveFrameLocation,
   visibleFrameSections,
   type FrameNavSection,
@@ -18,6 +24,19 @@ function sidebarPaths(): string[] {
     ...(item.path ? [item.path] : []),
     ...(item.subItems ?? []).map((sub) => sub.path),
   ]);
+}
+
+/**
+ * Every page the admin app has: each `page.tsx` under src/app, with route
+ * groups such as `(admin)` dropped and dynamic segments left out.
+ */
+function appRoutes(dir = resolve(process.cwd(), "src/app"), at = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isFile()) return entry.name === "page.tsx" ? [at || "/"] : [];
+    if (!entry.isDirectory() || entry.name.startsWith("[")) return [];
+    const segment = /^\(.*\)$/.test(entry.name) ? "" : `/${entry.name}`;
+    return appRoutes(join(dir, entry.name), `${at}${segment}`);
+  });
 }
 
 function framePaths(sections: readonly FrameNavSection[]): string[] {
@@ -34,7 +53,7 @@ function labels(sections: readonly FrameNavSection[]): string[] {
 
 const allowAll = () => true;
 
-describe("FRAME_SECTIONS > coverage against today's sidebar", () => {
+describe("FRAME_SECTIONS > coverage", () => {
   it("every sidebar page appears in exactly one frame item", () => {
     const frame = framePaths(FRAME_SECTIONS);
     for (const path of sidebarPaths()) {
@@ -45,51 +64,280 @@ describe("FRAME_SECTIONS > coverage against today's sidebar", () => {
     }
   });
 
-  it("every frame item opens a page the sidebar already has (no invented routes)", () => {
-    const sidebar = new Set(sidebarPaths());
+  it("every frame item opens a page the app has (no invented routes)", () => {
+    const routes = new Set(appRoutes());
     for (const path of framePaths(FRAME_SECTIONS)) {
-      expect(sidebar.has(path), `frame item ${path}`).toBe(true);
+      const pathname = path.split("?")[0];
+      expect(routes.has(pathname), `frame item ${path}`).toBe(true);
     }
   });
 
-  it("leaves out GoGoPass, which the board lists but no menu page backs", () => {
-    expect(labels(FRAME_SECTIONS)).not.toContain("GoGoPass");
+  it("no two frame items open the same page", () => {
+    const paths = framePaths(FRAME_SECTIONS);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it("lists all 80 pages the drawing names", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(80);
   });
 });
 
-describe("FRAME_SECTIONS > shape follows the board", () => {
-  it("lists the six sections in the board's order", () => {
+describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 Oct 2026)", () => {
+  it("lists the eleven rail sections in the drawing's order", () => {
     expect(FRAME_SECTIONS.map((s) => [s.key, s.label])).toEqual([
-      ["home", "Overview"],
+      ["home", "Home"],
+      ["inbox", "Inbox"],
       ["money", "Money"],
+      ["conversions", "Conversions"],
       ["members", "Members"],
-      ["brands", "Brands and catalog"],
-      ["growth", "Growth"],
+      ["brands", "Brands"],
+      ["partners", "Partners"],
+      ["marketing", "Marketing"],
+      ["quest", "Quest"],
+      ["store", "Store"],
       ["settings", "Settings"],
     ]);
   });
 
-  it("groups each section as the board does", () => {
-    expect(
-      FRAME_SECTIONS.map((s) => [s.key, s.groups.map((g) => g.title)]),
-    ).toEqual([
-      ["home", ["Overview"]],
-      ["money", ["Payouts", "Conversions", "Investigate"]],
-      ["members", ["Members", "Plans", "Support"]],
-      ["brands", ["Brands", "Commerce", "Discovery", "Partners"]],
-      ["growth", ["Banners", "Engagement", "Coupons", "Referral"]],
-      ["settings", ["Platform", "Access", "Compliance"]],
+  it("draws each rail section with the drawing's icon", () => {
+    expect(FRAME_SECTIONS.map((s) => s.icon)).toEqual([
+      "home",
+      "inbox",
+      "wallet",
+      "refresh",
+      "users",
+      "store",
+      "link",
+      "megaphone",
+      "trophy",
+      "cart",
+      "sliders",
     ]);
   });
 
-  it("labels the catalog's own banners and shops apart from Shopee / Lazada shops", () => {
-    const commerce = FRAME_SECTIONS.find(
-      (s) => s.key === "brands",
-    )?.groups.find((g) => g.title === "Commerce");
-    const byPath = new Map(commerce?.items.map((i) => [i.path, i.label]));
-    expect(byPath.get("/shops")).toBe("Shops (Shopee / Lazada)");
-    expect(byPath.get("/catalog/shops")).toBe("Catalog shops");
-    expect(byPath.get("/catalog/banners")).toBe("Catalog banners");
+  it("groups and orders every section's pages as drawn", () => {
+    const shape = FRAME_SECTIONS.map((s) => [
+      s.key,
+      s.groups.map((g) => [g.title ?? null, g.items.map((i) => i.label)]),
+    ]);
+    expect(shape).toEqual([
+      [
+        "home",
+        [
+          [
+            null,
+            ["Platform dashboard", "Executive overview", "Platform activity"],
+          ],
+        ],
+      ],
+      ["inbox", [[null, ["Customer inbox"]]]],
+      [
+        "money",
+        [
+          [
+            "Money out",
+            [
+              "Withdraw requests",
+              "Referral payouts",
+              "Give rewards",
+              "MyCashback contested",
+            ],
+          ],
+          ["Records and fees", ["Cash flow", "Transactions", "Fee structure"]],
+        ],
+      ],
+      [
+        "conversions",
+        [
+          [
+            "To check",
+            [
+              "Held conversions",
+              "Missing conversions",
+              "Untagged orders",
+              "Rejection notes",
+            ],
+          ],
+          [
+            "All conversions",
+            [
+              "Conversion lists",
+              "Created conversions",
+              "Refresh from partner",
+              "Find linked records",
+            ],
+          ],
+        ],
+      ],
+      [
+        "members",
+        [
+          ["Accounts", ["GoGoCash users", "MyCashback users", "Credit score"]],
+          ["Plans", ["Membership", "Subscription", "GoGoPass"]],
+          ["Access", ["Product access"]],
+        ],
+      ],
+      [
+        "brands",
+        [
+          [
+            "Brands",
+            [
+              "Brands",
+              "Create brand",
+              "Group links into a brand",
+              "No-offer brands",
+            ],
+          ],
+          [
+            "Shop pages",
+            ["Top brands", "Landing rails", "Category", "Discover", "Search"],
+          ],
+        ],
+      ],
+      [
+        "partners",
+        [
+          [
+            "Programs",
+            [
+              "Commission",
+              "Program rules",
+              "Terms by category",
+              "Marketplace shops",
+            ],
+          ],
+          [
+            "Tracking",
+            [
+              "User tracking links",
+              "Stuck tracking links",
+              "Tracking liveness",
+              "Bulk attach Impact links",
+            ],
+          ],
+        ],
+      ],
+      [
+        "marketing",
+        [
+          [
+            "Referral",
+            [
+              "Referral program",
+              "Referral offer",
+              "Invite funnel",
+              "Invite claims",
+            ],
+          ],
+          [
+            "Offers and messages",
+            [
+              "Coupons",
+              "Withdraw fee coupons",
+              "Campaigns and email",
+              "Flash sale",
+            ],
+          ],
+          [
+            "Banners and pop-ups",
+            [
+              "Home page banner",
+              "Page banners",
+              "Modal pop-ups",
+              "Pop-up status",
+              "Floating widget",
+            ],
+          ],
+        ],
+      ],
+      [
+        "quest",
+        [
+          [
+            "Quests",
+            ["Quest home", "Quest list", "Create quest", "Quest tasks"],
+          ],
+          ["Results", ["Winners", "Rank prizes", "Give points"]],
+          ["Partners", ["Sponsors"]],
+        ],
+      ],
+      [
+        "store",
+        [
+          [
+            null,
+            [
+              "Store overview",
+              "Store banners",
+              "Shops",
+              "Products",
+              "Inventory",
+              "Orders",
+            ],
+          ],
+        ],
+      ],
+      [
+        "settings",
+        [
+          [
+            "Platform",
+            [
+              "Markets",
+              "Sign-in options",
+              "Legal",
+              "Feature status",
+              "Partner apps",
+            ],
+          ],
+          ["Access", ["Admin users", "Roles"]],
+          [
+            "Alerts and help",
+            ["Alert routing", "Transactional emails", "Admin guide"],
+          ],
+        ],
+      ],
+    ]);
+  });
+
+  it("opens the pages the drawing's map names, the hidden ones included", () => {
+    const byLabel = new Map(
+      FRAME_SECTIONS.flatMap((s) =>
+        s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
+      ),
+    );
+    expect(Object.fromEntries(byLabel)).toMatchObject({
+      "Executive overview": "/executive",
+      "Find linked records": "/ops-search",
+      GoGoPass: "/gogopass",
+      "Group links into a brand": "/brands/grouping",
+      "No-offer brands": "/brands/parents",
+      "Bulk attach Impact links": "/brands/bulk-attach-tracking",
+      "Create quest": "/quest/create",
+      "Alert routing": "/notifications?tab=ops",
+      "Transactional emails": "/notifications?tab=catalog",
+      "Admin guide": "/support",
+      "Withdraw fee coupons": "/coupon/withdraw-fee",
+      "Give rewards": "/reward",
+      "Partner apps": "/partners",
+      "Stuck tracking links": "/stuck-reservations",
+    });
+  });
+
+  it("opens a blank page for each drawn page not built yet (owner, 25 Oct 2026)", () => {
+    const byLabel = new Map(
+      FRAME_SECTIONS.flatMap((s) =>
+        s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
+      ),
+    );
+    expect(Object.fromEntries(byLabel)).toMatchObject({
+      "Cash flow": "/transactions/cash-flow",
+      "Quest home": "/quest/home",
+      "Quest tasks": "/quest/tasks",
+      Winners: "/quest/winners",
+      "Rank prizes": "/quest/rank-prizes",
+    });
   });
 });
 
@@ -101,19 +349,22 @@ describe("resolveFrameLocation", () => {
 
   it("given a tab query > then the item carrying that query wins", () => {
     expect(where("/brands", "tab=commission")).toEqual([
-      "brands",
-      "Brands",
+      "partners",
+      "Programs",
       "Commission",
     ]);
     expect(where("/brands", "?tab=commission")).toEqual([
-      "brands",
-      "Brands",
+      "partners",
+      "Programs",
       "Commission",
     ]);
+    expect(where("/notifications", "tab=ops")?.[2]).toBe("Alert routing");
   });
 
   it("given extra params beside the tab > then the tab item still wins", () => {
-    expect(where("/brands", "page=2&tab=policy")?.[2]).toBe("Policy");
+    expect(where("/brands", "page=2&tab=policy")?.[2]).toBe(
+      "Terms by category",
+    );
   });
 
   it("given no query or an unknown tab > then the plain item wins", () => {
@@ -123,18 +374,22 @@ describe("resolveFrameLocation", () => {
       "Created conversions",
     );
     expect(where("/conversion")?.[2]).toBe("Conversion lists");
+    expect(where("/notifications", "tab=members")?.[2]).toBe(
+      "Campaigns and email",
+    );
   });
 
   it("given a detail page > then the longest segment prefix wins", () => {
     expect(where("/users/123")).toEqual([
       "members",
-      "Members",
+      "Accounts",
       "GoGoCash users",
     ]);
-    expect(where("/users/mycashback/abc")?.[2]).toBe("MyCashBack users");
+    expect(where("/users/mycashback/abc")?.[2]).toBe("MyCashback users");
     expect(where("/users/mycashback/contested")?.[2]).toBe(
-      "MyCashBack contested",
+      "MyCashback contested",
     );
+    expect(where("/quest/abc/edit")?.[2]).toBe("Quest list");
     // Not under /brands/create-brand, and the tab items never act as prefixes.
     expect(where("/brands/652a3ed1d92d82000b8b5035")?.[2]).toBe("Brands");
   });
@@ -143,6 +398,38 @@ describe("resolveFrameLocation", () => {
     expect(where("/brandsx")).toBeNull();
     expect(where("/")).toBeNull();
     expect(where("/nowhere/at/all")).toBeNull();
+  });
+});
+
+describe("frameBreadcrumbTrail", () => {
+  it("given an untitled group > then section and page (Home › Platform dashboard)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/dashboard", "");
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Home",
+      "Platform dashboard",
+    ]);
+  });
+
+  it("given a group named like its section > then the name shows once (Brands › Create brand)", () => {
+    const location = resolveFrameLocation(
+      FRAME_SECTIONS,
+      "/brands/create-brand",
+      "",
+    );
+    expect(frameBreadcrumbTrail(location)).toEqual(["Brands", "Create brand"]);
+  });
+
+  it("given a group with its own name > then section, group and page (Money › Money out › Withdraw requests)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/withdraw", "");
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Money",
+      "Money out",
+      "Withdraw requests",
+    ]);
+  });
+
+  it("given no menu location > then no crumbs", () => {
+    expect(frameBreadcrumbTrail(null)).toEqual([]);
   });
 });
 
@@ -158,29 +445,25 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       (p: Permission) => p !== "withdraw:view",
       "superadmin",
     );
-    const payouts = sections
+    const moneyOut = sections
       .find((s) => s.key === "money")
-      ?.groups.find((g) => g.title === "Payouts");
-    expect(payouts?.items.map((i) => i.path)).not.toContain("/withdraw");
-    expect(payouts?.items.map((i) => i.path)).toContain("/referral-payouts");
+      ?.groups.find((g) => g.title === "Money out");
+    expect(moneyOut?.items.map((i) => i.path)).not.toContain("/withdraw");
+    expect(moneyOut?.items.map((i) => i.path)).toContain("/referral-payouts");
   });
 
-  it("given a top-level page's own permission is missing > then its group goes", () => {
+  it("given a section's only page is not allowed > then the section goes", () => {
     const sections = visibleFrameSections(
-      (p: Permission) => p !== "legal:view",
+      (p: Permission) => p !== "inbox:view",
       "superadmin",
     );
-    const settings = sections.find((s) => s.key === "settings");
-    expect(settings?.groups.map((g) => g.title)).toEqual([
-      "Platform",
-      "Access",
-    ]);
+    expect(sections.map((s) => s.key)).not.toContain("inbox");
   });
 
-  it("given no permissions at all > then only the ungated page is left", () => {
+  it("given no permissions at all > then only the ungated pages are left", () => {
     const sections = visibleFrameSections(() => false, "viewer");
-    expect(sections.map((s) => s.key)).toEqual(["home"]);
-    expect(framePaths(sections)).toEqual(["/feature-status"]);
+    expect(sections.map((s) => s.key)).toEqual(["settings"]);
+    expect(framePaths(sections)).toEqual(["/feature-status", "/support"]);
   });
 
   it("given a role floor item > then it follows meetsApiRoleFloor", () => {
@@ -207,16 +490,75 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
     ).toContain(contested);
   });
 
+  it("given a page the sidebar does not list > then the route guard's own permission decides", () => {
+    const withoutSuperadmin = framePaths(
+      visibleFrameSections(
+        (p: Permission) => p !== "adminUsers:manage",
+        "admin",
+      ),
+    );
+    expect(withoutSuperadmin).not.toContain("/executive");
+    expect(withoutSuperadmin).toContain("/ops-search");
+
+    const withoutConversions = framePaths(
+      visibleFrameSections(
+        (p: Permission) => p !== "conversion:view",
+        "superadmin",
+      ),
+    );
+    expect(withoutConversions).not.toContain("/ops-search");
+    expect(withoutConversions).toContain("/support");
+  });
+
   it("given a pre-launch flag is 0 > then its pages go, then their group", () => {
     vi.stubEnv("NEXT_PUBLIC_ENABLE_GOGOPASS", "0");
-    const plans = () =>
-      visibleFrameSections(allowAll, "superadmin")
-        .find((s) => s.key === "members")
-        ?.groups.find((g) => g.title === "Plans");
-    expect(plans()?.items.map((i) => i.path)).toEqual(["/credit-score"]);
+    const members = () =>
+      visibleFrameSections(allowAll, "superadmin").find(
+        (s) => s.key === "members",
+      );
+    expect(members()?.groups.map((g) => g.title)).toEqual([
+      "Accounts",
+      "Access",
+    ]);
 
     vi.stubEnv("NEXT_PUBLIC_ENABLE_CREDIT_SCORE", "0");
-    expect(plans()).toBeUndefined();
+    expect(
+      members()
+        ?.groups.find((g) => g.title === "Accounts")
+        ?.items.map((i) => i.path),
+    ).toEqual(["/users", "/users/mycashback"]);
+  });
+});
+
+describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
+  it("given Withdraw's pending or transferred view > then Pending or Transferred", () => {
+    expect(frameSubPageCrumb("/withdraw", "view=pending&tab=review")).toBe(
+      "Pending",
+    );
+    expect(frameSubPageCrumb("/withdraw", "view=transferred&tab=all")).toBe(
+      "Transferred",
+    );
+  });
+
+  it("given the overview or another page > then none", () => {
+    expect(frameSubPageCrumb("/withdraw", "")).toBeNull();
+    expect(frameSubPageCrumb("/dashboard", "view=pending")).toBeNull();
+  });
+});
+
+describe("frameContentShell > the page area each board draws", () => {
+  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
+    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
+      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
+    );
+  });
+
+  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
+    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
+      expect(frameContentShell(path).split(/\s+/)).toEqual(
+        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
+      );
+    }
   });
 });
 

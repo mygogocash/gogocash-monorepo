@@ -27,6 +27,8 @@ import { RequirePermission } from 'src/admin/permissions.decorator';
 import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+
 import { AdminEmailsService } from './admin-emails.service';
 
 @ApiTags('Admin emails')
@@ -38,6 +40,9 @@ export class AdminEmailsController {
   constructor(
     private readonly emails: AdminEmailsService,
     private readonly adminActivity: AdminActivityService,
+    // Required, not @Optional: a missing scope must fail loudly, never fall
+    // back to reading every market.
+    private readonly adminScope: AdminScopeService,
   ) {}
 
   @Get('members')
@@ -53,7 +58,8 @@ export class AdminEmailsController {
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
     @Req() req?: Request,
   ): Promise<AdminEmailMemberListResponse> {
-    const result = await this.emails.listMembers(market, page, limit);
+    const access = await this.adminScope.resolveFromRequest(req ?? {});
+    const result = await this.emails.listMembers(market, page, limit, access);
     await recordAdminRead(this.adminActivity, req, {
       action: 'notification.email_list_viewed',
       entity_type: 'user',

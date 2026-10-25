@@ -121,6 +121,20 @@ describe('admin geo scope helpers', () => {
         value: 'TH',
       });
     });
+
+    /**
+     * An assignment that resolved to no countries (a region scope whose region
+     * record is missing or mis-cased) must read nothing. 'unrestricted' told
+     * callers to skip the market clause, so any caller that did not also check
+     * `isEmptyCountryAssignment` listed every market.
+     */
+    it('returns empty, not unrestricted, for an empty assignment', () => {
+      expect(clampRequestedMarket(undefined, [])).toEqual({ kind: 'empty' });
+      expect(clampRequestedMarket('  ', [])).toEqual({ kind: 'empty' });
+      expect(clampRequestedMarket('TH', [])).toEqual({ kind: 'empty' });
+      expect(clampRequestedCountry(undefined, [])).toEqual({ kind: 'empty' });
+      expect(clampRequestedCountry('Thailand', [])).toEqual({ kind: 'empty' });
+    });
   });
 
   describe('brand and offer predicates', () => {
@@ -333,6 +347,14 @@ describe('admin geo scope helpers', () => {
     it('folds legacy rows with no market into the home-market scope', () => {
       expect(marketScopeFilter(['TH'])).toEqual({
         market: { $in: ['TH', null] },
+      });
+    });
+
+    it('matches nothing for an empty assignment instead of dropping the filter', () => {
+      expect(marketScopeFilter([])).toEqual({ market: { $in: [] } });
+      expect(mergeMarketScope({ status: 'pending' }, [])).toEqual({
+        status: 'pending',
+        market: { $in: [] },
       });
     });
 

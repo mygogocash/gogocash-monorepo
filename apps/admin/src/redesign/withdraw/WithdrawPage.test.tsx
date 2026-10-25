@@ -65,6 +65,7 @@ import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
   awaitingBank,
+  manualCrypto,
   pendingBank,
   summary,
 } from "./withdrawFixtures";
@@ -271,6 +272,186 @@ describe("WithdrawPage: overview", () => {
   });
 });
 
+const classesOf = (el: Element | null | undefined) =>
+  (el?.getAttribute("class") ?? "").split(/\s+/);
+
+describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 2026)", () => {
+  it("header > the 44px wallet tile, the title, Sample data, and the subtitle under the title", async () => {
+    renderPage();
+    const title = screen.getByRole("heading", {
+      level: 1,
+      name: "Withdrawal requests",
+    });
+    const row = title.parentElement;
+    const tile = row?.firstElementChild;
+    expect(classesOf(tile)).toEqual(
+      expect.arrayContaining([
+        "h-11",
+        "w-11",
+        "rounded-ggc-xl",
+        "bg-ggc-accent-soft",
+        "text-ggc-accent",
+      ]),
+    );
+    expect(within(row as HTMLElement).getByText("Sample data")).toBeTruthy();
+    const subtitle = screen.getByText(
+      "Status and method narrow the list; search matches text in the rows below.",
+    );
+    expect(classesOf(subtitle)).toContain("ml-14");
+  });
+
+  it("Pending frame > the THB line under the number, then the oldest wait in warning with a clock", async () => {
+    renderPage();
+    const pending = await screen.findByRole("button", { name: /^Pending: 3/ });
+    const thb = within(pending).getByText("≈ 7,095.00 THB to transfer");
+    expect(thb.parentElement).toBe(pending);
+    const oldest = within(pending).getByText(/^Oldest waiting since/);
+    expect(classesOf(oldest)).toContain("text-ggc-warning");
+    expect(oldest.querySelector("svg")).toBeTruthy();
+  });
+
+  it("Transferred frame > the bar in the board's method colours", async () => {
+    renderPage();
+    const bar = await screen.findByRole("img", {
+      name: "Bank transfer 18, PromptPay 8, Crypto 2",
+    });
+    const fills = [...bar.children].map((seg) => classesOf(seg));
+    expect(fills[0]).toContain("bg-ggc-ink");
+    expect(fills[1]).toContain("bg-ggc-info");
+    expect(fills[2]).toContain("bg-[#00AA80]");
+  });
+
+  it("method frames > the 20px count, then the THB line under it", async () => {
+    renderPage();
+    const bank = await screen.findByRole("button", {
+      name: /^Bank transfer: 18/,
+    });
+    expect(classesOf(within(bank).getByText("18"))).toContain("text-ggc-stat");
+    const thb = within(bank).getByText("36,420.00 THB");
+    expect(thb.closest("span.tabular-nums")).toBeNull();
+  });
+
+  it("table > the board's column widths at 1440, and on a narrower screen the text columns give way so Action is never cut off", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const head = within(table).getAllByRole("row")[0];
+    // Member, Transfer and Pay to share the room 210:160:180, so at the
+    // board's 1440 they are exactly its 210, 160 and 180px…
+    expect(head.style.gridTemplateColumns).toBe(
+      "minmax(192px, 210fr) minmax(140px, 160fr) minmax(160px, 180fr) 64px 100px 140px 108px",
+    );
+    // …and they shrink only to their widest line (a full member ID and its
+    // copy button is 192px). The table never gets narrower than its columns:
+    // 16px sides, six 12px gaps and the tracks' least sizes.
+    expect(table.style.minWidth).toBe("1008px");
+  });
+
+  it("list head > the 20px title and a bordered count chip", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    const title = screen.getByRole("heading", {
+      level: 2,
+      name: "All requests",
+    });
+    expect(classesOf(title)).toContain("text-ggc-section-title");
+    expect(classesOf(screen.getByText("38 total"))).toEqual(
+      expect.arrayContaining(["border", "border-ggc-line"]),
+    );
+  });
+
+  it("filter row > 36px selects at 170px and the board's search words", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    expect(classesOf(screen.getByLabelText("Status"))).toEqual(
+      expect.arrayContaining(["h-9", "min-w-[170px]"]),
+    );
+    expect(
+      screen.getByPlaceholderText("Name, user ID, bank, account…"),
+    ).toBeTruthy();
+  });
+
+  it("table > the board's column order, with Action shown at the right", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.textContent)).toEqual([
+      "Member",
+      "Transfer",
+      "Pay to",
+      "Market",
+      "Created",
+      "Status",
+      "Action",
+    ]);
+    expect(classesOf(headers[6])).toContain("text-right");
+  });
+
+  it("rows > order line, seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
+    h.getWithdraws.mockResolvedValue(
+      page([{ ...approvedBank, conversion_id: [48211, 48230] }], 38),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(
+      within(row).getByText("Order: GGC · Conversion IDs: 48211, 48230"),
+    ).toBeTruthy();
+    expect(within(row).getByText(/^\d{2}:\d{2}:\d{2}$/)).toBeTruthy();
+    const pill = within(row).getByText("Approved");
+    expect(pill.querySelector("[aria-hidden='true']")).toBeTruthy();
+    expect(
+      within(row).queryByRole("button", { name: /^Copy payout account/ }),
+    ).toBeNull();
+  });
+
+  it("rows > a MyCashback-only payout says so, with no IDs", async () => {
+    h.getWithdraws.mockResolvedValue(
+      page(
+        [
+          {
+            ...approvedBank,
+            amount_total: 0,
+            mycashback_companion: { amount_total: 2320 },
+          },
+        ],
+        1,
+      ),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    expect(
+      within(table).getByText("Order: MCB · No Conversion IDs"),
+    ).toBeTruthy();
+  });
+
+  it("rows > a MiniPay payout names the wallet and carries the Manual payout tag", async () => {
+    h.getWithdraws.mockResolvedValue(page([manualCrypto], 1));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    expect(within(table).getByText("MiniPay · USDC on CELO")).toBeTruthy();
+    expect(classesOf(within(table).getByText("Manual payout"))).toEqual(
+      expect.arrayContaining(["border", "rounded-ggc-pill"]),
+    );
+  });
+
+  it("pager > inside the table frame: Showing, Previous, Page 1 of 4, Next", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    // The card: the columns scroll inside it, the pager stays under them.
+    const frame = table.parentElement?.parentElement as HTMLElement;
+    expect(frame.className.split(/\s+/)).toContain("border");
+    expect(
+      within(frame).getByText("Showing 1 to 10 of 38 results"),
+    ).toBeTruthy();
+    expect(within(frame).getByText("Page 1 of 4")).toBeTruthy();
+    expect(
+      within(frame).getByRole("button", { name: "Previous" }),
+    ).toBeDisabled();
+    expect(within(frame).getByRole("button", { name: "Next" })).toBeEnabled();
+    expect(screen.queryByText("Show")).toBeNull();
+  });
+});
+
 describe("WithdrawPage: sub-pages", () => {
   it("Pending › To review lists pending oldest first, with both tab counts", async () => {
     h.search = "view=pending&tab=review";
@@ -290,11 +471,19 @@ describe("WithdrawPage: sub-pages", () => {
       page: 1,
       limit: 10,
     });
-    expect(await screen.findByRole("link", { name: "To review · 3" }));
+    expect(await screen.findByRole("link", { name: "To review 3" }));
     expect(
-      await screen.findByRole("link", { name: "Awaiting member details · 1" }),
+      await screen.findByRole("link", { name: "Awaiting member details 1" }),
     ).toHaveAttribute("href", "/withdraw?view=pending&tab=awaiting");
     expect(screen.getByText("Oldest first")).toBeTruthy();
+    // The Pending board's head: the warning tile, the chip, the total at the right.
+    const title = screen.getByRole("heading", { level: 1, name: "Pending" });
+    expect(classesOf(title.parentElement?.firstElementChild)).toEqual(
+      expect.arrayContaining(["h-11", "w-11", "bg-ggc-warning-soft"]),
+    );
+    expect(screen.getByText("3 to review")).toBeTruthy();
+    expect(screen.getByText("To transfer:")).toBeTruthy();
+    expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(
       screen.getByRole("link", { name: "All withdrawal requests" }),
     ).toHaveAttribute("href", "/withdraw");
@@ -312,8 +501,17 @@ describe("WithdrawPage: sub-pages", () => {
         method: "crypto",
       }),
     );
-    expect(await screen.findByRole("link", { name: "Crypto · 2" }));
-    expect(screen.getByText("2 requests · Sent: ≈ 1,980.00 THB")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Crypto 2" }));
+    expect(screen.getByText("28 requests")).toBeTruthy();
+    expect(screen.getByText("Sent:")).toBeTruthy();
+    expect(screen.getByText("≈ 1,980.00 THB").tagName).toBe("STRONG");
+    const title = screen.getByRole("heading", {
+      level: 1,
+      name: "Transferred",
+    });
+    expect(classesOf(title.parentElement?.firstElementChild)).toEqual(
+      expect.arrayContaining(["h-11", "w-11", "bg-ggc-accent-soft"]),
+    );
     expect(screen.queryByLabelText("Payout method")).toBeNull();
   });
 });

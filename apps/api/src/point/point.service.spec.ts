@@ -4314,6 +4314,7 @@ describe('PointService', () => {
       ]);
       expect(rows[0]).not.toHaveProperty('email');
       expect(JSON.stringify(rows)).not.toContain('sponsor-leader');
+      expect(JSON.stringify(rows)).not.toContain(leaderId.toHexString());
       // The ledger prefix carries the quest id, which is what makes this board
       // that quest's own rather than everyone's points over the same dates.
       const calls = pointModel.aggregate.mock.calls as any[][];
@@ -4369,6 +4370,9 @@ describe('PointService', () => {
 
       expect(bundle.leaderboard).toHaveLength(2);
       expect(bundle.my_rank.rank).toBe(2);
+      // The place is found on the server; the board itself names nobody.
+      expect(JSON.stringify(bundle)).not.toContain(leaderId.toHexString());
+      expect(JSON.stringify(bundle)).not.toContain(meId.toHexString());
     });
 
     it('given a legacy_v1 sponsor quest > then it refuses rather than serving the monthly board under a sponsor name', async () => {
@@ -4451,7 +4455,29 @@ describe('PointService', () => {
       expect(row.point).toBe(420);
       expect(row.extra_point_received).toBe(10);
       expect(row.bonus_over_300_received).toBe(50);
-      expect(String(row.user_id)).toBe(userObjectId.toHexString());
+      // No member ObjectId. GET /user/referrer/:code turns one into the
+      // unmasked username and avatar, which would undo the masking above.
+      expect(row).not.toHaveProperty('user_id');
+      expect(row._id).toBe('rank-1');
+      expect(JSON.stringify(result)).not.toContain(userObjectId.toHexString());
+    });
+
+    it('given several ranked rows > then each carries a distinct rank key in board order', async () => {
+      const ids = [new Types.ObjectId(), new Types.ObjectId()];
+      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
+        { _id: ids[0], user_id: ids[0], username: 'first', point: 9 },
+        { _id: ids[1], user_id: ids[1], username: 'second', point: 3 },
+      ] as never);
+
+      const result = (await service.getPublicQuestLeaderboard(
+        '2026-03-01',
+        '2026-03-31',
+      )) as Array<Record<string, unknown>>;
+
+      expect(result.map((row) => row._id)).toEqual(['rank-1', 'rank-2']);
+      for (const id of ids) {
+        expect(JSON.stringify(result)).not.toContain(id.toHexString());
+      }
     });
   });
 
@@ -4553,11 +4579,12 @@ describe('PointService', () => {
 
       expect(rankSpy).toHaveBeenCalledTimes(1);
       expect(result.my_rank).toMatchObject({
-        user_id: rows[1].user_id,
         point: 400,
         rank: 2,
       });
       expect(result.leaderboard).toHaveLength(2);
+      expect(JSON.stringify(result)).not.toContain(otherUserId);
+      expect(JSON.stringify(result)).not.toContain(userId);
       expect(JSON.stringify(result)).not.toContain('private@example.com');
       expect(JSON.stringify(result)).not.toContain('me@example.com');
       expect(JSON.stringify(result)).not.toContain('sale_amount');
@@ -4688,16 +4715,16 @@ describe('PointService', () => {
 
       for (let day = 1; day <= 17; day += 1) {
         await service.getPublicQuestLeaderboard(
-          `2026-01-${String(day).padStart(2, '0')}`,
+          `2026-10-${String(day).padStart(2, '0')}`,
           END,
         );
       }
       expect(rankSpy).toHaveBeenCalledTimes(17);
 
       // The newest range is still cached, the first one was evicted.
-      await service.getPublicQuestLeaderboard('2026-01-17', END);
+      await service.getPublicQuestLeaderboard('2026-10-17', END);
       expect(rankSpy).toHaveBeenCalledTimes(17);
-      await service.getPublicQuestLeaderboard('2026-01-01', END);
+      await service.getPublicQuestLeaderboard('2026-10-01', END);
       expect(rankSpy).toHaveBeenCalledTimes(18);
     });
 
@@ -4707,9 +4734,9 @@ describe('PointService', () => {
         .mockResolvedValue(rows as never);
 
       await service.getPublicQuestLeaderboard(START, END);
-      for (let day = 1; day <= 16; day += 1) {
+      for (let day = 2; day <= 17; day += 1) {
         await service.getPublicQuestLeaderboard(
-          `2026-01-${String(day).padStart(2, '0')}`,
+          `2026-10-${String(day).padStart(2, '0')}`,
           END,
         );
         // The live board keeps being polled while other ranges arrive.
@@ -4758,6 +4785,77 @@ describe('PointService', () => {
 
       // Three aggregates per computation: referral, points, social.
       expect(pointModel.aggregate).toHaveBeenCalledTimes(9);
+    });
+  });
+
+  // The dated customer reads aggregate every member's points over whatever
+  // window the URL names. The public check-points route needs no sign-in, so
+  // the window is held to whole days and a bounded span: the shapes the app
+  // sends (quest rounds and calendar months), not hour-by-hour or
+  // all-of-history sweeps. The authenticated live-rank bundle returns the same
+  // board, so it takes the same bound.
+  describe('customer range windows are whole days within a bounded span', () => {
+    const statusOf = async (read: Promise<unknown>) => {
+      const error = await read.then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      return error instanceof HttpException ? error.getStatus() : error;
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('getPublicQuestLeaderboard > given an ISO timestamp > then it is refused with 400 before any aggregation', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(
+          service.getPublicQuestLeaderboard(
+            '2026-03-02T10:00:00Z',
+            '2026-03-02T11:00:00Z',
+          ),
+        ),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getPublicQuestLeaderboard > given a multi-year window > then it is refused with 400 before any aggregation', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(service.getPublicQuestLeaderboard('2020-01-01', '2026-12-31')),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getQuestLiveRankBundle > given a multi-year window > then it is refused with 400 too', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(
+          service.getQuestLiveRankBundle(userId, '2020-01-01', '2026-12-31'),
+        ),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getPublicQuestLeaderboard > given a calendar month > then it is served', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        service.getPublicQuestLeaderboard('2026-05-01', '2026-05-31'),
+      ).resolves.toEqual([]);
+      expect(rankSpy).toHaveBeenCalledWith('2026-05-01', '2026-05-31');
     });
   });
 

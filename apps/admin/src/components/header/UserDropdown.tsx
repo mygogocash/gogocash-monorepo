@@ -13,11 +13,28 @@ type UserDropdownProps = {
   compact?: boolean;
   /** Fold theme into this menu (phone); desktop keeps the header sun icon. */
   showThemeInMenu?: boolean;
+  /**
+   * `frame` is the redesign frame's account button (AdminShell board): a 36px
+   * ink circle with two initials. The menu it opens is the same.
+   */
+  look?: "default" | "frame";
 };
+
+/** "AD" for Admin, "SJ" for Somchai Jaidee: two letters for the frame's button. */
+function frameInitials(name: string | null | undefined): string {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const letters =
+    words.length > 1
+      ? words[0].charAt(0) + words[1].charAt(0)
+      : words[0].slice(0, 2);
+  return letters.toUpperCase();
+}
 
 export default function UserDropdown({
   compact = false,
   showThemeInMenu = false,
+  look = "default",
 }: UserDropdownProps) {
   const { data: session } = useSession();
   const [isOpen, setIsOpen] = useState(false);
@@ -62,57 +79,71 @@ export default function UserDropdown({
   }
   return (
     <div className="relative">
-      <button
-        type="button"
-        onClick={toggleDropdown}
-        aria-label="Open account menu"
-        aria-expanded={isOpen}
-        className={`dropdown-toggle flex items-center text-gray-800 dark:text-gray-400 ${
-          compact
-            ? "h-11 min-h-[44px] w-11 min-w-[44px] justify-center rounded-full"
-            : ""
-        }`}
-      >
-        <span
-          className={`h-11 w-11 overflow-hidden rounded-full ${compact ? "" : "mr-3"}`}
+      {look === "frame" ? (
+        <button
+          type="button"
+          onClick={toggleDropdown}
+          aria-label="Open account menu"
+          aria-expanded={isOpen}
+          // design-ok: the redesign frame's account button (AdminShell
+          // board), drawn only inside src/redesign/frame through look="frame".
+          className="dropdown-toggle rounded-ggc-pill bg-ggc-ink font-ggc text-ggc-caption text-ggc-surface focus-visible:outline-ggc-focus flex h-9 w-9 flex-[0_0_36px] items-center justify-center p-0 font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          <div className="h-10 w-10 flex-shrink-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                {initial}
-              </span>
+          {frameInitials(session?.user?.name)}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={toggleDropdown}
+          aria-label="Open account menu"
+          aria-expanded={isOpen}
+          className={`dropdown-toggle flex items-center text-gray-800 dark:text-gray-400 ${
+            compact
+              ? "h-11 min-h-[44px] w-11 min-w-[44px] justify-center rounded-full"
+              : ""
+          }`}
+        >
+          <span
+            className={`h-11 w-11 overflow-hidden rounded-full ${compact ? "" : "mr-3"}`}
+          >
+            <div className="h-10 w-10 flex-shrink-0">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                  {initial}
+                </span>
+              </div>
             </div>
-          </div>
-        </span>
+          </span>
 
-        {!compact ? (
-          <>
-            <span className="text-theme-sm mr-1 block font-medium">
-              {session?.user?.name}
-            </span>
+          {!compact ? (
+            <>
+              <span className="text-theme-sm mr-1 block font-medium">
+                {session?.user?.name}
+              </span>
 
-            <svg
-              className={`stroke-gray-500 transition-transform duration-200 dark:stroke-gray-400 ${
-                isOpen ? "rotate-180" : ""
-              }`}
-              width="18"
-              height="20"
-              viewBox="0 0 18 20"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden
-            >
-              <path
-                d="M4.3125 8.65625L9 13.3437L13.6875 8.65625"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </>
-        ) : null}
-      </button>
+              <svg
+                className={`stroke-gray-500 transition-transform duration-200 dark:stroke-gray-400 ${
+                  isOpen ? "rotate-180" : ""
+                }`}
+                width="18"
+                height="20"
+                viewBox="0 0 18 20"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden
+              >
+                <path
+                  d="M4.3125 8.65625L9 13.3437L13.6875 8.65625"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </>
+          ) : null}
+        </button>
+      )}
 
       <Dropdown
         isOpen={isOpen}

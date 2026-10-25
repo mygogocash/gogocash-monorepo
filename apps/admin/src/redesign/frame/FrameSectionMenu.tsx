@@ -21,16 +21,18 @@ export default function FrameSectionMenu({
   return (
     <nav
       aria-label={`${section.label} pages`}
-      className="flex w-60 min-w-0 flex-col gap-5 overflow-y-auto pt-5 pr-3 pb-6 pl-3.5"
+      className="flex w-60 min-w-0 flex-auto flex-col gap-5 overflow-y-auto pt-5 pr-3 pb-6 pl-3.5"
     >
       <div className="text-ggc-card-title text-ggc-ink px-2 font-bold">
         {section.label}
       </div>
       {section.groups.map((group) => (
-        <div key={group.title} className="flex flex-col gap-0.5">
-          <div className="text-ggc-caption text-ggc-ink-muted px-2 pb-1.5">
-            {group.title}
-          </div>
+        <div key={group.title ?? ""} className="flex flex-col gap-0.5">
+          {group.title ? (
+            <div className="text-ggc-caption text-ggc-ink-muted px-2 pb-1.5">
+              {group.title}
+            </div>
+          ) : null}
           {group.items.map((item) => {
             const current = item.path === currentPath;
             return (

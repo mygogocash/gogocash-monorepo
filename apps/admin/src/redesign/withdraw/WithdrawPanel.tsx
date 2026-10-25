@@ -10,18 +10,12 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { DataWithdrawsList } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 
-import { formatDateTimeLine } from "../format";
-import Button from "../ui/Button";
-import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
+import { EMPTY_VALUE } from "../format";
+import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import { CopyButton } from "../ui/IdCopy";
-import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
-import ProofPhoto from "../ui/ProofPhoto";
 import StatusPill from "../ui/StatusPill";
-import TickConfirm from "../ui/TickConfirm";
 import {
   confirmManualPayoutPaid,
-  FIX_REASONS,
   markPaidErrorMessage,
   reasonsFromFields,
   submitWithdrawDecision,
@@ -37,9 +31,30 @@ import {
   isOpenRequest,
   manualPayoutTuple,
   memberName,
+  payoutExpiry,
   payToLines,
-  withdrawPill,
+  withdrawBoardPill,
 } from "./withdrawModel";
+import {
+  AmountBox,
+  AskFields,
+  ConfirmNote,
+  CryptoPayoutBox,
+  ExpiryNote,
+  FixBoxes,
+  PANEL_PRIMARY,
+  PANEL_RETURNED,
+  PANEL_SECONDARY,
+  PayToList,
+  RecordLabel,
+  RecordNote,
+  RecordPhoto,
+  RejectReason,
+  SlipField,
+  StatusChoices,
+  TxHashStep,
+  type StatusOption,
+} from "./WithdrawPanelParts";
 
 type Props = {
   row: DataWithdrawsList;
@@ -54,9 +69,6 @@ type Props = {
 
 type Choice = "approve" | "reject" | "ask";
 
-const BOX = "rounded-ggc-xl border-ggc-line border px-4 py-3";
-const CHECKBOX =
-  "accent-ggc-accent mt-px size-4.5 shrink-0 cursor-pointer disabled:cursor-not-allowed";
 const FILE_INPUT =
   "font-ggc text-ggc-body text-ggc-ink-muted file:rounded-ggc-md file:border-ggc-line file:bg-ggc-surface-raised file:text-ggc-ink file:font-ggc file:mr-3 file:border file:border-solid file:px-3 file:py-1.5 file:font-medium";
 
@@ -65,55 +77,6 @@ function ErrorText({ children }: { children: ReactNode }) {
     <p role="alert" className="text-ggc-caption text-ggc-danger m-0">
       {children}
     </p>
-  );
-}
-
-function ReasonChecks({
-  legend,
-  help,
-  value,
-  onChange,
-  disabled,
-}: {
-  legend: string;
-  help?: string;
-  value: readonly FixReasonKey[];
-  onChange: (next: FixReasonKey[]) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-      <legend className="text-ggc-body text-ggc-ink mb-1 p-0 font-medium">
-        {legend}
-      </legend>
-      {help ? (
-        <span className="text-ggc-caption text-ggc-ink-muted">{help}</span>
-      ) : null}
-      {FIX_REASONS.map((reason) => {
-        const checked = value.includes(reason.key);
-        return (
-          <label
-            key={reason.key}
-            className="text-ggc-body text-ggc-ink flex cursor-pointer items-start gap-2.5"
-          >
-            <input
-              type="checkbox"
-              checked={checked}
-              disabled={disabled}
-              onChange={() =>
-                onChange(
-                  checked
-                    ? value.filter((key) => key !== reason.key)
-                    : [...value, reason.key],
-                )
-              }
-              className={CHECKBOX}
-            />
-            {reason.label}
-          </label>
-        );
-      })}
-    </fieldset>
   );
 }
 
@@ -144,6 +107,10 @@ export default function WithdrawPanel({
   const name = memberName(row);
   const storedSlip = String(row.slip_file ?? "").trim();
   const storedReasons = reasonsFromFields(row.payout_correction_fields);
+  const expiry = awaiting ? payoutExpiry(row) : null;
+  const expired = status === "expired" ? payoutExpiry(row) : null;
+  const settled =
+    status === "approved" || status === "paid" || status === "completed";
 
   const [choice, setChoice] = useState<Choice>(awaiting ? "ask" : "approve");
   const [slip, setSlip] = useState<File | null>(null);
@@ -166,16 +133,18 @@ export default function WithdrawPanel({
   const [returnReason, setReturnReason] = useState("");
   const [returnEvidence, setReturnEvidence] = useState<File | null>(null);
   const [returnReasons, setReturnReasons] = useState<FixReasonKey[]>([
-    "account",
+    "account_number",
+    "bank_name",
   ]);
   const [returnNote, setReturnNote] = useState("");
 
   // Mark as paid (manual crypto).
-  const manualDue = canMarkPaid && isManualPayoutDue(row);
+  const manualPending = isManualPayoutDue(row);
+  const manualDue = canMarkPaid && manualPending;
   const tuple = manualPayoutTuple(row);
   const [paying, setPaying] = useState(false);
   const [txHash, setTxHash] = useState("");
-  const [payAttempt, setPayAttempt] = useState(0);
+  const [verified, setVerified] = useState(false);
 
   async function run(decision: WithdrawDecision, confirmation: string) {
     setBusy(true);
@@ -206,7 +175,7 @@ export default function WithdrawPanel({
     } catch (err) {
       setError(markPaidErrorMessage(err));
       // A refused confirm unticks the box, so a retry is ticked again.
-      setPayAttempt((attempt) => attempt + 1);
+      setVerified(false);
     } finally {
       setBusy(false);
     }
@@ -217,25 +186,6 @@ export default function WithdrawPanel({
     userId: row.user_id?._id,
     onOpen: () => {},
   }).filter((action) => "href" in action && action.href);
-
-  const payTo: KeyValueItem[] = payToLines(row).map((line) => ({
-    label: line.label,
-    value: line.value,
-    mono: line.mono,
-    copy:
-      line.value && line.value !== "—"
-        ? { text: line.value, label: line.copyLabel }
-        : undefined,
-  }));
-  const txOnRecord = String(row.tx_hash ?? "").trim();
-  if (!bank && txOnRecord) {
-    payTo.push({
-      label: "Transaction hash",
-      value: txOnRecord,
-      mono: true,
-      copy: { text: txOnRecord, label: "Copy transaction hash" },
-    });
-  }
 
   // ── The decision (bank, Pending or Awaiting details) ─────────────────────
   const slipReady = Boolean(slip) || Boolean(storedSlip);
@@ -260,7 +210,7 @@ export default function WithdrawPanel({
       askReasons.length === 0
         ? "Tick at least one thing to fix."
         : awaiting && !reasonsChanged
-          ? "Already waiting for the member. Change what to fix, or reject."
+          ? "Already waiting for the member. Change what to fix, or pick another status."
           : "";
   }
 
@@ -289,12 +239,7 @@ export default function WithdrawPanel({
     );
   };
 
-  const options: {
-    key: Choice;
-    label: string;
-    help: string;
-    disabled: boolean;
-  }[] = [
+  const options: StatusOption<Choice>[] = [
     {
       key: "approve",
       label: "Approve",
@@ -327,23 +272,21 @@ export default function WithdrawPanel({
   if (deciding && confirmOpen) {
     footer = (
       <>
-        <div role="alert" className="flex flex-col gap-0.5">
-          <span className="text-ggc-body text-ggc-ink font-bold">
-            {`Approve ${amounts.transfer} to ${row.bank_name?.trim() || "the bank"} · ${row.account_number?.trim() || "—"}?`}
-          </span>
-          <span className="text-ggc-caption text-ggc-ink-muted">
-            Check the slip matches this amount and account.
-          </span>
-        </div>
+        <ConfirmNote
+          text={`Approve ${amounts.transfer} to ${row.bank_name?.trim() || "the bank"} · ${row.account_number?.trim() || "—"}?`}
+        />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="secondary"
+          <button
+            type="button"
+            className={PANEL_SECONDARY}
             disabled={busy}
             onClick={() => setConfirming(false)}
           >
             Back
-          </Button>
-          <Button
+          </button>
+          <button
+            type="button"
+            className={PANEL_PRIMARY}
             disabled={busy}
             onClick={() =>
               void run(
@@ -353,7 +296,7 @@ export default function WithdrawPanel({
             }
           >
             Yes, approve
-          </Button>
+          </button>
         </div>
       </>
     );
@@ -365,12 +308,22 @@ export default function WithdrawPanel({
           <span className="text-ggc-caption text-ggc-ink-muted">{hint}</span>
         ) : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <button
+            type="button"
+            className={PANEL_SECONDARY}
+            disabled={busy}
+            onClick={onClose}
+          >
             Close
-          </Button>
-          <Button disabled={!primaryReady || busy} onClick={onPrimary}>
+          </button>
+          <button
+            type="button"
+            className={PANEL_PRIMARY}
+            disabled={!primaryReady || busy}
+            onClick={onPrimary}
+          >
             {primaryLabel}
-          </Button>
+          </button>
         </div>
       </>
     );
@@ -383,8 +336,9 @@ export default function WithdrawPanel({
       <>
         {error ? <ErrorText>{error}</ErrorText> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="secondary"
+          <button
+            type="button"
+            className={PANEL_SECONDARY}
             disabled={busy}
             onClick={() => {
               setReturning(false);
@@ -392,8 +346,10 @@ export default function WithdrawPanel({
             }}
           >
             Cancel
-          </Button>
-          <Button
+          </button>
+          <button
+            type="button"
+            className={PANEL_PRIMARY}
             disabled={!ready || busy}
             onClick={() => {
               if (!returnEvidence) return;
@@ -410,9 +366,17 @@ export default function WithdrawPanel({
             }}
           >
             Record returned transfer
-          </Button>
+          </button>
         </div>
       </>
+    );
+  } else {
+    footer = (
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={PANEL_SECONDARY} onClick={onClose}>
+          Close
+        </button>
+      </div>
     );
   }
 
@@ -428,274 +392,91 @@ export default function WithdrawPanel({
   return (
     <DetailPanel
       open
+      density="roomy"
       title={title}
-      status={<StatusPill {...withdrawPill(row.status)} />}
-      filedAt={row.createdAt}
+      status={<StatusPill dot {...withdrawBoardPill(row.status)} />}
+      meta={
+        <>
+          <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">
+            {[name, row.user_id?.email?.trim()].filter(Boolean).join(" · ")}
+          </span>
+          {links.length ? (
+            <span className="flex flex-wrap gap-3">
+              {links.map((link) =>
+                "href" in link && link.href ? (
+                  <Link
+                    key={link.key}
+                    href={link.href}
+                    className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    {link.label}
+                  </Link>
+                ) : null,
+              )}
+            </span>
+          ) : null}
+        </>
+      }
       onClose={onClose}
       closeLabel="Close withdrawal"
       recordId={row._id}
       footer={footer}
     >
-      <div className="flex flex-col gap-1">
-        <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">
-          {[name, row.user_id?.email?.trim()].filter(Boolean).join(" · ")}
-        </span>
-        {links.length ? (
-          <span className="flex flex-wrap gap-3">
-            {links.map((link) =>
-              "href" in link && link.href ? (
-                <Link
-                  key={link.key}
-                  href={link.href}
-                  className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  {link.label}
-                </Link>
-              ) : null,
-            )}
-          </span>
-        ) : null}
-      </div>
-
       <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
 
-      {awaiting ? (
-        <KeyValueList
-          title="What the member must fix"
-          labelWidth={140}
-          parts={[
-            {
-              items: [
-                {
-                  label: "Fields",
-                  value: correctionFieldsText(row.payout_correction_fields),
-                },
-                {
-                  label: "Note to member",
-                  value: row.payout_correction_note?.trim() || "—",
-                  tone: row.payout_correction_note?.trim()
-                    ? undefined
-                    : "muted",
-                },
-                {
-                  label: "Asked on",
-                  value: row.payout_correction_requested_at
-                    ? formatDateTimeLine(row.payout_correction_requested_at)
-                    : "—",
-                },
-              ],
-            },
-          ]}
-        />
-      ) : null}
+      {expiry ? <ExpiryNote expiry={expiry} /> : null}
 
-      {/* The amount box (design AmountA, "receipt"). */}
-      <div className="rounded-ggc-xl bg-ggc-subtle flex flex-col gap-3 px-4 py-3.5">
-        {bank ? (
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3">
-              <span className="text-ggc-body text-ggc-ink-muted">
-                Wallet deducted
-              </span>
-              <span className="text-ggc-body text-ggc-ink text-right tabular-nums">
-                {amounts.deducted}
-              </span>
-              <span className="text-ggc-caption text-ggc-ink-faint col-span-2">
-                {amounts.deductedFrom}
-              </span>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3">
-              <span className="text-ggc-body text-ggc-ink-muted">
-                Withdraw fee
-              </span>
-              <span className="text-ggc-body text-ggc-danger text-right tabular-nums">
-                {amounts.fee}
-              </span>
-              {amounts.feeWorking ? (
-                <span className="text-ggc-caption text-ggc-ink-faint col-span-2">
-                  {amounts.feeWorking}
-                </span>
-              ) : null}
-            </div>
-            <div className="bg-ggc-line h-px" aria-hidden="true" />
-          </div>
-        ) : null}
-        <div className="flex items-end justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-ggc-body text-ggc-ink-muted">
-              Send to member
-            </span>
-            <span className="text-ggc-stat-large text-ggc-ink font-bold tabular-nums">
-              {amounts.transfer}
-            </span>
-          </div>
-          <CopyButton
-            value={amounts.transferCopy}
-            label="Copy amount to send"
-            size={28}
-          />
-        </div>
-      </div>
+      <AmountBox amounts={amounts} breakdown={bank} />
 
-      <KeyValueList
-        title="Pay to"
-        labelWidth={140}
-        parts={[{ items: payTo }]}
-      />
+      {bank ? <PayToList lines={payToLines(row)} /> : null}
 
       {deciding ? (
-        <DetailPanelSection title="Decision">
-          <fieldset
-            aria-label="Decision"
-            className="m-0 flex flex-col gap-2 border-0 p-0"
-          >
-            <span className="text-ggc-caption text-ggc-ink-muted">
-              {awaiting
+        <>
+          <StatusChoices
+            name={`withdraw-decision-${row._id}`}
+            help={
+              awaiting
                 ? "Reject to decline, or change what the member must fix."
-                : "Approve once the money is sent, reject to decline, or ask the member to fix their bank details."}
-            </span>
-            {options.map((option) => {
-              const on = choice === option.key;
-              return (
-                <label
-                  key={option.key}
-                  className={`rounded-ggc-xl flex items-start gap-2.5 border px-3.5 py-3 ${
-                    on
-                      ? "border-ggc-accent bg-ggc-accent-tint"
-                      : "border-ggc-line bg-ggc-surface"
-                  } ${option.disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
-                >
-                  <input
-                    type="radio"
-                    name={`withdraw-decision-${row._id}`}
-                    checked={on}
-                    disabled={option.disabled || busy || confirmOpen}
-                    onChange={() => {
-                      setChoice(option.key);
-                      setConfirming(false);
-                      setError(null);
-                    }}
-                    className={CHECKBOX}
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <span
-                      className={`text-ggc-body font-medium ${option.disabled ? "text-ggc-ink-disabled" : "text-ggc-ink"}`}
-                    >
-                      {option.label}
-                    </span>
-                    <span className="text-ggc-caption text-ggc-ink-muted">
-                      {option.help}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
+                : "Approve once the money is sent, reject to decline, or ask the member to fix their bank details."
+            }
+            options={options}
+            value={choice}
+            locked={busy || confirmOpen}
+            onPick={(key) => {
+              setChoice(key);
+              setConfirming(false);
+              setError(null);
+            }}
+          />
 
           {choice === "approve" ? (
-            <div className="flex flex-col gap-1.5">
-              {slip ? (
-                <span className="text-ggc-body text-ggc-ink font-medium">
-                  Payment slip
-                </span>
-              ) : (
-                <label
-                  htmlFor={`withdraw-slip-${row._id}`}
-                  className="text-ggc-body text-ggc-ink font-medium"
-                >
-                  Payment slip
-                </label>
-              )}
-              {slip && slipUrl ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <ProofPhoto
-                    photos={[
-                      {
-                        key: "new-slip",
-                        label: "Payment slip",
-                        src: slipUrl,
-                        fileName: slip.name,
-                      },
-                    ]}
-                  />
-                  <Button
-                    variant="textDanger"
-                    disabled={busy || confirmOpen}
-                    onClick={() => {
-                      setSlip(null);
-                      setConfirming(false);
-                    }}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ) : storedSlip ? (
-                <ProofPhoto
-                  photos={[
-                    {
-                      key: "stored-slip",
-                      label: "Payment slip",
-                      src: pathImage(storedSlip),
-                    },
-                  ]}
-                />
-              ) : null}
-              {!slip ? (
-                <input
-                  id={`withdraw-slip-${row._id}`}
-                  type="file"
-                  disabled={busy || confirmOpen}
-                  onChange={(event) => setSlip(event.target.files?.[0] ?? null)}
-                  className={FILE_INPUT}
-                />
-              ) : null}
-              <span className="text-ggc-caption text-ggc-ink-muted">
-                {slip
-                  ? "Slip attached. You will confirm the amount and account next."
-                  : storedSlip
-                    ? "Evidence already on file. Attach a new slip only if you need to replace it."
-                    : "Required. Attach proof that the payout was sent."}
-              </span>
-            </div>
-          ) : null}
-
-          {choice === "reject" ? (
-            <FormField
-              as="textarea"
-              label="Reason for rejection"
-              rows={3}
-              maxLength={500}
-              value={reason}
-              disabled={busy}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="e.g. Account name does not match the member's verified name."
-              help="Recorded against this request so the team can see why it was refused."
+            <SlipField
+              slip={slip}
+              slipUrl={slipUrl}
+              storedSlipUrl={storedSlip ? pathImage(storedSlip) : null}
+              disabled={busy || confirmOpen}
+              onAttach={setSlip}
+              onRemove={() => {
+                setSlip(null);
+                setConfirming(false);
+              }}
             />
           ) : null}
 
-          {choice === "ask" ? (
-            <div className="flex flex-col gap-3">
-              <ReasonChecks
-                legend="What is wrong"
-                help="Check the account in the bank app first. The member re-checks what you tick; you never type their account number."
-                value={askReasons}
-                onChange={setAskReasons}
-                disabled={busy}
-              />
-              <FormField
-                as="textarea"
-                label="Note to member"
-                optional
-                rows={3}
-                maxLength={500}
-                value={askNote}
-                disabled={busy}
-                onChange={(event) => setAskNote(event.target.value)}
-                placeholder="e.g. The bank shows another name on this account."
-              />
-            </div>
+          {choice === "reject" ? (
+            <RejectReason value={reason} disabled={busy} onChange={setReason} />
           ) : null}
-        </DetailPanelSection>
+
+          {choice === "ask" ? (
+            <AskFields
+              reasons={askReasons}
+              note={askNote}
+              disabled={busy}
+              onReasons={setAskReasons}
+              onNote={setAskNote}
+            />
+          ) : null}
+        </>
       ) : null}
 
       {canDecide === false && bank && isOpenRequest(status) ? (
@@ -705,250 +486,219 @@ export default function WithdrawPanel({
       ) : null}
 
       {!bank && isOpenRequest(status) ? (
-        <DetailPanelSection title="Manual payout">
-          {row.withdraw_mode === "manual" && status === "pending" ? (
-            tuple ? (
-              <div className={`${BOX} flex flex-col gap-3`}>
-                <span className="text-ggc-caption text-ggc-ink-muted">
-                  {`${tuple.chain} · send externally, then record the tx hash here`}
-                </span>
-                <dl className="m-0 grid grid-cols-[140px_minmax(0,1fr)] gap-x-2 gap-y-1">
-                  <dt className="text-ggc-body text-ggc-ink-muted">
-                    Recipient wallet
-                  </dt>
-                  <dd className="font-ggc-mono text-ggc-id-body text-ggc-ink m-0 [overflow-wrap:anywhere]">
-                    {tuple.recipient}
-                  </dd>
-                  <dt className="text-ggc-body text-ggc-ink-muted">
-                    Amount to send
-                  </dt>
-                  <dd className="text-ggc-body text-ggc-ink m-0 font-bold tabular-nums">
-                    {`${tuple.amount} ${tuple.currency}`}
-                  </dd>
-                </dl>
-                {manualDue && !paying ? (
-                  <Button
-                    className="w-fit"
-                    onClick={() => {
-                      setPaying(true);
-                      setError(null);
-                    }}
-                  >
-                    Mark as paid
-                  </Button>
-                ) : null}
-                {manualDue && paying ? (
-                  <div className="flex flex-col gap-3">
-                    <FormField
-                      label={`Tx hash of the ${tuple.currency} payout on ${tuple.chain}`}
-                      mono
-                      value={txHash}
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="0x…"
-                      onChange={(event) => setTxHash(event.target.value)}
-                      state={
-                        txHash.trim() && !isValidTxHash(txHash)
-                          ? "invalid"
-                          : "default"
-                      }
-                      help={
-                        txHash.trim() && !isValidTxHash(txHash)
-                          ? "0x followed by 64 hex characters"
-                          : undefined
-                      }
-                    />
-                    <TickConfirm
-                      mode="unlocks"
-                      text={`I verified the exact tuple: ${tuple.chain} · ${tuple.amount} ${tuple.currency} · ${tuple.recipient}.`}
-                      actionLabel="Confirm paid"
-                      onAction={() => void markPaid()}
-                      resetKey={`${txHash.trim()}|${payAttempt}`}
-                      disabled={!isValidTxHash(txHash) || busy}
-                    />
-                    {error ? <ErrorText>{error}</ErrorText> : null}
-                    <Button
-                      variant="secondary"
-                      className="w-fit"
-                      disabled={busy}
-                      onClick={() => {
-                        setPaying(false);
-                        setTxHash("");
-                        setError(null);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ) : null}
-                {!canMarkPaid ? (
-                  <span className="text-ggc-caption text-ggc-ink-muted">
-                    Your role can view this payout but not mark it paid.
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              <ErrorText>
-                This manual payout is missing a valid chain, currency, amount,
-                or recipient. It cannot be marked paid; escalate it for review.
-              </ErrorText>
-            )
+        <CryptoPayoutBox
+          token={String(row.currency ?? "").trim()}
+          chain={String(row.chain ?? "")
+            .trim()
+            .toUpperCase()}
+          wallet={String(row.address ?? "").trim()}
+          amount={amounts.transfer}
+        >
+          {manualPending && !tuple ? (
+            <ErrorText>
+              This manual payout is missing a valid chain, currency, amount, or
+              recipient. It cannot be marked paid; escalate it for review.
+            </ErrorText>
           ) : null}
-          <span className="text-ggc-caption text-ggc-ink-muted">
-            Approve, reject and ask-for-details are for bank transfers only.
-          </span>
-        </DetailPanelSection>
-      ) : null}
-
-      {/* ── Records ───────────────────────────────────────────────────── */}
-      {bank &&
-      (status === "approved" || status === "paid" || status === "completed") ? (
-        <DetailPanelSection title="Payment slip">
-          {storedSlip ? (
-            <ProofPhoto
-              photos={[
-                {
-                  key: "slip",
-                  label: "Payment slip",
-                  src: pathImage(storedSlip),
-                },
-              ]}
+          {manualDue && tuple && !paying ? (
+            <button
+              type="button"
+              className={`${PANEL_PRIMARY} self-start`}
+              onClick={() => {
+                setPaying(true);
+                setError(null);
+              }}
+            >
+              Mark as paid
+            </button>
+          ) : null}
+          {manualDue && tuple && paying ? (
+            <TxHashStep
+              label={`Tx hash of the ${tuple.currency} payout on ${tuple.chain}`}
+              tuple={`${tuple.chain} · ${amounts.transfer} · ${tuple.recipient}`}
+              txHash={txHash}
+              txError={
+                txHash.trim() && !isValidTxHash(txHash)
+                  ? "0x followed by 64 hex characters"
+                  : null
+              }
+              verified={verified}
+              ready={isValidTxHash(txHash) && verified}
+              disabled={busy}
+              onTxHash={(next) => {
+                setTxHash(next);
+                setVerified(false);
+              }}
+              onVerified={setVerified}
+              onConfirm={() => void markPaid()}
+              onCancel={() => {
+                setPaying(false);
+                setTxHash("");
+                setVerified(false);
+                setError(null);
+              }}
             />
-          ) : (
-            <p className={`${BOX} text-ggc-ink-muted m-0 border-dashed`}>
-              No payment slip attached.
-            </p>
-          )}
-        </DetailPanelSection>
+          ) : null}
+          {manualDue && error ? <ErrorText>{error}</ErrorText> : null}
+          {manualPending && tuple && !canMarkPaid ? (
+            <span className="text-ggc-caption text-ggc-ink-muted">
+              Your role can view this payout but not mark it paid.
+            </span>
+          ) : null}
+        </CryptoPayoutBox>
       ) : null}
 
-      {status === "rejected" ? (
-        <DetailPanelSection title="Reason for rejection">
-          <p
-            className={`${BOX} bg-ggc-subtle m-0 [overflow-wrap:anywhere] whitespace-pre-wrap`}
-          >
-            {row.rejection_reason?.trim() || "No reason recorded."}
-          </p>
-        </DetailPanelSection>
-      ) : null}
-
-      {status === "returned" ? (
-        <DetailPanelSection title="Returned by the bank">
-          <p className="text-ggc-body text-ggc-ink m-0">
-            The full amount, fee included, is back in the member&apos;s balance.
-          </p>
-          <KeyValueList
-            labelWidth={140}
-            parts={[
-              {
-                items: [
-                  {
-                    label: "Reason (admin only)",
-                    value: row.return_reason?.trim() || "No reason recorded.",
-                    tone: row.return_reason?.trim() ? undefined : "muted",
-                  },
-                  {
-                    label: "Member bank details",
-                    value: row.return_fixed_at
-                      ? "The member has updated their bank details."
-                      : "Waiting for the member to update their bank details.",
-                  },
-                ],
-              },
-            ]}
-          />
-          <ProofPhoto
-            photos={
-              row.return_evidence_file?.trim()
-                ? [
-                    {
-                      key: "return-evidence",
-                      label: "Return evidence",
-                      src: pathImage(row.return_evidence_file.trim()),
-                    },
-                  ]
-                : []
-            }
-          />
-        </DetailPanelSection>
-      ) : null}
-
-      {canRecordReturn ? (
-        <DetailPanelSection title="Transfer returned">
-          {!returning ? (
-            <div className="flex flex-col gap-1.5">
-              <Button
-                variant="secondary"
-                className="w-fit"
+      {!isOpenRequest(status) ? (
+        <div className="flex flex-col gap-3">
+          {bank && settled ? (
+            <>
+              <RecordLabel>Payment slip</RecordLabel>
+              {storedSlip ? (
+                <RecordPhoto src={pathImage(storedSlip)} alt="Payment slip" />
+              ) : (
+                <span className="text-ggc-ink-muted">
+                  No payment slip attached.
+                </span>
+              )}
+            </>
+          ) : null}
+          {!bank && settled ? (
+            <>
+              <RecordLabel>Transaction hash</RecordLabel>
+              <span className="font-ggc-mono text-ggc-id-body text-ggc-ink [overflow-wrap:anywhere]">
+                {String(row.tx_hash ?? "").trim() || EMPTY_VALUE}
+              </span>
+            </>
+          ) : null}
+          {status === "rejected" ? (
+            <>
+              <RecordLabel>Reason for rejection</RecordLabel>
+              {/* design-ok: #FDEDE6 is the board's Rejected fill, as on its pill. */}
+              <div className="rounded-ggc-lg bg-[#FDEDE6] px-3.5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                {row.rejection_reason?.trim() || "No reason recorded."}
+              </div>
+            </>
+          ) : null}
+          {status === "returned" ? (
+            <>
+              <RecordNote>
+                Returned by the bank. The full amount, fee included, is back in
+                the member&apos;s balance.
+              </RecordNote>
+              <RecordLabel>Reason for the return (admin only)</RecordLabel>
+              <div className="rounded-ggc-lg border-ggc-line border px-3.5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                {row.return_reason?.trim() || "No reason recorded."}
+              </div>
+              <RecordLabel>Return evidence</RecordLabel>
+              {row.return_evidence_file?.trim() ? (
+                <RecordPhoto
+                  src={pathImage(row.return_evidence_file.trim())}
+                  alt="Return evidence"
+                  wide
+                />
+              ) : (
+                <span className="text-ggc-ink-muted">
+                  No evidence attached.
+                </span>
+              )}
+              <RecordLabel>Member bank details</RecordLabel>
+              <span className="text-ggc-ink-muted">
+                {row.return_fixed_at
+                  ? "The member has updated their bank details."
+                  : "Waiting for the member to update their bank details."}
+              </span>
+            </>
+          ) : null}
+          {status === "expired" ? (
+            <>
+              <RecordNote>
+                {`Expired on ${expired?.expiresAt ?? EMPTY_VALUE}. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.`}
+              </RecordNote>
+              <RecordLabel>What the member was asked to fix</RecordLabel>
+              <span className="text-ggc-ink-muted">
+                {`${correctionFieldsText(row.payout_correction_fields)} · asked on ${expired?.askedAt ?? EMPTY_VALUE}`}
+              </span>
+            </>
+          ) : null}
+          {canRecordReturn && !returning ? (
+            <>
+              <button
+                type="button"
+                className={PANEL_RETURNED}
                 onClick={() => {
                   setReturning(true);
                   setError(null);
                 }}
               >
                 Transfer returned
-              </Button>
+              </button>
               <span className="text-ggc-caption text-ggc-ink-muted">
                 Use only when the bank sent this payout back. The full amount,
                 fee included, goes back to the member&apos;s balance.
               </span>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <p className="text-ggc-body text-ggc-ink-muted m-0">
-                The member gets the full amount back, fee included, and any fee
-                coupon or GoGoPass waiver is restored. They are asked to fix
-                their payout details before withdrawing again.
-              </p>
-              <FormField
-                as="textarea"
-                label="Reason for the return"
-                rows={3}
-                maxLength={500}
-                value={returnReason}
-                disabled={busy}
-                onChange={(event) => setReturnReason(event.target.value)}
-                placeholder="e.g. KBank returned it: account closed."
-                help="Admin only. The member is told what to fix, not why."
-              />
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor={`withdraw-return-evidence-${row._id}`}
-                  className="text-ggc-body text-ggc-ink font-medium"
-                >
-                  Bank evidence
-                </label>
-                <input
-                  id={`withdraw-return-evidence-${row._id}`}
-                  type="file"
-                  accept="image/*"
-                  disabled={busy}
-                  onChange={(event) =>
-                    setReturnEvidence(event.target.files?.[0] ?? null)
-                  }
-                  className={FILE_INPUT}
-                />
-              </div>
-              <ReasonChecks
-                legend="What the member must fix"
-                value={returnReasons}
-                onChange={setReturnReasons}
-                disabled={busy}
-              />
-              <FormField
-                as="textarea"
-                label="Note to member"
-                optional
-                rows={2}
-                maxLength={500}
-                value={returnNote}
-                disabled={busy}
-                onChange={(event) => setReturnNote(event.target.value)}
-                placeholder="e.g. Please add an account in your own name."
-              />
-            </div>
-          )}
-        </DetailPanelSection>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {canRecordReturn && returning ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            The member gets the full amount back, fee included, and any fee
+            coupon or GoGoPass waiver is restored. They are asked to fix their
+            payout details before withdrawing again.
+          </p>
+          <FormField
+            as="textarea"
+            label="Reason for the return"
+            rows={3}
+            maxLength={500}
+            value={returnReason}
+            disabled={busy}
+            onChange={(event) => setReturnReason(event.target.value)}
+            placeholder="e.g. KBank returned it: account closed."
+            help="Admin only. The member is told what to fix, not why."
+          />
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor={`withdraw-return-evidence-${row._id}`}
+              className="text-ggc-body text-ggc-ink font-bold"
+            >
+              Bank evidence
+            </label>
+            <input
+              id={`withdraw-return-evidence-${row._id}`}
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={(event) =>
+                setReturnEvidence(event.target.files?.[0] ?? null)
+              }
+              className={FILE_INPUT}
+            />
+          </div>
+          <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+            <legend className="text-ggc-body text-ggc-ink p-0 font-bold">
+              What the member must fix
+            </legend>
+            <FixBoxes
+              value={returnReasons}
+              disabled={busy}
+              onChange={setReturnReasons}
+            />
+          </fieldset>
+          <FormField
+            as="textarea"
+            label="Note to member"
+            optional
+            rows={2}
+            maxLength={500}
+            value={returnNote}
+            disabled={busy}
+            onChange={(event) => setReturnNote(event.target.value)}
+            placeholder="e.g. Please add an account in your own name."
+          />
+        </div>
       ) : null}
     </DetailPanel>
   );

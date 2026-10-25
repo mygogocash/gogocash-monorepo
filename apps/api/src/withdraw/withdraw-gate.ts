@@ -107,11 +107,7 @@ export function isWithdrawalRequestsEnabledForMarket(
   ) {
     return false;
   }
-  const marketCode = market?.trim().toUpperCase();
-  if (!marketCode || !/^[A-Z]{2}$/.test(marketCode)) {
-    return true;
-  }
-  return isMarketWithdrawalEnabled(availability, marketCode);
+  return isMarketWithdrawalOpen(market, availability);
 }
 
 export function assertWithdrawalRequestsEnabledForMarket(
@@ -120,6 +116,36 @@ export function assertWithdrawalRequestsEnabledForMarket(
   env: NodeJS.ProcessEnv = process.env,
 ): void {
   if (!isWithdrawalRequestsEnabledForMarket(market, availability, env)) {
+    throw new ServiceUnavailableException(
+      'Withdrawal requests are temporarily paused. Please try again shortly.',
+    );
+  }
+}
+
+/**
+ * The market's own launch and brake state, without the global request switch
+ * that `isWithdrawalRequestsEnabledForMarket` layers on top. Signature
+ * issuance (`getSign`) needs exactly this: the runbook keeps it under the
+ * settlement switch rather than WITHDRAWAL_REQUESTS_ENABLED, but a closed or
+ * braked market must still refuse it. An absent or malformed market is
+ * unaffected, as above.
+ */
+export function isMarketWithdrawalOpen(
+  market: string | undefined | null,
+  availability: MarketAvailability,
+): boolean {
+  const marketCode = market?.trim().toUpperCase();
+  if (!marketCode || !/^[A-Z]{2}$/.test(marketCode)) {
+    return true;
+  }
+  return isMarketWithdrawalEnabled(availability, marketCode);
+}
+
+export function assertMarketWithdrawalOpen(
+  market: string | undefined | null,
+  availability: MarketAvailability,
+): void {
+  if (!isMarketWithdrawalOpen(market, availability)) {
     throw new ServiceUnavailableException(
       'Withdrawal requests are temporarily paused. Please try again shortly.',
     );

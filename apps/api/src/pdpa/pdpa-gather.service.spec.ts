@@ -1,6 +1,11 @@
 import { Types } from 'mongoose';
 import { NotFoundException } from '@nestjs/common';
 import { PdpaGatherService } from './pdpa-gather.service';
+import {
+  STAFF_ONLY_MARKER,
+  STAFF_ONLY_WITHDRAW_FIELDS,
+  storedWithdraw,
+} from 'src/test-support/stored-withdraw';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 /** The MyCashback account this user is explicitly linked to (#832). */
@@ -26,6 +31,7 @@ function makeFindLean(result: unknown): {
 function makeService(options?: {
   userOverrides?: Record<string, unknown>;
   myCashbackRows?: Record<string, unknown>[];
+  withdrawRows?: Record<string, unknown>[];
   playIntegrity?: { gatherForUser: jest.Mock };
   savedItems?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
@@ -86,7 +92,9 @@ function makeService(options?: {
   const withdrawMethodModel = makeFindLean([
     { account_no: '001', user_id: USER_ID },
   ]);
-  const withdrawModel = makeFindLean([{ amount: 5, user_id: USER_ID }]);
+  const withdrawModel = makeFindLean(
+    options?.withdrawRows ?? [{ amount: 5, user_id: USER_ID }],
+  );
   const favoriteOfferModel = makeFindLean([
     { offer_id: 'o1', user_id: USER_ID },
   ]);
@@ -729,6 +737,65 @@ describe('PdpaGatherService', () => {
         user_id: USER_ID,
       });
     });
+  });
+});
+
+/**
+ * The member withdraw routes answer through `toMemberWithdraw`, which keeps
+ * staff notes (`admin_flag_reason`, `rejection_reason`), admin ids and the
+ * signing and command internals server-side. The self-serve export used to
+ * write the raw rows into data.json, so a member read the very fields those
+ * routes withhold. Staff commentary about a member is disclosable through a
+ * reviewed rights process, like commerce `admin_note`, not in this bundle.
+ */
+describe('PdpaGatherService > withdrawals', () => {
+  it('gatherForUser > given a withdraw row with staff notes and admin ids > then none of them reach the bundle', async () => {
+    // `return_reason` and `return_evidence_file` are select:false, so Mongo
+    // leaves them out already; the row keeps them so the test does not depend
+    // on that.
+    const { service, withdrawModel } = makeService({
+      withdrawRows: [storedWithdraw({ user_id: new Types.ObjectId(USER_ID) })],
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(withdrawModel.find).toHaveBeenCalledWith({
+      user_id: new Types.ObjectId(USER_ID),
+    });
+    expect(bundle.withdrawals).toHaveLength(1);
+    const [row] = bundle.withdrawals;
+    for (const field of STAFF_ONLY_WITHDRAW_FIELDS) {
+      expect(row).not.toHaveProperty(field);
+    }
+    expect(row).not.toHaveProperty('updated_by');
+    expect(JSON.stringify(bundle.withdrawals)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('gatherForUser > given a withdraw row > then the member keeps what the withdraw routes show them', async () => {
+    const stored = storedWithdraw({ user_id: new Types.ObjectId(USER_ID) });
+    const { service } = makeService({ withdrawRows: [stored] });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.withdrawals).toEqual([
+      {
+        _id: stored._id,
+        status: 'awaiting_payout_details',
+        method: 'bank_transfer',
+        currency: 'THB',
+        amount_net: 1230.25,
+        amount_total: 1250.5,
+        bank_name: 'SCB',
+        account_number: '1234567890',
+        account_name: 'Chan Thana',
+        payout_correction_fields: ['account_number'],
+        payout_correction_note:
+          'The account number does not match the name on the account.',
+        return_fixed_at: null,
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+      },
+    ]);
   });
 });
 

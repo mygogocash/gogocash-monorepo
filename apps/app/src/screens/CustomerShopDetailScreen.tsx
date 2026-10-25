@@ -747,15 +747,18 @@ export function CustomerShopDetailScreen({
   const handleShopNowRef = useRef(handleShopNow);
   handleShopNowRef.current = handleShopNow;
 
-  useEffect(() => {
-    getWebMcpSession().setCheckoutOpener(() => {
-      clickoutInFlightRef.current = false;
-      handleShopNowRef.current();
-    });
-    return () => {
-      getWebMcpSession().setCheckoutOpener(null);
-    };
-  }, []);
+  // WebMCP open_tracked_checkout re-runs Shop Now for THIS shop, so the opener
+  // is registered under this shop's id and the session refuses it for any other
+  // confirmed shop. Keyed on shop.id: the screen starts on the fixture shop and
+  // swaps to the live one. The release removes only this screen's opener.
+  useEffect(
+    () =>
+      getWebMcpSession().setCheckoutOpener(shop.id, () => {
+        clickoutInFlightRef.current = false;
+        handleShopNowRef.current();
+      }),
+    [shop.id],
+  );
 
   const confirmWebMcpActivate = () => {
     getWebMcpSession().confirmActivate(shop.id);

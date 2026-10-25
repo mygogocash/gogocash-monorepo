@@ -291,6 +291,29 @@ test('api runtime image ships no TypeScript compiler (its Go binary carries stdl
   );
 });
 
+test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () => {
+  /*
+   * 2026-10-25: the gogocash-api candidate scan failed on HIGH CVE-2026-115895
+   * in app/node_modules/happy-dom (20.14.6), which blocked every preview app
+   * repin. happy-dom is the vitest DOM for render tests: a devDependency of the
+   * root, apps/admin and apps/app that the wholesale node_modules copy carries
+   * in. Nothing under apps/api imports it and no runtime package depends on it,
+   * so the runtime deletes it, the same surgical way it deletes TypeScript.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/happy-dom/,
+    'apps/api runtime must delete node_modules/happy-dom (test-only DOM, HIGH CVE-2026-115895)',
+  );
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/happy-dom/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+});
+
 test('the iOS lane lets a new dispatch supersede a stuck one', () => {
   /*
    * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
@@ -459,6 +482,32 @@ test('app-web nginx runtime pins a libx11 floor past CVE-2026-88806', () => {
       runtime,
       /apk add[^\n]*[^"]libx11>=/,
       `${file} must quote the libx11 floor so the shell does not redirect`,
+    );
+  }
+});
+
+test('app-web nginx runtime pins a brotli-libs floor past CVE-2026-111497', () => {
+  // The app-web candidate scan on a6c69c5c (2026-10-25) failed closed on HIGH
+  // CVE-2026-111497 in brotli-libs 1.2.0-r1, a package nginx:alpine ships
+  // itself, so the preview app had not moved since 8001945e6. Alpine v3.24 main
+  // carries the fix (1.2.1-r0) on x86_64 and aarch64. Same quoted floor as
+  // libexpat and libx11, for the same cache and redirect reasons.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"brotli-libs>=1\.2\.1-r0"/,
+      `${file} runtime must upgrade brotli-libs to >=1.2.1-r0, quoted (CVE-2026-111497)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]brotli-libs>=/,
+      `${file} must quote the brotli-libs floor so the shell does not redirect`,
     );
   }
 });
@@ -1596,11 +1645,18 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * whose advisories are server-side behaviours no workspace exercises (the
  * 1.14 line is pinned to 1.14.5 in the root overrides block). Each statement
  * in .trivyignore.yaml carries its own remove-or-re-review instruction.
+ *
+ * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) was added by #4051 and
+ * retired the same day: the api runtime now deletes node_modules/happy-dom, so
+ * no scanned image carries the version the waiver covered.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
+  { id: 'CVE-2026-111181', purls: ['pkg:npm/body-parser@2.3.0'] },
+  { id: 'CVE-2026-113872', purls: ['pkg:npm/multer@2.4.0'] },
+  { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {

@@ -138,6 +138,92 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
     });
   });
 
+  /**
+   * A stale "approved" postback over a rejected row, end to end through the
+   * real legacy (pre-task-v2) lifecycle: the row must stay rejected and no
+   * quest score may be enqueued. The authoritative re-read still re-approves.
+   */
+  describe('re-approving a rejected row on the legacy lifecycle', () => {
+    function makeServiceWithLegacyLifecycle() {
+      const lifecycleConversions = {
+        findOne: jest.fn().mockResolvedValue({
+          conversion_id: 2066,
+          source: 'involve',
+          offer_id: 10,
+          conversion_status: 'rejected',
+        }),
+        findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'row' }),
+      };
+      const quarantine = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+      };
+      const realLifecycle = new QuestConversionLifecycleService(
+        { collection: jest.fn() } as never,
+        lifecycleConversions as never,
+        { create: jest.fn() } as never,
+        quarantine as never,
+        { create: jest.fn() } as never,
+        { durableJournalRequired: jest.fn().mockResolvedValue(false) } as never,
+        {} as never,
+      );
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        realLifecycle,
+        undefined,
+        undefined,
+        undefined,
+        provisionalScore as never,
+      );
+      return { service, lifecycleConversions };
+    }
+
+    const approvedNotice = {
+      conversion_id: 2066,
+      source: 'involve',
+      conversion_status: 'approved',
+      offer_id: 10,
+    };
+
+    it('given a postback > then the row stays rejected and no quest score is enqueued', async () => {
+      const { service, lifecycleConversions } =
+        makeServiceWithLegacyLifecycle();
+
+      await service.upsertConversion(approvedNotice, {
+        adapter: 'postback',
+        authoritative: false,
+      });
+
+      expect(lifecycleConversions.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(
+        provisionalScore.enqueuePersistedConversion,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('given the authoritative re-read > then the row is re-approved and scored once', async () => {
+      const { service, lifecycleConversions } =
+        makeServiceWithLegacyLifecycle();
+
+      await service.upsertConversion(approvedNotice, {
+        adapter: 'authoritative_pull',
+        authoritative: true,
+      });
+
+      expect(lifecycleConversions.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        {
+          $set: expect.objectContaining({ conversion_status: 'approved' }),
+        },
+        expect.anything(),
+      );
+      expect(provisionalScore.enqueuePersistedConversion).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+  });
+
   describe.each([
     {
       network: 'involve' as const,

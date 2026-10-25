@@ -111,7 +111,8 @@ export type ConversionLifecycleOutcome = {
     | 'stale'
     | 'quarantined'
     | 'excluded_synthetic'
-    /** #3107 — the notice would move a final row back to open; not written. */
+    /** #3107 — the notice would move a final row back to open (or, on the
+     * legacy path, re-approve a rejected row without authority); not written. */
     | 'ignored_regression';
   event_type?: string;
   from_status?: string;
@@ -136,8 +137,10 @@ export type ConversionLifecycleOutcome = {
 /**
  * #3107 — reason on the `quest_conversion_quarantine` record of a partner
  * notice or re-read that was not written because it would have moved a final
- * conversion back to an open status. Recorded as already `dismissed`: there is
- * nothing to release, the stored row stays as it was.
+ * conversion back to an open status, or (legacy path) because a notice that is
+ * not authoritative would have re-approved a rejected conversion. Recorded as
+ * already `dismissed`: there is nothing to release, the stored row stays as it
+ * was.
  */
 const STATUS_REGRESSION_IGNORED_REASON = 'status_regression_ignored';
 
@@ -416,9 +419,12 @@ export class QuestConversionLifecycleService {
       // #3107 — production still writes through this path, which used to save
       // whichever notice arrived last: a late or repeated "pending" after
       // "approved" moved the order back and pulled the money out of Available.
+      // The same last-write-wins let a stale "approved" re-approve a rejected
+      // order, so that move is refused here too unless it is authoritative.
       if (
         existing &&
-        this.refusesBackwardsMove(existing, conversion, options)
+        (this.refusesBackwardsMove(existing, conversion, options) ||
+          this.refusesUnconfirmedReapproval(existing, conversion, options))
       ) {
         return this.recordIgnoredRegression(
           address,
@@ -1299,6 +1305,28 @@ export class QuestConversionLifecycleService {
     return movesFinalConversionStatusBackwards(
       existing.conversion_status,
       status(conversion.conversion_status),
+    );
+  }
+
+  /**
+   * Legacy path only. A partner notice there carries no provider update time
+   * or version, so a stale "approved" redelivered after a newer "rejected"
+   * cannot be told apart from a genuine re-approval, and it used to win by
+   * arriving last, putting the order back into the withdrawable balance. Only
+   * an authoritative source (the partner re-read, an operator write) may move
+   * a rejected row to approved; anything else is ignored like a backwards
+   * move. Approved -> rejected is never refused: it never pays out. The
+   * durable path orders notices by `occurred_at` instead.
+   */
+  private refusesUnconfirmedReapproval(
+    existing: Record<string, unknown>,
+    conversion: Record<string, unknown>,
+    options: ConversionLifecycleOptions,
+  ): boolean {
+    return (
+      options.authoritative !== true &&
+      REJECTED_STATUSES.has(status(existing.conversion_status)) &&
+      status(conversion.conversion_status) === 'approved'
     );
   }
 

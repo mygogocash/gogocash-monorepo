@@ -202,9 +202,54 @@ describe("redesign DataTable", () => {
     expect(first.className).toContain("bg-ggc-accent-tint");
     expect(first.getAttribute("aria-current")).toBeNull();
   });
+
+  it("given the list density > then rows are 12px tall-padded and top-aligned, as on the list pages", () => {
+    renderTable();
+    const [, first] = screen.getAllByRole("row");
+    expect(first.className).toContain("py-3");
+    expect(first.className).toContain("items-start");
+  });
+
+  it("given the compact density > then rows are 10px tall-padded and centred, as on the dashboard tables", () => {
+    renderTable({ density: "compact" });
+    const [, first] = screen.getAllByRole("row");
+    expect(first.className).toContain("py-2.5");
+    expect(first.className).toContain("items-center");
+  });
+
+  it("given fill > then the frame grows to the height its column gives it and keeps its border", () => {
+    renderTable({ fill: true });
+    const frame = screen.getByRole("table").parentElement;
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    expect(classes(frame)).toContain("flex-auto");
+    expect(classes(frame)).toContain("border");
+    expect(classes(frame?.parentElement)).toContain("flex-auto");
+    expect(classes(frame?.parentElement)).toContain("gap-2.5");
+  });
 });
 
 describe("redesign DataTable pager", () => {
+  it("given the pager inside the card > then only the columns scroll sideways; the pager stays across the card's visible width", () => {
+    renderTable({
+      pagerPlacement: "inside",
+      pager: { page: 1, pageSize: 10, total: 32, onPageChange: vi.fn() },
+    });
+    const classes = (el: Element | null | undefined) =>
+      (el?.className ?? "").split(/\s+/);
+    const scroller = screen.getByRole("table").parentElement;
+    const pager = screen.getByRole("navigation", { name: "Claims pages" });
+    expect(classes(scroller)).toContain("overflow-x-auto");
+    expect(scroller?.contains(pager)).toBe(false);
+    // The card keeps its border and corners and holds both, without scrolling.
+    const card = scroller?.parentElement;
+    expect(card?.contains(pager)).toBe(true);
+    expect(classes(card)).toEqual(
+      expect.arrayContaining(["border", "overflow-clip"]),
+    );
+    expect(classes(card)).not.toContain("overflow-x-auto");
+  });
+
   it("shows Show 10, the range, and Page 1 of 4 with the current page marked", () => {
     renderTable({
       pager: { page: 1, pageSize: 10, total: 32, onPageChange: vi.fn() },

@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalSearchForm } from "./GlobalSearchForm";
+
+afterEach(cleanup);
 
 describe("GlobalSearchForm", () => {
   it("given a MyCashback wallet hit > then shows that email instead of an empty state", () => {
@@ -94,5 +96,46 @@ describe("GlobalSearchForm", () => {
     expect(
       screen.getByRole("link", { name: "Open linked view" }),
     ).toHaveAttribute("href", "/ops-search?q=LZD-555");
+  });
+});
+
+describe("GlobalSearchForm > placeholder", () => {
+  const base = {
+    variant: "desktop" as const,
+    searchQuery: "",
+    onSearchQueryChange: vi.fn(),
+    previewOpen: false,
+    onPreviewOpenChange: vi.fn(),
+    searchLoading: false,
+    previewResults: {
+      users: [],
+      mycashbackUsers: [],
+      offers: [],
+      withdraws: [],
+      universal: null,
+    },
+    onSubmit: vi.fn(),
+  };
+
+  it("given no placeholder > then today's wording stays", () => {
+    render(
+      <GlobalSearchForm {...base} inputRef={createRef<HTMLInputElement>()} />,
+    );
+    expect(
+      screen.getByPlaceholderText("Order, partner record, claim, or member…"),
+    ).toBeInTheDocument();
+  });
+
+  it("given the frame's placeholder > then the box shows it", () => {
+    render(
+      <GlobalSearchForm
+        {...base}
+        inputRef={createRef<HTMLInputElement>()}
+        placeholder="Search members, orders"
+      />,
+    );
+    expect(
+      screen.getByPlaceholderText("Search members, orders"),
+    ).toBeInTheDocument();
   });
 });

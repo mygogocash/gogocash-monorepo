@@ -19,6 +19,11 @@ type CopyButtonProps = {
    * 28 is the detail-list size at the row end.
    */
   size?: 24 | 28;
+  /**
+   * The Withdraw panel's boxed "Copy" beside the amount to send: 32px, line
+   * border, the icon then the word in 13px. `size` does not apply.
+   */
+  withText?: boolean;
 };
 
 /**
@@ -27,7 +32,12 @@ type CopyButtonProps = {
  * this one swaps the icon for a tick for 1.5s and announces "Copied", so a
  * click is never silent.
  */
-export function CopyButton({ value, label, size = 24 }: CopyButtonProps) {
+export function CopyButton({
+  value,
+  label,
+  size = 24,
+  withText = false,
+}: CopyButtonProps) {
   const [state, setState] = useState<CopyState>("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -54,7 +64,10 @@ export function CopyButton({ value, label, size = 24 }: CopyButtonProps) {
     }
   };
 
-  const box = size === 24 ? "-my-1 h-6 w-6" : "h-7 w-7";
+  const look = withText
+    ? // control-ok: the guide's 32px small button.
+      "h-8 gap-1.5 rounded-ggc-md border border-ggc-line bg-ggc-surface-raised px-3 text-ggc-control-sm text-ggc-ink"
+    : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${size === 24 ? "-my-1 h-6 w-6" : "h-7 w-7"}`;
   return (
     <>
       <button
@@ -62,13 +75,14 @@ export function CopyButton({ value, label, size = 24 }: CopyButtonProps) {
         aria-label={label}
         title={label}
         onClick={onCopy}
-        className={`rounded-ggc-sm text-ggc-ink-muted focus-visible:outline-ggc-focus inline-flex shrink-0 items-center justify-center border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 ${box}`}
+        className={`font-ggc focus-visible:outline-ggc-focus inline-flex shrink-0 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 ${look}`}
       >
         <FrameIcon
           name={state === "copied" ? "check" : "copy"}
           size={14}
           strokeWidth={2}
         />
+        {withText ? "Copy" : null}
       </button>
       <span role="status" className="sr-only">
         {state === "copied" ? "Copied" : state === "failed" ? "Not copied" : ""}

@@ -7,6 +7,9 @@ import {
 jest.mock('./firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
   verifyFirebaseIdToken: jest.fn(),
+  verifyFirebaseIdTokenWithProject: jest.fn(async () => {
+    throw new Error('not a Firebase ID token');
+  }),
 }));
 
 /**

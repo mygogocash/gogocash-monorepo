@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -14,11 +15,16 @@ import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
-import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
+import {
+  ADMIN_READ_OPERATION_KEY,
+  AuthAdminGuard,
+} from './jwt-auth-admin.guard';
+import { RolesGuard } from './roles.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
-import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 import { markMoneyApprover } from './money-approval';
 
@@ -48,6 +54,12 @@ describe('AdminController', () => {
   let adminActivity: { appendRead: jest.Mock };
 
   const RETURN = Symbol('service-return');
+  // A non-HQ access, so a test that asserts it was forwarded fails if the
+  // controller hard-codes HQ_ACCESS instead of resolving the caller's scope.
+  const TH_ACCESS = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
   const adminRequest = (user?: Record<string, unknown>) =>
     ({
       user: {
@@ -530,14 +542,18 @@ describe('AdminController', () => {
   });
 
   describe('register', () => {
-    it('register > given a register dto > then it delegates to UserAdminService.register', () => {
+    it('register > given a register dto > then it delegates with the actor and the resolved geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { email: 'x@gogocash.co' };
-      controller.register(dto as never, adminRequest());
+      const req = adminRequest();
+      await controller.register(dto as never, req);
 
-      expect(userAdminService.register).toHaveBeenCalledWith(dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(userAdminService.register).toHaveBeenCalledWith(
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
@@ -894,35 +910,53 @@ describe('AdminController', () => {
   // ─── Admin record management ────────────────────────────────────────────
 
   describe('update', () => {
-    it('update > given id and dto > then it forwards the verified actor', () => {
+    it('update > given id and dto > then it forwards the verified actor and geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { role: 'viewer' };
-      controller.update('admin-9', dto as never, adminRequest());
+      const req = adminRequest();
+      await controller.update('admin-9', dto as never, req);
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-9', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-9',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
   describe('remove', () => {
-    it('remove > given an id > then it forwards the verified actor', () => {
-      controller.remove('admin-9', adminRequest());
+    it('remove > given an id > then it forwards the verified actor and geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await controller.remove('admin-9', req);
 
-      expect(adminService.remove).toHaveBeenCalledWith('admin-9', {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.remove).toHaveBeenCalledWith(
+        'admin-9',
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
   describe('updateUser', () => {
-    it('updateUser > given an id and dto > then it forwards id and the mobile field only', () => {
-      controller.updateUser('user-7', { mobile: '0812345678' } as never);
+    it('updateUser > given an id and dto > then it forwards the mobile, geo scope and actor', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await controller.updateUser(
+        'user-7',
+        { mobile: '0812345678' } as never,
+        req,
+      );
 
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
       expect(adminService.updateUser).toHaveBeenCalledWith(
         'user-7',
         '0812345678',
+        TH_ACCESS,
+        expect.objectContaining({ id: 'admin-root' }),
       );
     });
   });
@@ -1709,9 +1743,23 @@ describe('AdminController', () => {
       expect(adminService.getAllBrandBanner).toHaveBeenCalledTimes(1);
     });
 
-    it('getDeepLinkList > then it delegates to the service', () => {
-      expect(controller.getDeepLinkList()).toBe(RETURN);
-      expect(adminService.getDeepLinkList).toHaveBeenCalledTimes(1);
+    it('getDeepLinkList > then it passes the resolved geo scope and records the read', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      adminService.getDeepLinkList.mockResolvedValue([
+        { _id: 'dl-1', user_id: 'user-1', user: { email: 'a@example.com' } },
+      ]);
+      const req = adminRequest();
+
+      await controller.getDeepLinkList(req);
+
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.getDeepLinkList).toHaveBeenCalledWith(TH_ACCESS);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'tracking_link.list_viewed',
+          entity_type: 'tracking_link',
+        }),
+      );
     });
 
     it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', async () => {
@@ -1894,7 +1942,8 @@ describe('AdminController', () => {
       ).toEqual(['withdraw:manage']);
     });
 
-    it('update admin role > given an authenticated superadmin > then it forwards actor identity', () => {
+    it('update admin role > given an authenticated superadmin > then it forwards actor identity', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { role: 'support' };
       const req = {
         user: {
@@ -1903,12 +1952,14 @@ describe('AdminController', () => {
         },
       } as unknown as Request;
 
-      controller.update('admin-target', dto as never, req);
+      await controller.update('admin-target', dto as never, req);
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-target', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-target',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
 
     it('create > given a create dto > then it delegates to AdminService.create', () => {
@@ -1916,5 +1967,39 @@ describe('AdminController', () => {
       controller.create(dto as never);
       expect(adminService.create).toHaveBeenCalledWith(dto);
     });
+  });
+});
+
+/**
+ * Security decision 05 (2026-10-25). The four pre-auth admin routes run
+ * AdminForwarderGuard first, so a refused request never reaches the Mongo-backed
+ * RateLimitGuard. Read as guard metadata: the guard's own behaviour is pinned in
+ * admin-forwarder.guard.spec.ts.
+ */
+describe('AdminController pre-auth route guards (decision 05)', () => {
+  it.each([
+    'login',
+    'acceptInvite',
+    'forgotPassword',
+    'resetPassword',
+  ] as const)(
+    '%s > given a pre-auth route > then AdminForwarderGuard runs before RateLimitGuard',
+    (handler) => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          AdminController.prototype[handler],
+        ),
+      ).toEqual([AdminForwarderGuard, RateLimitGuard]);
+    },
+  );
+
+  it('inviteClosedBeta > given a superadmin bearer route > then keeps its guards', () => {
+    expect(
+      Reflect.getMetadata(
+        GUARDS_METADATA,
+        AdminController.prototype.inviteClosedBeta,
+      ),
+    ).toEqual([RateLimitGuard, AuthAdminGuard, RolesGuard]);
   });
 });

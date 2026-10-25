@@ -138,6 +138,7 @@ import {
 } from './quest-window-overlap';
 import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 import { questCoveringRangeFilter } from './quest-range-containment';
+import { assertQuestRangeWindow } from './quest-range-window';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
   enabledReferralTaskCount,
@@ -183,8 +184,8 @@ const ACTIVE_OFFER_FILTER = {
 const QUEST_RANGE_BOARD_TTL_MS = 30_000;
 
 /**
- * Most ranges held at once. The public `check-points` route accepts arbitrary
- * path params, so the cache must not grow with whatever a client sends.
+ * Most ranges held at once. The public `check-points` route takes the range
+ * from its path, so the cache must not grow with whatever a client sends.
  */
 const QUEST_RANGE_BOARD_MAX_ENTRIES = 16;
 
@@ -1664,6 +1665,10 @@ export class PointService {
     startDate: string,
     endDate: string,
   ): Promise<QuestRangeBoard> {
+    // Every caller here is a customer read, the public check-points route
+    // among them: only whole-day windows within the bound reach the
+    // aggregation (or the cache).
+    assertQuestRangeWindow(startDate, endDate);
     const key = JSON.stringify([startDate, endDate]);
     const now = Date.now();
     const cached = this.questRangeBoards.get(key);
@@ -1714,7 +1719,9 @@ export class PointService {
   // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
     const rows = await this.questRangeBoard(startDate, endDate);
-    return rows.map((row) => this.toPublicQuestLeaderboardRow(row));
+    return rows.map((row, index) =>
+      this.toPublicQuestLeaderboardRow(row, index),
+    );
   }
 
   /**
@@ -1780,8 +1787,8 @@ export class PointService {
   async getQuestLeaderboardForQuest(questId: string) {
     const quest = await this.findLiveQuestById(questId);
     const rows = await this.questRankRowsForQuest(quest);
-    return rows.map((row: Record<string, any>) =>
-      this.toPublicQuestLeaderboardRow(row),
+    return rows.map((row: Record<string, any>, index: number) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
   }
 
@@ -1801,11 +1808,12 @@ export class PointService {
     }
     const quest = await this.findLiveQuestById(questId);
     const rows = await this.questRankRowsForQuest(quest);
-    const leaderboard = rows.map((row: Record<string, any>) =>
-      this.toPublicQuestLeaderboardRow(row),
+    const leaderboard = rows.map((row: Record<string, any>, index: number) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
-    const rankIndex = leaderboard.findIndex(
-      (row) => row.user_id?.toString() === userId,
+    // Found on the source rows: the public projection carries no member id.
+    const rankIndex = rows.findIndex(
+      (row: Record<string, any>) => row.user_id?.toString() === userId,
     );
     return {
       leaderboard,
@@ -1838,10 +1846,11 @@ export class PointService {
     }
 
     const rows = await this.questRangeBoard(startDate, endDate);
-    const leaderboard = rows.map((row) =>
-      this.toPublicQuestLeaderboardRow(row),
+    const leaderboard = rows.map((row, index) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
-    const rankIndex = leaderboard.findIndex(
+    // Found on the source rows: the public projection carries no member id.
+    const rankIndex = rows.findIndex(
       (row) => row.user_id?.toString() === userId,
     );
     return {
@@ -1877,10 +1886,16 @@ export class PointService {
     };
   }
 
-  private toPublicQuestLeaderboardRow(row: Record<string, any>) {
+  /**
+   * No member ObjectId leaves in this row. GET /user/referrer/:code still
+   * resolves a raw ObjectId to that member's unmasked username and avatar, so
+   * an id here would undo the name masking for anyone who can read the board.
+   * `_id` stays only as a list key: the 1-based rank, unique within one
+   * response and meaningless outside it.
+   */
+  private toPublicQuestLeaderboardRow(row: Record<string, any>, index: number) {
     return {
-      _id: row._id,
-      user_id: row.user_id,
+      _id: `rank-${index + 1}`,
       username: maskPublicDisplayName(row.username),
       point: row.point ?? 0,
       extra_point_received: row.extra_point_received ?? 0,

@@ -390,9 +390,9 @@ function dashboardCommercialConversionScope(
 
 /**
  * An assignment that resolved to no countries (for example a region scope
- * whose region record is missing) is refused. `marketScopeFilter([])` means
- * "no filter", so without this every dashboard block would read every market.
- * The other admin services guard the same case with `isEmptyCountryAssignment`.
+ * whose region record is missing) is refused. `marketScopeFilter([])` matches
+ * nothing, but several blocks here have no market on their rows and would
+ * still answer, so the dashboard refuses outright instead.
  */
 function refuseEmptyCountryAssignment(access: AdminGeoAccess): void {
   if (isEmptyCountryAssignment(access.countrySet)) {

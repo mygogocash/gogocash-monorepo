@@ -236,15 +236,19 @@ export function sessionExpiredResponse(): Response {
   );
 }
 
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const READ_METHODS = new Set(["GET", "HEAD"]);
 
 /**
- * CSRF guard for state-changing proxy calls. The NextAuth cookie is
- * SameSite=Lax, which blocks other sites but not sibling `*.gogocash.co`
- * hosts — any of them serving attacker script could mutate admin state with
- * the operator's cookie attached. Browsers always send `Sec-Fetch-Site`
- * (modern) or `Origin` (on cross-origin mutations), so a request with
- * neither is a non-browser caller that cannot ride the cookie.
+ * CSRF guard for proxy calls. The NextAuth cookie is SameSite=Lax, which
+ * blocks other sites but not sibling `*.gogocash.co` hosts — any of them
+ * serving attacker script could call the API with the operator's cookie
+ * attached. Browsers always send `Sec-Fetch-Site` (modern) or `Origin` (on
+ * cross-origin mutations), so a request with neither is a non-browser caller
+ * that cannot ride the cookie.
+ *
+ * Reads are checked too, by `Sec-Fetch-Site` only: some legacy superadmin API
+ * routes still change state on GET. `none` (typed or bookmarked) and
+ * `same-origin` pass; another site's page does not. OPTIONS preflights pass.
  *
  * Returns a 403 to send, or null when the request may proceed.
  */
@@ -252,7 +256,14 @@ export function rejectCrossSiteMutation(
   method: string,
   headers: Headers,
 ): Response | null {
-  if (SAFE_METHODS.has(method.toUpperCase())) return null;
+  const upper = method.toUpperCase();
+  if (upper === "OPTIONS") return null;
+  if (READ_METHODS.has(upper)) {
+    const site = headers.get("sec-fetch-site");
+    return site === "cross-site" || site === "same-site"
+      ? crossSiteRefused()
+      : null;
+  }
   const site = headers.get("sec-fetch-site");
   let sameOrigin: boolean | null = null;
   if (site) {
@@ -276,13 +287,14 @@ export function rejectCrossSiteMutation(
       }
     }
   }
-  if (sameOrigin === false) {
-    return Response.json(
-      { message: "Cross-site request refused." },
-      { status: 403, headers: privateBackendResponseHeaders() },
-    );
-  }
-  return null;
+  return sameOrigin === false ? crossSiteRefused() : null;
+}
+
+function crossSiteRefused(): Response {
+  return Response.json(
+    { message: "Cross-site request refused." },
+    { status: 403, headers: privateBackendResponseHeaders() },
+  );
 }
 
 export type ProxyToBackendArgs = {

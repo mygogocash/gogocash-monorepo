@@ -73,6 +73,13 @@ describe("RangeToggle", () => {
     expect(other.className).not.toContain("shadow-ggc-selected");
   });
 
+  it("makes each option 30px, so the whole control is 36px like the box beside it", () => {
+    render(<Harness />);
+    for (const option of screen.getAllByRole("radio")) {
+      expect(option.className).toContain("h-[30px]");
+    }
+  });
+
   it("a click selects a window", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -163,12 +170,11 @@ describe("RangeToggle", () => {
     );
   });
 
-  it("each option carries the shared focus outline and the 28px option size", () => {
+  it("each option carries the shared focus outline and the 44px minimum width", () => {
     render(<Harness />);
 
     const option = screen.getByRole("radio", { name: "7D" });
     expect(option.className).toContain("focus-visible:outline-2");
-    expect(option.className).toContain("h-7");
     expect(option.className).toContain("min-w-11");
   });
 });

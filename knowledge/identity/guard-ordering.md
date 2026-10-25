@@ -71,8 +71,15 @@ client identity.
 
 ## Admin login (FE-1)
 
-`POST /admin/login` has three layers, so one client cannot lock every admin out:
+`POST /admin/login`, `/admin/accept-invite`, `/admin/forgot-password` and
+`/admin/reset-password` are public routes with four layers. Layer 0 decides
+whether the caller is the admin server at all. It runs before the others, so a
+refused call never reaches the Mongo-backed budget:
 
+0. `AdminForwarderGuard` (decision 05): the request must present
+   `x-admin-forwarder` equal to `ADMIN_FORWARDER_SECRET`, or it gets
+   `403 ADMIN_FORWARDER_REQUIRED`. An unset secret refuses on Railway and in
+   production, and is accepted only outside both.
 1. Client identity from the forwarder secret above (not `edge-unverified`).
 2. `@RateLimit({ max: 5, bodySubject: { field: 'email', maxPerClient: 20 } })`:
    5/min per (client, email), 20/min per client across emails.

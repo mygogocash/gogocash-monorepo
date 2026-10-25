@@ -5,6 +5,7 @@
  * Access. Access policies are the operator allowlist — there is no extra HTML
  * consent screen. JWT_ADMIN_SECRET never lives here.
  */
+import { isAllowedRedirectUri } from "./client-registration.js";
 import { publicMcpOrigin } from "./tool-schemas.js";
 
 export type AccessOAuthEnv = {
@@ -26,6 +27,7 @@ export type AccessOAuthEnv = {
   OAUTH_PROVIDER?: {
     parseAuthRequest(request: Request): Promise<{
       clientId: string;
+      redirectUri: string;
       scope: string[];
       [key: string]: unknown;
     }>;
@@ -293,6 +295,13 @@ export async function handleAccessOAuthRequest(
     const oauthReqInfo = await env.OAUTH_PROVIDER.parseAuthRequest(request);
     if (!oauthReqInfo.clientId) {
       return new Response("Invalid request", { status: 400 });
+    }
+    // parseAuthRequest only checks the redirect against the client's stored
+    // registration, and registrations outlive a policy change. A client
+    // registered before the allowlist could still name a redirect that reaches
+    // a web origin, so the same policy is applied again here.
+    if (!isAllowedRedirectUri(oauthReqInfo.redirectUri)) {
+      return new Response("Invalid redirect URI", { status: 400 });
     }
     const state = randomToken();
     const codeVerifier = randomToken();

@@ -34,7 +34,13 @@ import {
   getAdminAuth,
   getSecondaryAdminAuth,
   verifyFirebaseIdToken,
+  verifyFirebaseIdTokenWithProject,
 } from './firebase-admin.provider';
+import {
+  isLinkableSecondaryLogin,
+  secondaryLoginLogLine,
+  secondaryLoginRefused,
+} from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
@@ -384,8 +390,11 @@ export class AuthService {
     let data: Awaited<
       ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
     >;
+    let viaSecondary: boolean;
     try {
-      data = await verifyFirebaseIdToken(token);
+      const verified = await verifyFirebaseIdTokenWithProject(token);
+      data = verified.decoded;
+      viaSecondary = verified.project === 'secondary';
     } catch (error: any) {
       this.logger.warn(
         `Firebase sign-in verification failed: ${error?.message ?? 'unknown error'}`,
@@ -399,6 +408,21 @@ export class AuthService {
       throw new UnauthorizedException(
         "Your sign-in couldn't be verified. Please sign in again.",
       );
+    }
+
+    // The staging project is a secondary login only. Its token must carry a
+    // uid shaped like a real Firebase uid, or it cannot match any account. This
+    // is refused before any lookup.
+    if (viaSecondary && !isLinkableSecondaryLogin(data)) {
+      this.logger.warn(
+        secondaryLoginLogLine({
+          path: 'sign_in',
+          outcome: 'refused',
+          reason: 'unlinkable_uid',
+          provider: data.firebase?.sign_in_provider,
+        }),
+      );
+      throw secondaryLoginRefused();
     }
 
     try {
@@ -439,7 +463,8 @@ export class AuthService {
         });
         resolvedByPasswordLink = Boolean(userExist);
       }
-      if (!userExist && data.phone_number) {
+      // A staging token never matches an account by phone.
+      if (!viaSecondary && !userExist && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
       }
 
@@ -463,6 +488,32 @@ export class AuthService {
             code: 'SESSION_REVOKED',
             message: 'Your session has ended. Please sign in again.',
           });
+        }
+
+        // A staging token signs in as the account that already holds its uid.
+        // Nothing is written back to that account: no identity, phone or
+        // provider change, and no claim.
+        if (viaSecondary) {
+          this.logger.warn(
+            secondaryLoginLogLine({
+              path: 'sign_in',
+              outcome: 'allowed',
+              provider: data.firebase?.sign_in_provider,
+              userId: userExist._id,
+            }),
+          );
+          const sessionTokens = await this.issueSessionTokens({
+            userId: userExist._id.toString(),
+            session_version: readUserSessionVersion(userExist),
+            firebaseId: userExist.id_firebase,
+          });
+          return {
+            user: userExist,
+            token: sessionTokens.token,
+            refresh_token: sessionTokens.refresh_token,
+            is_new_user: false,
+            auth_flow: 'login' as const,
+          };
         }
 
         // A verified phone is an additional sign-in method for an existing
@@ -580,6 +631,20 @@ export class AuthService {
           is_new_user: false,
           auth_flow: 'login' as const,
         };
+      }
+
+      // A staging token never creates an account, so it is refused before any
+      // registration branch runs.
+      if (viaSecondary) {
+        this.logger.warn(
+          secondaryLoginLogLine({
+            path: 'sign_in',
+            outcome: 'refused',
+            reason: 'unlinked',
+            provider: data.firebase?.sign_in_provider,
+          }),
+        );
+        throw secondaryLoginRefused();
       }
 
       if (isPhoneSignIn && options.allowPhoneRegistration !== true) {
@@ -734,6 +799,23 @@ export class AuthService {
         await this.registrationTermsAcceptance(payload);
       }
 
+      // SEC-7, as for the Mini App below: a payload signed before the account
+      // signed out everywhere must not mint a session in its freshness window.
+      // Checked before the burn, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
+
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
       // redeemable; this is what stops it being redeemed TWICE inside that
       // window. Burned after verification (so an unverified payload can never
@@ -823,6 +905,26 @@ export class AuthService {
       if (!existingTelegramUser) {
         assertAgeAttestedForRegistration(ageAttested);
         await this.registrationTermsAcceptance(termsEvidence);
+      }
+
+      // SEC-7, as for Firebase logins: initData signed before the account
+      // signed out everywhere must not mint a session. It stays acceptable
+      // for maxAgeSeconds, and the app skips the exchange while a session is
+      // stored, so a launch's initData can outlive the revocation unredeemed.
+      // auth_date is whole epoch seconds, like Firebase's auth_time. Checked
+      // before the burn and every write, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          result.authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
       }
 
       // Same single-use burn as the Widget path, under its own scope so the two
