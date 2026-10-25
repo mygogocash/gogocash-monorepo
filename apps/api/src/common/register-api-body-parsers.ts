@@ -7,6 +7,13 @@ type BodyParserRegistrar = Pick<NestExpressApplication, 'useBodyParser'>;
  * Calling express.json() directly before app.init() consumes the stream first.
  */
 export function registerApiBodyParsers(app: BodyParserRegistrar): void {
-  app.useBodyParser('json', { limit: '256kb' });
-  app.useBodyParser('urlencoded', { extended: true, limit: '256kb' });
+  // inflate: false refuses Content-Encoding gzip/deflate bodies with 415. No
+  // client or provider compresses request bodies, and body-parser's inflate
+  // path is where CVE-2026-111181 (crash on a malformed stream) lives.
+  app.useBodyParser('json', { limit: '256kb', inflate: false });
+  app.useBodyParser('urlencoded', {
+    extended: true,
+    limit: '256kb',
+    inflate: false,
+  });
 }
