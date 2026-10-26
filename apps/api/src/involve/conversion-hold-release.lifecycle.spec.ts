@@ -269,6 +269,13 @@ const RECEIPT = {
   reason: 'unmatched_attribution',
 };
 
+/** The quarantine upsert that parks a write under `reason`. */
+function parkedAs(reason: string) {
+  return expect.objectContaining({
+    $setOnInsert: expect.objectContaining({ reason }),
+  });
+}
+
 describe('a reviewed release leaves a receipt the partner cannot forge (#3108)', () => {
   it('R1: a pull rejection lands on the approved order after a release', async () => {
     const { service, row } = build();
@@ -316,6 +323,9 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
     expect(row().hold_release).toEqual(RECEIPT);
 
     await pullWith(service);
+    expect(row().raw).toMatchObject({
+      attribution_receipt_source: 'hold_release',
+    });
     await postback(service, 'approved');
     await pullWith(service);
 
@@ -427,6 +437,25 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
     });
   });
 
+  it('R8b: a postback cannot rewrite the amounts or the date of a released pending order', async () => {
+    const { service, row } = build({
+      ...HELD_ROW,
+      raw: { original_conversion_status: 'pending' },
+    });
+    await release(service);
+
+    await postback(service, 'approved', {
+      payout: '9000000',
+      datetime_conversion: '2026-07-01 00:00:00',
+    });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      payout: 30,
+      datetime_conversion: HELD_ROW.datetime_conversion,
+    });
+  });
+
   it('R9: a postback approval of a released pending order waits for the pull', async () => {
     const { service, row } = build({
       ...HELD_ROW,
@@ -442,6 +471,50 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
       conversion_status: 'approved',
       flagged: false,
     });
+  });
+
+  it('R10: a rejection tagged for another member is parked on a release made before receipts existed', async () => {
+    const { service, row, quarantineModel } = build({
+      ...HELD_ROW,
+      conversion_status: 'approved',
+      flagged: false,
+      raw: {
+        original_conversion_status: 'approved',
+        released_at: '2026-10-21T00:00:00.000Z',
+        released_by: 'ops@gogocash.co',
+      },
+    });
+
+    await pullWith(service, {
+      conversion_status: 'rejected',
+      aff_sub1: `user_id:${OTHER_USER_ID}`,
+    });
+
+    expect(row()).toMatchObject({ conversion_status: 'approved' });
+    expect(String(row().user_id)).toBe(USER_ID);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      parkedAs('immutable_attribution_conflict'),
+      expect.anything(),
+    );
+  });
+
+  it('R10b: a rejection tagged for another member is parked on a release that left a receipt', async () => {
+    const { service, row, quarantineModel } = build();
+    await release(service);
+
+    await pullWith(service, {
+      conversion_status: 'rejected',
+      aff_sub1: `user_id:${OTHER_USER_ID}`,
+    });
+
+    expect(row()).toMatchObject({ conversion_status: 'approved' });
+    expect(String(row().user_id)).toBe(USER_ID);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      parkedAs('immutable_attribution_conflict'),
+      expect.anything(),
+    );
   });
 });
 

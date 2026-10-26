@@ -500,3 +500,100 @@ describe("FormOffer > headline rate on a brand with per-row rates (#2884)", () =
     expect(netCommission()).toBe("1.47");
   });
 });
+
+describe("FormOffer > a cash product type asks for the member amount (#3129)", () => {
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, "error");
+    mocks.fee.feePercent = 30;
+    mocks.fetcher.mockReset().mockResolvedValue([]);
+    mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    mocks.patch.mockReset().mockResolvedValue({ data: {} });
+    mocks.post.mockReset().mockResolvedValue({ data: {} });
+    mocks.fetchOffers.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    consoleError.mockRestore();
+  });
+
+  /** Opens Edit on the cashback section and types a new product type name. */
+  async function startProductType() {
+    renderSavedBrand({
+      commission_store: 1.7,
+      product_types: [{ name: "Tools", commission_info: "1.7" }],
+    });
+    await userEvent.click(cashback().getByRole("button", { name: "Edit" }));
+    await userEvent.type(
+      cashback().getByLabelText("Product type name"),
+      "1-month plan",
+    );
+  }
+
+  it("L1: given Cash on a new product type > then the box asks for the member amount after the 30% fee and shows the worked example", async () => {
+    await startProductType();
+    await userEvent.click(cashback().getByRole("button", { name: "Cash" }));
+
+    expect(
+      cashback().getByRole("textbox", {
+        name: "Member amount (after 30% fee)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      cashback().getByText(
+        "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37).",
+      ),
+    ).toBeInTheDocument();
+    expect(cashback().queryByRole("textbox", { name: "Amount" })).toBeNull();
+  });
+
+  it("L1g: given Cashback % (the default) > then the member-amount example is not shown", async () => {
+    await startProductType();
+
+    expect(
+      cashback().queryByText(/Members see this amount exactly as typed/),
+    ).toBeNull();
+  });
+
+  it("L2: given a 25% fee > then the box is labelled for 25% and the example cuts 6.825 to USD 6.82", async () => {
+    mocks.fee.feePercent = 25;
+    await startProductType();
+    await userEvent.click(cashback().getByRole("button", { name: "Cash" }));
+
+    expect(
+      cashback().getByRole("textbox", {
+        name: "Member amount (after 25% fee)",
+      }),
+    ).toBeInTheDocument();
+    expect(cashback().getByText(/USD 6\.82/)).toBeInTheDocument();
+  });
+
+  it("L3: given a member amount of 6.37 in USD > then the row is saved as typed, with no fee taken off", async () => {
+    await startProductType();
+    await userEvent.click(cashback().getByRole("button", { name: "Cash" }));
+    await userEvent.type(
+      document.getElementById("offer-pt-draft-amount")!,
+      "6.37",
+    );
+    await userEvent.selectOptions(
+      cashback().getByRole("combobox", { name: "Currency" }),
+      "USD",
+    );
+    await userEvent.click(cashback().getByRole("button", { name: "Add" }));
+    await userEvent.click(
+      cashback().getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    const rows = JSON.parse(String(lastPatchBody()?.get("product_types")));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ name: "Tools", commission_info: "1.7" });
+    expect(rows[1]).toMatchObject({
+      name: "1-month plan",
+      pay_in: "cash",
+      commission_info: "",
+      amount: 6.37,
+      currency: "USD",
+    });
+  });
+});

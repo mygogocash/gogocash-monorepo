@@ -82,7 +82,11 @@ describe('ConversionIngestService purchase-time terms (#3106)', () => {
           : { _id: 'row-1', ...write, createdAt: new Date() };
         return stored;
       }),
+      // The stored-row read chains select (findPostbackPredecessor, #3114).
       findOne: jest.fn(() => ({
+        select: () => ({
+          lean: async () => (stored ? { ...stored } : null),
+        }),
         lean: async () => (stored ? { ...stored } : null),
       })),
       updateOne: jest.fn(async (filter: Record<string, unknown>, update) => {

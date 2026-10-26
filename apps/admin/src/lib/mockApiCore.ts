@@ -2424,7 +2424,8 @@ function handleMockGET(
     if (!query || query.length > 120) {
       return jsonErr(400, { message: "The search you provided is not valid." });
     }
-    const isId = /^\d{1,15}$/.test(query);
+    const isId =
+      /^\d{1,16}$/.test(query) && Number.isSafeInteger(Number(query));
     const chains = (isId ? mockConversions : [])
       .filter((c) => String(c.conversion_id) === query)
       .slice(0, 5)

@@ -1,4 +1,8 @@
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  memberPurchasePointsOwedFilter,
+  purchaseAwardWindow,
+} from 'src/point/purchase-payout-repair';
 import { renderOpsAlertEvent } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
 import { type FailedTapsReader } from './failed-taps.reader';
@@ -26,6 +30,7 @@ const NOTICE_TOTALS = {
 
 // 06:00 Bangkok on 28 Sep 2026 is 23:00 UTC on 27 Sep.
 const NOW = new Date('2026-09-27T23:00:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
 // 05:00 Bangkok today: the multi-link refresh.
 const REFRESHED_AT = new Date('2026-09-27T22:00:10.000Z');
 // Yesterday afternoon, Bangkok: stale for a daily refresh.
@@ -116,6 +121,9 @@ function harness(opts?: {
   dispatchStatus?: string;
   opsAlerts?: OpsAlertService;
   noticeTotals?: jest.Mock;
+  /** #3100: what the owed-points counts answer, keyed by their cutoff. */
+  owed?: { overdue?: number; tooOld?: number };
+  owedError?: Error;
 }) {
   const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
@@ -124,7 +132,22 @@ function harness(opts?: {
       return opts?.claims ?? CLAIM_GROUPS;
     },
   }));
-  const collection = jest.fn(() => ({ aggregate }));
+  // #3100: the two owed-points counts are told apart by their `$nor` cutoff.
+  const countDocuments = jest.fn(async (filter: Record<string, any>) => {
+    if (opts?.owedError) throw opts.owedError;
+    const cutoff: Date =
+      filter.$and[1].$nor[0].$or[0].lifecycle_occurred_at.$gte;
+    if (cutoff.getTime() === NOW.getTime() - 2 * DAY_MS) {
+      return opts?.owed?.overdue ?? 0;
+    }
+    if (cutoff.getTime() === NOW.getTime() - 90 * DAY_MS) {
+      return opts?.owed?.tooOld ?? 0;
+    }
+    return 0;
+  });
+  const collection = jest.fn((name: string) =>
+    name === 'conversions' ? { countDocuments } : { aggregate },
+  );
   const select = jest.fn(() => ({
     lean: () => ({
       exec: async () =>
@@ -165,6 +188,7 @@ function harness(opts?: {
     find,
     select,
     noticeTotals,
+    countDocuments,
   };
 }
 
@@ -700,5 +724,116 @@ describe('buildOpsDailyReport', () => {
       failedTaps: { available: false },
     });
     expect(table.map((r) => r[2])).toEqual(['Manual link', '—']);
+  });
+});
+
+/*
+ * #3100: the 06:00 report counts the approved member purchases still without
+ * their GGQ points. It reports the count only and never pays.
+ */
+describe('#3100 > purchases still without their GGQ points', () => {
+  let savedRepair: string | undefined;
+  beforeEach(() => {
+    savedRepair = process.env.PURCHASE_PAYOUT_REPAIR;
+  });
+  afterEach(() => {
+    if (savedRepair === undefined) delete process.env.PURCHASE_PAYOUT_REPAIR;
+    else process.env.PURCHASE_PAYOUT_REPAIR = savedRepair;
+  });
+
+  it('counts approved purchases still without points, and those too old for the nightly job', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+    const { service, dispatch, collection, countDocuments, offerModel } =
+      harness({ owed: { overdue: 12, tooOld: 5 } });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      pointsOwed: '12',
+      pointsOwedTooOld: '5',
+      pointsJob:
+        'Reporting only: stamps nothing, pays rows already stamped ready',
+    });
+    expect(collection).toHaveBeenCalledWith('conversions');
+    // Both counts carry a time limit, so a slow read degrades instead of stalling the report.
+    expect(countDocuments).toHaveBeenCalledWith(
+      {
+        $and: [
+          memberPurchasePointsOwedFilter(),
+          { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 2 })] },
+        ],
+      },
+      { maxTimeMS: 20000 },
+    );
+    expect(countDocuments).toHaveBeenCalledWith(
+      {
+        $and: [
+          memberPurchasePointsOwedFilter(),
+          { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 90 })] },
+        ],
+      },
+      { maxTimeMS: 20000 },
+    );
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+    expect(offerModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('given apply, the job reads as paying; given nothing set, as off', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    const applied = harness({ owed: { overdue: 1, tooOld: 0 } });
+    await applied.service.sendDailyReport(NOW);
+    expect(applied.dispatch.mock.calls[0][0].vars.pointsJob).toBe('Paying');
+    expect(applied.offerModel.updateOne).not.toHaveBeenCalled();
+
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    const unset = harness();
+    await unset.service.sendDailyReport(NOW);
+    expect(unset.dispatch.mock.calls[0][0].vars.pointsJob).toBe(
+      'Off: stamps nothing, pays rows already stamped ready',
+    );
+  });
+
+  it('still sends the other sections when the owed count cannot be read', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+    const { service, dispatch } = harness({
+      owedError: new Error('read failed'),
+    });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const vars = dispatch.mock.calls[0][0].vars;
+    expect(vars.pointsOwed).toBe('Could not be read');
+    expect(vars.unsentClaims).toBe('4');
+  });
+});
+
+describe('buildOpsDailyReport > #3100 owed points', () => {
+  const base = {
+    claims: { total: 0, shops: [] },
+    refresh: { pairs: 0, rows: [] },
+    failedTaps: { available: false as const },
+  };
+
+  it('leaves the section out when not handed, and marks it when it could not be read', () => {
+    expect(buildOpsDailyReport(base).vars.pointsOwed).toBeUndefined();
+    expect(
+      buildOpsDailyReport({ ...base, pointsOwed: null }).vars.pointsOwed,
+    ).toBe('Could not be read');
+  });
+
+  it('states the counts and the job in words, and adds no table row', () => {
+    const { vars, table } = buildOpsDailyReport({
+      ...base,
+      pointsOwed: { overdue: 3, tooOld: 1, job: 'apply' },
+    });
+    expect(vars).toMatchObject({
+      pointsOwed: '3',
+      pointsOwedTooOld: '1',
+      pointsJob: 'Paying',
+    });
+    expect(table).toEqual([]);
   });
 });

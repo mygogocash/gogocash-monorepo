@@ -156,38 +156,41 @@ export default function MemberBenefitsPage({
           </div>
         </DrillBlock>
         <DrillBlock title="Billing history">
-          <MemberFilters
-            searchLabel="Search billing history"
-            placeholder="Benefit, amount…"
-            search={filter.search}
-            onSearch={set("search")}
-            selects={[
-              {
-                label: "Benefit",
-                all: "All benefits",
-                value: filter.benefit,
-                options: unique(lines.map((line) => line.benefit)),
-                onChange: set("benefit"),
-              },
-              {
-                label: "Status",
-                all: "All statuses",
-                value: filter.status,
-                options: ["Paid", "Scheduled", "Failed"],
-                onChange: set("status"),
-              },
-              {
-                label: "Payment method",
-                all: "All methods",
-                value: filter.method,
-                options: unique(lines.map((line) => line.method)),
-                onChange: set("method"),
-              },
-            ]}
-          />
+          {lines.length > 0 && (
+            <MemberFilters
+              searchLabel="Search billing history"
+              placeholder="Benefit, amount…"
+              search={filter.search}
+              onSearch={set("search")}
+              selects={[
+                {
+                  label: "Benefit",
+                  all: "All benefits",
+                  value: filter.benefit,
+                  options: unique(lines.map((line) => line.benefit)),
+                  onChange: set("benefit"),
+                },
+                {
+                  label: "Status",
+                  all: "All statuses",
+                  value: filter.status,
+                  options: ["Paid", "Scheduled", "Failed"],
+                  onChange: set("status"),
+                },
+                {
+                  label: "Payment method",
+                  all: "All methods",
+                  value: filter.method,
+                  options: unique(lines.map((line) => line.method)),
+                  onChange: set("method"),
+                },
+              ]}
+            />
+          )}
           {lines.length === 0 ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No billing yet.
+              No billing records yet. Billing history needs a billing source
+              (#4069).
             </p>
           ) : shown.length === 0 ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">

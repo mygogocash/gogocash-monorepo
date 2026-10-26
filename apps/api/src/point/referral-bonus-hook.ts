@@ -13,6 +13,7 @@ import {
   purchaseTermsNet,
   resolveMaxCapEnforceFrom,
   storedPurchaseTerms,
+  storedTermsCapIsOff,
   type PurchaseTermsFields,
 } from 'src/withdraw/withdraw-conversion-cap';
 import {
@@ -259,14 +260,14 @@ export function friendNetCashbackFrom(
   fee: FeeSingleton,
   input: FriendCashbackSource,
 ): number {
-  const terms = storedPurchaseTerms(input.sourcePurchaseTerms);
+  const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
+    ? Number(fee?.max_cap)
+    : Number.POSITIVE_INFINITY;
+  const terms = storedPurchaseTerms(input.sourcePurchaseTerms, feeMaxCap);
   if (terms) return purchaseTermsNet(input.sourceRawPayout, terms);
   const systemPercent = Number.isFinite(Number(fee?.system))
     ? Number(fee?.system)
     : 0;
-  const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
-    ? Number(fee?.max_cap)
-    : Number.POSITIVE_INFINITY;
   const configuredCap =
     typeof input.sourceMaxCap === 'number' ? input.sourceMaxCap : feeMaxCap;
   const maxCap = effectiveMaxCap({
@@ -284,11 +285,16 @@ async function resolveFriendNetCashback(
   input: ReferralBonusHookInput,
 ): Promise<number> {
   // #3106: a purchase paid on its saved terms needs neither the live cap nor
-  // the live fee — and must not read them.
-  if (storedPurchaseTerms(input.sourcePurchaseTerms)) {
-    return friendNetCashbackFrom(null, {
+  // the live fee, and must not read them. The one exception is a saved cap that
+  // is Off (#2837 / D1): it pays the live global limit, so the fee is read.
+  const terms = input.sourcePurchaseTerms;
+  if (storedPurchaseTerms(terms, Number.POSITIVE_INFINITY)) {
+    const fee = storedTermsCapIsOff(terms)
+      ? ((await feeRateModel.findOne().lean()) as FeeSingleton)
+      : null;
+    return friendNetCashbackFrom(fee, {
       sourceRawPayout: input.sourceRawPayout,
-      sourcePurchaseTerms: input.sourcePurchaseTerms,
+      sourcePurchaseTerms: terms,
     });
   }
   // First, so a cap that fails closed costs no fee read.

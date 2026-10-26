@@ -47,8 +47,10 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  applyCompensatedOrderHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
+  ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
   QUARANTINE_STATUS,
@@ -67,10 +69,17 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
+import {
+  type DerivedIdNetwork,
+  isDerivedIdNetwork,
+  legacyNetworkConversionId,
+  networkConversionId,
+} from 'src/affiliate/network-conversion-id';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
+  canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
@@ -97,6 +106,12 @@ import {
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  ORDER_NUMBER_KEY_FIELDS,
+  orderCompensationKeysFilter,
+  orderNumberKeysOf,
+} from 'src/admin/rewards/compensation-order';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -143,7 +158,58 @@ type StoredTrustState = {
   aff_sub1?: unknown;
   hold_release?: unknown;
   raw?: unknown;
+  // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
+  conversion_id?: unknown;
+  provider_conversion_id?: unknown;
+  merchant_id?: unknown;
+  offer_name?: unknown;
+  adv_sub1?: unknown;
+  adv_sub2?: unknown;
+  adv_sub3?: unknown;
+  adv_sub4?: unknown;
+  adv_sub5?: unknown;
+  quest_synthetic_reward?: unknown;
+  reward_idempotency_key?: unknown;
+  quest_payout_key?: unknown;
 };
+
+/**
+ * #3114: the hold a stored row carries, read back so a later write keeps it, or
+ * null when the stored row is not held. A row is held when it is quarantined and
+ * either flagged `order_compensated` or carries the compensation on `raw`: a row
+ * held for an out-of-range amount keeps its own reason (applyCompensatedOrderHold).
+ * A held row with no recorded adjustment id is still held: a missing field must
+ * never release it.
+ */
+function heldCompensationOf(
+  stored: StoredTrustState | null,
+): { adjustmentId: string | null; compensatedAt: string | null } | null {
+  if (
+    !stored ||
+    canonicalConversionStatus(stored.conversion_status) !== QUARANTINE_STATUS
+  ) {
+    return null;
+  }
+  const raw =
+    stored.raw && typeof stored.raw === 'object'
+      ? (stored.raw as Record<string, unknown>)
+      : {};
+  const adjustmentId =
+    typeof raw.compensation_adjustment_id === 'string'
+      ? raw.compensation_adjustment_id
+      : null;
+  if (
+    adjustmentId === null &&
+    stored.flag_reason !== ORDER_COMPENSATED_REASON
+  ) {
+    return null;
+  }
+  return {
+    adjustmentId,
+    compensatedAt:
+      typeof raw.compensated_at === 'string' ? raw.compensated_at : null,
+  };
+}
 
 /**
  * The forensic copy of a stored row's release, read from `raw`, or null when
@@ -461,7 +527,9 @@ export type ClaimAttachRefusal =
   | 'user_deletion_pending'
   | 'preview_stale'
   | 'lifecycle_quarantined'
-  | 'lifecycle_rejected';
+  | 'lifecycle_rejected'
+  // #3114: the member was compensated for this order, so it is already paid.
+  | 'order_compensated';
 
 /** The part of a conversion a claim-attach changes, before and after. */
 export type ClaimAttachSnapshot = {
@@ -596,9 +664,12 @@ function memberClaimUserOf(row: Record<string, unknown>): string | null {
 }
 
 /**
- * The release receipt on a stored held row, when the partner names no other
- * member (#3108). Mirrors `findMemberClaimAttachment`: a receipt for one member
- * is no receipt for another. Trusts `hold_release` alone, never `raw`.
+ * The release receipt on a stored released row (#3108). A partner row that
+ * names a member gets the receipt only when the stored row carries that same
+ * member: a receipt for one member is no receipt for another, and a row with no
+ * member is no receipt for a named one (as in `findMemberClaimAttachment`). A
+ * partner row that names no member is not checked against the stored one.
+ * Trusts `hold_release` alone, never `raw`.
  */
 function releaseReceiptFor(
   stored: StoredTrustState | null,
@@ -609,8 +680,8 @@ function releaseReceiptFor(
   const storedUserId = storedUserIdOf(stored);
   if (
     claimedUserId !== null &&
-    storedUserId !== null &&
-    claimedUserId.toLowerCase() !== storedUserId.toLowerCase()
+    (storedUserId === null ||
+      claimedUserId.toLowerCase() !== storedUserId.toLowerCase())
   ) {
     return null;
   }
@@ -668,6 +739,13 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #3114: a member's compensations, read to hold a partner row for an order
+    // already compensated. Missing = no new hold (a row already held keeps its
+    // hold, see heldCompensationOf), so InvolveModule registers the model and
+    // involve.module.spec asserts it is registered.
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {}
 
   /**
@@ -922,12 +1000,13 @@ export class ConversionIngestService {
    *     authoritative pull wired to confirm one, so holding theirs would freeze
    *     real money with no automatic way out.
    *
-   * A row an operator already released is not judged again. Its receipt
-   * (`hold_release`, #3108) is what counts, never `raw`, which a postback can
-   * write. After the #3108 1b skip, a non-rejection never reaches this step for
-   * such a row, so the receipt exemption in the predates-mint check serves only
-   * rejections of released orders: a rejection pays nobody and must not be held
-   * for a backdated date. The release record in `raw` is still carried onto this
+   * A row already released, by an operator's release or by the pull's SEC-9
+   * confirmation, is not judged again. Its receipt (`hold_release`, #3108) is
+   * what counts, never `raw`, which a postback can write. After the #3108 1b
+   * skip, a non-rejection never reaches this step for such a row, so the
+   * receipt exemption in the predates-mint check serves only rejections of
+   * released orders: a rejection pays nobody and must not be held for a
+   * backdated date. The release record in `raw` is still carried onto this
    * write as the forensic copy: the writer replaces `raw` wholesale, and a
    * dropped copy would lose the record of the release.
    */
@@ -938,12 +1017,14 @@ export class ConversionIngestService {
       claimedUserId: string | null;
       matched: boolean;
       merchantId: number;
+      /** The stored row if the caller read it; undefined reads it here. */
+      predecessor?: StoredTrustState | null;
     },
   ): Promise<Record<string, unknown>> {
-    const existing = await this.findPostbackPredecessor(
-      payload,
-      context.source,
-    );
+    const existing =
+      context.predecessor !== undefined
+        ? context.predecessor
+        : await this.findPostbackPredecessor(payload, context.source);
     const release = rawReleaseCopyOf(existing);
 
     let reason: string | null = null;
@@ -997,11 +1078,16 @@ export class ConversionIngestService {
   private async applyPullTrust(
     payload: Record<string, unknown>,
     source: NetworkSource,
+    /** The stored row if the caller read it; undefined reads it here. */
+    predecessor?: StoredTrustState | null,
   ): Promise<{
     payload: Record<string, unknown>;
     holdRelease: HoldReleaseReceipt | null;
   }> {
-    const existing = await this.findPostbackPredecessor(payload, source);
+    const existing =
+      predecessor !== undefined
+        ? predecessor
+        : await this.findPostbackPredecessor(payload, source);
     const release = rawReleaseCopyOf(existing);
     const heldReason = existing?.flag_reason;
     const confirmsHold =
@@ -1082,12 +1168,53 @@ export class ConversionIngestService {
   }
 
   /**
+   * #3110: the conversion_id an Optimise or AccessTrade order is stored under.
+   * A new order gets `networkConversionId`. An order stored before #3110 keeps
+   * the 31-bit id it was saved under, so a withdrawal or referral row that
+   * names it still matches; a later order whose 31-bit id is the same never
+   * takes it, because the network's own id must match too. One read on
+   * `conversion_id_1` with two values; no write.
+   */
+  private async storedNetworkConversionId(
+    payload: Record<string, unknown>,
+    source: DerivedIdNetwork,
+  ): Promise<unknown> {
+    const providerConversionId =
+      typeof payload.provider_conversion_id === 'string'
+        ? payload.provider_conversion_id.trim()
+        : '';
+    if (!providerConversionId) return payload.conversion_id;
+    const derived = networkConversionId(source, providerConversionId);
+    const stored = await this.conversionModel
+      .findOne({
+        conversion_id: {
+          $in: [
+            derived,
+            legacyNetworkConversionId(source, providerConversionId),
+          ],
+        },
+        source,
+        provider_conversion_id: providerConversionId,
+      } as never)
+      .select('conversion_id')
+      .lean<{ conversion_id?: unknown } | null>();
+    const storedId = stored?.conversion_id;
+    return typeof storedId === 'number' && Number.isSafeInteger(storedId)
+      ? storedId
+      : derived;
+  }
+
+  /**
    * The stored row a postback or pull would update, as far as postback trust
    * needs it. Keyed on `conversion_id`, which every writer stores and which
    * carries its own index (the provider-identity index is partial on `$type`,
-   * so an exact-address query collection-scans). Optimise and Accesstrade
-   * `conversion_id`s are a 31-bit hash of the network's id, so for them the
-   * network's own id must match too. Legacy Involve rows may lack `source`.
+   * so an exact-address query collection-scans). Optimise and AccessTrade
+   * `conversion_id`s are derived from the network's id (a 31-bit hash before
+   * #3110, a 52-bit id since; see `storedNetworkConversionId`), so for them
+   * the network's own id must match too. Legacy Involve rows may lack `source`.
+   * The compensation fields are read too (#3114), so a later write keeps a hold.
+   * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
+   * the hold can look up the stored row's order keys too (#3114 round 3).
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1109,9 +1236,100 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
+  }
+
+  /**
+   * #3114: the member's compensation for any of the order keys, or null. One
+   * `$in` read on the `user_id` index, scoped to one member. Null without the
+   * model, a member or a key: no keys means no read.
+   */
+  private async findOrderCompensation(
+    orderNumberKeys: readonly string[],
+    userId: string | null,
+  ): Promise<{ adjustmentId: string; compensatedAt: string | null } | null> {
+    if (
+      !this.walletAdjustmentModel ||
+      !userId ||
+      !OBJECT_ID_HEX_24.test(userId) ||
+      orderNumberKeys.length === 0
+    ) {
+      return null;
+    }
+    const found = (await this.walletAdjustmentModel
+      .findOne(
+        orderCompensationKeysFilter(
+          new Types.ObjectId(userId),
+          orderNumberKeys,
+        ) as never,
+      )
+      .sort({ createdAt: 1 })
+      .select('_id createdAt')
+      .lean()) as unknown as { _id?: unknown; createdAt?: unknown } | null;
+    if (!found) return null;
+    const at =
+      found.createdAt instanceof Date
+        ? found.createdAt
+        : found.createdAt
+          ? new Date(String(found.createdAt))
+          : null;
+    return {
+      adjustmentId: String(found._id),
+      compensatedAt:
+        at && Number.isFinite(at.getTime()) ? at.toISOString() : null,
+    };
+  }
+
+  /**
+   * #3114: hold a partner row for an order its member was compensated for, in
+   * every lane (storeConversion is the one write gate). A rejection passes. A row
+   * that already pays is never moved: money is never taken back, and an operator
+   * write skips the lifecycle's forward-only rule, so the stored status is read
+   * here. A held row stays held: a write that does not name the compensated order
+   * keeps the hold the stored row already carries. The keys looked up are the
+   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
+   * rejection that already landed cannot let a later write release the hold,
+   * whichever order-like value that write carries. Logs carry no member id and no
+   * amounts.
+   */
+  private async holdCompensatedOrder(
+    row: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (isRejectedConversionStatus(row.conversion_status)) return row;
+    const source = (
+      typeof row.source === 'string' && row.source ? row.source : 'involve'
+    ) as NetworkSource;
+    const stored = await this.findPostbackPredecessor(row, source);
+    const orderKeys = [
+      ...new Set([
+        ...orderNumberKeysOf(row),
+        ...(stored ? orderNumberKeysOf(stored) : []),
+      ]),
+    ];
+    const compensation = await this.findOrderCompensation(
+      orderKeys,
+      storedUserIdOf(row),
+    );
+    if (!compensation) {
+      const kept = heldCompensationOf(stored);
+      if (!kept) return row;
+      this.logger.log(
+        `compensated_order_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return applyCompensatedOrderHold(row, kept);
+    }
+    if (canonicalConversionStatus(stored?.conversion_status) === 'approved') {
+      this.logger.warn(
+        `compensated_order_already_paid source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return row;
+    }
+    this.logger.log(
+      `compensated_order_held source=${source} conversion_id=${String(row.conversion_id)}`,
+    );
+    return applyCompensatedOrderHold(row, compensation);
   }
 
   /**
@@ -1165,6 +1383,13 @@ export class ConversionIngestService {
     // it must never select another network's attribution receipt.
     delete providerConversion.source;
     const source = trustedSource;
+    // #3110: every read below is keyed on conversion_id, so settle it first.
+    if (isDerivedIdNetwork(source)) {
+      providerConversion.conversion_id = await this.storedNetworkConversionId(
+        providerConversion,
+        source,
+      );
+    }
     const affSub =
       typeof providerConversion.aff_sub1 === 'string'
         ? providerConversion.aff_sub1
@@ -1218,10 +1443,14 @@ export class ConversionIngestService {
     // the member and the offer, so counting the receipt there could rewrite a
     // released order's amounts and date. The stored row is read for that skip
     // even when the notice matched. The pull reads it only when nothing matched.
-    const stored =
+    // Read once for the receipt decision; the trust step below judges this same
+    // read (#3108). A matched pull reads nothing here (`undefined`), and its
+    // trust step reads the row itself.
+    const predecessorRead =
       matched && lifecycleOptions.adapter === 'authoritative_pull'
-        ? null
+        ? undefined
         : await this.findPostbackPredecessor(providerConversion, source);
+    const stored = predecessorRead ?? null;
     const releaseReceipt =
       lifecycleOptions.adapter === 'authoritative_pull'
         ? releaseReceiptFor(stored, claimedUserId)
@@ -1281,7 +1510,7 @@ export class ConversionIngestService {
     // SEC-9 — postbacks only; the authoritative pull is the network's own API.
     const pullTrust =
       lifecycleOptions.adapter === 'authoritative_pull'
-        ? await this.applyPullTrust(integrityGuarded, source)
+        ? await this.applyPullTrust(integrityGuarded, source, predecessorRead)
         : null;
     const guarded =
       lifecycleOptions.adapter === 'postback'
@@ -1290,6 +1519,7 @@ export class ConversionIngestService {
             claimedUserId,
             matched,
             merchantId: Number(providerConversion.merchant_id),
+            predecessor: stored,
           })
         : (pullTrust?.payload ?? integrityGuarded);
     const carried = withMemberClaimRecord(guarded, claimAttachment);
@@ -1524,7 +1754,13 @@ export class ConversionIngestService {
       const guarded = withMemberClaimRecord(
         await this.applyPostbackTrust(
           applyPostbackIntegrityQuarantine(attributed),
-          { source: 'involve', claimedUserId, matched, merchantId },
+          {
+            source: 'involve',
+            claimedUserId,
+            matched,
+            merchantId,
+            predecessor: stored,
+          },
         ),
         claimAttachment,
       );
@@ -1854,9 +2090,9 @@ export class ConversionIngestService {
   }
 
   /**
-   * The write behind {@link upsertConversion}. A release receipt the reviewed
-   * pull confirmed is passed beside the payload and never inside it, because the
-   * payload is stripped of every internal field first (#3108).
+   * The write behind {@link upsertConversion}. A release receipt the
+   * authoritative pull confirmed is passed beside the payload and never inside
+   * it, because the payload is stripped of every internal field first (#3108).
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
@@ -1938,7 +2174,11 @@ export class ConversionIngestService {
       }
       return null;
     }
-    const priced = pricing.priced;
+    // #3114: a partner row for an order the member was compensated for is held
+    // here, before any write, so the lifecycle and the direct write see it.
+    const priced = (await this.holdCompensatedOrder(
+      pricing.priced,
+    )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
     // it adds `rejection_reason_type` and never touches the status, amounts
@@ -2835,8 +3075,11 @@ export class ConversionIngestService {
    * (it holds `original_conversion_status` and the release record) and never
    * touch `conversion_status` / `flag_reason`. Conditional on the row still
    * being an unreleased reviewable hold (no release receipt, #3108), so a keep
-   * can never land on a row that was released in the meantime. Returns whether
-   * it matched.
+   * can never land on a row that was released in the meantime. The condition
+   * reads only an absent receipt (`$exists: false`). A null or malformed
+   * `hold_release` passes the preview's open-hold check (`holdReleaseOf`) and
+   * matches nothing here, so the Keep is refused as not an open hold. No writer
+   * produces such a value today. Returns whether it matched.
    */
   async recordQuarantineKeep(
     conversionId: string,
@@ -2908,7 +3151,24 @@ export class ConversionIngestService {
       };
     }
     const member = await this.loadClaimAttachMember(memberId);
-    return this.evaluateClaimAttach(conversionId, stored, memberId, member);
+    const evaluation = this.evaluateClaimAttach(
+      conversionId,
+      stored,
+      memberId,
+      member,
+    );
+    // #3114: a member compensated for this order cannot take the held row.
+    if (
+      evaluation.attachable &&
+      (await this.findOrderCompensation(orderNumberKeysOf(stored), memberId))
+    ) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'order_compensated',
+      };
+    }
+    return evaluation;
   }
 
   /**
@@ -3015,6 +3275,10 @@ export class ConversionIngestService {
           ? { restored_status: evaluation.restored_status }
           : {}),
       };
+    }
+    // #3114: a member compensated for this order cannot take the held row.
+    if (await this.findOrderCompensation(orderNumberKeysOf(stored), userId)) {
+      return { attached: false, reason: 'order_compensated' };
     }
     if (!attach.verifyStateHash(evaluation.state_hash)) {
       return { attached: false, reason: 'preview_stale' };

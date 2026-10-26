@@ -17,6 +17,7 @@ import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline
 import { RejectionReasonService } from './rejection-reason.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -91,6 +92,15 @@ describe('InvolveModule wiring', () => {
   it('registers the PartnerFeedBaseline model the short-list guard reads', () => {
     expect(registeredModelTokens()).toContain(
       getModelToken(PartnerFeedBaseline.name),
+    );
+  });
+
+  // #3114: ConversionIngestService reads a member's compensation for an order
+  // through WalletAdjustment, injected @Optional(). Unregistered, the hold never
+  // happens and a compensated order is paid a second time.
+  it('registers the WalletAdjustment model the compensation hold reads', () => {
+    expect(registeredModelTokens()).toContain(
+      getModelToken(WalletAdjustment.name),
     );
   });
 

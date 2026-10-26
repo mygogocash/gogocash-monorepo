@@ -255,7 +255,7 @@ export function isLinkedSearchQuery(raw: string): boolean {
   if (q.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q);
   const digits = q.replace(/\D/g, "").length;
   if (/^\+?[\d\s-]+$/.test(q) && digits >= 8 && digits <= 15) return true;
-  if (/^\d{1,15}$/.test(q)) return true;
+  if (/^\d{1,16}$/.test(q) && Number.isSafeInteger(Number(q))) return true;
   return (
     q.length >= 4 &&
     q.length <= 64 &&

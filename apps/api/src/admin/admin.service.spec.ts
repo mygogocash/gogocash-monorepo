@@ -4516,8 +4516,29 @@ describe('AdminService', () => {
               { $eq: ['$attribution_source', 'shop_detail_manual'] },
             ],
           },
-          { $ifNull: ['$catalog_max_cap', null] },
-          { $ifNull: ['$offer.max_cap', 100] },
+          // #2837 / D1: a snapshot or shop cap of 0 or below is Off (the global limit).
+          {
+            $cond: [
+              { $isNumber: '$catalog_max_cap' },
+              {
+                $cond: [
+                  { $gt: ['$catalog_max_cap', 0] },
+                  '$catalog_max_cap',
+                  100,
+                ],
+              },
+              null,
+            ],
+          },
+          {
+            $cond: [
+              { $isNumber: '$offer.max_cap' },
+              {
+                $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', 100],
+              },
+              100,
+            ],
+          },
         ],
       });
       expect(capFields.catalog_policy_resolved).toEqual(

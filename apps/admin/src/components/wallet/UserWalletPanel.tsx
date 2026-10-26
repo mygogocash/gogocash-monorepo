@@ -12,9 +12,14 @@ import {
   getOrCreatePendingWalletAdjustmentCommand,
 } from "@/lib/walletAdjustmentCommandStorage";
 import {
+  COMPENSATION_PARTNERS,
+  COMPENSATION_PARTNER_LABELS,
   WALLET_FREEZE_REASON_MAX,
   isValidRewardCredit,
   isValidWalletFreezeReason,
+  normalizeCompensationOrderNumber,
+  parseCompensationShopOfferId,
+  type CompensationPartner,
   type RewardCreditKind,
 } from "@/lib/walletAdjustment";
 import WalletFreezeLog from "./WalletFreezeLog";
@@ -39,7 +44,34 @@ const EMPTY_CREDIT: {
   kind: RewardCreditKind | "";
   reason: string;
   reference: string;
-} = { amount: "", kind: "", reason: "", reference: "" };
+  /** #3114: the compensation's order (compensation only). */
+  partner: CompensationPartner | "";
+  shopOfferId: string;
+  orderNumber: string;
+} = {
+  amount: "",
+  kind: "",
+  reason: "",
+  reference: "",
+  partner: "",
+  shopOfferId: "",
+  orderNumber: "",
+};
+
+/**
+ * The class string both selects in this panel share. The design-set gate counts
+ * literals per file, so the partner select reuses it instead of repeating it.
+ */
+const SELECT_CLASS =
+  "focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:ring-3 dark:border-gray-700 dark:bg-gray-900";
+
+function selectClass(empty: boolean): string {
+  return `${SELECT_CLASS} ${
+    empty
+      ? "text-gray-500 dark:text-gray-400"
+      : "text-gray-800 dark:text-white/90"
+  }`;
+}
 
 /**
  * Self-contained wallet controls for a single user: Freeze / Unfreeze and an
@@ -85,6 +117,23 @@ export default function UserWalletPanel({
     mutationFn: async () => {
       if (!adj.kind) throw new Error("Choose a type for the credit.");
       const reference = adj.reference.trim();
+      // #3114: a compensation names its order. The order number is folded the
+      // way the API folds it, so the API's hash of this effect equals ours.
+      const compensation = adj.kind === "compensation";
+      const shopOfferId = compensation
+        ? parseCompensationShopOfferId(adj.shopOfferId)
+        : null;
+      const orderNumber = compensation
+        ? normalizeCompensationOrderNumber(adj.orderNumber)
+        : null;
+      if (
+        compensation &&
+        (!adj.partner || shopOfferId === null || orderNumber === null)
+      ) {
+        throw new Error(
+          "Name the partner, shop offer ID and order number for the compensation.",
+        );
+      }
       const effect = {
         amount: Number(adj.amount),
         currency: "THB",
@@ -92,6 +141,16 @@ export default function UserWalletPanel({
         type: "credit",
         reward_kind: adj.kind,
         ...(reference ? { reference } : {}),
+        ...(compensation &&
+        adj.partner &&
+        shopOfferId !== null &&
+        orderNumber !== null
+          ? {
+              order_partner: adj.partner,
+              order_shop_offer_id: shopOfferId,
+              order_number: orderNumber,
+            }
+          : {}),
       } as const;
       // Persist before the request so a lost response or panel remount retries
       // the exact server command instead of issuing a second wallet credit.
@@ -145,7 +204,7 @@ export default function UserWalletPanel({
     if (isSaving) return;
     if (cashbackPartial) {
       toast.error(
-        "Enter an amount (at most 2 decimals), a type and a reason, plus a reference for compensation, or clear the fields",
+        "Enter an amount (at most 2 decimals), a type and a reason. For a compensation, also name the partner, shop offer ID and order number. Or clear the fields",
       );
       return;
     }
@@ -231,11 +290,7 @@ export default function UserWalletPanel({
           />
           <select
             disabled={isSaving}
-            className={`focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:ring-3 dark:border-gray-700 dark:bg-gray-900 ${
-              adj.kind === ""
-                ? "text-gray-500 dark:text-gray-400"
-                : "text-gray-800 dark:text-white/90"
-            }`}
+            className={selectClass(adj.kind === "")}
             aria-label="Type (required)"
             value={adj.kind}
             onChange={(e) =>
@@ -261,16 +316,50 @@ export default function UserWalletPanel({
           />
           <Input
             disabled={isSaving}
-            placeholder={
-              adj.kind === "compensation"
-                ? "Reference (required), e.g. partner + order number"
-                : "Reference (optional)"
-            }
+            placeholder="Reference (optional)"
             maxLength={200}
             value={adj.reference}
             onChange={(e) => setAdj({ ...adj, reference: e.target.value })}
           />
         </div>
+        {adj.kind === "compensation" && (
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <select
+              disabled={isSaving}
+              className={selectClass(adj.partner === "")}
+              aria-label="Partner (required)"
+              value={adj.partner}
+              onChange={(e) =>
+                setAdj({
+                  ...adj,
+                  partner: e.target.value as CompensationPartner | "",
+                })
+              }
+            >
+              <option value="">Partner (required)</option>
+              {COMPENSATION_PARTNERS.map((partner) => (
+                <option key={partner} value={partner}>
+                  {COMPENSATION_PARTNER_LABELS[partner]}
+                </option>
+              ))}
+            </select>
+            <Input
+              disabled={isSaving}
+              inputMode="numeric"
+              placeholder="Shop: partner offer ID (required)"
+              maxLength={20}
+              value={adj.shopOfferId}
+              onChange={(e) => setAdj({ ...adj, shopOfferId: e.target.value })}
+            />
+            <Input
+              disabled={isSaving}
+              placeholder="Order number (required)"
+              maxLength={64}
+              value={adj.orderNumber}
+              onChange={(e) => setAdj({ ...adj, orderNumber: e.target.value })}
+            />
+          </div>
+        )}
         <div className="mt-2 flex gap-2">
           <SecondaryButton
             disabled={isSaving}

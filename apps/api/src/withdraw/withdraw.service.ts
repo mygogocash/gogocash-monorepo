@@ -238,6 +238,7 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
+import { isHoldStillUnderReview } from './member-held-status';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -286,6 +287,20 @@ function withdrawMethodDuplicateConflict(): ConflictException {
     code: WITHDRAW_METHOD_DUPLICATE_CODE,
     message: WITHDRAW_METHOD_DUPLICATE_MESSAGE,
   });
+}
+
+/**
+ * #3114: Create Reward cannot name the order a compensation pays for, so it
+ * refuses a new compensation with the switch on or off. A key that already
+ * granted one replays before this check runs.
+ */
+const COMPENSATION_FROM_MEMBER_WALLET_MESSAGE =
+  "Compensation must name its order. Give it from the member's page with Add extra cashback, type Compensation. Nothing was credited.";
+
+function isCompensationRewardKind(value: unknown): boolean {
+  return (
+    typeof value === 'string' && value.trim().toLowerCase() === 'compensation'
+  );
 }
 
 function normalizeRewardCommand(
@@ -1928,7 +1943,7 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
-        const terms = storedPurchaseTerms(item);
+        const terms = storedPurchaseTerms(item, fee.max_cap);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the
@@ -2310,7 +2325,10 @@ export class WithdrawService {
     fx: FxReadOptions = {},
     // #3483 — admin route only: label reward rows in allConversions. The
     // customer `list-check` never sets it, so its response is unchanged.
-    options: { adminRewardRows?: boolean } = {},
+    // #3095: member route only. A hold the team can still release is sent
+    // as `pending` in the rows, the buckets and the totals (owner rule D1).
+    // The admin route never sets it, so admins keep the stored status.
+    options: { adminRewardRows?: boolean; memberStatusWords?: boolean } = {},
   ) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException({ message: 'User not found' });
@@ -2454,8 +2472,9 @@ export class WithdrawService {
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
-            // #1874 leftover — wallet labels On hold vs Failed from the
-            // pre-quarantine network status. Do not project flag_reason.
+            // #1874 leftover: the wallet labels On hold vs Failed from the
+            // pre-quarantine network status. `flag_reason` is never a row
+            // field here; the member route reads it inside `member_hold`.
             original_conversion_status: '$raw.original_conversion_status',
             currency: 1,
             datetime_conversion: 1,
@@ -2487,6 +2506,18 @@ export class WithdrawService {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3095: the facts `isHoldStillUnderReview` reads, on the member
+            // route only. Deleted from every row below, so no hold fact
+            // reaches a response.
+            ...(options.memberStatusWords
+              ? {
+                  member_hold: {
+                    flag_reason: '$flag_reason',
+                    release_refused_reason: '$raw.release_refused_reason',
+                    hold_release: '$hold_release',
+                  },
+                }
+              : {}),
           },
         },
         // {
@@ -2504,11 +2535,22 @@ export class WithdrawService {
         },
       ])
       .exec();
-    // #3131 — the server decides why a store turned an order down: a reason
-    // type and the shop name, on ended purchases only (null otherwise). The
-    // partner's note is never copied into them. Amounts and statuses are not
-    // read or changed here.
+    // #3095: on the member route, a hold the team can still release reads
+    // as `pending` (owner rule D1), before the rejection fields, buckets and
+    // totals below. #3131: the server decides why a store turned an order
+    // down: a reason type and the shop name, on ended purchases only (null
+    // otherwise). The partner's note is never copied into them. Amounts are
+    // not read or changed here.
     for (const item of allConversions) {
+      // The hold facts never leave this loop, on any route.
+      const holdFacts = item.member_hold;
+      delete item.member_hold;
+      if (
+        options.memberStatusWords &&
+        isHoldStillUnderReview(item, holdFacts ?? {})
+      ) {
+        item.conversion_status = 'pending';
+      }
       Object.assign(item, resolveMemberRejectionFields(item));
       // The brand's card logo, by the same rule as brand cards: null for a
       // minted payout (no offer joins) or a shop whose only "logo" is its cover.
@@ -7023,6 +7065,13 @@ export class WithdrawService {
           }
         }
 
+        // #3114: after the replay and the spent-key checks, before the write.
+        if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
+          throw new BadRequestException({
+            code: 'COMPENSATION_FROM_MEMBER_WALLET',
+            message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
+          });
+        }
         [conversion] = (await this.conversionModel.create([data], {
           session,
         })) as unknown as Record<string, unknown>[];
@@ -7159,6 +7208,14 @@ export class WithdrawService {
               code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
               message:
                 'This reward was already given as a conversion. Nothing was credited a second time.',
+            });
+          }
+          // #3114: the record path refuses a new compensation too, after the
+          // racing check. A replay of a granted key never reaches this.
+          if (fields.reward_kind === 'compensation') {
+            throw new BadRequestException({
+              code: 'COMPENSATION_FROM_MEMBER_WALLET',
+              message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
             });
           }
         },

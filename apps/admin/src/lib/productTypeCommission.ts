@@ -32,6 +32,27 @@ export function rawCommissionFromNet(
     : String(reversePlatformFee(n, feePercent));
 }
 
+/**
+ * Copy for a fixed-amount (`pay_in: "cash"`) row (#3129). Unlike "Cashback %",
+ * nothing converts this field: the customer app shows the saved amount to
+ * members exactly as typed, with no fee cut. So the field asks for the
+ * member's amount, and says so. Re-lands #3195, lost in the 16 Oct reset.
+ */
+export function cashMemberAmountLabel(
+  feePercent: number = DEFAULT_PLATFORM_FEE_PERCENT,
+): string {
+  return `Member amount (after ${feePercent}% fee)`;
+}
+
+/** One line under the cash field, with a worked example cut (never rounded) to 2 decimals. */
+export function cashMemberAmountHint(
+  feePercent: number = DEFAULT_PLATFORM_FEE_PERCENT,
+): string {
+  const exampleCents = Math.floor((910 * (100 - feePercent)) / 100);
+  const example = (exampleCents / 100).toFixed(2);
+  return `Members see this amount exactly as typed. Enter what the member receives after the ${feePercent}% fee, cut to 2 decimals (partner USD 9.10 → USD ${example}).`;
+}
+
 /** Payload row shape the create-brand endpoint accepts. */
 export type FinalizedProductTypeRow = {
   name: string;

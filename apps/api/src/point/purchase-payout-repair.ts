@@ -1,4 +1,6 @@
+import { approvedConversionStatusMongoMatch } from '../common/conversion-status';
 import { legacyPurchasePointKey } from '../tasks/legacy-reward-identity';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from '../withdraw/synthetic-payout-conversion';
 
 /**
  * Repair for the nightly purchase payout, which grants a member's cashback
@@ -82,6 +84,41 @@ export function purchaseAwardWindow(input: {
     $or: [
       { lifecycle_occurred_at: span },
       { lifecycle_occurred_at: { $exists: false }, datetime_conversion: span },
+    ],
+  };
+}
+
+/**
+ * #3100: the money conditions every "still owed points" read shares with the
+ * nightly scan (approved, points never added, a payout to pay). A fresh object
+ * per call, because Mongoose mutates filters in place.
+ */
+export function purchasePointsUnpaidFilter(): Record<string, unknown> {
+  return {
+    conversion_status: approvedConversionStatusMongoMatch(),
+    add_point: { $ne: true },
+    payout: { $gt: 0 },
+  };
+}
+
+/**
+ * #3100: a MEMBER's purchase still owed its points. The owner's list rule
+ * (2 Oct 2026): members only, never a GoGoCash payout row, and never a row a
+ * person quarantined. A guest click (`user_id:guest`) has nobody to pay.
+ */
+export function memberPurchasePointsOwedFilter(): Record<string, unknown> {
+  return {
+    $and: [
+      purchasePointsUnpaidFilter(),
+      { quest_synthetic_reward: { $ne: true } },
+      { offer_name: { $nin: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },
+      { legacy_point_reconciliation_status: { $ne: 'quarantined' } },
+      {
+        $or: [
+          { user_id: { $exists: true, $ne: null } },
+          { aff_sub1: { $regex: '^user_id:[0-9a-fA-F]{24}$' } },
+        ],
+      },
     ],
   };
 }

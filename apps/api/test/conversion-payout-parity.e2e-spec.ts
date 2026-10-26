@@ -444,7 +444,7 @@ const MANUAL_WITHOUT_SNAPSHOT: Row = {
 function jsPayout(row: Row, index: OfferMaxCapIndex): number {
   const payout = Number(row.payout);
   if (isFeeExemptConversion(row)) return payout;
-  const terms = storedPurchaseTerms(row);
+  const terms = storedPurchaseTerms(row, FEE.max_cap);
   if (terms) return purchaseTermsNet(payout, terms);
   return cappedConversionNet(
     payout,
@@ -577,11 +577,12 @@ suite('conversion payoutNew parity — real Mongo', () => {
     // #3106: saved terms, cut — 50.935 x 0.7 = 35.6545 → 35.65.
     expect(pay('terms-no-cap-cut')).toBe(35.65);
     expect(pay('terms-cap-wins-over-live')).toBe(80);
-    expect(pay('terms-zero-cap')).toBe(0);
+    // #2837 / D1: a saved cap of 0 is Off: the global limit applies.
+    expect(pay('terms-zero-cap')).toBe(FEE.max_cap);
     expect(pay('terms-float-noise')).toBe(6.37);
-    // Main's rule: a cap of 0 caps the net at 0 (#2844 is undecided).
-    expect(pay('cap-zero')).toBe(0);
-    expect(pay('cap-negative')).toBe(-5);
+    // #2837 / D1: a shop cap of 0 or below is Off: the global limit applies.
+    expect(pay('cap-zero')).toBe(FEE.max_cap);
+    expect(pay('cap-negative')).toBe(FEE.max_cap);
     for (const noCap of ['cap-null', 'cap-missing', 'no-offer-joined']) {
       expect(pay(noCap)).toBe(FEE.max_cap);
     }
@@ -590,7 +591,7 @@ suite('conversion payoutNew parity — real Mongo', () => {
     expect(pay('source-optimise')).toBe(80);
     expect(pay('legacy-no-source')).toBe(30);
     expect(pay('manual-snapshot')).toBe(50);
-    expect(pay('manual-snapshot-zero')).toBe(0);
+    expect(pay('manual-snapshot-zero')).toBe(FEE.max_cap);
     expect(pay('manual-attribution-snapshot')).toBe(70);
     expect(pay('manual-no-snapshot-pre-cutoff')).toBe(1400);
     expect(pay('referral-bonus')).toBe(7.5);

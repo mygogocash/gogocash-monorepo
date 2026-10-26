@@ -1,0 +1,384 @@
+import { Types } from 'mongoose';
+
+import { mapListCheckToWalletTxRows } from '../../../app/src/api/walletTransactions';
+import { toMemberListCheck } from './member-withdraw';
+import { WithdrawService } from './withdraw.service';
+
+/**
+ * #3095: a held order the team can still release reads as Pending on the
+ * member route only, and no hold fact leaves the service on any route.
+ */
+const USER_ID = '507f1f77bcf86cd799439011';
+
+type Row = Record<string, unknown>;
+
+function chain(value: unknown) {
+  return {
+    sort: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue(value),
+    }),
+  };
+}
+
+function makeService(conversions: Record<string, unknown>[]) {
+  const aggregate = jest.fn().mockReturnValue({
+    exec: jest.fn().mockResolvedValue(conversions),
+  });
+  const service = new WithdrawService(
+    {
+      findOne: jest.fn().mockResolvedValue({
+        _id: new Types.ObjectId(USER_ID),
+        email: 'member@example.com',
+      }),
+    } as never,
+    { find: jest.fn().mockReturnValue(chain([])) } as never,
+    {
+      findOne: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 100, system: 10 }),
+      }),
+    } as never,
+    {} as never,
+    { aggregate } as never,
+    {} as never,
+    {} as never,
+    { find: jest.fn().mockReturnValue(chain([])) } as never,
+    { findById: jest.fn() } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    // walletAdjustmentModel: list-check reports the adjustment net.
+    {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  // No live FX in a unit test. THB converts to itself, so the THB totals are
+  // the payouts themselves.
+  jest
+    .spyOn(service, 'convertCurrencyUsd')
+    .mockResolvedValue({ usdAmount: 0 } as never);
+  jest
+    .spyOn(service, 'convertCurrencyThb')
+    .mockImplementation(async (_currency: string, amount: number) => ({
+      amount,
+      exchangeRate: 1,
+    }));
+  return { service, aggregate };
+}
+
+function held(
+  id: string,
+  payoutNew: number,
+  original: string,
+  facts?: Row,
+): Row {
+  return {
+    _id: id,
+    conversion_id: id,
+    conversion_status: 'quarantined',
+    original_conversion_status: original,
+    offer_name: 'Lazada Talent (TH)',
+    currency: 'THB',
+    payout: payoutNew,
+    payoutNew,
+    ...(facts ? { member_hold: facts } : {}),
+  };
+}
+
+function rows(): Row[] {
+  return [
+    held('h-approved', 40, 'approved', {
+      flag_reason: 'unmatched_attribution',
+    }),
+    // Nulls where a projection of missing fields might read them: not a refusal and not a receipt.
+    held('h-pending', 5, 'pending', {
+      flag_reason: 'predates_mint',
+      release_refused_reason: null,
+      hold_release: null,
+    }),
+    held('h-rejected', 3, 'rejected', { flag_reason: 'unmatched_attribution' }),
+    held('h-compensated', 7, 'approved', { flag_reason: 'order_compensated' }),
+    held('h-refused', 11, 'approved', {
+      flag_reason: 'unmatched_attribution',
+      release_refused_reason: 'lifecycle_quarantined',
+    }),
+    held('h-released', 13, 'approved', {
+      flag_reason: 'unmatched_attribution',
+      hold_release: {
+        at: '2026-10-20T03:00:00.000Z',
+        by: 'ops-reviewer',
+        reason: 'unmatched_attribution',
+      },
+    }),
+    {
+      _id: 'p-open',
+      conversion_id: 'p-open',
+      conversion_status: 'pending',
+      offer_name: 'Shopee TH - CPS',
+      currency: 'THB',
+      payout: 9,
+      payoutNew: 9,
+    },
+    {
+      _id: 'a-paid',
+      conversion_id: 'a-paid',
+      conversion_status: 'approved',
+      offer_name: 'Shopee TH - CPS',
+      currency: 'THB',
+      payout: 100,
+      payoutNew: 100,
+    },
+  ];
+}
+
+/** The last top-level `$project` of the pipeline: the row projection. */
+function lastProject(aggregate: jest.Mock): Row {
+  const pipeline = aggregate.mock.calls[0][0] as Row[];
+  const projects = pipeline.filter((stage) => '$project' in stage);
+  return projects[projects.length - 1].$project as Row;
+}
+
+function statusesById(list: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    (list as Row[]).map((row) => [row._id, row.conversion_status]),
+  );
+}
+
+function totalsByStatus(result: {
+  totalsByStatusAndCurrency: unknown;
+}): Record<string, { count: number; totalTHB: number }> {
+  const entries = result.totalsByStatusAndCurrency as Array<{
+    status: string;
+    count: number;
+    totalTHB: number;
+  }>;
+  return Object.fromEntries(
+    entries.map((t) => [t.status, { count: t.count, totalTHB: t.totalTHB }]),
+  );
+}
+
+function bucketIds(result: { data: unknown }, status: string): string[] {
+  const data = result.data as Record<string, { items: Row[] }>;
+  return data[status].items.map((row) => String(row._id)).sort();
+}
+
+function findRow(list: unknown, id: string): Row {
+  const found = (list as Row[]).find((row) => row._id === id);
+  if (!found) {
+    throw new Error(`no row ${id}`);
+  }
+  return found;
+}
+
+/** No hold fact on any row, and none in the serialised response. */
+function expectNoHoldFacts(result: { allConversions: unknown }): void {
+  for (const row of result.allConversions as Row[]) {
+    expect(Object.prototype.hasOwnProperty.call(row, 'member_hold')).toBe(
+      false,
+    );
+  }
+  const json = JSON.stringify(result);
+  for (const word of [
+    'member_hold',
+    'flag_reason',
+    'unmatched_attribution',
+    'predates_mint',
+    'order_compensated',
+    'lifecycle_quarantined',
+    'ops-reviewer',
+  ]) {
+    expect(json).not.toContain(word);
+  }
+}
+
+describe('listCheckWithdrawNew held orders (#3095)', () => {
+  it('listCheckWithdrawNew > given memberStatusWords > then the row projection reads the three hold facts', async () => {
+    const { service, aggregate } = makeService(rows());
+
+    await service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      {
+        memberStatusWords: true,
+      },
+    );
+
+    const project = lastProject(aggregate);
+    expect(project.member_hold).toEqual({
+      flag_reason: '$flag_reason',
+      release_refused_reason: '$raw.release_refused_reason',
+      hold_release: '$hold_release',
+    });
+    expect(Object.keys(project)).not.toContain('flag_reason');
+  });
+
+  it('listCheckWithdrawNew > given no option > then the row projection has no hold facts', async () => {
+    const { service, aggregate } = makeService(rows());
+
+    await service.listCheckWithdrawNew(USER_ID);
+
+    const project = lastProject(aggregate);
+    expect(Object.keys(project)).not.toContain('member_hold');
+    expect(Object.keys(project)).not.toContain('flag_reason');
+  });
+
+  it('listCheckWithdrawNew > given memberStatusWords > then a hold the team can still release is pending in the rows, buckets and totals', async () => {
+    const { service } = makeService(rows());
+
+    const result = await service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      {
+        memberStatusWords: true,
+      },
+    );
+
+    expect(statusesById(result.allConversions)).toEqual({
+      'h-approved': 'pending',
+      'h-pending': 'pending',
+      'h-rejected': 'quarantined',
+      'h-compensated': 'quarantined',
+      'h-refused': 'quarantined',
+      'h-released': 'quarantined',
+      'p-open': 'pending',
+      'a-paid': 'approved',
+    });
+    expect(totalsByStatus(result)).toEqual({
+      pending: { count: 3, totalTHB: 54 },
+      quarantined: { count: 4, totalTHB: 34 },
+      approved: { count: 1, totalTHB: 100 },
+    });
+    expect(bucketIds(result, 'pending')).toEqual([
+      'h-approved',
+      'h-pending',
+      'p-open',
+    ]);
+    expect(bucketIds(result, 'quarantined')).toEqual([
+      'h-compensated',
+      'h-refused',
+      'h-rejected',
+      'h-released',
+    ]);
+    expect(findRow(result.allConversions, 'h-approved')).toMatchObject({
+      payout: 40,
+      payoutNew: 40,
+      original_conversion_status: 'approved',
+      rejection_reason_type: null,
+      rejection_brand: null,
+    });
+  });
+
+  it('listCheckWithdrawNew > given no option > then every row keeps its stored status and the totals follow it', async () => {
+    const { service } = makeService(rows());
+
+    const result = await service.listCheckWithdrawNew(USER_ID);
+
+    expect(statusesById(result.allConversions)).toEqual({
+      'h-approved': 'quarantined',
+      'h-pending': 'quarantined',
+      'h-rejected': 'quarantined',
+      'h-compensated': 'quarantined',
+      'h-refused': 'quarantined',
+      'h-released': 'quarantined',
+      'p-open': 'pending',
+      'a-paid': 'approved',
+    });
+    expect(totalsByStatus(result)).toEqual({
+      pending: { count: 1, totalTHB: 9 },
+      quarantined: { count: 6, totalTHB: 79 },
+      approved: { count: 1, totalTHB: 100 },
+    });
+  });
+
+  it('listCheckWithdrawNew > given memberStatusWords > then no hold fact leaves the service', async () => {
+    const { service } = makeService(rows());
+
+    const result = await service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      {
+        memberStatusWords: true,
+      },
+    );
+
+    expectNoHoldFacts(result);
+  });
+
+  it('listCheckWithdrawNew > given no option > then no hold fact leaves the service', async () => {
+    const { service } = makeService(rows());
+
+    const result = await service.listCheckWithdrawNew(USER_ID);
+
+    expectNoHoldFacts(result);
+  });
+
+  it('listCheckWithdrawNew > given a held row with no hold facts on the member route > then it stays quarantined', async () => {
+    const { service } = makeService([
+      ...rows(),
+      held('h-nofacts', 17, 'approved'),
+    ]);
+
+    const result = await service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      {
+        memberStatusWords: true,
+      },
+    );
+
+    expect(statusesById(result.allConversions)['h-nofacts']).toBe(
+      'quarantined',
+    );
+  });
+
+  it('mapListCheckToWalletTxRows > given the member response > then a releasable hold reads as Pending in the wallet', async () => {
+    const { service } = makeService(rows());
+
+    const member = toMemberListCheck(
+      await service.listCheckWithdrawNew(
+        USER_ID,
+        undefined,
+        {},
+        {
+          memberStatusWords: true,
+        },
+      ),
+    );
+    const wallet = new Map(
+      mapListCheckToWalletTxRows(member).map((row) => [row.id, row] as const),
+    );
+
+    expect(wallet.get('conv-h-approved')).toMatchObject({
+      status: 'pending',
+      statusLabel: 'Pending',
+    });
+    expect(wallet.get('conv-h-pending')).toMatchObject({
+      status: 'pending',
+      statusLabel: 'Pending',
+    });
+    expect(wallet.get('conv-h-rejected')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-h-compensated')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'On hold',
+    });
+  });
+});

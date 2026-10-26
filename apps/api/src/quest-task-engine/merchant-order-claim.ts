@@ -105,7 +105,10 @@ function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
   return 'other';
 }
 
-function isSyntheticReward(conversion: Record<string, unknown>): boolean {
+/** A quest reward row: it reuses the adv_sub fields for labels and names no order. */
+export function isSyntheticReward(
+  conversion: Record<string, unknown>,
+): boolean {
   return (
     conversion.quest_synthetic_reward === true ||
     (typeof conversion.reward_idempotency_key === 'string' &&
@@ -160,9 +163,23 @@ function tripBookingId(conversion: Record<string, unknown>): string | null {
 export function resolveMerchantOrderIdentity(
   conversion: Record<string, unknown>,
 ): MerchantOrderIdentity | null {
-  if (isSyntheticReward(conversion)) return null;
   const merchantId = Number(conversion.merchant_id);
   if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return null;
+  const reading = readMerchantOrder(conversion);
+  return reading ? { merchantId, ...reading } : null;
+}
+
+/**
+ * Which order a conversion names, read per network (#3093), without the
+ * merchant check of {@link resolveMerchantOrderIdentity}. #3114 keys a
+ * compensation on the order number alone, so a row whose merchant id is missing
+ * or 0 (an Involve offer that is not in the catalogue) still counts for the
+ * order it names. Every other caller uses the gated reader.
+ */
+export function readMerchantOrder(
+  conversion: Record<string, unknown>,
+): Omit<MerchantOrderIdentity, 'merchantId'> | null {
+  if (isSyntheticReward(conversion)) return null;
 
   const network = offerNetwork(conversion.offer_name);
   if (network === 'shopee') {
@@ -170,7 +187,6 @@ export function resolveMerchantOrderIdentity(
     const lineItemKey = lineItemKeyOf(conversion);
     if (orderId && lineItemKey) {
       return {
-        merchantId,
         normalizedOrderId: orderId,
         lineItemKey,
         strategy: 'shopee_adv_sub1',
@@ -181,7 +197,6 @@ export function resolveMerchantOrderIdentity(
     const bookingId = tripBookingId(conversion);
     return bookingId
       ? {
-          merchantId,
           normalizedOrderId: bookingId,
           lineItemKey: null,
           strategy: 'trip_booking',
@@ -192,7 +207,6 @@ export function resolveMerchantOrderIdentity(
   const advSub2 = normalizeToken(conversion.adv_sub2);
   if (!looksLikeMerchantOrderId(advSub2)) return null;
   return {
-    merchantId,
     normalizedOrderId: advSub2,
     lineItemKey: null,
     strategy: 'adv_sub2',

@@ -102,6 +102,13 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # Off until the email alert plan names recipients; then run both:
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-worker
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=1' --service gogocash-api
+# Monday 06:45 Bangkok weekly taps vs conversions report (#3096). Opt-in, fail-closed
+# (only the literal `1` sends); worker only, because it is the CRON_ENABLED owner.
+# Report only: our recorded Shop Now taps vs received conversions per programme, not
+# Involve click counts. No index step of its own: conversions are bounded on
+# datetime_conversion_1, taps on tracking_tap_result_time_v1 (the tap release's
+# `migrate:tracking-tap-indexes`). Off until the owner approves the email; then run:
+# railway variables --set 'TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=1' --service gogocash-worker
 # Programme rules changed (#3130 slice D). Opt-in, fail-closed (only the literal
 # `1` sends). The dated programme_rules records are written either way. Run
 # `npm run migrate:programme-rules-indexes` first. Set on both services: the

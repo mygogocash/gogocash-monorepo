@@ -31,6 +31,17 @@ export const EMPTY_PRODUCT_TYPE_DRAFT: ProductTypeDraft = {
   deeplink: "",
 };
 
+/**
+ * A typed cash amount as saved (#3129): the number, or null when the box is
+ * blank, not a number, not finite or below 0. No fee is taken off: the app
+ * shows it to members exactly as saved. Product-type rows and upsize lines
+ * share this rule.
+ */
+export function cashAmountFromText(text: string): number | null {
+  const n = Number(text);
+  return text.trim() === "" || !Number.isFinite(n) || n < 0 ? null : n;
+}
+
 /** Build the persisted product-type row from a draft (name trimmed; cash amount coerced to a number or null). */
 export function productTypeDraftToEntry(
   draft: ProductTypeDraft,
@@ -39,14 +50,11 @@ export function productTypeDraftToEntry(
   const name = draft.name.trim();
   const description = draft.description.trim();
   if (draft.pay_in === "cash") {
-    const n = Number(draft.amount);
-    const amount =
-      draft.amount.trim() === "" || !Number.isFinite(n) || n < 0 ? null : n;
     return {
       name,
       pay_in: "cash",
       commission_info: "",
-      amount,
+      amount: cashAmountFromText(draft.amount),
       currency: draft.currency,
       deeplink: draft.deeplink,
       description,

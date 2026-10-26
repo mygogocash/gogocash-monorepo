@@ -468,12 +468,13 @@ describe('WithdrawController', () => {
   });
 
   describe('listCheckWithdraw / admin variant', () => {
-    it('listCheckWithdraw > given a self request > then it uses the caller sub', () => {
+    it('listCheckWithdraw > given a self request > then it uses the caller sub and the member status words', () => {
       controller.listCheckWithdraw(reqWithUser('user-self'));
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'user-self',
         undefined,
         BALANCE_READ_FX,
+        { memberStatusWords: true },
       );
     });
 

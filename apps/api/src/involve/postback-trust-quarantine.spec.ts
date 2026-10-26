@@ -564,30 +564,46 @@ describe('postback trust quarantine (SEC-9)', () => {
       expect(persisted()).not.toHaveProperty('hold_release');
     });
 
-    it('given an Optimise postback whose 31-bit conversion_id collides with a held row of another conversion > then it is judged on its own', async () => {
-      // Optimise and Accesstrade conversion_ids are a hash of the network's
-      // id, so the lookup must also match the network's own id.
-      conversionModel.findOne.mockImplementationOnce(((filter: {
-        conversion_id?: unknown;
+    it('given an Optimise postback whose old 31-bit id collides with a held row of another conversion > then it is judged on its own', async () => {
+      // #3110: the id lookup and the trust read both match the network's own
+      // id, so the held row of Optimise order 'optimise-OTHER' is never read
+      // for order 'optimise-1', whatever conversion_id the two share.
+      const heldOther = {
+        conversion_id: 5151,
+        provider_conversion_id: 'optimise-OTHER',
+        conversion_status: 'quarantined',
+        flag_reason: PREDATES_MINT_REASON,
+      };
+      const defaultFindOne = conversionModel.findOne.getMockImplementation();
+      conversionModel.findOne.mockImplementation(((filter: {
         provider_conversion_id?: unknown;
       }) => ({
         select: jest.fn(() => ({
           lean: jest.fn(async () =>
-            filter.conversion_id === 5151 &&
-            (filter.provider_conversion_id === undefined ||
-              filter.provider_conversion_id === 'optimise-OTHER')
-              ? {
-                  conversion_status: 'quarantined',
-                  flag_reason: PREDATES_MINT_REASON,
-                }
+            filter.provider_conversion_id === undefined ||
+            filter.provider_conversion_id === 'optimise-OTHER'
+              ? heldOther
               : null,
           ),
         })),
       })) as never);
-
-      await networkPostback('optimise');
+      try {
+        await networkPostback('optimise');
+      } finally {
+        conversionModel.findOne.mockImplementation(defaultFindOne as never);
+      }
 
       expect(persisted().conversion_status).toBe('pending');
+      const reads = conversionModel.findOne.mock.calls.map(
+        (call) => (call as unknown as [Record<string, unknown>])[0],
+      );
+      expect(reads.length).toBeGreaterThanOrEqual(2);
+      for (const filter of reads.slice(0, 2)) {
+        expect(filter).toMatchObject({
+          source: 'optimise',
+          provider_conversion_id: 'optimise-1',
+        });
+      }
     });
   });
 });

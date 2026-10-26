@@ -51,8 +51,9 @@ import {
   type BrandPopularityRow,
 } from './quest-brand-popularity';
 
-// #3118: keeps in step with point.service.ts, which prices the same set. A
-// brand the partner forbids cashback on is not offered as a quest brand.
+// #3118: keeps in step with point.service.ts and SEED_OFFER_FILTER in
+// quest-task-seed-from-offers.ts, which price the same set. A brand the
+// partner forbids cashback on is not offered as a quest brand.
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },

@@ -167,6 +167,26 @@ describe('mapAccesstradeConversionToConversionPayload', () => {
     expect(raw.conversionId).toBe('AT-SECRET');
   });
 
+  it('given an order > then conversion_id is its #3110 52-bit id, not the old 31-bit hash', () => {
+    const payload = mapAccesstradeConversionToConversionPayload({
+      conversionId: 'AT-ORD-998',
+      campaignId: 42,
+    });
+    expect(payload?.conversion_id).toBe(5885654778311708);
+  });
+
+  it('given two orders the old hash could not tell apart > then their conversion_ids differ', () => {
+    const first = mapAccesstradeConversionToConversionPayload({
+      conversionId: 'Aa',
+      campaignId: 1,
+    });
+    const second = mapAccesstradeConversionToConversionPayload({
+      conversionId: 'BB',
+      campaignId: 1,
+    });
+    expect(first?.conversion_id).not.toBe(second?.conversion_id);
+  });
+
   it('returns null if conversionId/orderId is missing', () => {
     expect(mapAccesstradeConversionToConversionPayload({})).toBeNull();
   });

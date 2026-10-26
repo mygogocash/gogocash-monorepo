@@ -100,6 +100,7 @@ describe("isLinkedSearchQuery (#3132)", () => {
     "a@b.co",
     "+66 81 234 5678",
     "763322654",
+    "8987341635016171",
     "LZD-555",
   ])("accepts %s", (q) => {
     expect(isLinkedSearchQuery(q)).toBe(true);

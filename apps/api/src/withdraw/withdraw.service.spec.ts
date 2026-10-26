@@ -7438,9 +7438,8 @@ describe('WithdrawService', () => {
       expect(result.netAmount).toBe(460);
     });
 
-    it('checkWithdraw > given an offer Max cap of 0 after the cutoff > then that purchase still adds nothing to the balance, while no cap uses the global limit (main today; #2844 undecided)', async () => {
-      // The brand-page port (#2850) deliberately leaves the "0 means Off"
-      // change out: whether those purchases become payable is #2844.
+    it('checkWithdraw > given an offer Max cap of 0 after the cutoff > then the global limit applies, so that purchase pays min(450, 1000) (#2837 / D1)', async () => {
+      // #2837 / D1: a shop Max cap of 0 is Off.
       const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
       mocks.userModel.findOne.mockResolvedValue(userDoc);
       mocks.feeRateModel.findOne.mockReturnValue(
@@ -7486,8 +7485,8 @@ describe('WithdrawService', () => {
 
       const result = await mocks.service.checkWithdraw(VALID_USER_ID);
 
-      // Cap 0: min(450, 0) = 0. No cap: min(450, 1000) = 450.
-      expect(result.netAmount).toBe(450);
+      // Cap 0 is Off: min(450, 1000) = 450. No cap: min(450, 1000) = 450.
+      expect(result.netAmount).toBe(900);
     });
 
     it('checkWithdraw > given an approved manual conversion with unresolved policy > then blocks the wallet gate', async () => {
@@ -7695,12 +7694,12 @@ describe('WithdrawService', () => {
       await expect(
         balanceOf([{ ...capped, payout: 50.935, terms_fee_percent: 30 }]),
       ).resolves.toBe(35.65);
-      // Saved cap of 0 still pays nothing (#2844 undecided).
+      // Saved cap of 0 is Off (#2837 / D1): cut(50 x 0.7) = 35, under the 1000 limit.
       await expect(
         balanceOf([
           { ...capped, payout: 50, terms_fee_percent: 30, terms_max_cap: 0 },
         ]),
-      ).resolves.toBe(0);
+      ).resolves.toBe(35);
     });
 
     it('checkWithdraw > #3106 > given no saved terms > then the amount is exactly what main paid (live terms, uncut)', async () => {
@@ -8668,9 +8667,34 @@ describe('WithdrawService', () => {
                     { $eq: ['$attribution_source', 'shop_detail_manual'] },
                   ],
                 },
-                // Main's rule: a cap of 0 is a cap (#2844 is undecided).
-                { $ifNull: ['$catalog_max_cap', null] },
-                { $ifNull: ['$offer.max_cap', 5] },
+                // #2837 / D1: a snapshot of 0 or below is Off (the global limit).
+                {
+                  $cond: [
+                    { $isNumber: '$catalog_max_cap' },
+                    {
+                      $cond: [
+                        { $gt: ['$catalog_max_cap', 0] },
+                        '$catalog_max_cap',
+                        5,
+                      ],
+                    },
+                    null,
+                  ],
+                },
+                // #2837 / D1: a numeric shop cap at or below 0 is Off (offCap 5).
+                {
+                  $cond: [
+                    { $isNumber: '$offer.max_cap' },
+                    {
+                      $cond: [
+                        { $gt: ['$offer.max_cap', 0] },
+                        '$offer.max_cap',
+                        5,
+                      ],
+                    },
+                    5,
+                  ],
+                },
               ],
             },
             catalog_policy_resolved: {
@@ -8762,16 +8786,35 @@ describe('WithdrawService', () => {
                                         $cond: [
                                           { $isNumber: '$terms_max_cap' },
                                           {
-                                            $cond: [
-                                              {
-                                                $gt: [
+                                            // #2837 / D1: a saved cap above 0 caps; 0 or below is Off.
+                                            $let: {
+                                              vars: {
+                                                cap: {
+                                                  $cond: [
+                                                    {
+                                                      $gt: [
+                                                        '$terms_max_cap',
+                                                        0,
+                                                      ],
+                                                    },
+                                                    '$terms_max_cap',
+                                                    5,
+                                                  ],
+                                                },
+                                              },
+                                              in: {
+                                                $cond: [
+                                                  {
+                                                    $gt: [
+                                                      '$$payoutAfterFee',
+                                                      '$$cap',
+                                                    ],
+                                                  },
+                                                  '$$cap',
                                                   '$$payoutAfterFee',
-                                                  '$terms_max_cap',
                                                 ],
                                               },
-                                              '$terms_max_cap',
-                                              '$$payoutAfterFee',
-                                            ],
+                                            },
                                           },
                                           '$$payoutAfterFee',
                                         ],

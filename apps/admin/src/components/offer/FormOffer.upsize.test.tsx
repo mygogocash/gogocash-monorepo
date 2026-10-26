@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -270,5 +276,174 @@ describe("FormOffer upsize (#467 #468)", () => {
       within(section).getByRole("button", { name: "Launch Upsize Event" }),
     ).toBeTruthy();
     expect(within(section).getByText("Upsize period")).toBeTruthy();
+  });
+});
+
+describe("FormOffer upsize cash line (#3129)", () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mocks.fetcher.mockResolvedValue([]);
+    mocks.patch.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  /**
+   * The #467 flow: Edit, Launch Upsize Event, turn off all product types, pick
+   * Phones and switch the line to Cash. Returns the upsize section.
+   */
+  async function openPhonesCashLine(user: ReturnType<typeof userEvent.setup>) {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm({
+            upsize_all_product_types: false,
+            upsize_product_types: [],
+          })}
+        />
+      </QueryClientProvider>,
+    );
+    const section = document.getElementById("offer-section-upsize")!;
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Launch Upsize Event" }),
+    );
+    await user.click(within(section).getAllByRole("switch")[0]);
+    await user.selectOptions(
+      within(section).getByLabelText("Product type name"),
+      "Phones",
+    );
+    await user.click(within(section).getByRole("button", { name: "Cash" }));
+    return section;
+  }
+
+  /** The saved upsize lines from the last patch. */
+  const savedUpsizeLines = () => {
+    const body = mocks.patch.mock.calls.at(-1)?.[1] as FormData;
+    return JSON.parse(String(body.get("upsize_product_types")));
+  };
+
+  it("U1: given a cash upsize line > then the box asks for the member amount after the 30% fee and shows the worked example as its title", async () => {
+    const user = userEvent.setup();
+    const section = await openPhonesCashLine(user);
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+
+    expect(box).toHaveAccessibleName(
+      "Member amount (after 30% fee) for Phones",
+    );
+    expect(box).toHaveAttribute(
+      "title",
+      "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37).",
+    );
+    expect(
+      within(section).getByText(
+        "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37).",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("U2a: given 6.37 typed into a cash upsize line > then the box shows 6.37 and 6.37 is saved", async () => {
+    const user = userEvent.setup();
+    const section = await openPhonesCashLine(user);
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+
+    await user.type(box, "6.37");
+    expect(box).toHaveValue("6.37");
+    await user.click(within(section).getByRole("button", { name: "Add" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      pay_in: "cash",
+      amount: 6.37,
+    });
+  });
+
+  it("U2b: given a cash upsize line whose currency select is never touched > then the saved line is THB", async () => {
+    const user = userEvent.setup();
+    const section = await openPhonesCashLine(user);
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+
+    await user.type(box, "6.37");
+    await user.click(within(section).getByRole("button", { name: "Add" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      pay_in: "cash",
+      currency: "THB",
+    });
+  });
+
+  it("U2c: given a negative amount pasted into a cash upsize line > then no amount is saved", async () => {
+    const user = userEvent.setup();
+    const section = await openPhonesCashLine(user);
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+
+    await user.click(box);
+    await user.paste("-5");
+    await user.click(within(section).getByRole("button", { name: "Add" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      pay_in: "cash",
+      amount: null,
+    });
+  });
+
+  it("U3: given a saved cash upsize line at 6.37 with no currency > then Edit shows 6.37, and Update and Save keep 6.37 in THB", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm({
+            upsize_all_product_types: false,
+            upsize_start_date: "2026-07-01",
+            upsize_product_types: [
+              {
+                name: "Phones",
+                pay_in: "cash",
+                commission_info: "",
+                amount: 6.37,
+                currency: "",
+              },
+            ],
+          })}
+        />
+      </QueryClientProvider>,
+    );
+
+    const section = document.getElementById("offer-section-upsize")!;
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    await user.click(within(section).getByRole("button", { name: "Action" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+    expect(box).toHaveValue("6.37");
+    await user.click(within(section).getByRole("button", { name: "Update" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      pay_in: "cash",
+      amount: 6.37,
+      currency: "THB",
+    });
   });
 });

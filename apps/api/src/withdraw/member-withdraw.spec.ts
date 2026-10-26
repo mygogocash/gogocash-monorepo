@@ -142,6 +142,13 @@ describe('toMemberCheckWithdraw', () => {
     future_field: 1,
   });
 
+  /** A stored row the `$unwind` left without the joined offer (no offer match). */
+  const storedCheckRowWithoutOffer = () => {
+    const row: Partial<ReturnType<typeof storedCheckRow>> = storedCheckRow();
+    delete row.offer;
+    return row;
+  };
+
   it('given approved rows joined to an offer > then the rows come back with the purchase identity only', () => {
     const member = toMemberCheckWithdraw({
       totalPayoutTHB: 100,
@@ -154,26 +161,29 @@ describe('toMemberCheckWithdraw', () => {
   it('given a stored row with private fields > then only the six purchase fields remain', () => {
     const member = toMemberCheckWithdraw({
       totalPayoutTHB: 100,
-      data: [storedCheckRow()],
+      data: [storedCheckRow(), storedCheckRowWithoutOffer()],
     });
     const rows = member.data as Record<string, unknown>[];
 
-    expect(Object.keys(rows[0]).sort()).toEqual([
-      'conversion_id',
-      'conversion_status',
-      'currency',
-      'datetime_conversion',
-      'offer_id',
-      'offer_name',
-    ]);
-    expect(rows[0]).toEqual({
-      conversion_id: 'c1',
-      offer_id: 1,
-      offer_name: 'Oppo',
-      currency: 'THB',
-      conversion_status: 'approved',
-      datetime_conversion: '2026-10-01T03:04:05.000Z',
-    });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual([
+        'conversion_id',
+        'conversion_status',
+        'currency',
+        'datetime_conversion',
+        'offer_id',
+        'offer_name',
+      ]);
+      expect(row).toEqual({
+        conversion_id: 'c1',
+        offer_id: 1,
+        offer_name: 'Oppo',
+        currency: 'THB',
+        conversion_status: 'approved',
+        datetime_conversion: '2026-10-01T03:04:05.000Z',
+      });
+    }
   });
 
   it('given a stored row with private fields > then no postback, staff note, flag or partner link reaches the JSON', () => {

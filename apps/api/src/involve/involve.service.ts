@@ -77,6 +77,7 @@ import type {
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   assertInvolveProgrammeAllowsCashback,
+  assertInvolveWrappedProgrammeAllowsCashback,
   CASHBACK_ALLOWED_CLAUSE,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -1098,6 +1099,12 @@ export class InvolveService implements OnModuleInit {
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
       );
     }
+    // #3118: the poll hands back a cached link, so it refuses a programme the
+    // partner forbids cashback on, as a new mint does. It only reads.
+    await assertInvolveProgrammeAllowsCashback(
+      this.offerModel,
+      Number(createInvolveDto.offer_id),
+    );
     return this.findExactDestination(
       this.destinationIdentity(createInvolveDto, userId),
     );
@@ -1350,8 +1357,10 @@ export class InvolveService implements OnModuleInit {
     }
 
     // #3118: the manual link earns on the Involve programme it wraps, so that
-    // programme's answer applies too.
-    await assertInvolveProgrammeAllowsCashback(
+    // programme's answer applies too, whether the Involve row keeps the
+    // programme's id as offer_id or stores it in provider_offer_id after a
+    // relink.
+    await assertInvolveWrappedProgrammeAllowsCashback(
       this.offerModel,
       Number(offer.provider_offer_id),
     );

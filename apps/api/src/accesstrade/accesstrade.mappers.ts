@@ -1,3 +1,4 @@
+import { networkConversionId } from 'src/affiliate/network-conversion-id';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import type { OfferStatus } from 'src/offer/schemas/offer.schema';
 
@@ -157,16 +158,9 @@ export function mapAccesstradeConversionToConversionPayload(
     asString(raw.date);
   const conversionDate = rawDate ? new Date(rawDate) : new Date();
 
-  const stringId = `act:${providerConversionId}`;
-  let hash = 0;
-  for (let i = 0; i < stringId.length; i++) {
-    hash = (hash << 5) - hash + stringId.charCodeAt(i);
-    hash |= 0;
-  }
-  const numericHash = Math.abs(hash);
-
   return {
-    conversion_id: numericHash,
+    // #3110: a 52-bit id that cannot collide with an Involve id.
+    conversion_id: networkConversionId('accesstrade', providerConversionId),
     provider_conversion_id: providerConversionId,
     source: 'accesstrade',
     offer_id: campaignId,

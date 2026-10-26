@@ -2,10 +2,12 @@ import {
   cappedConversionNet,
   DEFAULT_MAX_CAP_ENFORCE_FROM,
   effectiveMaxCap,
+  isConfiguredMaxCap,
   purchaseTermsFieldsOf,
   purchaseTermsNet,
   resolveMaxCapEnforceFrom,
   storedPurchaseTerms,
+  storedTermsCapIsOff,
 } from './withdraw-conversion-cap';
 
 // prod-readiness F7: the withdrawal balance gate must compute a conversion's
@@ -51,21 +53,21 @@ describe('cappedConversionNet (F7 per-offer cap, fee-first)', () => {
 describe('purchase-time terms (#3106)', () => {
   it('reads the saved fee and cap; no cap saved means no cap', () => {
     expect(
-      storedPurchaseTerms({ terms_fee_percent: 30, terms_max_cap: 50 }),
+      storedPurchaseTerms({ terms_fee_percent: 30, terms_max_cap: 50 }, 1000),
     ).toEqual({ feeSystemPercent: 30, maxCap: 50 });
-    expect(storedPurchaseTerms({ terms_fee_percent: 30 })).toEqual({
+    expect(storedPurchaseTerms({ terms_fee_percent: 30 }, 1000)).toEqual({
       feeSystemPercent: 30,
       maxCap: Number.POSITIVE_INFINITY,
     });
   });
 
-  it('a saved cap of 0 is a cap, as in main (#2844 undecided)', () => {
-    const terms = storedPurchaseTerms({
-      terms_fee_percent: 30,
-      terms_max_cap: 0,
-    });
-    expect(terms).toEqual({ feeSystemPercent: 30, maxCap: 0 });
-    expect(purchaseTermsNet(100, terms!)).toBe(0);
+  it('a saved cap of 0 is Off: the global limit applies (#2837 / D1)', () => {
+    const terms = storedPurchaseTerms(
+      { terms_fee_percent: 30, terms_max_cap: 0 },
+      1000,
+    );
+    expect(terms).toEqual({ feeSystemPercent: 30, maxCap: 1000 });
+    expect(purchaseTermsNet(100, terms!)).toBe(70);
     // Same answer as the live rule for a 0 cap.
     expect(
       cappedConversionNet(
@@ -78,15 +80,17 @@ describe('purchase-time terms (#3106)', () => {
           feeMaxCap: 1000,
         }),
       ),
-    ).toBe(0);
+    ).toBe(70);
   });
 
   it('is null for a purchase stored before #3106 (or unreadable terms)', () => {
-    expect(storedPurchaseTerms({})).toBeNull();
-    expect(storedPurchaseTerms(null)).toBeNull();
-    expect(storedPurchaseTerms({ terms_max_cap: 50 })).toBeNull();
-    expect(storedPurchaseTerms({ terms_fee_percent: '30' })).toBeNull();
-    expect(storedPurchaseTerms({ terms_fee_percent: Number.NaN })).toBeNull();
+    expect(storedPurchaseTerms({}, 1000)).toBeNull();
+    expect(storedPurchaseTerms(null, 1000)).toBeNull();
+    expect(storedPurchaseTerms({ terms_max_cap: 50 }, 1000)).toBeNull();
+    expect(storedPurchaseTerms({ terms_fee_percent: '30' }, 1000)).toBeNull();
+    expect(
+      storedPurchaseTerms({ terms_fee_percent: Number.NaN }, 1000),
+    ).toBeNull();
   });
 
   it('pays payout x (1 - fee) -> Max cap -> cut to 2 decimals', () => {
@@ -131,6 +135,130 @@ describe('purchase-time terms (#3106)', () => {
     expect(purchaseTermsFieldsOf({ payout: 100 } as never)).toBeUndefined();
     expect(purchaseTermsFieldsOf(undefined)).toBeUndefined();
   });
+});
+
+describe('a Max cap of 0 or below is Off (#2837 / D1)', () => {
+  it('isConfiguredMaxCap is true only for a finite number above 0', () => {
+    expect(isConfiguredMaxCap(0.01)).toBe(true);
+    expect(isConfiguredMaxCap(50)).toBe(true);
+    expect(isConfiguredMaxCap(0)).toBe(false);
+    expect(isConfiguredMaxCap(-1)).toBe(false);
+    expect(isConfiguredMaxCap(Number.NaN)).toBe(false);
+    expect(isConfiguredMaxCap(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(isConfiguredMaxCap('50')).toBe(false);
+    expect(isConfiguredMaxCap(null)).toBe(false);
+  });
+
+  it('after the cutoff, a cap of 0, a negative cap and no cap all read as the global limit', () => {
+    const base = {
+      datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
+      cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+      feeMaxCap: 1000,
+    };
+    expect(effectiveMaxCap({ ...base, offerMaxCap: 0 })).toBe(1000);
+    expect(effectiveMaxCap({ ...base, offerMaxCap: -5 })).toBe(1000);
+    expect(effectiveMaxCap({ ...base, offerMaxCap: null })).toBe(1000);
+    expect(effectiveMaxCap({ ...base, offerMaxCap: 50 })).toBe(50);
+  });
+
+  it('before the cutoff, a shop cap of 0 still leaves the purchase uncapped', () => {
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: new Date('2026-01-22T00:00:00.000Z'),
+        cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+        offerMaxCap: 0,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('a stored cap of 0 or below reads as the global limit, so the net is min(net, limit)', () => {
+    const zero = storedPurchaseTerms(
+      { terms_fee_percent: 30, terms_max_cap: 0 },
+      100,
+    );
+    expect(zero?.maxCap).toBe(100);
+    expect(purchaseTermsNet(2000, zero!)).toBe(100);
+    expect(
+      storedPurchaseTerms({ terms_fee_percent: 30, terms_max_cap: -5 }, 100)
+        ?.maxCap,
+    ).toBe(100);
+  });
+
+  it('a stored cap above 0 wins; no stored cap is uncapped; no stored fee is null', () => {
+    expect(
+      storedPurchaseTerms({ terms_fee_percent: 30, terms_max_cap: 80 }, 100)
+        ?.maxCap,
+    ).toBe(80);
+    expect(storedPurchaseTerms({ terms_fee_percent: 30 }, 100)?.maxCap).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    expect(storedPurchaseTerms({ terms_max_cap: 80 }, 100)).toBeNull();
+  });
+
+  it('storedTermsCapIsOff is true only for a stored fee with a stored cap at or below 0', () => {
+    expect(
+      storedTermsCapIsOff({ terms_fee_percent: 30, terms_max_cap: 0 }),
+    ).toBe(true);
+    expect(
+      storedTermsCapIsOff({ terms_fee_percent: 30, terms_max_cap: -5 }),
+    ).toBe(true);
+    expect(
+      storedTermsCapIsOff({ terms_fee_percent: 30, terms_max_cap: 80 }),
+    ).toBe(false);
+    expect(storedTermsCapIsOff({ terms_fee_percent: 30 })).toBe(false);
+    expect(storedTermsCapIsOff({ terms_max_cap: 0 })).toBe(false);
+    expect(storedTermsCapIsOff(null)).toBe(false);
+  });
+});
+
+describe('an Off cap with no readable global limit pays nothing (#2837 / D1)', () => {
+  const base = {
+    datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
+    cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+  };
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'a shop cap of 0 or below pays 0 when the global limit is %p',
+    (feeMaxCap) => {
+      expect(effectiveMaxCap({ ...base, offerMaxCap: 0, feeMaxCap })).toBe(0);
+      expect(effectiveMaxCap({ ...base, offerMaxCap: -5, feeMaxCap })).toBe(0);
+    },
+  );
+
+  it('a positive shop cap still applies with no readable global limit', () => {
+    expect(
+      effectiveMaxCap({ ...base, offerMaxCap: 50, feeMaxCap: Number.NaN }),
+    ).toBe(50);
+  });
+
+  it('a missing shop cap keeps the global limit, even when it is not finite', () => {
+    expect(
+      effectiveMaxCap({
+        ...base,
+        offerMaxCap: null,
+        feeMaxCap: Number.POSITIVE_INFINITY,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'a stored cap of 0 or below pays 0 when the global limit is %p',
+    (feeMaxCap) => {
+      expect(
+        storedPurchaseTerms(
+          { terms_fee_percent: 30, terms_max_cap: 0 },
+          feeMaxCap,
+        ),
+      ).toEqual({ feeSystemPercent: 30, maxCap: 0 });
+      expect(
+        storedPurchaseTerms(
+          { terms_fee_percent: 30, terms_max_cap: -5 },
+          feeMaxCap,
+        )?.maxCap,
+      ).toBe(0);
+    },
+  );
 });
 
 describe('resolveMaxCapEnforceFrom (#998 disclosure cutoff)', () => {
@@ -192,17 +320,15 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
     ).toBe(1000);
   });
 
-  it('on/after cutoff > given an offer cap of 0 > then the cap stays 0 and the wallet net is 0 (main today; #2844 undecided)', () => {
-    // The brand-page port (#2850) deliberately leaves the "0 means Off"
-    // change out: only #2844 may make those purchases payable.
+  it('on/after cutoff > given an offer cap of 0 > then the global limit applies and the wallet net is 70 (#2837 / D1)', () => {
     const cap = effectiveMaxCap({
       datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
       cutoff,
       offerMaxCap: 0,
       feeMaxCap: 1000,
     });
-    expect(cap).toBe(0);
-    expect(cappedConversionNet(100, 30, cap)).toBe(0);
+    expect(cap).toBe(1000);
+    expect(cappedConversionNet(100, 30, cap)).toBe(70);
   });
 
   /*

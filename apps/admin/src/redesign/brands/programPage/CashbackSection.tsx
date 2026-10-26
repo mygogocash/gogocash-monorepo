@@ -8,6 +8,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
 import { offerToEditForm } from "@/lib/offerEditForm";
 import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
+} from "@/lib/productTypeCommission";
+import {
   highestCashbackPercent,
   productTypeDraftToEntry,
   type ProductTypeDraft,
@@ -603,7 +607,7 @@ export default function CashbackSection({
                   <FormField
                     label={
                       cash.newPay === "cash"
-                        ? "Amount"
+                        ? cashMemberAmountLabel(feePercent)
                         : cash.feeMode === "manual"
                           ? "Members get"
                           : "Partner rate"
@@ -618,7 +622,7 @@ export default function CashbackSection({
                     }
                     help={
                       cash.newPay === "cash"
-                        ? `${MONEY_HELP} ${currency}.`
+                        ? `${cashMemberAmountHint(feePercent)} In ${currency}.`
                         : RATE_HELP
                     }
                   />

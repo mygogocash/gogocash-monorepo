@@ -12,6 +12,11 @@
  * carries a `conversion_status` that no balance query matches, so it can never
  * reach a withdrawable balance on its own.
  */
+import {
+  isRejectedConversionStatus,
+  isReleasableQuarantineReason,
+} from 'src/common/conversion-status';
+
 export const QUARANTINE_STATUS = 'quarantined';
 /** aff_sub parsed to a user, but we never minted a link for that user+offer. */
 export const UNMATCHED_ATTRIBUTION_REASON = 'unmatched_attribution';
@@ -141,6 +146,50 @@ export function applyPostbackTrustQuarantine(
       ...(typeof payload.flag_reason === 'string'
         ? { original_flag_reason: payload.flag_reason }
         : {}),
+    },
+  };
+}
+
+/**
+ * #3114: the member was compensated for this order, so the partner's money for
+ * it is already paid. Held here, never releasable: `order_compensated` must
+ * never be added to RELEASABLE_QUARANTINE_REASONS, and Release refuses it.
+ */
+export const ORDER_COMPENSATED_REASON = 'order_compensated';
+
+/**
+ * #3114: hold a partner row for an order the member was compensated for.
+ *
+ * Returns the payload unchanged when a rejection (it pays nobody). Otherwise the
+ * row is held as `order_compensated`, except a row already held for a reason that
+ * is neither ours nor releasable (an out-of-range amount, a forged reward name):
+ * that row keeps its reason. Either way the compensation is recorded on `raw`, so
+ * a later write that does not name the order still finds the hold
+ * (heldCompensationOf). The writer replaces `raw` wholesale, so every write has
+ * to record it again.
+ */
+export function applyCompensatedOrderHold(
+  payload: Record<string, unknown>,
+  compensation: { adjustmentId: string | null; compensatedAt: string | null },
+): Record<string, unknown> {
+  if (isRejectedConversionStatus(payload.conversion_status)) return payload;
+  const keepsOwnReason =
+    payload.conversion_status === QUARANTINE_STATUS &&
+    payload.flag_reason !== ORDER_COMPENSATED_REASON &&
+    !isReleasableQuarantineReason(payload.flag_reason);
+  const held = keepsOwnReason
+    ? payload
+    : applyPostbackTrustQuarantine(payload, ORDER_COMPENSATED_REASON);
+  const rawBase =
+    held.raw && typeof held.raw === 'object' && !Array.isArray(held.raw)
+      ? (held.raw as Record<string, unknown>)
+      : {};
+  return {
+    ...held,
+    raw: {
+      ...rawBase,
+      compensation_adjustment_id: compensation.adjustmentId,
+      compensated_at: compensation.compensatedAt,
     },
   };
 }

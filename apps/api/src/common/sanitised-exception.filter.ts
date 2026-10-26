@@ -227,6 +227,54 @@ function safeRateLimitBucket(value: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * A client refusal that body-parser raises before any controller runs: an
+ * `http-errors` object that asserts `expose: true` with a 4xx status. A 413 is
+ * an over-limit body; a 415 is a compressed body or a charset body-parser does
+ * not take. Nest's global exception layer hands these to the filters unchanged,
+ * and without a branch for them they fall through to the generic 500.
+ *
+ * Only the status and body-parser's short `type` token are kept. The message is
+ * never used, because body-parser copies the raw charset name into it.
+ */
+interface ClientRefusal {
+  status: number;
+  type: string | undefined;
+}
+
+const BODY_PARSER_TYPE = /^[a-z.]{1,40}$/;
+
+function clientStatus(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return undefined;
+  return value >= 400 && value <= 499 ? value : undefined;
+}
+
+function clientRefusalOf(exception: unknown): ClientRefusal | undefined {
+  if (typeof exception !== 'object' || exception === null) return undefined;
+  const error = exception as {
+    expose?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    type?: unknown;
+  };
+  if (error.expose !== true) return undefined;
+  const status = clientStatus(error.status) ?? clientStatus(error.statusCode);
+  if (status === undefined) return undefined;
+  const type =
+    typeof error.type === 'string' && BODY_PARSER_TYPE.test(error.type)
+      ? error.type
+      : undefined;
+  return { status, type };
+}
+
+/** Fixed client copy for a body-parser refusal, chosen by status only. */
+function clientRefusalMessage(status: number): string {
+  if (status === 400) return 'Bad request';
+  if (status === 413) return 'Request body is too large';
+  if (status === 415) return 'Unsupported request body encoding';
+  return 'Request failed';
+}
+
 @Catch()
 export class SanitisedExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SanitisedExceptionFilter.name);
@@ -236,6 +284,26 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
     const safeUrl = sanitiseLogUrl(request.url);
+
+    // body-parser refusals are client errors: keep the status, drop the raw
+    // message, and log at warn so they do not raise error-level alerts.
+    const refusal =
+      exception instanceof HttpException
+        ? undefined
+        : clientRefusalOf(exception);
+    if (refusal) {
+      const typeSuffix = refusal.type ? ` ${refusal.type}` : '';
+      this.logger.warn(
+        `${request.method} ${safeUrl} → ${refusal.status}${typeSuffix}`,
+      );
+      response.status(refusal.status).json({
+        statusCode: refusal.status,
+        message: clientRefusalMessage(refusal.status),
+        timestamp: new Date().toISOString(),
+        path: safeUrl,
+      });
+      return;
+    }
 
     const status =
       exception instanceof HttpException

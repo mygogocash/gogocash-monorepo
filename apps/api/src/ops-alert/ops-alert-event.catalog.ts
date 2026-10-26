@@ -36,6 +36,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.overdue_confirmation',
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
+  'ops.tracking.taps_vs_conversions',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -155,6 +156,15 @@ export interface OpsAlertVars {
   readonly involveNoticesDropped?: string;
   readonly involveNoticesSaveFailed?: string;
   /**
+   * #3100: approved member purchases still without their GGQ points, approved
+   * more than 2 days ago. A count, never a member.
+   */
+  readonly pointsOwed?: string;
+  /** #3100: of those, the ones outside the nightly points job's 90-day reach. */
+  readonly pointsOwedTooOld?: string;
+  /** #3100: the nightly points job, in words: paying, reporting only, or off. */
+  readonly pointsJob?: string;
+  /**
    * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
    * never an error message or free text from a partner.
    */
@@ -176,6 +186,13 @@ export interface OpsAlertVars {
   readonly threshold?: string;
   readonly week?: string;
   /**
+   * #3096: last week's successful Shop Now taps we recorded (or
+   * `DAILY_REPORT_NOT_AVAILABLE` while tap recording did not cover the
+   * week), and the conversions we received in the same week. Counts only.
+   */
+  readonly recordedTaps?: string;
+  readonly trackedConversions?: string;
+  /**
    * #3130 slice D: what a programme's rules say about cashback after the
    * change, already worded (`Prohibited`, `Allowed`, `Not clear from the
    * text`). Programme data only, never a member.
@@ -192,6 +209,16 @@ export interface OpsAlertVars {
 export const DAILY_REPORT_COULD_NOT_READ = 'Could not be read';
 /** #2878: printed while tap recording (#2873) has no data for the day. */
 export const DAILY_REPORT_NOT_AVAILABLE = 'Not available yet';
+/**
+ * #3100: the nightly points job in words. Only `apply` stamps rows for payment.
+ * `dry` and `off` stamp nothing, but the award loop still pays any row already
+ * stamped `ready`, so neither label may say the job does not pay.
+ */
+export const DAILY_REPORT_POINTS_JOB = {
+  apply: 'Paying',
+  dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
+  off: 'Off: stamps nothing, pays rows already stamped ready',
+} as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
 export interface OpsAlertRow {
@@ -362,6 +389,15 @@ function countOf(value?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * #3100: owed purchases the nightly job can still reach, past the grace period.
+ * The count before it includes purchases outside the job's reach, which the job
+ * cannot fail, so the subject and the closing line count only this difference.
+ */
+function owedPointsInReach(vars: OpsAlertVars): number {
+  return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
@@ -370,6 +406,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
     vars.refreshLinks,
     vars.failedTaps,
     vars.involveNotices,
+    vars.pointsOwed,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
 
@@ -381,6 +418,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.failedTaps,
     vars.droppedTaps,
     vars.involveNotices,
+    vars.pointsOwed,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
@@ -414,7 +452,9 @@ function staleLinks(vars: OpsAlertVars): number {
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
  *     were not recorded because the tap writer was saturated (#3109);
- *  4. (#3133 C1) yesterday's Involve order notices by outcome.
+ *  4. (#3133 C1) yesterday's Involve order notices by outcome;
+ *  5. (#3100) approved member purchases still without their GGQ points, counted
+ *     and whether the nightly points job is paying.
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -441,6 +481,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
+    const owedPoints = owedPointsInReach(vars);
+    if (owedPoints > 0)
+      parts.push(`up to ${owedPoints} purchase(s) still without points`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -488,6 +531,17 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
+    ...optionalRow(
+      'Approved purchases still without points (upper bound)',
+      vars.pointsOwed,
+      5,
+    ),
+    ...optionalRow(
+      "Of those, outside the nightly points job's reach",
+      vars.pointsOwedTooOld,
+      5,
+    ),
+    ...optionalRow('Nightly points job', vars.pointsJob, 5),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -545,6 +599,18 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ) {
       out.push(
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
+      );
+    }
+    if (owedPointsInReach(vars) > 0) {
+      out.push(
+        vars.pointsJob?.trim() === DAILY_REPORT_POINTS_JOB.apply
+          ? 'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.'
+          : 'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
+      );
+    }
+    if (countOf(vars.pointsOwedTooOld) > 0) {
+      out.push(
+        "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
       );
     }
     if (dailyReportUnreadable(vars)) {
@@ -1035,6 +1101,65 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({
       label: 'Open untagged orders',
       href: adminUrl('/conversion/untagged'),
+    }),
+  },
+  /**
+   * #3096. The Monday report of the last completed Bangkok ISO week: the Shop
+   * Now taps we recorded next to the conversions we received, per partner
+   * programme, until Involve offers a click report. Raised by
+   * `TapsVsConversionsWeeklyService`, one email per week (occurrence
+   * `taps-vs-conversions:<week>`). OPT-IN via
+   * `TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=1`. Counts and shop names only: no
+   * member, link or order number.
+   */
+  'ops.tracking.taps_vs_conversions': {
+    key: 'ops.tracking.taps_vs_conversions',
+    label: 'Recorded taps vs tracked conversions (weekly, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const taps = vars.recordedTaps?.trim();
+      const conversions = vars.trackedConversions?.trim();
+      if (conversions && taps && taps !== DAILY_REPORT_NOT_AVAILABLE) {
+        return `Last week: ${taps} recorded tap(s), ${conversions} tracked conversion(s)`;
+      }
+      if (conversions) {
+        return `Last week: ${conversions} tracked conversion(s), recorded taps not available yet`;
+      }
+      return 'Last week: recorded taps vs tracked conversions';
+    },
+    lines: () => [
+      'These are GoGoCash numbers only: the Shop Now taps we recorded, next to the conversions we received for the same partner programmes.',
+      'Involve click counts are not included until Involve offers a click report. A shop with conversions and few or no recorded taps usually means taps we never recorded.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Week (Bangkok)', vars.week),
+      ...optionalRow('Recorded taps', vars.recordedTaps),
+      ...optionalRow('Tracked conversions', vars.trackedConversions),
+      ...optionalRow('Shops listed', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Recorded taps',
+      'Tracked conversions',
+      'Conversions per tap',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 60 busiest shops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      ...(vars.recordedTaps?.trim() === DAILY_REPORT_NOT_AVAILABLE
+        ? [
+            'Recorded taps are left out this week because tap recording did not cover the whole week.',
+          ]
+        : []),
+      "Conversions per tap is the shop's tracked conversions divided by its recorded taps. It is not Involve's click-to-order rate. If it stays low on a large shop for two weeks, run a real Shop Now test order on Android and iOS.",
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
     }),
   },
   /**

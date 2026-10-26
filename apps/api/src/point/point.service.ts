@@ -170,9 +170,10 @@ import {
 
 // #3118: a brand the partner forbids cashback on is neither priced for quest
 // points nor added to a quest, the same as a brand switched off. Keep in step
-// with quest-task-catalog.service.ts, which shows the same set. This stays a
-// local filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability,
-// which the mint circuit flips, so pricing would follow circuit state.
+// with quest-task-catalog.service.ts and SEED_OFFER_FILTER in
+// quest-task-seed-from-offers.ts, which show the same set. This stays a local
+// filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability, which
+// the mint circuit flips, so pricing would follow circuit state.
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
@@ -2250,7 +2251,7 @@ export class PointService {
     );
     if (offersById.size !== brandOfferIds.length) {
       throw new HttpException(
-        "This brand isn't live. Remove it, or ask for it to be switched on.",
+        "This brand can't be used in a quest right now. Remove it.",
         400,
       );
     }

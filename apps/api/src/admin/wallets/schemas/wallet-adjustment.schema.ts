@@ -6,8 +6,39 @@ import {
   REWARD_REFERENCE_MAX,
   type RewardKind,
 } from '../../rewards/reward-record';
+import { COMPENSATION_PARTNERS } from '../../rewards/compensation-order';
 
 export type WalletAdjustmentDocument = HydratedDocument<WalletAdjustment>;
+
+/**
+ * #3114: the partner order a compensation pays for. Written once, on the
+ * compensation credit, and read by the grant check, the ingest hold and the
+ * claim-attach. Shop and partner are for the books; `order_number_key` is the
+ * match key.
+ */
+@Schema({ _id: false })
+export class CompensationOrder {
+  @Prop({ required: true, type: String, enum: COMPENSATION_PARTNERS })
+  partner: (typeof COMPENSATION_PARTNERS)[number];
+
+  @Prop({ required: true, type: Number, min: 1 })
+  shop_offer_id: number;
+
+  @Prop({ required: true, type: Number, min: 1 })
+  shop_merchant_id: number;
+
+  @Prop({ required: true, trim: true, maxlength: 200 })
+  shop_name: string;
+
+  @Prop({ required: true, trim: true, maxlength: 64 })
+  order_number: string;
+
+  @Prop({ required: true, trim: true, maxlength: 64 })
+  order_number_key: string;
+}
+
+export const CompensationOrderSchema =
+  SchemaFactory.createForClass(CompensationOrder);
 
 @Schema({ timestamps: true })
 export class WalletAdjustment {
@@ -50,6 +81,15 @@ export class WalletAdjustment {
     maxlength: REWARD_REFERENCE_MAX,
   })
   reference?: string;
+
+  /**
+   * #3114: the order a compensation pays for. Absent on every other credit and
+   * on compensations written before the link existed. No index on purpose: the
+   * lookups filter on `user_id`, which already has one, and a deploy never builds
+   * indexes.
+   */
+  @Prop({ type: CompensationOrderSchema, required: false })
+  compensation_order?: CompensationOrder;
 
   @Prop({ required: true })
   admin_id: string;

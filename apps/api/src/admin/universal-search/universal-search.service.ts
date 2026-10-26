@@ -54,8 +54,9 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 const TAP_REF = /^t_([0-9a-f]{24})$/i;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_SHAPE = /^\+?[\d\s-]+$/;
-// 15 digits always fit a safe integer, so the id never rounds into another.
-const CONVERSION_ID_SHAPE = /^\d{1,15}$/;
+// Up to 16 digits: a network-derived id reaches 2^53 - 1 (#3110). A value past
+// Number.MAX_SAFE_INTEGER rounds, so every caller also checks isSafeInteger.
+const CONVERSION_ID_SHAPE = /^\d{1,16}$/;
 // Control characters never belong in an id, email, phone or order number.
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -740,7 +741,9 @@ export function classifyUniversalQuery(
   if (PHONE_SHAPE.test(query) && digits.length >= 8 && digits.length <= 15) {
     kinds.add('phone');
   }
-  if (CONVERSION_ID_SHAPE.test(query)) kinds.add('partner_record');
+  if (CONVERSION_ID_SHAPE.test(query) && Number.isSafeInteger(Number(query))) {
+    kinds.add('partner_record');
+  }
   if (looksLikeMerchantOrderId(query)) kinds.add('order_number');
   return kinds;
 }

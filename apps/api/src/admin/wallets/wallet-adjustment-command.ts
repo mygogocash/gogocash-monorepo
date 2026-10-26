@@ -9,6 +9,7 @@ import type {
 } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import type { RewardKind } from '../rewards/reward-record';
+import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 
@@ -27,30 +28,46 @@ export type WalletAdjustmentEffect = {
   reason: string;
   reward_kind?: RewardKind;
   reference?: string;
+  /** #3114: the order a compensation pays for, resolved before the write. */
+  compensation_order?: CompensationOrderRecord;
 };
 
 /**
  * Hash binding an Idempotency-Key to one effect. A credit without reward
  * fields hashes exactly as before #3483, so retrying a command staged by an
- * older admin build still matches its first write. The admin computes the
- * same string (walletAdjustmentCommandStorage.ts); keep the key order.
+ * older admin build still matches its first write. A compensation that names
+ * its order hashes the order too (#3114). The admin computes the same string
+ * (walletAdjustmentCommandStorage.ts); keep the key order.
  */
 function walletAdjustmentEffectHash(effect: WalletAdjustmentEffect): string {
-  const canonical = effect.reward_kind
+  const order = effect.compensation_order;
+  const canonical = order
     ? {
         amount: effect.amount,
         currency: effect.currency,
+        order_number: order.order_number,
+        order_partner: order.partner,
+        order_shop_offer_id: order.shop_offer_id,
         reason: effect.reason,
         reference: effect.reference ?? null,
         reward_kind: effect.reward_kind,
         type: effect.type,
       }
-    : {
-        amount: effect.amount,
-        currency: effect.currency,
-        reason: effect.reason,
-        type: effect.type,
-      };
+    : effect.reward_kind
+      ? {
+          amount: effect.amount,
+          currency: effect.currency,
+          reason: effect.reason,
+          reference: effect.reference ?? null,
+          reward_kind: effect.reward_kind,
+          type: effect.type,
+        }
+      : {
+          amount: effect.amount,
+          currency: effect.currency,
+          reason: effect.reason,
+          type: effect.type,
+        };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
@@ -130,6 +147,9 @@ export async function commitWalletAdjustment(
             reason: effect.reason,
             ...(effect.reward_kind ? { reward_kind: effect.reward_kind } : {}),
             ...(effect.reference ? { reference: effect.reference } : {}),
+            ...(effect.compensation_order
+              ? { compensation_order: effect.compensation_order }
+              : {}),
             admin_id: actor.id,
             admin_name: actor.label,
             idempotency_key: idempotencyKey,

@@ -64,7 +64,9 @@ export class RequestCreateConversionReward {
   /**
    * #3483: the one reward record. Read only while
    * REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1; with the switch off the grant
-   * is today's conversion and these three fields are ignored.
+   * is today's conversion and these three fields are ignored. #3114: a new
+   * compensation is refused on this route in both states, because it cannot
+   * name its order; use Add extra cashback on the member's page.
    */
   @ApiPropertyOptional({ enum: REWARD_KINDS })
   @IsOptional()

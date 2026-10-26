@@ -37,8 +37,9 @@ import {
  * The values are the ones the wallet would use for the purchase at that
  * moment, chosen by the wallet's own rules: `conversionConfiguredMaxCap`
  * (manual click snapshot, upsize cap, live offer cap) and `effectiveMaxCap`
- * (disclosure cutoff, SEC-9 undated rows). A cap of 0 is saved as 0 and still
- * pays nothing (#2844 is undecided). Nothing is saved when any of them is
+ * (disclosure cutoff, SEC-9 undated rows). A cap of 0 or below is Off (#2837 /
+ * D1): it is saved as the global safety limit, or as 0 when that limit is not
+ * readable. Nothing is saved when any of them is
  * unknown — no Fee Structure, no offer row, an unresolved manual policy — so
  * a guess is never locked in; such a purchase keeps the live terms.
  *

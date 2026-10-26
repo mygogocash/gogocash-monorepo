@@ -50,6 +50,15 @@ export function readOnlyAuditDb(
   };
 }
 
+// A cell that starts with one of these opens as a formula in a spreadsheet.
+// Names come from partner feeds, so a leading quote keeps the cell as text.
+const CSV_FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
+/** A text cell as a spreadsheet must read it: a formula trigger gets a leading quote. */
+export function neutraliseCsvFormula(cell: string): string {
+  return CSV_FORMULA_TRIGGER.test(cell) ? `'${cell}` : cell;
+}
+
 export class ReadOnlyAuditUsageError extends Error {
   override name = 'ReadOnlyAuditUsageError';
 }

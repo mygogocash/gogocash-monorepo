@@ -11,7 +11,7 @@ describe("reward record effect hash (#3483)", () => {
   // The same literal is pinned in the API (wallets-reward-credit.spec.ts), so
   // the admin and the API cannot drift on the replay binding.
   const CANONICAL =
-    '{"amount":50,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"compensation","type":"credit"}';
+    '{"amount":50,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"prize","type":"credit"}';
 
   it("hashes type, reason and reference in the API's key order", async () => {
     expect(
@@ -20,7 +20,7 @@ describe("reward record effect hash (#3483)", () => {
         amount: 50,
         currency: "THB",
         reason: " Order not tracked ",
-        reward_kind: "compensation",
+        reward_kind: "prize",
         reference: " Shopee #EXAMPLE123 ",
       }),
     ).toBe(createHash("sha256").update(CANONICAL).digest("hex"));
@@ -41,6 +41,40 @@ describe("reward record effect hash (#3483)", () => {
         )
         .digest("hex"),
     );
+  });
+});
+
+describe("order-named compensation hash (#3114)", () => {
+  // The API pins the same literal (wallets-reward-credit.spec.ts, W13).
+  const CANONICAL =
+    '{"amount":50,"currency":"THB","order_number":"LZ2410ABC123","order_partner":"involve","order_shop_offer_id":4648,"reason":"Order not tracked","reference":null,"reward_kind":"compensation","type":"credit"}';
+
+  it("hashes the order in the API's key order, with no reference", async () => {
+    expect(
+      await walletAdjustmentEffectHash({
+        type: "credit",
+        amount: 50,
+        currency: "THB",
+        reason: "Order not tracked",
+        reward_kind: "compensation",
+        order_partner: "involve",
+        order_shop_offer_id: 4648,
+        order_number: "LZ2410ABC123",
+      } as never),
+    ).toBe(createHash("sha256").update(CANONICAL).digest("hex"));
+  });
+
+  it("refuses an effect that names only some of the three order fields", async () => {
+    await expect(
+      walletAdjustmentEffectHash({
+        type: "credit",
+        amount: 50,
+        currency: "THB",
+        reason: "Order not tracked",
+        reward_kind: "compensation",
+        order_partner: "involve",
+      } as never),
+    ).rejects.toBeInstanceOf(WalletAdjustmentCommandStorageError);
   });
 });
 

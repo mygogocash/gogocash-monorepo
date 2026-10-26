@@ -16,6 +16,7 @@ import {
   scoreChart,
   subscriptionCard,
   tierStat,
+  type BillingLine,
 } from "./memberBenefits";
 
 const membership: UserMembership = {
@@ -109,29 +110,57 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
 });
 
 describe("billing history", () => {
-  it("rows > membership and subscription, newest first, the board's words", () => {
-    const lines = billingLines(membership, tier, subscription);
-    expect(
-      lines.map((line) => [
-        line.date,
-        line.benefit,
-        line.amount,
-        line.method,
-        line.status,
-      ]),
-    ).toEqual([
-      ["01/11/2026", "Monthly Sub", "49.00 THB", "Card", "Scheduled"],
-      ["31/10/2026", "GoGoPass Plus", "49.00 THB", "Cash", "Scheduled"],
-      ["01/10/2026", "GoGoPass Plus", "49.00 THB", "Credit card", "Paid"],
-      ["01/10/2026", "Monthly Sub", "49.00 THB", "Card", "Paid"],
-    ]);
-    expect(lines[1]?.benefitTone).toBe("plus");
-    expect(lines[0]?.statusTone).toBe("info");
-    expect(lines[2]?.statusTone).toBe("positive");
+  it("no billing record > no invented rows, even with a membership and a subscription", () => {
+    expect(billingLines(membership, tier, subscription)).toEqual([]);
+    expect(billingLines(membership, tier, null)).toEqual([]);
+    expect(billingLines(null, undefined, subscription)).toEqual([]);
   });
 
   it("filters > benefit, status, method and a search on benefit or amount", () => {
-    const lines = billingLines(membership, tier, subscription);
+    // billingLines builds no rows until the billing ledger (#4069) exists, so
+    // the filter is tested on its own fixture rows.
+    const lines: BillingLine[] = [
+      {
+        id: "0",
+        date: "01/11/2026",
+        benefit: "Monthly Sub",
+        benefitTone: "info",
+        amount: "49.00 THB",
+        method: "Card",
+        status: "Scheduled",
+        statusTone: "info",
+      },
+      {
+        id: "1",
+        date: "31/10/2026",
+        benefit: "GoGoPass Plus",
+        benefitTone: "plus",
+        amount: "49.00 THB",
+        method: "PromptPay",
+        status: "Scheduled",
+        statusTone: "info",
+      },
+      {
+        id: "2",
+        date: "01/10/2026",
+        benefit: "GoGoPass Plus",
+        benefitTone: "plus",
+        amount: "49.00 THB",
+        method: "Wallet",
+        status: "Paid",
+        statusTone: "positive",
+      },
+      {
+        id: "3",
+        date: "01/10/2026",
+        benefit: "Monthly Sub",
+        benefitTone: "info",
+        amount: "49.00 THB",
+        method: "Card",
+        status: "Paid",
+        statusTone: "positive",
+      },
+    ];
     const all = { benefit: "", status: "", method: "", search: "" };
     expect(
       filterBillingLines(lines, { ...all, benefit: "GoGoPass Plus" }),

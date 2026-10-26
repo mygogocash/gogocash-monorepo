@@ -1,5 +1,3 @@
-import { cutMoney2 } from "@gogocash/contracts";
-
 import { formatDate } from "@/lib/dateFormat";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type {
@@ -12,7 +10,7 @@ import type {
   UserMembership,
 } from "@/types/adminModules";
 
-import { formatDateTimeParts, formatMoney } from "../format";
+import { formatDateTimeParts } from "../format";
 import type { StatusTone } from "../ui/statusTones";
 
 /**
@@ -161,106 +159,17 @@ export type BillingLine = {
   statusTone: StatusTone;
 };
 
-const METHOD_LABEL: Record<string, string> = {
-  card: "Card",
-  promptpay: "PromptPay",
-  wallet: "Wallet",
-};
-
-const BILLING_STATUS: Record<string, { label: string; tone: StatusTone }> = {
-  paid: { label: "Paid", tone: "positive" },
-  scheduled: { label: "Scheduled", tone: "info" },
-  failed: { label: "Failed", tone: "danger" },
-};
-
-type RawBilling = {
-  date: string;
-  amount: number;
-  status: "paid" | "scheduled";
-  method: string;
-  benefit: string;
-  benefitTone: StatusTone;
-};
-
 /**
- * The classic tab's combined history: each benefit's start (paid) and its
- * next date (scheduled). No billing record is read; see the server ticket.
+ * No billing record exists yet, so there are no history rows. Rows will come
+ * from the billing ledger (#4069, decision D21); until then nothing is shown
+ * rather than an invented row.
  */
 export function billingLines(
-  m: UserMembership | null,
-  tier: MembershipTier | undefined,
-  s: Subscription | null,
+  _m: UserMembership | null,
+  _tier: MembershipTier | undefined,
+  _s: Subscription | null,
 ): BillingLine[] {
-  const raw: RawBilling[] = [];
-  if (m) {
-    const amount = tier?.monthlyPrice ?? 0;
-    const benefit = m.tierName || "Membership";
-    const benefitTone: StatusTone = isPlus(benefit) ? "plus" : "neutral";
-    raw.push(
-      {
-        date: m.startDate,
-        amount,
-        status: "paid",
-        method: "Credit card",
-        benefit,
-        benefitTone,
-      },
-      {
-        date: m.expiryDate,
-        amount,
-        status: "scheduled",
-        method: "Cash",
-        benefit,
-        benefitTone,
-      },
-    );
-  }
-  if (s) {
-    const cycle = planCycle(s.planName);
-    const benefit = `${CYCLE_LABEL[cycle]} Sub`;
-    const benefitTone: StatusTone = cycle === "annual" ? "violet" : "info";
-    raw.push(
-      {
-        date: s.startDate,
-        amount: s.amount,
-        status: "paid",
-        method: s.paymentMethod,
-        benefit,
-        benefitTone,
-      },
-      {
-        date: s.nextBillingDate,
-        amount: s.amount,
-        status: "scheduled",
-        method: s.paymentMethod,
-        benefit,
-        benefitTone,
-      },
-    );
-  }
-  return raw
-    .map((row, index) => ({ row, index }))
-    .sort(
-      (a, b) =>
-        new Date(b.row.date).getTime() - new Date(a.row.date).getTime() ||
-        a.index - b.index,
-    )
-    .map(({ row, index }) => {
-      const status = BILLING_STATUS[row.status] ?? {
-        label: row.status,
-        tone: "neutral" as const,
-      };
-      return {
-        id: String(index),
-        date: formatDate(row.date),
-        benefit: row.benefit,
-        benefitTone: row.benefitTone,
-        amount: formatMoney(cutMoney2(row.amount).toFixed(2)),
-        method: METHOD_LABEL[row.method.toLowerCase()] ?? row.method,
-        status: status.label,
-        statusTone: status.tone,
-      };
-    });
+  return [];
 }
 
 export type BillingFilter = {
