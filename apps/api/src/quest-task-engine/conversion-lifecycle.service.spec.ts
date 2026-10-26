@@ -603,6 +603,28 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
+  it('keeps occurred_at on a legacy pull row whose datetime_conversion is a string (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({ datetime_conversion: '2026-07-31 12:00:00' }),
+      ),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    // The helper parses this space-separated string as local time, so the
+    // expectation uses the same local-time constructor. A pinned ISO literal
+    // would pass in one time zone only (05:00Z in Bangkok, 12:00Z in UTC).
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        occurred_at: new Date(2026, 6, 31, 12, 0, 0).toISOString(),
+      }),
+    );
+  });
+
   it('emits no conversion analytics for an identical legacy retry (#3923)', async () => {
     const mocks = makeService(
       current({
@@ -681,8 +703,9 @@ describe('QuestConversionLifecycleService', () => {
     const second = makeService();
     second.transactions.durableJournalRequired.mockResolvedValue(false);
 
-    // Non-Involve rows carry no conversion_id on this path, so the key must
-    // come from the provider identity, not from String(undefined).
+    // A row without a conversion_id, and rows from different networks that
+    // share a numeric id, must not share one key. The key comes from the
+    // provider identity, not from String(undefined).
     await first.service.ingest(
       conversion({
         conversion_id: undefined,
@@ -814,6 +837,38 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalled();
   });
 
+  it('keeps the legacy write and its audit when the analytics emit throws (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    mocks.analytics.capture.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    try {
+      await expect(
+        mocks.service.ingest(conversion(), {
+          afterApplyInTransaction: audit,
+          allowNonTransactionalAudit: true,
+        }),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+      // Logged by error name only, never by its message.
+      expect(logError).toHaveBeenCalledWith(
+        'Analytics emit failed on the legacy lifecycle path: Error',
+      );
+    } finally {
+      logError.mockRestore();
+    }
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(undefined, {
+      outcome: 'legacy_applied',
+    });
+  });
+
   it('propagates a failed non-transactional audit instead of reporting a clean release', async () => {
     // Without a transaction the status change cannot be rolled back, so the
     // operator MUST hear that the audit row is missing. The conversion itself
@@ -828,6 +883,15 @@ describe('QuestConversionLifecycleService', () => {
         allowNonTransactionalAudit: true,
       }),
     ).rejects.toThrow('audit insert failed');
+    // The emit ran before the failing callback, so the event is not lost.
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.anything(),
+    );
+    expect(mocks.analytics.capture.mock.invocationCallOrder[0]).toBeLessThan(
+      audit.mock.invocationCallOrder[0],
+    );
   });
 
   it('does not reach the legacy audit fallback once the durable journal is ready', async () => {

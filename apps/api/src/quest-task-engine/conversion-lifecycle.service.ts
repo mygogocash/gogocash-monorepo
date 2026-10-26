@@ -607,20 +607,30 @@ export class QuestConversionLifecycleService {
       if (legacyOutcome.outcome === 'legacy_applied') {
         // #3923: emitted before the audit callback below. The row has already
         // moved, so a throwing callback must not also lose the analytics event.
-        this.emitConversionLifecycleEvent(
-          conversion,
-          {
-            fromStatus,
-            toStatus,
-            insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
-            occurredAt:
-              conversion.datetime_conversion instanceof Date &&
-              !Number.isNaN(conversion.datetime_conversion.getTime())
-                ? conversion.datetime_conversion
-                : undefined,
-          },
-          options,
-        );
+        try {
+          this.emitConversionLifecycleEvent(
+            conversion,
+            {
+              fromStatus,
+              toStatus,
+              insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
+              // Same rule as the v2 path: the stored purchase time wins, then the
+              // incoming one. Pull rows send datetime_conversion as a string.
+              occurredAt:
+                immutableConversionDate(existing?.datetime_conversion) ??
+                immutableConversionDate(conversion.datetime_conversion),
+            },
+            options,
+          );
+        } catch (error) {
+          // Analytics must never break the money write or skip the audit
+          // callback below.
+          this.logger.error(
+            `Analytics emit failed on the legacy lifecycle path: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          );
+        }
       }
       if (
         options.afterApplyInTransaction &&
