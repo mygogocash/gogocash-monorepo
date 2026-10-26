@@ -748,3 +748,147 @@ describe('SanitisedExceptionFilter', () => {
     errorSpy.mockRestore();
   });
 });
+
+/**
+ * body-parser refuses a request before any controller runs and raises an
+ * `http-errors` object: `expose: true` with a 4xx status. A 413 is an
+ * over-limit body; a 415 is a compressed body (`encoding.unsupported`) or a
+ * charset it does not take (`charset.unsupported`). Nest hands these to the
+ * filter unchanged, so they must keep their status, carry no code, never echo
+ * the raw message, and log at warn rather than error.
+ */
+describe('SanitisedExceptionFilter: body-parser refusals', () => {
+  let warnSpy: jest.SpyInstance;
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    warnSpy = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    errorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function httpErrorsShaped(
+    status: number,
+    message: string,
+    props: Record<string, unknown> = {},
+  ): Error {
+    return Object.assign(new Error(message), {
+      status,
+      statusCode: status,
+      expose: true,
+      ...props,
+    });
+  }
+
+  it('given a body over the JSON limit > then answers 413 with a fixed message, no code, and a warn log', () => {
+    const { status, body } = invoke(
+      httpErrorsShaped(413, 'request entity too large', {
+        type: 'entity.too.large',
+      }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(413);
+    expect(body).toEqual({
+      statusCode: 413,
+      message: 'Request body is too large',
+      timestamp: expect.any(String),
+      path: '/admin/login',
+    });
+    expect(body.code).toBeUndefined();
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      'POST /admin/login → 413 entity.too.large',
+    );
+  });
+
+  it('given a Content-Encoding body-parser refuses > then answers 415 with the fixed encoding message', () => {
+    const { status, body } = invoke(
+      httpErrorsShaped(415, 'content encoding unsupported', {
+        encoding: 'gzip',
+        type: 'encoding.unsupported',
+      }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(415);
+    expect(body.message).toBe('Unsupported request body encoding');
+    expect(body.code).toBeUndefined();
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a charset body-parser does not take > then answers 415 and neither the response nor the log echoes the raw charset', () => {
+    const { status, body } = invoke(
+      httpErrorsShaped(415, 'unsupported charset "EVIL<script>"', {
+        charset: 'EVIL<script>',
+        type: 'charset.unsupported',
+      }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(415);
+    expect(body.message).toBe('Unsupported request body encoding');
+    expect(JSON.stringify(body)).not.toContain('EVIL');
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('EVIL');
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('given a 400 body-parser refusal > then answers 400 with the fixed bad request message', () => {
+    const { status, body } = invoke(
+      httpErrorsShaped(400, 'request aborted', { type: 'request.aborted' }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(400);
+    expect(body.message).toBe('Bad request');
+    expect(body.code).toBeUndefined();
+  });
+
+  it('given another 4xx refusal that exposes its message > then answers that status with the generic request message', () => {
+    const { status, body } = invoke(
+      httpErrorsShaped(422, 'raw detail the client must not read'),
+      '/admin/login',
+    );
+
+    expect(status).toBe(422);
+    expect(body.message).toBe('Request failed');
+    expect(JSON.stringify(body)).not.toContain('raw detail');
+  });
+
+  it('given a 4xx status with no expose flag > then stays a sanitised 500 that logs at error', () => {
+    const { status, body } = invoke(
+      Object.assign(new Error('internal detail'), { status: 418 }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(500);
+    expect(body.message).toBe('Internal server error');
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('given a 503 that does not expose itself > then stays a sanitised 500 that logs at error', () => {
+    const { status, body } = invoke(
+      Object.assign(new Error('upstream down'), {
+        status: 503,
+        statusCode: 503,
+        expose: false,
+      }),
+      '/admin/login',
+    );
+
+    expect(status).toBe(500);
+    expect(body.message).toBe('Internal server error');
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+});
