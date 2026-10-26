@@ -1181,6 +1181,19 @@ describe('ops.conversion.save_failed', () => {
     expect(rendered.text).not.toContain('ingest_exception');
   });
 
+  it('given a lookup that threw before the save > then it says the partner will send it again, and gives the reason in words', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'lookup_exception',
+      machine: 'Involve Asia',
+    });
+
+    expect(rendered.text).toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('will not send it again');
+    expect(rendered.text).toContain('Why : A lookup before the save failed');
+    expect(rendered.text).not.toContain('Not recorded');
+    expect(rendered.text).not.toContain('lookup_exception');
+  });
+
   it('given no vars > then the headline still reads as a sentence', () => {
     expect(renderOpsAlertEvent('ops.conversion.save_failed', {}).subject).toBe(
       'An order notice could not be saved',
