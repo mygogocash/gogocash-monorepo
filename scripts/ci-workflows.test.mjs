@@ -2647,3 +2647,22 @@ test('pre-push diffs against the main of the remote it pushes to', () => {
   }
 });
 
+test('shared Claude settings enable only the official plugin marketplace', () => {
+  // .claude/settings.json is checked in and applies to every contributor. A
+  // third-party marketplace once slipped in inside an unrelated PR (#1859), so the
+  // shared file may enable only plugins from the official marketplace and must not
+  // register a marketplace of its own.
+  const settings = JSON.parse(read('.claude/settings.json'));
+  assert.equal(
+    'extraKnownMarketplaces' in settings,
+    false,
+    'shared Claude settings must not register extraKnownMarketplaces (see #1859)',
+  );
+  for (const plugin of Object.keys(settings.enabledPlugins ?? {})) {
+    assert.match(
+      plugin,
+      /@claude-plugins-official$/,
+      `${plugin} must come from the official plugin marketplace`,
+    );
+  }
+});
