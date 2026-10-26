@@ -202,6 +202,36 @@ export function toMemberListCheck<T extends { withdrawList?: unknown }>(
   };
 }
 
+/**
+ * The joined offer document of each approved conversion row (`$lookup` of
+ * `offers`) is admin-only: it carries the raw partner links of `product_type`
+ * and `upsize_product_types` (#3130). An object row loses that one key; a row
+ * that is not an object, and a `data` that is not an array, pass through.
+ */
+function withoutOfferDocument(data: unknown): unknown {
+  if (!Array.isArray(data)) return data;
+  return data.map((row: unknown) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    if (!('offer' in row)) return row;
+    return Object.fromEntries(
+      Object.entries(row).filter(([key]) => key !== 'offer'),
+    );
+  });
+}
+
+/**
+ * `POST /withdraw/check` for the member: the joined offer document is
+ * admin-only (#3130); amounts and every other key pass through.
+ */
+export function toMemberCheckWithdraw<T extends { data?: unknown }>(
+  result: T,
+): Omit<T, 'data'> & { data?: unknown } {
+  if (!result || typeof result !== 'object' || !('data' in result)) {
+    return result;
+  }
+  return { ...result, data: withoutOfferDocument(result.data) };
+}
+
 /** `GET /withdraw` for the member: counters untouched, rows projected. */
 export function toMemberWithdrawPage<T extends { data?: unknown }>(
   page: T,

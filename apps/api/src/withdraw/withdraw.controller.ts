@@ -66,6 +66,7 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
 import {
+  toMemberCheckWithdraw,
   toMemberListCheck,
   toMemberWithdrawCommand,
   toMemberWithdrawDetail,
@@ -189,12 +190,15 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check')
-  checkWithdraw(@Req() req: Request) {
+  async checkWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
     // #3928 — a balance read: answer from the rate table we have rather than
     // wait on the FX site. `undefined` keeps the default (unscoped) access.
-    return this.withdrawService.checkWithdraw(id, undefined, BALANCE_READ_FX);
+    // #3130: the member never receives the joined offer document.
+    return toMemberCheckWithdraw(
+      await this.withdrawService.checkWithdraw(id, undefined, BALANCE_READ_FX),
+    );
   }
 
   // POST that only reads: a body-carrying lookup of one user's withdraw
