@@ -494,6 +494,215 @@ describe("createPostHogClient (web / posthog-js)", () => {
     }
   });
 
+  it("logs.beforeSend > drops a line whose body carries the Telegram sign-in data, on a Mini App launch address", async () => {
+    // A console line that prints location.href or location.hash from any script on
+    // the page would otherwise ship the signed sign-in payload in its body.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/home#tgWebAppData=abc");
+      expect(beforeSend?.({ body: "launch params tgWebAppData=abc" })).toBeNull();
+      expect(beforeSend?.({ body: "opened #tgWebAppData=abc" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > drops a line with a string attribute that carries the Telegram sign-in data, at any depth", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/home#tgWebAppData=abc");
+      expect(
+        beforeSend?.({ body: "poll failed", attributes: { detail: "tgWebAppData=abc" } }),
+      ).toBeNull();
+      expect(
+        beforeSend?.({
+          body: "poll failed",
+          attributes: { request: { query: ["tgWebAppData=abc"] } },
+        }),
+      ).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > keeps an ordinary line on a Mini App address, with the fragment out of url.full", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/home#tgWebAppData=abc");
+      expect(beforeSend?.({ body: "poll failed" })).toEqual({
+        body: "poll failed",
+        attributes: { "url.full": `${origin}/home` },
+      });
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > keeps a line whose body names an ordinary anchor", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/home#section");
+      expect(beforeSend?.({ body: "jumped to #section" })).toEqual({
+        body: "jumped to #section",
+        attributes: { "url.full": `${origin}/home` },
+      });
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > stamps url.full without the Firebase password-reset code", async () => {
+    // A password-reset link keeps its oobCode in the query, and PostHog Logs stamps
+    // the page URL on every line it keeps.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/auth/action?mode=resetPassword&oobCode=CODE-1&lang=en");
+      expect(beforeSend?.({ body: "reset link opened" })).toEqual({
+        body: "reset link opened",
+        attributes: { "url.full": `${origin}/auth/action?mode=resetPassword&lang=en` },
+      });
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > drops a line whose body is raw Telegram initData, with auth_date and a 64-hex hash", async () => {
+    // initData is the signed sign-in payload without the tgWebAppData key, so a line
+    // that prints it would pass the key check.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const initData = `query_id=AAH1&user=%7B%22id%22%3A1%7D&auth_date=1730000000&hash=${"0123456789abcdef".repeat(4)}`;
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/home");
+      expect(beforeSend?.({ body: initData })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > drops a line whose string attribute is raw Telegram initData", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const initData = `query_id=AAH1&user=%7B%22id%22%3A1%7D&auth_date=1730000000&hash=${"0123456789abcdef".repeat(4)}`;
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/home");
+      expect(beforeSend?.({ body: "poll failed", attributes: { detail: initData } })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > keeps a line that mentions auth_date without a hash", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/home");
+      expect(beforeSend?.({ body: "token issued at auth_date=1730000000" })).toEqual({
+        body: "token issued at auth_date=1730000000",
+        attributes: { "url.full": `${origin}/home` },
+      });
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
   it("logs.beforeSend > keeps the record's other attributes, and replaces any url.full they carry", async () => {
     const { createPostHogClient, posthog } = await loadWebFactory();
     createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
@@ -607,6 +816,31 @@ describe("createPostHogClient (web / posthog-js)", () => {
     );
     expect(sent.$set_once.$initial_current_url).toBe(
       "https://app.gogocash.co/",
+    );
+  });
+
+  it("before_send > strips the Firebase password-reset code from $current_url", async () => {
+    // Firebase sends the reset link as /auth/action?mode=resetPassword&oobCode=<code>.
+    // The code grants the reset, so it must not reach $current_url.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "$pageview",
+      properties: {
+        $current_url:
+          "https://app.gogocash.co/auth/action?mode=resetPassword&oobCode=CODE-1&lang=en",
+      },
+    });
+
+    expect(sent.properties.$current_url).toBe(
+      "https://app.gogocash.co/auth/action?mode=resetPassword&lang=en",
     );
   });
 

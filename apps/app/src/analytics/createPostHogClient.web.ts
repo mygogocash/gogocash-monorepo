@@ -81,6 +81,35 @@ function rebindFeatureFlagSubscriptions(): void {
   }
 }
 
+const TELEGRAM_SIGN_IN_KEY = /tgWebAppData/i;
+/** initData's auth_date and its 64-hex hash, matched together. */
+const INIT_DATA_AUTH_DATE = /auth_date=\d+/i;
+const INIT_DATA_HASH = /hash=[0-9a-f]{64}/i;
+
+/** Every string inside a log attribute value, at any depth. */
+function attributeStrings(value: unknown, seen = new Set<object>()): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object" || seen.has(value)) return [];
+  seen.add(value);
+  return Object.values(value).flatMap((item) => attributeStrings(item, seen));
+}
+
+/**
+ * True when the body or a string attribute holds the sign-in key, holds the live
+ * fragment while that fragment holds it, or holds raw initData (auth_date with a
+ * 64-hex hash).
+ */
+function carriesTelegramSignIn(record: CaptureLogOptions): boolean {
+  const hash = typeof window !== "undefined" ? (window.location?.hash ?? "") : "";
+  const liveFragmentIsSignIn = TELEGRAM_SIGN_IN_KEY.test(hash);
+  return [record.body, ...attributeStrings(record.attributes)].some(
+    (text) =>
+      TELEGRAM_SIGN_IN_KEY.test(text) ||
+      (liveFragmentIsSignIn && text.includes(hash)) ||
+      (INIT_DATA_AUTH_DATE.test(text) && INIT_DATA_HASH.test(text)),
+  );
+}
+
 /**
  * PostHog Logs stamps every record with `url.full` from the live address, and
  * posthog-js copies the record's own attributes over that stamp. So this hook
@@ -88,9 +117,15 @@ function rebindFeatureFlagSubscriptions(): void {
  * keeps its sign-in data), no SENSITIVE_URL_PARAMS, and no chat link text. A
  * buffered console line is stamped when the buffer replays it, so it carries the
  * scrubbed address at that moment, not the address it was logged on. Chat links
- * in the body and the attributes are scrubbed as before.
+ * in the body and the attributes are scrubbed as before. A line whose body or
+ * string attributes carry the Telegram sign-in data is dropped (null), since any
+ * script on the page can print location.href or location.hash into a console line,
+ * and Telegram's initData is the same signed payload without the tgWebAppData key.
  */
-function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions {
+function chatLinkSafeLogRecord(
+  record: CaptureLogOptions,
+): CaptureLogOptions | null {
+  if (carriesTelegramSignIn(record)) return null;
   const body = redactChatLinkText(record.body);
   const attributes = record.attributes
     ? redactChatLinkParams({ properties: record.attributes })?.properties
@@ -130,6 +165,7 @@ const SENSITIVE_URL_PARAMS = [
   "email",
   "id_token",
   "liff.state",
+  "oobCode",
   "phone",
   "referral_id",
   "refresh_token",
