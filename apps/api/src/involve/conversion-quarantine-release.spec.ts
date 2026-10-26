@@ -832,6 +832,21 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
     });
   });
 
+  it('a pull that names no member keeps the receipt of a released row that carries one (#3108)', async () => {
+    const { service, lifecycle } = buildReRead(releasedRow());
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: '' }),
+      'involve',
+    );
+
+    const payload = written(lifecycle);
+    expect(payload.conversion_status).not.toBe('quarantined');
+    expect(payload.raw).toMatchObject({
+      attribution_receipt_source: 'hold_release',
+    });
+  });
+
   it('an unmatched authoritative pull does not re-read the stored row for its trust step (#3108)', async () => {
     const { service, projections } = buildReRead(heldRowWithoutReceipt());
 
