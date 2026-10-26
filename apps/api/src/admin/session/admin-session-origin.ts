@@ -28,7 +28,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 /**
  * A production API pairs with exactly one admin origin. The non-production
- * admin hosts (admin-staging, admin-preview, admin-ai-test) are the same site
+ * admin hosts (admin-staging, admin-preview) are the same site
  * as api.gogocash.co and sit in the one credentialed CORS allowlist every
  * environment uses, so the Strict refresh cookie rides their requests too.
  * Accepting them on production would let script on a pre-release build read a
