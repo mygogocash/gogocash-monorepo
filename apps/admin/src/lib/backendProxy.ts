@@ -326,10 +326,12 @@ export type ProxyToBackendArgs = {
  * INLINE_SAFE_CONTENT_TYPE lists the types a browser may render inline from the
  * admin origin. Everything else downloads under a sandbox CSP, so a file
  * declared as any other type (HTML, SVG, XML, XSL, RSS, unknown or missing) can
- * never run script here (#3632).
+ * never run script here (#3632). A comma starts a second type, and browsers that
+ * follow the Fetch spec use the last type in a comma list, so a value with any
+ * comma is never inline-safe.
  */
 const INLINE_SAFE_CONTENT_TYPE =
-  /^(?:application\/json|application\/problem\+json|application\/pdf|text\/plain|text\/csv|image\/(?:png|jpe?g|gif|webp|avif))\s*(?:;|$)/i;
+  /^(?:application\/json|application\/problem\+json|application\/pdf|text\/plain|text\/csv|image\/(?:png|jpe?g|gif|webp|avif))\s*(?:;[^,]*)?$/i;
 
 /** The disposition type is `attachment`, with or without parameters. */
 const ATTACHMENT_DISPOSITION = /^attachment\s*(?:;|$)/i;

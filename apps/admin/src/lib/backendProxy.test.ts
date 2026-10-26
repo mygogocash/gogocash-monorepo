@@ -543,6 +543,21 @@ describe("proxyToBackend — stored files on the admin origin", () => {
     },
   );
 
+  it.each(["image/png;, text/html", "application/json, text/html"])(
+    "given a comma-separated content type %s > then it downloads in a sandbox, since a browser may read the last type in the list",
+    async (contentType) => {
+      const response = await proxyStoredFile(
+        contentType,
+        "<script>steal()</script>",
+      );
+
+      expect(response.headers.get("Content-Disposition")).toBe("attachment");
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "sandbox; default-src 'none'; frame-ancestors 'none'",
+      );
+    },
+  );
+
   it("given an uploaded file with no content type > then it downloads in a sandbox", async () => {
     const response = await proxyStoredFile("", "<script>steal()</script>");
 
