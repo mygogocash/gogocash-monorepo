@@ -543,6 +543,36 @@ describe('InvolveTrackingLivenessService', () => {
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       },
     );
+
+    // #3808: the refusal comes before the outbound probe, so a refused row makes no
+    // request and writes nothing, and the 422 replaces the hop's own refusal.
+    it('given the probe branch on a row that stores an AccessTrade link and a paused hop, with a member rate and rules that allow cashback > then it is refused with 422 before the probe, with no probe and no write', async () => {
+      const offer = offerDoc({
+        tracking_link: 'https://atth.me/x',
+        commission_store: 2.8,
+      });
+      const { service, offerModel, adminActivity, programmeRules } =
+        arrange(offer);
+      probeInvolveTrackingHop.mockResolvedValue({
+        class: 'paused_interstitial',
+        status: 200,
+        host: 'atth.me',
+        error: null,
+        remap_previous_offer_id: null,
+        remap_next_offer_id: null,
+      });
+
+      await expect(unhide(service, offer, 'probe')).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(probeInvolveTrackingHop).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    });
   });
 
   // #3825: a relink that puts a hidden programme live is a go-live, the same as
@@ -678,6 +708,33 @@ describe('InvolveTrackingLivenessService', () => {
         }),
       );
       expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    });
+
+    // #3808: the Involve link the relink sends is the one the AccessTrade check reads,
+    // so relinking a hidden row that stored an AccessTrade link passes it.
+    it('given a hidden, enabled, approved row that stores an AccessTrade link, with a member rate and rules that allow cashback > then relinking it to an Involve link is not refused by the AccessTrade check', async () => {
+      const offer = offerDoc({
+        ...hiddenEnabledApproved,
+        commission_store: 2.8,
+        tracking_link: 'https://atth.me/x',
+      });
+      const { service, offerModel, programmeRules } = arrange(offer);
+
+      await service.relinkOne(String(offer._id), hq, adminReq);
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        offer._id,
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: offer._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            provider_offer_id: 5103,
+            tracking_link: 'https://invl.app/new',
+          }),
+        }),
+      );
     });
   });
 

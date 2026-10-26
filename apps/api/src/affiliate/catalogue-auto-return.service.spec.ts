@@ -339,7 +339,7 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
 
   // #3808: a row that is not an AccessTrade programme cannot carry the member tag,
   // so an AccessTrade link it stores keeps it hidden, and nothing is written.
-  it('keeps a non-AccessTrade row that stores an AccessTrade link hidden, with that reason, and never writes it (#3808)', async () => {
+  it('keeps a non-AccessTrade row that stores an AccessTrade link hidden, with that reason, without probing or writing it (#3808)', async () => {
     process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
     const row = hiddenRow({ tracking_link: 'https://atth.me/x' });
     const { service, offerModel, programmeRules } = setup([row]);
@@ -352,6 +352,7 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(report.returned).toEqual([]);
     expect(offerModel.updateOne).not.toHaveBeenCalled();
     expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it('does not keep an AccessTrade programme for that reason (#3808)', async () => {

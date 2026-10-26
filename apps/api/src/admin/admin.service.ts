@@ -532,12 +532,10 @@ function assertAdminSaveGoLiveMemberRate(
   updateData: AdminOfferUpdateData,
 ): void {
   if (!adminSaveGoesLive(offer, updateData)) return;
+  // The link the write stores: a blank or null send keeps the stored link.
   assertGoLiveLinkCarriesMemberTag({
     source: offer.source,
-    tracking_link:
-      updateData.tracking_link !== undefined
-        ? updateData.tracking_link
-        : offer.tracking_link,
+    tracking_link: resolveAdminOfferLinkFields(offer, updateData).tracking_link,
   });
   assertMemberRateForGoLive({
     commission_store: updateData.commission_store ?? offer.commission_store,

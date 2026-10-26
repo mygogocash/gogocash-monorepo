@@ -519,6 +519,14 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     this.assertProbesEnabled();
     const url = safeTrackingUrlOrNull(offer.tracking_link);
     if (!url) throwTrackingLivenessError('TRACKING_LINK_UNSAFE');
+    // #3808: a go-live the link cannot carry is refused before the probe, so it
+    // makes no request and writes nothing.
+    if (
+      isActiveOffer({ ...offer, partner_availability: 'available' }) &&
+      !isActiveOffer(offer)
+    ) {
+      assertGoLiveLinkCarriesMemberTag(offer);
+    }
     const observation = await probeInvolveTrackingHop(url);
     const persist = await persistHopObservationAndMaybeHide({
       offerModel: this.offerModel,

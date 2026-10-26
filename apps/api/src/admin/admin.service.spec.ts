@@ -7151,6 +7151,83 @@ describe('AdminService', () => {
         },
       );
 
+      // #3808: a blank or null tracking_link keeps the stored link on the write
+      // (resolveAdminOfferLinkFields), so the check must read the link the write
+      // stores. Over HTTP only a null reaches the service; the DTOs refuse blanks.
+      it.each(
+        writePaths.flatMap((path) =>
+          [
+            ['null', null],
+            ['an empty string', ''],
+            ['whitespace', '   '],
+          ].map(([label, value]) => [path, label, value] as const),
+        ),
+      )(
+        'given a pending, switched-on manual row that stores an AccessTrade link, on the %s path > when it is approved with a tracking_link of %s > then it is refused with 422 AFFILIATE_MEMBER_TAG_UNAVAILABLE and nothing is saved',
+        async (path, _label, value) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...storedAccesstradeLink,
+              status: 'pending_review',
+              disabled: false,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await expect(
+            service.updateOffer(
+              offerId,
+              { tracking_link: value } as never,
+              undefined,
+              actor,
+            ),
+          ).rejects.toMatchObject({
+            status: 422,
+            response: expect.objectContaining({
+              code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+            }),
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
+
+      // #3808: a switch-on that sends a non-AccessTrade link is checked against that
+      // sent link, not the stored one, so it saves.
+      it.each(writePaths)(
+        'given a switched-off manual row that stores an AccessTrade link, on the %s path > when it is switched on and sent an Involve link > then the sent link is checked and the save goes through',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...storedAccesstradeLink }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false, tracking_link: 'https://invl.me/new' },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toEqual(
+            expect.objectContaining({
+              disabled: false,
+              tracking_link: 'https://invl.me/new',
+            }),
+          );
+          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+            offerId,
+          );
+        },
+      );
+
       it.each(writePaths)(
         'given an already-live manual row that stores an AccessTrade link, on the %s path > when it is edited > then it is not refused',
         async (path) => {

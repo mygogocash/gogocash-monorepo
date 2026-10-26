@@ -2552,6 +2552,48 @@ describe('BrandService', () => {
       );
     });
 
+    // #3808: the link the PATCH sends is the link the write stores, so switching on
+    // with a non-AccessTrade link is not refused, even on a row that stores one.
+    it('updateIntegration > switching on a manual integration that stores an AccessTrade link and sends an Involve link (#3808) > saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://atth.me/x',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+        tracking_link: 'https://invl.me/new',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true, tracking_link: 'https://invl.me/new' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://invl.me/new', disabled: false } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
     // #3112: attaching a managed candidate approves it and switches it on, so
     // "Partner allows cashback" must be answered first.
     it.each([

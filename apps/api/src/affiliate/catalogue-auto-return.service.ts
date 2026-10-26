@@ -207,6 +207,15 @@ export class CatalogueAutoReturnService {
         report.kept.push({ offerId, why: 'link_unsafe' });
         return;
       }
+      // #3808: an AccessTrade link cannot be shown on a non-AccessTrade row, so the
+      // row is kept before any probe, and nothing is written.
+      if (!goLiveLinkCanCarryMemberTag(row)) {
+        report.kept.push({
+          offerId,
+          why: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+        });
+        return;
+      }
       const observation = await probeInvolveTrackingHop(url);
       if (observation.class !== 'merchant') {
         report.kept.push({ offerId, why: 'link_not_shop' });
@@ -283,10 +292,6 @@ export class CatalogueAutoReturnService {
    * one that refuses. A rules read that fails keeps the programme hidden.
    */
   private async goLiveBlock(row: Candidate): Promise<string | null> {
-    // #3808: an AccessTrade link cannot be shown on a non-AccessTrade row.
-    if (!goLiveLinkCanCarryMemberTag(row)) {
-      return AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE;
-    }
     if (row.cashback_allowed === null) return CASHBACK_ALLOWED_UNANSWERED;
     if (!hasMemberRate(row)) return MEMBER_RATE_MISSING;
     try {
