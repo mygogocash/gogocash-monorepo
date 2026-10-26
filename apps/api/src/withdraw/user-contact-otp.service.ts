@@ -12,6 +12,7 @@ import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
+import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
 import { requireObjectId } from 'src/common/mongo-query';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { assertNotOwnMemberContact } from 'src/admin/two-person-approval';
@@ -190,6 +191,7 @@ export class UserContactOtpService {
     });
 
     const patch: Record<string, unknown> = {};
+    const unset: Partial<Record<'email' | 'mobile', ''>> = {};
     const proofsToConsume: Array<{
       userId: Types.ObjectId;
       channel: 'email' | 'mobile';
@@ -214,8 +216,12 @@ export class UserContactOtpService {
         });
         patch.email = nextEmail;
         patch.email_verified = true;
-      } else if (!nextEmail && currentEmail) {
-        patch.email = '';
+      } else if (!nextEmail && user.email !== undefined) {
+        // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
+        // skips only a MISSING field; '' and null are real keys that the first
+        // clear claims and every later clear collides on. The same clear also
+        // heals an account already holding a legacy '', whitespace or null.
+        unset.email = '';
         patch.email_verified = false;
       }
     }
@@ -229,8 +235,9 @@ export class UserContactOtpService {
           'Phone OTP delivery is not available yet. Keep the existing mobile, or contact an engineer to enable SMS before changing it.',
         );
       }
-      if (!nextMobile && currentMobile) {
-        patch.mobile = '';
+      if (!nextMobile && user.mobile !== undefined) {
+        // #2812 — same trap on the UNIQUE sparse `mobile_1`.
+        unset.mobile = '';
       }
     }
 
@@ -244,10 +251,30 @@ export class UserContactOtpService {
       patch.birthdate = dto.birthdate.trim();
     }
 
-    if (Object.keys(patch).length > 0) {
-      await this.userModel
-        .findByIdAndUpdate(userId, { $set: patch }, { returnDocument: 'after' })
-        .exec();
+    const hasSet = Object.keys(patch).length > 0;
+    const hasUnset = Object.keys(unset).length > 0;
+    if (hasSet || hasUnset) {
+      try {
+        await this.userModel
+          .findByIdAndUpdate(
+            userId,
+            {
+              ...(hasSet ? { $set: patch } : {}),
+              ...(hasUnset ? { $unset: unset } : {}),
+            },
+            { returnDocument: 'after' },
+          )
+          .exec();
+      } catch (error) {
+        // A race past assertEmailAvailable, or a unique index this endpoint
+        // does not pre-check, is a conflict the admin can act on, not a 500.
+        if (isDuplicateKeyError(error)) {
+          throw new ConflictException(
+            'That email or mobile is already used by another account.',
+          );
+        }
+        throw error;
+      }
     }
 
     for (const proof of proofsToConsume) {

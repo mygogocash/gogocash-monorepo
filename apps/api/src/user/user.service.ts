@@ -101,6 +101,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { routeBlankContactsToUnset } from './unique-contact-fields';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model, Types, isValidObjectId } from 'mongoose';
@@ -1738,9 +1739,14 @@ export class UserService {
     if (updateUserDto && 'data' in updateUserDto && updateUserDto.data) {
       updateUserDto = updateUserDto.data;
     }
+    // #2812 — a blank email / mobile / verified_phone_e164 (for example
+    // `doc.email || data.email` with both sides empty) is removed, never
+    // written as '': production's UNIQUE sparse indexes treat '' as a key.
     return this.userModel.findByIdAndUpdate(
       id,
-      withCanonicalCountry(updateUserDto),
+      routeBlankContactsToUnset(
+        withCanonicalCountry(updateUserDto) as Record<string, unknown>,
+      ),
       { returnDocument: 'after' },
     );
   }

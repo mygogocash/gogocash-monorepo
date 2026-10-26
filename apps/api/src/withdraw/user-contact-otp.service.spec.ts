@@ -314,6 +314,115 @@ describe('UserContactOtpService (#424)', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  // #2812 — production's UNIQUE sparse email_1 / mobile_1 skip only MISSING
+  // fields. Writing '' made the first cleared account the holder of '' and
+  // every later clear an E11000, so a clear must $unset.
+  describe('clearing a contact (#2812)', () => {
+    const lastUpdate = () =>
+      userModel.findByIdAndUpdate.mock.lastCall?.[1] as {
+        $set?: Record<string, unknown>;
+        $unset?: Record<string, unknown>;
+      };
+
+    it('given emails: [] > then it unsets email and keeps email_verified false in $set', async () => {
+      await service.updateWithdrawUser({ userId, emails: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '' });
+      expect(update.$set).toEqual({ email_verified: false });
+      expect(update.$set).not.toHaveProperty('email');
+    });
+
+    it('given mobiles: [] > then it unsets mobile and writes no mobile key', async () => {
+      await service.updateWithdrawUser({ userId, mobiles: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ mobile: '' });
+      expect(update).not.toHaveProperty('$set');
+    });
+
+    it('given whitespace-only entries > then they count as a clear', async () => {
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['   '],
+        mobiles: [' \t '],
+        fullName: 'Ada',
+      });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$set).toEqual({ email_verified: false, username: 'Ada' });
+    });
+
+    it("given the user already holds a legacy '' > then a clear unsets it too", async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: '',
+          mobile: '',
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+    });
+
+    it('given the user holds whitespace-only contacts > then a clear unsets them too', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: '   ',
+          mobile: '  ',
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+    });
+
+    it('given the user holds an explicit null > then a clear unsets it (sparse indexes index null too)', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: null,
+          mobile: null,
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$set).toEqual({ email_verified: false });
+    });
+
+    it('given the field is already absent > then nothing is written', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: userId }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the write still hits E11000 > then 409, not a raw 500', async () => {
+      userModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+          ),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, fullName: 'Ada' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
   it('updateWithdrawUser > given new mobile > then rejects until SMS exists', async () => {
     await expect(
       service.updateWithdrawUser({
