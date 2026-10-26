@@ -137,7 +137,9 @@ export type ConversionLifecycleOutcome = {
 /**
  * One status transition as the analytics builder needs it. The journal path
  * fills it from the applied outcome. The legacy path has no journal event, so
- * it sends no `eventType` and keys its `insertKey` on the conversion id.
+ * it sends no `eventType` and keys its `insertKey` on the canonical provider
+ * identity (source, provider account, provider conversion id), which every
+ * legacy row has.
  */
 type LifecycleAnalyticsTransition = {
   fromStatus: string | undefined;
@@ -754,7 +756,8 @@ export class QuestConversionLifecycleService {
     const mode = ingestMode(options.adapter);
     const occurredAtIso = transition.occurredAt?.toISOString();
     // insertKey is unique per transition (v2: source_event_id, never reused
-    // across replays of the same version; legacy: conversion id and status).
+    // across replays of the same version; legacy: the provider identity and
+    // status).
     // HMAC-ing it gives PostHog a deterministic, non-guessable $insert_id for
     // outbox/SDK dedup without exposing the readable identity string itself.
     const insertId = transition.insertKey
