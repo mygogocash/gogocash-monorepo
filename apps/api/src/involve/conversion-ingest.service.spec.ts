@@ -837,11 +837,54 @@ describe('ConversionIngestService', () => {
 
         await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
 
+        expect(record).toHaveBeenCalledTimes(1);
         expect(record).toHaveBeenCalledWith(
           expect.objectContaining({
             outcome: 'save_failed',
             reason: 'ingest_exception',
             conversion_id: 999,
+          }),
+        );
+      });
+
+      it('notes a lookup that throws as save_failed and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('issued mint lookup failed');
+        jest.spyOn(service, 'hasIssuedMint').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 999,
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a merchant lookup that throws before the payload is mapped, with the query ids, and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('offer lookup failed');
+        jest.spyOn(service, 'resolveMerchantId').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: '999',
+            offer_id: 1,
           }),
         );
       });

@@ -1381,156 +1381,160 @@ export class ConversionIngestService {
     const affSub = firstQueryValue(sanitized, 'aff_sub', 'aff_sub1');
     const affSub2 = firstQueryValue(sanitized, 'aff_sub2');
     const claimedUserId = parseUserIdFromAffSub1(affSub);
-    const manualActivation =
-      claimedUserId !== null && Number.isInteger(providerOfferId)
-        ? await this.findOwnedManualOfferActivation(
-            claimedUserId,
-            affSub2,
-            providerOfferId,
-          )
-        : null;
-
-    const catalogMerchantId = Number.isInteger(providerOfferId)
-      ? await this.resolveMerchantId(providerOfferId)
-      : 0;
-    const manualIdentityMatches =
-      manualActivation !== null &&
-      (catalogMerchantId === 0 ||
-        catalogMerchantId === manualActivation.provider_merchant_id);
-    const merchantId = manualIdentityMatches
-      ? manualActivation.provider_merchant_id
-      : catalogMerchantId;
-
-    const payload = mapPostbackQueryToConversion(sanitized, merchantId);
-    if (!payload) {
-      // #3133 C1 — logged too, so a run of unreadable notices is visible and
-      // still counts as Involve being alive for the 24-hour silence check.
-      this.noteInvolveNotice({
-        outcome: 'dropped',
-        reason: 'unmappable_payload',
-        conversion_id: firstQueryValue(sanitized, 'conversion_id'),
-        offer_id: providerOfferId,
-      });
-      return 'skipped';
-    }
-
-    const manualProviderBound =
-      Number.isInteger(providerOfferId) &&
-      (await this.hasManualProviderBinding(providerOfferId, merchantId));
-    let attributionCandidate = payload;
-    let persistedManualIdentityMatches = false;
-    if (
-      manualActivation === null &&
-      !manualIdentityMatches &&
-      claimedUserId !== null &&
-      affSub2 &&
-      OBJECT_ID_HEX_24.test(affSub2)
-    ) {
-      const recovered = await this.recoverPersistedManualAttribution(
-        payload,
-        affSub2,
-      );
-      if (recovered) {
-        attributionCandidate = recovered;
-        persistedManualIdentityMatches = true;
-      }
-    }
-
-    let matched = false;
-    if (claimedUserId !== null && typeof payload.offer_id === 'number') {
-      if (manualProviderBound) {
-        // A provider identity bound to a manual catalogue row must never
-        // downgrade to an ordinary/Xtra mint and therefore to the provider or
-        // global cap. It needs either the live receipt or the exact immutable
-        // attribution already stored on this conversion.
-        matched = manualIdentityMatches || persistedManualIdentityMatches;
-      } else {
-        matched = await this.hasIssuedMint(
-          claimedUserId,
-          payload.offer_id,
-          'involve',
-          merchantId,
-        );
-        if (!matched) {
-          matched = manualIdentityMatches || persistedManualIdentityMatches;
-        }
-      }
-    }
-    // #3103 — same as the pull path: a reviewed claim-attach stands for a
-    // postback that still names no other member.
-    const claimAttachment = matched
-      ? null
-      : await this.findMemberClaimAttachment(
-          payload.conversion_id,
-          claimedUserId,
-        );
-    if (claimAttachment) {
-      matched = true;
-    }
-    // #3108: the stored row is read for the released-order skip and the
-    // rejection rule below, even when this notice matched, so a matched postback
-    // cannot reach the lifecycle and rewrite a released order. A release receipt
-    // does not make a postback attributed (see the pull path).
-    const stored = await this.findPostbackPredecessor(payload, 'involve');
-    // #3108 (1b): as in the pull lane, a postback never changes a released
-    // order except to reject it. The notice is still logged, as dropped.
-    if (
-      holdReleaseOf(stored) !== null &&
-      !isRejectedConversionStatus(attributionCandidate.conversion_status)
-    ) {
-      this.logger.log(
-        `released_row_postback_skipped source=involve conversion_id=${String(payload.conversion_id)} status=${String(attributionCandidate.conversion_status)}`,
-      );
-      this.noteInvolveNotice({
-        outcome: 'dropped',
-        reason: 'released_row_postback',
-        conversion_id: payload.conversion_id,
-        offer_id: payload.offer_id,
-      });
-      return 'skipped';
-    }
-    // #3108: a rejection that lands on a released order is not held for
-    // attribution (see the pull path). A row still held is not moved.
-    const rejectionAfterRelease =
-      !matched &&
-      isRejectedConversionStatus(attributionCandidate.conversion_status) &&
-      leftReviewableHold(stored);
-    // Three distinct triage buckets, all unattributable but not equally
-    // interesting: an explicit guest sentinel is expected anonymous traffic; no
-    // parsable user is the hand-pasted-link signature; a parsable user with no
-    // mint is the forgery/mismatch signature.
-    const attributed = applyAttributionQuarantine(
-      attributionCandidate,
-      matched || rejectionAfterRelease,
-      claimedUserId === null
-        ? isGuestAffSub(affSub)
-          ? UNATTRIBUTED_GUEST_REASON
-          : UNATTRIBUTED_LINK_REASON
-        : UNMATCHED_ATTRIBUTION_REASON,
-    );
-    // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
-    // must still leave conversion_status != approved — attribution alone keeps
-    // a matched mint through with flagged:true, which balance queries ignore.
-    // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
-    const guarded = withMemberClaimRecord(
-      await this.applyPostbackTrust(
-        applyPostbackIntegrityQuarantine(attributed),
-        { source: 'involve', claimedUserId, matched, merchantId },
-      ),
-      claimAttachment,
-    );
-
-    // An FX outage no longer refuses here: the row is stored as pending in its
-    // original currency (#3097). A null is a refusal: nothing was written, so the
-    // old `?? guarded` fallback was telling the member "we tracked your
-    // purchase" and emitting conversion_recorded about a row that does not
-    // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
-    //
-    // #3133 — each outcome is also noted in the order-notice log. The note
-    // never changes what is saved or returned: a thrown save is rethrown
-    // unchanged (the 5xx makes Involve send the notice again).
+    // #3133: each outcome is also noted in the order-notice log. The note never
+    // changes what is saved or returned. Lookups are covered too: a throw from
+    // any lookup or from the save is noted once (save_failed, with a reason that
+    // names the phase) and rethrown unchanged, so the 5xx makes Involve send the
+    // notice again.
+    let phase: 'lookup' | 'save' = 'lookup';
+    let payload: ReturnType<typeof mapPostbackQueryToConversion> = null;
     let finalized: Record<string, unknown> | null;
     try {
+      const manualActivation =
+        claimedUserId !== null && Number.isInteger(providerOfferId)
+          ? await this.findOwnedManualOfferActivation(
+              claimedUserId,
+              affSub2,
+              providerOfferId,
+            )
+          : null;
+
+      const catalogMerchantId = Number.isInteger(providerOfferId)
+        ? await this.resolveMerchantId(providerOfferId)
+        : 0;
+      const manualIdentityMatches =
+        manualActivation !== null &&
+        (catalogMerchantId === 0 ||
+          catalogMerchantId === manualActivation.provider_merchant_id);
+      const merchantId = manualIdentityMatches
+        ? manualActivation.provider_merchant_id
+        : catalogMerchantId;
+
+      payload = mapPostbackQueryToConversion(sanitized, merchantId);
+      if (!payload) {
+        // #3133 C1 — logged too, so a run of unreadable notices is visible and
+        // still counts as Involve being alive for the 24-hour silence check.
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: 'unmappable_payload',
+          conversion_id: firstQueryValue(sanitized, 'conversion_id'),
+          offer_id: providerOfferId,
+        });
+        return 'skipped';
+      }
+
+      const manualProviderBound =
+        Number.isInteger(providerOfferId) &&
+        (await this.hasManualProviderBinding(providerOfferId, merchantId));
+      let attributionCandidate = payload;
+      let persistedManualIdentityMatches = false;
+      if (
+        manualActivation === null &&
+        !manualIdentityMatches &&
+        claimedUserId !== null &&
+        affSub2 &&
+        OBJECT_ID_HEX_24.test(affSub2)
+      ) {
+        const recovered = await this.recoverPersistedManualAttribution(
+          payload,
+          affSub2,
+        );
+        if (recovered) {
+          attributionCandidate = recovered;
+          persistedManualIdentityMatches = true;
+        }
+      }
+
+      let matched = false;
+      if (claimedUserId !== null && typeof payload.offer_id === 'number') {
+        if (manualProviderBound) {
+          // A provider identity bound to a manual catalogue row must never
+          // downgrade to an ordinary/Xtra mint and therefore to the provider or
+          // global cap. It needs either the live receipt or the exact immutable
+          // attribution already stored on this conversion.
+          matched = manualIdentityMatches || persistedManualIdentityMatches;
+        } else {
+          matched = await this.hasIssuedMint(
+            claimedUserId,
+            payload.offer_id,
+            'involve',
+            merchantId,
+          );
+          if (!matched) {
+            matched = manualIdentityMatches || persistedManualIdentityMatches;
+          }
+        }
+      }
+      // #3103 — same as the pull path: a reviewed claim-attach stands for a
+      // postback that still names no other member.
+      const claimAttachment = matched
+        ? null
+        : await this.findMemberClaimAttachment(
+            payload.conversion_id,
+            claimedUserId,
+          );
+      if (claimAttachment) {
+        matched = true;
+      }
+      // #3108: the stored row is read for the released-order skip and the
+      // rejection rule below, even when this notice matched, so a matched postback
+      // cannot reach the lifecycle and rewrite a released order. A release receipt
+      // does not make a postback attributed (see the pull path).
+      const stored = await this.findPostbackPredecessor(payload, 'involve');
+      // #3108 (1b): as in the pull lane, a postback never changes a released
+      // order except to reject it. The notice is still logged, as dropped.
+      if (
+        holdReleaseOf(stored) !== null &&
+        !isRejectedConversionStatus(attributionCandidate.conversion_status)
+      ) {
+        this.logger.log(
+          `released_row_postback_skipped source=involve conversion_id=${String(payload.conversion_id)} status=${String(attributionCandidate.conversion_status)}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: 'released_row_postback',
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+      // #3108: a rejection that lands on a released order is not held for
+      // attribution (see the pull path). A row still held is not moved.
+      const rejectionAfterRelease =
+        !matched &&
+        isRejectedConversionStatus(attributionCandidate.conversion_status) &&
+        leftReviewableHold(stored);
+      // Three distinct triage buckets, all unattributable but not equally
+      // interesting: an explicit guest sentinel is expected anonymous traffic; no
+      // parsable user is the hand-pasted-link signature; a parsable user with no
+      // mint is the forgery/mismatch signature.
+      const attributed = applyAttributionQuarantine(
+        attributionCandidate,
+        matched || rejectionAfterRelease,
+        claimedUserId === null
+          ? isGuestAffSub(affSub)
+            ? UNATTRIBUTED_GUEST_REASON
+            : UNATTRIBUTED_LINK_REASON
+          : UNMATCHED_ATTRIBUTION_REASON,
+      );
+      // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
+      // must still leave conversion_status != approved — attribution alone keeps
+      // a matched mint through with flagged:true, which balance queries ignore.
+      // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
+      const guarded = withMemberClaimRecord(
+        await this.applyPostbackTrust(
+          applyPostbackIntegrityQuarantine(attributed),
+          { source: 'involve', claimedUserId, matched, merchantId },
+        ),
+        claimAttachment,
+      );
+
+      // An FX outage no longer refuses here: the row is stored as pending in its
+      // original currency (#3097). A null is a refusal: nothing was written, so the
+      // old `?? guarded` fallback was telling the member "we tracked your
+      // purchase" and emitting conversion_recorded about a row that does not
+      // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
+      phase = 'save';
       finalized = await this.upsertConversion(guarded, {
         adapter: 'postback',
         authoritative: false,
@@ -1538,9 +1542,12 @@ export class ConversionIngestService {
     } catch (error) {
       this.noteInvolveNotice({
         outcome: 'save_failed',
-        reason: 'ingest_exception',
-        conversion_id: payload.conversion_id,
-        offer_id: payload.offer_id,
+        reason: phase === 'save' ? 'ingest_exception' : 'lookup_exception',
+        conversion_id:
+          payload?.conversion_id ?? firstQueryValue(sanitized, 'conversion_id'),
+        offer_id:
+          payload?.offer_id ??
+          (Number.isInteger(providerOfferId) ? providerOfferId : undefined),
       });
       throw error;
     }
