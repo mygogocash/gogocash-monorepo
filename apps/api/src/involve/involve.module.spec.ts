@@ -8,6 +8,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
@@ -95,6 +96,12 @@ describe('InvolveModule wiring', () => {
 
   it('imports AdminActivityModule for tracking liveness mutation audit', () => {
     expect(importedModules()).toContain(AdminActivityModule);
+  });
+
+  // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED. A
+  // missing import fails Nest bootstrap, so this only pins the wiring on purpose.
+  it('imports ProgrammeRulesModule for the tracking liveness go-live gate', () => {
+    expect(importedModules()).toContain(ProgrammeRulesModule);
   });
 
   it('registers InvolveMintQuotaService so a dropped provider cannot silently skip #2258', () => {

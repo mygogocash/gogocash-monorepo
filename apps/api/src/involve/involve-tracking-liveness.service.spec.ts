@@ -1,4 +1,8 @@
-import { ForbiddenException, HttpException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
@@ -34,6 +38,7 @@ function makeService(
     offerModel?: Record<string, unknown>;
     runModel?: Record<string, unknown>;
     involve?: Record<string, unknown>;
+    programmeRules?: Record<string, unknown>;
     env?: Record<string, string | undefined>;
   } = {},
 ) {
@@ -80,14 +85,27 @@ function makeService(
   const opsAlerts = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
+  const programmeRules = {
+    assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined),
+    ...over.programmeRules,
+  };
   const service = new InvolveTrackingLivenessService(
     offerModel as never,
     runModel as never,
     involve as never,
     adminActivity as never,
     opsAlerts as never,
+    programmeRules as never,
   );
-  return { service, offerModel, runModel, involve, adminActivity, opsAlerts };
+  return {
+    service,
+    offerModel,
+    runModel,
+    involve,
+    adminActivity,
+    opsAlerts,
+    programmeRules,
+  };
 }
 
 const hq = {
@@ -350,5 +368,140 @@ describe('InvolveTrackingLivenessService', () => {
       }
     ).jobGeoClause('all');
     expect(all).toEqual({});
+  });
+
+  // #3825: an unhide that puts a programme live is a go-live. It needs the same
+  // member rate and programme rules as the admin editor, and a refused unhide
+  // writes nothing. A row that is already live is never blocked.
+  describe('unhide go-live gates (#3825)', () => {
+    const superAdminReq = {
+      user: { sub: 'admin-1', username: 'ops', role: 'superadmin' },
+    };
+    const overrideBody = {
+      override: true,
+      reason: 'Keep serving this delisted campaign for a partner test.',
+    };
+    const branches = [['probe'], ['override']] as const;
+
+    /** The row is in the feed and the hop is a merchant, so only the gates decide. */
+    function arrange(
+      offer: Record<string, unknown>,
+      over: { programmeRules?: Record<string, unknown> } = {},
+    ) {
+      const made = makeService(over);
+      made.offerModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(offer),
+      });
+      probeInvolveTrackingHop.mockResolvedValue({
+        class: 'merchant',
+        status: 302,
+        host: 'www.example.com',
+        error: null,
+        remap_previous_offer_id: null,
+        remap_next_offer_id: null,
+      });
+      made.involve.loadOfferIndex.mockResolvedValue(
+        new Map([[4216, { offer_id: 4216 }]]),
+      );
+      return made;
+    }
+
+    function unhide(
+      service: InvolveTrackingLivenessService,
+      offer: { _id: Types.ObjectId },
+      branch: 'probe' | 'override',
+    ) {
+      return branch === 'probe'
+        ? service.unhide(String(offer._id), hq, adminReq, {})
+        : service.unhide(String(offer._id), hq, superAdminReq, overrideBody);
+    }
+
+    /** Every write that sets the row to available. */
+    const availabilityWrites = (offerModel: { updateOne: jest.Mock }) =>
+      offerModel.updateOne.mock.calls.filter(
+        ([, update]) => update?.$set?.partner_availability === 'available',
+      );
+
+    it.each(branches)(
+      'given the %s branch on a row with no member rate > then the unhide is refused with 409 MEMBER_RATE_MISSING and nothing is written',
+      async (branch) => {
+        const offer = offerDoc();
+        const { service, offerModel, adminActivity, programmeRules } =
+          arrange(offer);
+
+        await expect(unhide(service, offer, branch)).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'MEMBER_RATE_MISSING' }),
+        });
+        expect(availabilityWrites(offerModel)).toEqual([]);
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(branches)(
+      'given the %s branch on a row with a member rate but no programme rules record > then the unhide is refused with 409 PROGRAMME_RULES_MISSING and nothing is written',
+      async (branch) => {
+        const offer = offerDoc({ commission_store: 2.8 });
+        const { service, offerModel, adminActivity, programmeRules } = arrange(
+          offer,
+          {
+            programmeRules: {
+              assertGoLiveAllowed: jest.fn().mockRejectedValue(
+                new ConflictException({
+                  statusCode: 409,
+                  code: 'PROGRAMME_RULES_MISSING',
+                  message: 'Record the programme rules first.',
+                }),
+              ),
+            },
+          },
+        );
+
+        await expect(unhide(service, offer, branch)).rejects.toMatchObject({
+          response: expect.objectContaining({
+            code: 'PROGRAMME_RULES_MISSING',
+          }),
+        });
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offer._id,
+        );
+        expect(availabilityWrites(offerModel)).toEqual([]);
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(branches)(
+      'given the %s branch on a row with a member rate and rules that allow cashback > then it unhides as before',
+      async (branch) => {
+        const offer = offerDoc({ commission_store: 2.8 });
+        const { service, offerModel, adminActivity, programmeRules } =
+          arrange(offer);
+
+        await unhide(service, offer, branch);
+
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offer._id,
+        );
+        expect(availabilityWrites(offerModel)).toHaveLength(1);
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'tracking_liveness.unhide' }),
+        );
+      },
+    );
+
+    // Guard: a row that is already live is not a go-live, so it unhides with no
+    // member rate and no rules check.
+    it.each(branches)(
+      'given the %s branch on a row that is already live with no member rate > then the unhide is not blocked',
+      async (branch) => {
+        const offer = offerDoc({ partner_availability: 'available' });
+        const { service, offerModel, programmeRules } = arrange(offer);
+
+        await unhide(service, offer, branch);
+
+        expect(availabilityWrites(offerModel)).toHaveLength(1);
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      },
+    );
   });
 });

@@ -1796,7 +1796,8 @@ export class OfferService implements OnApplicationBootstrap {
           banner: bannerAsset,
           banner_mobile: bannerAsset,
           logo_circle: logoAsset,
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
           extra_store: parseBoolean(body.extra_store, false),
@@ -1894,7 +1895,8 @@ export class OfferService implements OnApplicationBootstrap {
           banner: String(body.banner ?? '').trim(),
           banner_mobile: String(body.banner_mobile ?? body.banner ?? '').trim(),
           logo_circle: String(body.logo_circle ?? body.logo ?? '').trim(),
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
           extra_store: parseBoolean(body.extra_store, false),

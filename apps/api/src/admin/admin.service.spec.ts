@@ -6449,6 +6449,138 @@ describe('AdminService', () => {
       });
     });
 
+    // #3825: every path that puts a row live is gated, not only switching it on.
+    // A save can restore a row the partner made unavailable, or turn cashback
+    // on, and either one puts the row live with no member rate or rules record.
+    describe('go-live gates on every path that puts a row live (#3825)', () => {
+      const actor = { id: 'admin-7', label: 'ops@gogocash.co' };
+      const hiddenByPartner = {
+        _id: offerId,
+        status: 'approved',
+        disabled: false,
+        partner_availability: 'unavailable',
+        cashback_allowed: true,
+        countries_iso: ['TH'],
+      };
+      const missingRules = () =>
+        programmeRulesConflict(
+          programmeRulesGoLiveBlock({ operator: null, partnerTerms: null })!,
+        );
+
+      it('given an approved, enabled row the partner made unavailable and no member rate > then keeping it on is refused with 409 MEMBER_RATE_MISSING and nothing is saved', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(makeQuery(hiddenByPartner));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            { disabled: false, lookup_value: 'brand_th' },
+            undefined,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_RATE_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('given the same row with a member rate but no programme rules record > then keeping it on is refused with 409 PROGRAMME_RULES_MISSING and nothing is saved', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...hiddenByPartner, commission_store: 2.8 }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        programmeRules.assertGoLiveAllowed.mockRejectedValue(missingRules());
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            { disabled: false, lookup_value: 'brand_th' },
+            undefined,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'PROGRAMME_RULES_MISSING',
+        });
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offerId,
+        );
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given an approved, enabled row stored No on cashback and no member rate > then saving Yes is refused with 409 MEMBER_RATE_MISSING and nothing is saved', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            ...hiddenByPartner,
+            partner_availability: 'available',
+            cashback_allowed: false,
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { cashback_allowed: true }, undefined, actor)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_RATE_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      // Guard: a row that is already live is never blocked, so it can still be
+      // edited, switched off, or answered No.
+      it.each([
+        ['edited', { lookup_value: 'brand_th' }],
+        ['switched off', { disabled: true }],
+        ['answered No', { cashback_allowed: false }],
+      ])(
+        'given an already-live row with no member rate > when it is %s > then it is not blocked',
+        async (_label, change) => {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              partner_availability: 'available',
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(offerId, change, undefined, actor);
+
+          expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     describe('member rate rule (#3112 S4)', () => {
       const actor = { id: 'admin-7', label: 'ops@gogocash.co' };
       const answered = { cashback_allowed: true, countries_iso: ['TH'] };
@@ -6770,6 +6902,8 @@ describe('AdminService', () => {
           disabled: false,
           extra_store: false,
           offer_name: 'Central (TH) - CPS',
+          // #3825: restoring availability puts the row live, which needs a member rate.
+          commission_store: 2.8,
         }),
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));

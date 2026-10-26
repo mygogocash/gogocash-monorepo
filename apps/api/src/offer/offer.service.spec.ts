@@ -2910,7 +2910,8 @@ describe('OfferService', () => {
           tracking_link: 'https://track.example/orbit',
           preview_url: 'https://track.example/orbit',
           directory_page: 'https://track.example/orbit',
-          disabled: false,
+          // #3830: created off even though the form said `disabled: false`.
+          disabled: true,
           extra_store: true,
           commission_store: 7.5,
           max_cap: 500,
@@ -2932,6 +2933,38 @@ describe('OfferService', () => {
         }),
       );
       expect(result).toEqual({ _id: 'created-offer' });
+    });
+
+    // #3830: a new manual programme has no programme-rules record and no member
+    // rate yet, so it is created off on both create paths, whatever the form
+    // says. Switching it on goes through the gated editor.
+    it('createAdminOffer > given body.disabled false on the legacy path > then creates the programme off (#3830)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    it('createAdminOffer > given body.disabled false on the category-integrity path > then creates the programme off (#3830)', async () => {
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
     });
 
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {

@@ -19,7 +19,11 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  ACTIVE_OFFER_FILTER,
+  isActiveOffer,
+} from 'src/offer/active-offer-filter';
+import { assertMemberRateForGoLive } from 'src/offer/member-rate-rule';
 import {
   productAuthorityFor,
   reasonFor,
@@ -29,6 +33,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { parseMarketListFilter } from 'src/utils/market';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 
 import {
@@ -96,6 +101,10 @@ type LivenessOfferDoc = {
   partner_hidden_by_label?: string | null;
   disabled?: boolean;
   status?: string;
+  /** Read by the unhide go-live gate (#3825). */
+  cashback_allowed?: boolean | null;
+  commission_store?: number | null;
+  product_type?: unknown;
   merchant_domains?: string[];
 };
 
@@ -136,6 +145,9 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     private readonly involve: InvolveService,
     private readonly adminActivity: AdminActivityService,
     private readonly opsAlerts: OpsAlertService,
+    // #3825: the unhide go-live gate. Required, not @Optional(): an optional
+    // last argument would let specs skip the gate silently.
+    private readonly programmeRules: ProgrammeRulesService,
   ) {}
 
   onModuleInit(): void {
@@ -393,6 +405,22 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     return this.getOne(id, access);
   }
 
+  /**
+   * #3825: an unhide that puts a programme live is a go-live. It needs the
+   * member rate and the programme rules the admin editor needs, and it is
+   * refused before any write. A row that is already live is not a go-live, so
+   * it is never blocked.
+   */
+  private async assertUnhideGoLive(offer: LivenessOfferDoc): Promise<void> {
+    const unhidden = { ...offer, partner_availability: 'available' };
+    if (!isActiveOffer(unhidden) || isActiveOffer(offer)) return;
+    assertMemberRateForGoLive({
+      commission_store: offer.commission_store,
+      product_type: offer.product_type,
+    });
+    await this.programmeRules.assertGoLiveAllowed(offer._id);
+  }
+
   async unhide(
     id: string,
     access: AdminGeoAccess,
@@ -411,6 +439,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       if (reason.length < OVERRIDE_REASON_MIN) {
         throwTrackingLivenessError('OVERRIDE_REASON_REQUIRED');
       }
+      await this.assertUnhideGoLive(offer);
       const now = new Date();
       await this.offerModel.updateOne(
         { _id: offer._id },
@@ -468,6 +497,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       (Number.isFinite(catalogId) && index.has(catalogId)) ||
       (Number.isFinite(providerId) && providerId > 0 && index.has(providerId));
     if (!inFeed) throwTrackingLivenessError('UNHIDE_NOT_IN_FEED');
+    await this.assertUnhideGoLive(offer);
     const now = new Date();
     await this.offerModel.updateOne(
       { _id: offer._id },

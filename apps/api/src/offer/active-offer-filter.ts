@@ -1,4 +1,7 @@
-import { CASHBACK_ALLOWED_CLAUSE } from './cashback-allowed';
+import {
+  CASHBACK_ALLOWED_CLAUSE,
+  isCashbackAllowedOffer,
+} from './cashback-allowed';
 import type { OfferStatus, PartnerAvailability } from './schemas/offer.schema';
 
 /**
@@ -34,3 +37,23 @@ export const ACTIVE_OFFER_FILTER = {
   // #2874: the partner does not allow cashback on this programme.
   ...CASHBACK_ALLOWED_CLAUSE,
 };
+
+/**
+ * In-memory twin of `ACTIVE_OFFER_FILTER`: true exactly when a row would match
+ * it. Keep the two in step. The go-live gates read it to tell whether a write
+ * puts a row live, before the write runs (#3825).
+ */
+export function isActiveOffer(offer: {
+  disabled?: unknown;
+  status?: unknown;
+  partner_availability?: unknown;
+  cashback_allowed?: unknown;
+}): boolean {
+  return (
+    offer.disabled !== true &&
+    offer.status !== 'pending_review' &&
+    offer.status !== 'rejected' &&
+    offer.partner_availability !== 'unavailable' &&
+    isCashbackAllowedOffer(offer)
+  );
+}
