@@ -30,7 +30,7 @@ const RELEASE_AT = new Date('2026-10-22T03:00:00.000Z');
 type Doc = Record<string, unknown>;
 
 function same(left: unknown, right: unknown): boolean {
-  // Mongoose casts `conversion_id: '787184300'` to the schema's number.
+  // Mongoose casts `conversion_id: '900003524'` to the schema's number.
   return String(left) === String(right);
 }
 
@@ -145,7 +145,7 @@ function memoryConversions(initial: Doc[]) {
 /** A held Involve order, the way the ingest stored it before any release. */
 const HELD_ROW: Doc = {
   _id: new Types.ObjectId(),
-  conversion_id: 787184300,
+  conversion_id: 900003524,
   source: 'involve',
   provider_account: 'default',
   conversion_status: 'quarantined',
@@ -216,7 +216,7 @@ function build(held: Doc = HELD_ROW) {
 }
 
 function release(service: ConversionIngestService) {
-  return service.releaseQuarantinedAttribution('787184300', {
+  return service.releaseQuarantinedAttribution('900003524', {
     reviewedBy: 'ops@gogocash.co',
     now: RELEASE_AT,
   });
@@ -225,7 +225,7 @@ function release(service: ConversionIngestService) {
 /** The Involve pull for the order. The tag names the member unless overridden. */
 function pull(overrides: Doc = {}): Doc {
   return {
-    conversion_id: 787184300,
+    conversion_id: 900003524,
     conversion_status: 'approved',
     offer_id: 4648,
     merchant_id: 1,
@@ -251,7 +251,7 @@ function postback(
   overrides: Record<string, string> = {},
 ) {
   return service.upsertFromPostback({
-    conversion_id: '787184300',
+    conversion_id: '900003524',
     offer_id: '4648',
     status,
     aff_sub: `user_id:${USER_ID}`,
@@ -460,7 +460,7 @@ describe('a postback never changes a released order except to reject it (#3108, 
    * row by its provider identity, so the row carries it, as the network wrote it.
    */
   function releasedNetworkPending(source: 'accesstrade' | 'optimise'): Doc {
-    return { ...releasedPending(source), provider_conversion_id: '787184300' };
+    return { ...releasedPending(source), provider_conversion_id: '900003524' };
   }
 
   /** The amounts and date a released order keeps. */
