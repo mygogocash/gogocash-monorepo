@@ -191,10 +191,12 @@ function build(held: Doc = HELD_ROW) {
       ),
     ),
   };
+  // No mint unless a test sets one: a member with no mint is unattributed.
+  const deeplinks = { exists: jest.fn().mockResolvedValue(null) };
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    { exists: jest.fn().mockResolvedValue(null) } as never,
+    deeplinks as never,
     {
       findById: jest.fn((id: unknown) =>
         queryReturning(users[String(id)] ?? null),
@@ -203,7 +205,14 @@ function build(held: Doc = HELD_ROW) {
     lifecycle,
   );
   const row = () => store.docs[0];
-  return { service, lifecycle, quarantineModel, row };
+  return {
+    service,
+    lifecycle,
+    quarantineModel,
+    row,
+    deeplinks,
+    conversions: store.model,
+  };
 }
 
 function release(service: ConversionIngestService) {
@@ -430,5 +439,230 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
 
     await pullWith(service, { conversion_status: 'approved' });
     expect(row().conversion_status).toBe('approved');
+  });
+});
+
+describe('a postback never changes a released order except to reject it (#3108, slice 1b)', () => {
+  /** A held order the operator released while it was still pending. */
+  function releasedPending(source = 'involve'): Doc {
+    return {
+      ...HELD_ROW,
+      source,
+      raw: { original_conversion_status: 'pending' },
+    };
+  }
+
+  /**
+   * The same order from Optimise or AccessTrade. The lifecycle finds a network
+   * row by its provider identity, so the row carries it, as the network wrote it.
+   */
+  function releasedNetworkPending(source: 'accesstrade' | 'optimise'): Doc {
+    return { ...releasedPending(source), provider_conversion_id: '787184300' };
+  }
+
+  /** The amounts and date a released order keeps. */
+  const KEPT = {
+    payout: 30,
+    datetime_conversion: HELD_ROW.datetime_conversion,
+  };
+
+  /** A later approval whose amounts and date a postback must not write. */
+  const LATER_APPROVAL = {
+    payout: '9000000',
+    datetime_conversion: '2026-07-01 00:00:00',
+  };
+
+  /** The same later approval, as a network postback row. */
+  function networkApproval(
+    service: ConversionIngestService,
+    source: 'accesstrade' | 'optimise',
+  ) {
+    return service.upsertFromNetworkPostback(
+      pull({
+        conversion_status: 'approved',
+        payout: 9000000,
+        datetime_conversion: new Date('2026-07-01T00:00:00.000Z'),
+      }),
+      source,
+    );
+  }
+
+  it('S1: an Involve approval of a released pending order is skipped and keeps its amounts and date', async () => {
+    const { service, row } = build(releasedPending());
+    await release(service);
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      hold_release: RECEIPT,
+    });
+
+    await expect(postback(service, 'approved', LATER_APPROVAL)).resolves.toBe(
+      'skipped',
+    );
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      ...KEPT,
+    });
+  });
+
+  it('S2: a repeated Involve pending notice on a released pending order is skipped', async () => {
+    const { service, row } = build(releasedPending());
+    await release(service);
+
+    await expect(postback(service, 'pending')).resolves.toBe('skipped');
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      ...KEPT,
+    });
+  });
+
+  it.each(['accesstrade', 'optimise'] as const)(
+    'S3: a %s approval of a released pending order returns null and changes nothing',
+    async (source) => {
+      const { service, row } = build(releasedNetworkPending(source));
+      await release(service);
+
+      await expect(networkApproval(service, source)).resolves.toBeNull();
+
+      expect(row()).toMatchObject({
+        conversion_status: 'pending',
+        flagged: false,
+        ...KEPT,
+      });
+    },
+  );
+
+  it('S4: an Involve approval of a released approved order keeps its payout and date', async () => {
+    const { service, row } = build();
+    await release(service);
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+    });
+
+    await postback(service, 'approved', LATER_APPROVAL);
+
+    expect(row()).toMatchObject({ conversion_status: 'approved', ...KEPT });
+  });
+
+  it('S5: a postback that names another member does not change a released pending order', async () => {
+    const { service, row } = build(releasedPending());
+    await release(service);
+
+    await postback(service, 'approved', {
+      ...LATER_APPROVAL,
+      aff_sub: `user_id:${OTHER_USER_ID}`,
+    });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      aff_sub1: `user_id:${USER_ID}`,
+      ...KEPT,
+    });
+  });
+
+  it('S6: an Involve rejection still lands on a released pending order', async () => {
+    const { service, row } = build(releasedPending());
+    await release(service);
+
+    await postback(service, 'rejected');
+
+    expect(row()).toMatchObject({ conversion_status: 'rejected' });
+  });
+
+  it('S7: a pull that lifts a re-held released order clears the flag the re-hold set', async () => {
+    const { service, row } = build({
+      ...HELD_ROW,
+      hold_release: RECEIPT,
+      flagged: true,
+      flag_reason: 'unmatched_attribution',
+      raw: { original_conversion_status: 'pending' },
+    });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+      hold_release: RECEIPT,
+    });
+  });
+
+  it('S8: an Involve approval is skipped even when the member has a mint for the order', async () => {
+    // A matched notice used to skip the stored-row read, so the skip never saw
+    // the receipt and the approval landed on the released order.
+    const { service, row, deeplinks } = build(releasedPending());
+    await release(service);
+    deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+    await expect(postback(service, 'approved', LATER_APPROVAL)).resolves.toBe(
+      'skipped',
+    );
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      ...KEPT,
+    });
+  });
+
+  it.each(['accesstrade', 'optimise'] as const)(
+    'S8: a %s approval is skipped even when the member has a mint for the order',
+    async (source) => {
+      const { service, row, deeplinks } = build(releasedNetworkPending(source));
+      await release(service);
+      deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+      await expect(networkApproval(service, source)).resolves.toBeNull();
+
+      expect(row()).toMatchObject({
+        conversion_status: 'pending',
+        flagged: false,
+        ...KEPT,
+      });
+    },
+  );
+
+  it('S9: a clean pull does not clear the flag of a receipt row held for another reason', async () => {
+    // An out-of-range hold is not a releasable reason, so the receipt does not
+    // lift it, and a later clean pull must not make the order payable.
+    const { service, row } = build({
+      ...HELD_ROW,
+      hold_release: RECEIPT,
+      flagged: true,
+      flag_reason: 'amount_out_of_range',
+      raw: { original_conversion_status: 'approved' },
+    });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({ flagged: true, hold_release: RECEIPT });
+  });
+
+  it('S10: a postback naming another member makes no lifecycle or quarantine-model write at all', async () => {
+    // The member check catches a notice that names someone else. Without the
+    // skip, the lifecycle would refuse the identity change, but it would still
+    // record an ambiguity entry in the quarantine model.
+    const { service, row, quarantineModel, conversions } =
+      build(releasedPending());
+    await release(service);
+    conversions.findOneAndUpdate.mockClear();
+    conversions.updateOne.mockClear();
+    quarantineModel.updateOne.mockClear();
+
+    await postback(service, 'approved', {
+      ...LATER_APPROVAL,
+      aff_sub: `user_id:${OTHER_USER_ID}`,
+    });
+
+    expect(conversions.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(conversions.updateOne).not.toHaveBeenCalled();
+    expect(quarantineModel.updateOne).not.toHaveBeenCalled();
+    expect(row()).toMatchObject({ conversion_status: 'pending', ...KEPT });
   });
 });

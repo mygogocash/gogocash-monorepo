@@ -717,37 +717,35 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
     };
   }
 
-  it('a postback is not a receipt, so an approved Involve postback for a released row is held', async () => {
+  it('a postback is not a receipt, and it never re-holds a released row: an approved Involve postback is skipped', async () => {
     const { service, lifecycle } = buildReRead(releasedRow());
 
-    await service.upsertFromPostback({
-      conversion_id: '787184292',
-      offer_id: '4648',
-      status: 'approved',
-      aff_sub: `user_id:${MEMBER}`,
-      currency: 'THB',
-      sale_amount: '1000',
-      payout: '30',
-      datetime_conversion: '2026-07-31 12:00:00',
-    });
+    await expect(
+      service.upsertFromPostback({
+        conversion_id: '787184292',
+        offer_id: '4648',
+        status: 'approved',
+        aff_sub: `user_id:${MEMBER}`,
+        currency: 'THB',
+        sale_amount: '1000',
+        payout: '30',
+        datetime_conversion: '2026-07-31 12:00:00',
+      }),
+    ).resolves.toBe('skipped');
 
-    expect(written(lifecycle)).toMatchObject({
-      conversion_status: 'quarantined',
-      flag_reason: 'unmatched_attribution',
-    });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
   });
 
-  it('a network postback is not a receipt either, so an approved one for a released row is held', async () => {
+  it('a network postback is not a receipt either, and it never re-holds a released row: an approved one is skipped', async () => {
     const { service, lifecycle } = buildReRead(releasedRow());
 
-    await service.upsertFromNetworkPostback(
-      pull({ aff_sub1: `user_id:${MEMBER}` }),
-      'accesstrade',
-    );
+    await expect(
+      service.upsertFromNetworkPostback(
+        pull({ aff_sub1: `user_id:${MEMBER}` }),
+        'accesstrade',
+      ),
+    ).resolves.toBeNull();
 
-    expect(written(lifecycle)).toMatchObject({
-      conversion_status: 'quarantined',
-      flag_reason: 'unmatched_attribution',
-    });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
   });
 });

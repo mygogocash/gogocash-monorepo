@@ -268,6 +268,7 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     );
     expect(await stored(7005)).toMatchObject({
       conversion_status: 'pending',
+      flagged: false,
       hold_release: expect.objectContaining({ by: 'ops@gogocash.co' }),
     });
   });
