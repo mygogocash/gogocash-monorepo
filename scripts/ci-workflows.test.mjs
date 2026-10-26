@@ -2005,6 +2005,29 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
   assert.match(w, /push:\s*\n\s*branches:\s*\[main, preview, production\]/, 'every lane push must be checked');
 });
 
+// #4079: both jobs install nothing, yet setup-node's npm cache lookup stalled
+// past the 5-minute timeout and cancelled the lane. Pin the cache off and keep
+// the install-free shape, so a later edit cannot quietly bring either back.
+test('the two 5-minute DevSecOps lane jobs skip the npm cache and install nothing', () => {
+  const w = stripComments(read(DEVSECOPS));
+  const setupNodeStep = (block) => {
+    const lines = block.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('      - uses: actions/setup-node@'));
+    assert.notEqual(start, -1, 'lane job must run setup-node');
+    const next = lines.findIndex((line, index) => index > start && line.startsWith('      - '));
+    return lines.slice(start, next === -1 ? undefined : next).join('\n');
+  };
+  for (const job of ['hidden-code', 'provenance']) {
+    const block = jobBlock(w, job);
+    assert.match(
+      setupNodeStep(block),
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      `${job} must set package-manager-cache: false on its setup-node step (#4079)`,
+    );
+    assert.doesNotMatch(block, /\bnpm\s+(?:ci|install|i)\b/, `${job} must not run npm ci or npm install (#4079)`);
+  }
+});
+
 test('images.yml publishes env-tagged images to GHCR after bake', () => {
   const w = stripComments(read(IMAGES));
   assert.match(w, /depot\/bake-action@/, 'images must use depot/bake-action');

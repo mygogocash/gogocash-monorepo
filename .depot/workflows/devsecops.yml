@@ -246,6 +246,7 @@ jobs:
   # loads a config. They are a TRIPWIRE, not a lock — a push runs the workflow
   # and scripts it carries, so a rewrite that also edits them defeats both.
   # Only branch protection (GitHub Team) refuses the push itself.
+  # Both skip setup-node's npm cache: nothing installs, and its lookup can outlast 5 minutes (#4079).
   hidden-code:
     name: hidden code · tracked files
     runs-on: depot-ubuntu-24.04
@@ -255,6 +256,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       - run: node --test scripts/check-hidden-code.test.mjs
       - name: Scan tracked files for hidden code
         run: node scripts/check-hidden-code.mjs
@@ -268,6 +270,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       - run: node --test scripts/check-commit-provenance.test.mjs
       - name: Verify lane commit provenance
         env:
