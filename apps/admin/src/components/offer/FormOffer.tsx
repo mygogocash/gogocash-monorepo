@@ -80,9 +80,14 @@ import {
   reconcileCommissionOnFeeChange,
   reversePlatformFee,
 } from "@/lib/commissionFee";
-import { netCommissionFromRaw } from "@/lib/productTypeCommission";
+import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
+  netCommissionFromRaw,
+} from "@/lib/productTypeCommission";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import {
+  cashAmountFromText,
   EMPTY_PRODUCT_TYPE_DRAFT,
   highestCashbackPercent,
   productTypeDraftToEntry,
@@ -248,6 +253,14 @@ const EMPTY_UPSIZE_DRAFT: OfferProductTypeEntry = {
   description_rewrite: false,
   description: "",
 };
+
+/**
+ * The upsize line editor's draft: the saved row plus the cash amount as typed
+ * (#3129). `amount` is a number, so a box fed from it loses the "." of "6." on
+ * the next keystroke and 6.37 becomes 637. `amount_text` is editing-only:
+ * addUpsizeDraft drops it, and serializeOfferProductTypes never sends it.
+ */
+type UpsizeLineDraft = OfferProductTypeEntry & { amount_text?: string };
 
 /** Blue (brand-filled) Support button — for the product-type "Add" action. */
 const SUPPORT_BUTTON_BLUE_CLASS = COMMISSION_MODE_TOGGLE_ACTIVE;
@@ -1961,12 +1974,12 @@ const FormOffer = ({
   // commits it into upsize_product_types (the table) and clears it; "Cancel"
   // discards. "Edit" on a table row re-loads it here (editingUpsizeIndex).
   const [upsizeDraft, setUpsizeDraft] =
-    useState<OfferProductTypeEntry>(EMPTY_UPSIZE_DRAFT);
+    useState<UpsizeLineDraft>(EMPTY_UPSIZE_DRAFT);
   const [editingUpsizeIndex, setEditingUpsizeIndex] = useState<number | null>(
     null,
   );
 
-  const updateUpsizeDraft = (patch: Partial<OfferProductTypeEntry>) =>
+  const updateUpsizeDraft = (patch: Partial<UpsizeLineDraft>) =>
     setUpsizeDraft((d) => ({ ...d, ...patch }));
 
   const cancelUpsizeDraft = () => {
@@ -1979,17 +1992,28 @@ const FormOffer = ({
     // Commit-time recompute: the draft's commission_info was written at typing
     // time with whatever fee was current then (possibly the 30% fallback) —
     // rebuild it from the raw with the fee that is current NOW.
-    const committedDraft =
-      (upsizeDraft.pay_in ?? "cashback") === "cashback" &&
-      (upsizeDraft.commission_raw ?? "").trim()
+    const { amount_text: amountText, ...draftRow } = upsizeDraft;
+    // A cash line (#3129) saves the amount as typed, by the product-type row's
+    // rule, and the currency its select showed (THB until another is picked).
+    const committedDraft: OfferProductTypeEntry =
+      draftRow.pay_in === "cash"
         ? {
-            ...upsizeDraft,
-            commission_info: netCommissionFromRaw(
-              upsizeDraft.commission_raw ?? "",
-              feePercent,
-            ),
+            ...draftRow,
+            amount:
+              amountText === undefined
+                ? (draftRow.amount ?? null)
+                : cashAmountFromText(amountText),
+            currency: draftRow.currency || "THB",
           }
-        : upsizeDraft;
+        : (draftRow.commission_raw ?? "").trim()
+          ? {
+              ...draftRow,
+              commission_info: netCommissionFromRaw(
+                draftRow.commission_raw ?? "",
+                feePercent,
+              ),
+            }
+          : draftRow;
     const editing = editingUpsizeIndex;
     setForm((prev) => {
       const list = prev.upsize_product_types ?? [];
@@ -3505,9 +3529,13 @@ const FormOffer = ({
                                     <Input
                                       id="offer-pt-draft-amount"
                                       type="text"
-                                      placeholder="Amount"
-                                      ariaLabel="Amount"
-                                      title="Amount"
+                                      placeholder={cashMemberAmountLabel(
+                                        feePercent,
+                                      )}
+                                      ariaLabel={cashMemberAmountLabel(
+                                        feePercent,
+                                      )}
+                                      title={cashMemberAmountLabel(feePercent)}
                                       value={productTypeDraft.amount}
                                       onChange={(e) =>
                                         setProductTypeDraft((d) => ({
@@ -3543,6 +3571,11 @@ const FormOffer = ({
                               )}
                             </div>
                           </div>
+                          {productTypeDraft.pay_in === "cash" ? (
+                            <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                              {cashMemberAmountHint(feePercent)}
+                            </p>
+                          ) : null}
                         </>
                       ) : (
                         <div>
@@ -4165,19 +4198,27 @@ const FormOffer = ({
                                                     <div className="min-w-0 flex-1">
                                                       <Input
                                                         type="text"
-                                                        placeholder="Amount"
-                                                        ariaLabel={`Amount for ${row.name.trim()}`}
-                                                        value={row.amount ?? ""}
+                                                        placeholder={cashMemberAmountLabel(
+                                                          feePercent,
+                                                        )}
+                                                        ariaLabel={`${cashMemberAmountLabel(feePercent)} for ${row.name.trim()}`}
+                                                        title={cashMemberAmountHint(
+                                                          feePercent,
+                                                        )}
+                                                        value={
+                                                          row.amount_text ??
+                                                          (row.amount != null
+                                                            ? String(row.amount)
+                                                            : "")
+                                                        }
                                                         onChange={(e) =>
                                                           updateUpsizeDraft({
+                                                            amount_text:
+                                                              e.target.value,
                                                             amount:
-                                                              e.target.value ===
-                                                              ""
-                                                                ? null
-                                                                : Number(
-                                                                    e.target
-                                                                      .value,
-                                                                  ),
+                                                              cashAmountFromText(
+                                                                e.target.value,
+                                                              ),
                                                           })
                                                         }
                                                         disabled={isLoading}
@@ -4212,6 +4253,13 @@ const FormOffer = ({
                                                 )}
                                               </div>
                                             </div>
+                                            {row.pay_in === "cash" ? (
+                                              <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                                                {cashMemberAmountHint(
+                                                  feePercent,
+                                                )}
+                                              </p>
+                                            ) : null}
                                           </>
                                         )}
                                       </li>
