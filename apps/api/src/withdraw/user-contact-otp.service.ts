@@ -16,6 +16,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
 import {
   hasAnySignInMethod,
+  isCountedMobile,
   type SignInFields,
 } from 'src/user/sign-in-methods';
 import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
@@ -288,7 +289,13 @@ export class UserContactOtpService {
 
     const hasSet = Object.keys(patch).length > 0;
     const hasUnset = Object.keys(unset).length > 0;
-    if (hasUnset) {
+    // The guard runs only when the save removes a value that signs someone in.
+    // A blank or junk stored value (healed above) signs nobody in, so clearing
+    // it cannot lock a member out and must not block staff.
+    if (
+      (unset.mobile !== undefined && isCountedMobile(user.mobile)) ||
+      (unset.email !== undefined && String(user.email ?? '').trim() !== '')
+    ) {
       await this.assertSignInMethodRemains(
         userId,
         signInFieldsAfterSave(user, patch, unset),

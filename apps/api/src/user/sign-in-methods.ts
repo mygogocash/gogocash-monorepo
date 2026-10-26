@@ -15,15 +15,12 @@ export interface SignInFields {
 
 /**
  * `id_firebase` values that stand in for an account which never signed in with
- * Firebase. `minipay:` is listed too, and counted by its own rule below.
+ * Firebase: `email_` and `deleted:`. `minipay:` is listed too, and counted by
+ * its own rule below. `line_` and `telegram_` are not stand-ins: a missed
+ * id_line or id_telegram lookup falls back to registration, which returns the
+ * account matched by its id_firebase and mints a session.
  */
-const STAND_IN_FIREBASE_PREFIXES = [
-  'line_',
-  'telegram_',
-  'minipay:',
-  'email_',
-  'deleted:',
-];
+const STAND_IN_FIREBASE_PREFIXES = ['minipay:', 'email_', 'deleted:'];
 
 /** Sign-in fields that count on their own once they are non-blank. */
 const SIGN_IN_ID_FIELDS = [
@@ -37,6 +34,15 @@ const SIGN_IN_ID_FIELDS = [
 
 /** The legacy phone fallback: E.164, or a local number with a leading 0. */
 const LEGACY_PHONE = /^(\+[1-9]\d{7,14}|0\d{8,9})$/;
+
+/**
+ * Whether a stored `mobile` signs the member in through the legacy phone
+ * lookup. The value is tested as stored, with no trim: that lookup matches the
+ * exact stored string, so a padded value is never found.
+ */
+export function isCountedMobile(value: unknown): boolean {
+  return typeof value === 'string' && LEGACY_PHONE.test(value);
+}
 
 /** The trimmed value when it is a non-empty string, otherwise ''. */
 function text(value: unknown): string {
@@ -73,5 +79,5 @@ export function hasAnySignInMethod(
   ) {
     return true;
   }
-  return LEGACY_PHONE.test(text(user.mobile));
+  return isCountedMobile(user.mobile);
 }

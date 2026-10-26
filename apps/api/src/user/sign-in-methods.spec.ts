@@ -1,4 +1,8 @@
-import { hasAnySignInMethod, type SignInFields } from './sign-in-methods';
+import {
+  hasAnySignInMethod,
+  isCountedMobile,
+  type SignInFields,
+} from './sign-in-methods';
 
 const LIVE_UID = '7Xk2mQpLrS3tUv9wYz';
 const NO_ENV = {} as NodeJS.ProcessEnv;
@@ -21,16 +25,16 @@ describe('hasAnySignInMethod', () => {
     ],
     ['id_line', { id_firebase: 'line_U9f', id_line: 'U9f' }],
     ['id_telegram', { id_firebase: 'telegram_42', id_telegram: '42' }],
+    ['a line_ id_firebase', { id_firebase: 'line_123' }],
+    ['a telegram_ id_firebase', { id_firebase: 'telegram_42' }],
   ])('given only %s > then the member can sign in', (_method, fields) => {
     expect(hasAnySignInMethod(member(fields), [], NO_ENV)).toBe(true);
   });
 
   it.each<[string, Record<string, unknown>]>([
-    ['line_', { id_firebase: 'line_U9f' }],
-    ['telegram_', { id_firebase: 'telegram_42' }],
     ['email_', { id_firebase: 'email_6f2c' }],
     ['deleted:', { id_firebase: 'deleted:6f2c' }],
-    ['line_ with surrounding spaces', { id_firebase: '  line_U9f  ' }],
+    ['email_ with surrounding spaces', { id_firebase: '  email_6f2c  ' }],
   ])(
     'given only a stand-in id_firebase (%s) > then the member cannot sign in',
     (_prefix, fields) => {
@@ -101,6 +105,8 @@ describe('hasAnySignInMethod', () => {
   it.each<[string, boolean]>([
     ['0812345678', true],
     ['+66812345678', true],
+    [' 0812345678 ', false],
+    ['tel:0812345678', false],
     ['abc', false],
   ])(
     'given mobile %s > then the legacy phone fallback answers %s',
@@ -129,5 +135,19 @@ describe('hasAnySignInMethod', () => {
         NO_ENV,
       ),
     ).toBe(false);
+  });
+});
+
+describe('isCountedMobile', () => {
+  it.each<[unknown, boolean]>([
+    ['0812345678', true],
+    ['+66812345678', true],
+    [' 0812345678 ', false],
+    ['tel:0812345678', false],
+    ['', false],
+    [null, false],
+    [812345678, false],
+  ])('given mobile %p > then isCountedMobile answers %s', (value, expected) => {
+    expect(isCountedMobile(value)).toBe(expected);
   });
 });

@@ -3,8 +3,9 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 import { hashOtp } from 'src/common/otp-hash';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 
@@ -475,7 +476,7 @@ describe('UserContactOtpService (#424)', () => {
     });
 
     it('given the mobile of an account with only a stand-in id_firebase > then 422 and nothing is written', async () => {
-      storedMember({ id_firebase: 'line_U9f', mobile: '0811111111' });
+      storedMember({ id_firebase: 'email_6f2c', mobile: '0811111111' });
 
       await expect(
         service.updateWithdrawUser({ userId, mobiles: [] }),
@@ -504,7 +505,7 @@ describe('UserContactOtpService (#424)', () => {
       storedMember({
         email: 'old@example.com',
         mobile: '0811111111',
-        id_firebase: 'line_U9f',
+        id_firebase: 'email_6f2c',
         verified_phone_e164: '+66811111111',
       });
 
@@ -559,6 +560,93 @@ describe('UserContactOtpService (#424)', () => {
       });
 
       expect(identityModel.find).not.toHaveBeenCalled();
+    });
+
+    it('given a blank mobile on an email_ account and the email unchanged > then the save goes ahead and unsets the blank mobile', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          emails: ['old@example.com'],
+          mobiles: [],
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        { $unset: { mobile: '' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a blank mobile on an email_ account and an OTP-verified email change > then the save goes ahead', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          emails: ['new@example.com'],
+          mobiles: [],
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        {
+          $set: { email: 'new@example.com', email_verified: true },
+          $unset: { mobile: '' },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given the non-blank email of an email_ account is cleared > then 422 and nothing is written', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [], mobiles: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the stored member is a hydrated Mongoose document > then its sign-in fields are read by name', async () => {
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(
+          UserDocumentModel.hydrate({
+            _id: userId,
+            email: 'old@example.com',
+            mobile: '0812345678',
+            id_firebase: 'email_6f2c',
+          }),
+        ),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { email: '' } }),
+        expect.anything(),
+      );
     });
   });
 
