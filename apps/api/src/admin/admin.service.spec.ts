@@ -6492,7 +6492,7 @@ describe('AdminService', () => {
       };
 
       it.each(writePaths)(
-        'given an approved, enabled row the partner made unavailable and no member rate on the %s path > then keeping it on is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
+        'given an approved, enabled row the partner made unavailable and no member rate on the %s path > then keeping it on is not a go-live: it saves and stays hidden',
         async (path) => {
           takePath(path);
           offerModel.findById.mockReturnValue(makeQuery(hiddenByPartner));
@@ -6500,26 +6500,22 @@ describe('AdminService', () => {
             makeQuery({ _id: offerId }),
           );
 
-          const failure = await service
-            .updateOffer(
-              offerId,
-              { disabled: false, lookup_value: 'brand_th' },
-              undefined,
-              actor,
-            )
-            .catch((error: unknown) => error);
+          await service.updateOffer(
+            offerId,
+            { disabled: false, lookup_value: 'brand_th' },
+            undefined,
+            actor,
+          );
 
-          expect(failure).toBeInstanceOf(ConflictException);
-          expect((failure as ConflictException).getResponse()).toMatchObject({
-            code: 'MEMBER_RATE_MISSING',
-          });
-          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).not.toHaveProperty('partner_availability');
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
           expect(adminActivity.append).not.toHaveBeenCalled();
         },
       );
 
       it.each(writePaths)(
-        'given the same row with a member rate but no programme rules record on the %s path > then keeping it on is refused with 409 PROGRAMME_RULES_MISSING and nothing is saved',
+        'given the same row with a member rate but no programme rules record on the %s path > then keeping it on is not a go-live: it saves and stays hidden',
         async (path) => {
           takePath(path);
           offerModel.findById.mockReturnValue(
@@ -6530,23 +6526,16 @@ describe('AdminService', () => {
           );
           programmeRules.assertGoLiveAllowed.mockRejectedValue(missingRules());
 
-          const failure = await service
-            .updateOffer(
-              offerId,
-              { disabled: false, lookup_value: 'brand_th' },
-              undefined,
-              actor,
-            )
-            .catch((error: unknown) => error);
-
-          expect(failure).toBeInstanceOf(ConflictException);
-          expect((failure as ConflictException).getResponse()).toMatchObject({
-            code: 'PROGRAMME_RULES_MISSING',
-          });
-          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          await service.updateOffer(
             offerId,
+            { disabled: false, lookup_value: 'brand_th' },
+            undefined,
+            actor,
           );
-          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).not.toHaveProperty('partner_availability');
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
         },
       );
 
@@ -6578,28 +6567,142 @@ describe('AdminService', () => {
         },
       );
 
-      // A save that only ticks Top Brands on a hidden row would turn it live. The
-      // go-live read asks for the partner's availability, so the row is seen as
-      // hidden and refused before Top Brands is synced. Without that field the row
-      // would look live and the curated list would change before the refusal.
-      it('given a hidden, enabled, approved row with no member rate > when it is saved with only extra_store true > then it is refused with 409 MEMBER_RATE_MISSING before Top Brands is synced', async () => {
+      // A Top Brands tick does not un-hide a row, so it is not a go-live and is not
+      // refused: the save goes through, Top Brands is synced, and the row stays
+      // hidden. The read is projected as the save's own pre-check read is.
+      it('given a hidden, enabled, approved row with no member rate > when it is saved with only extra_store true > then it is saved, Top Brands is synced, and partner_availability is not restored', async () => {
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+        );
+        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
         offerModel.findById.mockReturnValue(projectedRead(hiddenByPartner));
         offerModel.findByIdAndUpdate.mockReturnValue(
           makeQuery({ _id: offerId }),
         );
 
-        const failure = await service
-          .updateOffer(offerId, { extra_store: true }, undefined, actor)
-          .catch((error: unknown) => error);
+        await service.updateOffer(
+          offerId,
+          { extra_store: true },
+          undefined,
+          actor,
+        );
 
-        expect(failure).toBeInstanceOf(ConflictException);
-        expect((failure as ConflictException).getResponse()).toMatchObject({
-          code: 'MEMBER_RATE_MISSING',
-        });
-        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
-        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
-        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).toHaveBeenCalled();
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.extra_store).toBe(true);
+        expect(persisted).not.toHaveProperty('partner_availability');
       });
+
+      // #3825 (26 Oct 2026): a save un-hides a row only when it switches it on or
+      // approves it. Any other edit leaves a hidden row hidden, so a link fix on an
+      // enabled row the partner made unavailable is not a go-live.
+      it.each(writePaths)(
+        'given an approved, enabled row the partner made unavailable and no member rate on the %s path > when only its tracking link is saved > then the save succeeds and partner_availability is not written',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(makeQuery(hiddenByPartner));
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { tracking_link: 'https://track.example/new' },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted.tracking_link).toBe('https://track.example/new');
+          expect(persisted).not.toHaveProperty('partner_availability');
+        },
+      );
+
+      it.each(writePaths)(
+        'given a switched-off, hidden row with a member rate and a rules record on the %s path > when it is switched on > then partner_availability is restored to available',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              disabled: true,
+              commission_store: 2.8,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+            offerId,
+          );
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted.disabled).toBe(false);
+          expect(persisted.partner_availability).toBe('available');
+        },
+      );
+
+      it.each(writePaths)(
+        'given a switched-off, hidden row with no member rate on the %s path > when it is switched on > then it is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...hiddenByPartner, disabled: true }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, { disabled: false }, undefined, actor)
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'MEMBER_RATE_MISSING',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(writePaths)(
+        'given a row waiting for review that the partner made unavailable, with a member rate and a rules record, on the %s path > when it is kept on > then it is approved and partner_availability is restored to available',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              status: 'pending_review',
+              disabled: false,
+              commission_store: 2.8,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+            offerId,
+          );
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted.status).toBe('approved');
+          expect(persisted.partner_availability).toBe('available');
+        },
+      );
 
       // Guard: a row that is already live is never blocked, so it can still be
       // edited, switched off, or answered No.
@@ -6943,7 +7046,10 @@ describe('AdminService', () => {
       );
     });
 
-    it('updateOffer > given a partner_availability unavailable offer enabled in admin > restores partner_availability to available', async () => {
+    // #3825 (26 Oct 2026): putting an approved, enabled row in Top Brands does not
+    // un-hide it. Only a switch-on or an approval does, so the partner's
+    // "unavailable" stays until Unhide puts the row back.
+    it('updateOffer > given a partner_availability unavailable offer already enabled in admin > then putting it in Top Brands does not restore partner_availability', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
@@ -6952,8 +7058,6 @@ describe('AdminService', () => {
           disabled: false,
           extra_store: false,
           offer_name: 'Central (TH) - CPS',
-          // #3825: restoring availability puts the row live, which needs a member rate.
-          commission_store: 2.8,
         }),
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
@@ -6969,7 +7073,7 @@ describe('AdminService', () => {
       });
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
-      expect(persisted.partner_availability).toBe('available');
+      expect(persisted).not.toHaveProperty('partner_availability');
       expect(persisted.extra_store).toBe(true);
     });
   });

@@ -401,10 +401,17 @@ function upsizePersistPatch(
 /**
  * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
  * and keeps it active (`disabled: false`) or marks it as a Top Brand
- * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`,
- * restore `partner_availability` from `'unavailable'` to `'available'`, and
- * backfill `offer_name` / `description` from partner fields so `ACTIVE_OFFER_FILTER`
- * and customer surfaces (`/offer`, `/offer/top-brands`) include the brand.
+ * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`
+ * and backfill `offer_name` / `description` from partner fields so
+ * `ACTIVE_OFFER_FILTER` and customer surfaces (`/offer`, `/offer/top-brands`)
+ * include the brand.
+ *
+ * #3825 (26 Oct 2026): a save un-hides a row, restoring `partner_availability`
+ * from `'unavailable'` to `'available'`, only when it switches the row on (it
+ * was switched off and this save leaves it on) or approves it. Any other edit
+ * leaves a hidden row hidden, so keeping an approved row on or putting it in
+ * Top Brands does not un-hide it. Unhide (with its probe and checks) is the
+ * way back.
  */
 function resolveAdminOfferLifecyclePatch(
   offer: {
@@ -425,19 +432,19 @@ function resolveAdminOfferLifecyclePatch(
   const nextExtraStore = Boolean(updateData.extra_store ?? offer.extra_store);
   const currentStatus =
     typeof offer.status === 'string' ? offer.status.trim().toLowerCase() : '';
-  if (currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore)) {
+  const approves =
+    currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore);
+  if (approves) {
     patch.status = 'approved';
     patch.reviewed_at = new Date();
     patch.rejection_reason = undefined;
   }
+  const switchesOn = offer.disabled === true && !nextDisabled;
   const currentAvailability =
     typeof offer.partner_availability === 'string'
       ? offer.partner_availability.trim().toLowerCase()
       : '';
-  if (
-    currentAvailability === 'unavailable' &&
-    (!nextDisabled || nextExtraStore)
-  ) {
+  if (currentAvailability === 'unavailable' && (switchesOn || approves)) {
     patch.partner_availability = 'available';
   }
   const existingOfferName =
