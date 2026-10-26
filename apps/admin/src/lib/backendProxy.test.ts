@@ -543,7 +543,11 @@ describe("proxyToBackend — stored files on the admin origin", () => {
     },
   );
 
-  it.each(["image/png;, text/html", "application/json, text/html"])(
+  it.each([
+    "image/png;, text/html",
+    "image/png ;, text/html",
+    'image/png; x=",", text/html',
+  ])(
     "given a comma-separated content type %s > then it downloads in a sandbox, since a browser may read the last type in the list",
     async (contentType) => {
       const response = await proxyStoredFile(
