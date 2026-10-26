@@ -353,6 +353,66 @@ path (`apps/admin/src/proxy.ts`), so the canonical admin front-end is now checke
   A missing manifest then becomes release-blocking instead of silently dropping
   back to the heuristic. Until then the fallback keeps pre-manifest deploys green.
 
+## 9. Admin certificates behind Cloudflare Access (Cloudflare 526, #3954)
+
+`admin.gogocash.co` and `admin-preview.gogocash.co` sit behind Cloudflare
+Access, and the zone runs SSL **Full (strict)**. Railway renews each custom
+domain's Let's Encrypt certificate over HTTP-01, so a request to
+`/.well-known/acme-challenge/<token>` must reach Railway's edge. On 23 Oct 2026
+Access answered that path with its login page instead, renewals failed, the
+origin certificate expired, and Full (strict) turned every admin page into a
+**526 Invalid SSL certificate**.
+
+**What keeps renewals working (in place since 26 Oct 2026):**
+
+- The Zero Trust Access application **"Admin certificate renewal (ACME)"** has
+  the destinations `admin.gogocash.co/.well-known/acme-challenge/*` and
+  `admin-preview.gogocash.co/.well-known/acme-challenge/*`, with the reusable
+  policy **"ACME challenge bypass"** (Action: Bypass, Include: Everyone).
+- Over HTTPS the admin app answers that path with its own 403, so the bypass
+  exposes nothing else.
+- A new admin host behind Access needs its destination added to this
+  application before its first renewal.
+
+**If a 526 comes back on a Railway host behind Access:**
+
+1. `[CLAUDE-CAN-DO]` Check the origin certificate without Cloudflare in the
+   way, against the host's Railway CNAME target:
+   `openssl s_client -connect <railway-cname>:443 -servername <host> </dev/null 2>/dev/null | openssl x509 -noout -enddate`.
+   For a full verification, use
+   `curl -s -o /dev/null -w '%{ssl_verify_result}\n' --connect-to <host>:443:<railway-cname>:443 https://<host>/`.
+   `0` means valid. macOS LibreSSL has no `-verify_hostname`, so use curl for
+   this. Railway shows `CERTIFICATE_STATUS_TYPE_ISSUE_FAILED` when a renewal
+   failed.
+2. `[CLAUDE-CAN-DO]` Check that the challenge path reaches Railway over plain
+   HTTP: `curl -sI http://<host>/.well-known/acme-challenge/probe` must return
+   Railway's `404 page not found` with an `x-railway-request-id` header, not a
+   redirect to `cloudflareaccess.com`.
+3. `[USER-ONLY: dashboard]` If it redirects to Access, add the host's
+   `/.well-known/acme-challenge/*` destination to the "Admin certificate renewal
+   (ACME)" application.
+   - In the destination field, use **Switch to custom input**: the domain
+     dropdown does not list gogocash.co.
+   - Saving the policy alone does not create the application. Click
+     **Create**.
+4. `[CLAUDE-CAN-DO]` Retry the certificate on the Railway domain (the Railway
+   MCP tool `retry-domain-certificate` does this), then confirm the new expiry
+   with step 1.
+5. `[USER-ONLY: dashboard]` Stopgap only, if the site must return before the
+   renewal: add a Cloudflare Configuration Rule that sets SSL **Full** for that
+   hostname.
+   - In the rule builder, use **Edit expression**. The default *URI Full* field
+     saves the expression as a literal and matches nothing.
+   - Delete the rule once the certificate renews, so the zone returns to Full
+     (strict).
+
+**How to prove Full (strict) works for a host behind Access:** an Access
+redirect proves nothing, because Cloudflare answers it without contacting the
+origin. Send HTTPS to the bypassed challenge path instead:
+`curl -sI https://<host>/.well-known/acme-challenge/probe` must return the app's
+own 403 with `x-railway-request-id`. A broken origin certificate shows 526
+there.
+
 ## Appendix A — Staging DNS cutover (current)
 
 Staging hostnames are registered on Railway but may still CNAME to `ghs.googlehosted.com` (GCP/Firebase). Until DNS flips, use `*.up.railway.app` URLs for acceptance.
