@@ -652,7 +652,7 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
-  it('keys the legacy insertId on conversion id and status so a replayed transition dedupes (#3923)', async () => {
+  it('keys the legacy insertId on the provider identity and status so a replayed transition dedupes (#3923)', async () => {
     const mocks = makeService(
       current({
         conversion_status: 'pending',
@@ -667,9 +667,58 @@ describe('QuestConversionLifecycleService', () => {
       'conversion_status_changed',
       expect.anything(),
       expect.objectContaining({
-        insertId: hashAnalyticsId('conversion', 'legacy:9001:approved'),
+        insertId: hashAnalyticsId(
+          'conversion',
+          'legacy:involve:publisher-th:9001:approved',
+        ),
       }),
     );
+  });
+
+  it('gives id-less legacy conversions distinct insertIds so PostHog does not dedupe them', async () => {
+    const first = makeService();
+    first.transactions.durableJournalRequired.mockResolvedValue(false);
+    const second = makeService();
+    second.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    // Non-Involve rows carry no conversion_id on this path, so the key must
+    // come from the provider identity, not from String(undefined).
+    await first.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-1',
+      }),
+    );
+    await second.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-2',
+      }),
+    );
+
+    const recorded = (calls: unknown[][]) =>
+      calls.filter(([event]) => event === 'conversion_recorded');
+    const firstRecorded = recorded(first.analytics.capture.mock.calls);
+    const secondRecorded = recorded(second.analytics.capture.mock.calls);
+    expect(firstRecorded).toHaveLength(1);
+    expect(secondRecorded).toHaveLength(1);
+
+    const insertIdOf = (call: unknown[]) =>
+      (call[2] as { insertId?: string }).insertId;
+    const firstInsertId = insertIdOf(firstRecorded[0]);
+    const secondInsertId = insertIdOf(secondRecorded[0]);
+    const undefinedKeyInsertId = hashAnalyticsId(
+      'conversion',
+      'legacy:undefined:pending',
+    );
+
+    expect(firstInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(firstInsertId);
   });
 
   it('atomically backfills first manual attribution on a legacy conversion', async () => {

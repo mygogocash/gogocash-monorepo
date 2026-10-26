@@ -610,7 +610,7 @@ export class QuestConversionLifecycleService {
           {
             fromStatus,
             toStatus,
-            insertKey: `legacy:${String(canonicalConversion.conversion_id)}:${toStatus}`,
+            insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
             occurredAt:
               conversion.datetime_conversion instanceof Date &&
               !Number.isNaN(conversion.datetime_conversion.getTime())
