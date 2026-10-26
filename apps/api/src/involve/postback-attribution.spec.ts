@@ -179,7 +179,7 @@ describe('applyCompensatedOrderHold (#3114)', () => {
     compensatedAt: '2026-10-20T03:00:00.000Z',
   };
   const pending = {
-    conversion_id: 787184300,
+    conversion_id: 900003524,
     conversion_status: 'pending',
     payout: 30,
     raw: { source: 'involve_postback' },

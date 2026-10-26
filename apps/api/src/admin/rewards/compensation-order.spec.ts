@@ -11,7 +11,7 @@ import {
 
 /** #3114: the order link, the shop lookup and the grant-time refusals. */
 
-const MEMBER = '69633368bff67c7fc8e5c7c2';
+const MEMBER = 'aaaaaaaaaaaaaaaaaaaa3516';
 const USER = new Types.ObjectId(MEMBER);
 
 /** The request body, as the DTO hands it to the reader. */
@@ -232,7 +232,7 @@ describe('conversionOrderNumberKey (#3114)', () => {
         merchant_id: 9,
         offer_name: 'Shopee TH',
         adv_sub1: 'CHK9988|2410SHP123456',
-        conversion_id: 787184410,
+        conversion_id: 900003634,
       }),
     ).toBe('2410SHP123456');
   });

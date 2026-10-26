@@ -30,7 +30,7 @@ import { WalletsService } from './wallets.service';
  */
 
 const ACTOR = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
-const MEMBER = '69633368bff67c7fc8e5c7c2';
+const MEMBER = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const EARLIER_ID = '6a1b2c3d4e5f60718293a4b5';
 const EARLIER_AT = new Date('2026-10-20T03:00:00.000Z');

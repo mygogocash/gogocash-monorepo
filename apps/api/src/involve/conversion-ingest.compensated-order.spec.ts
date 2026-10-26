@@ -26,7 +26,7 @@ import { Deeplink } from './schemas/deeplink.schema';
  * the row in a fake store, except where a case says otherwise.
  */
 
-const MEMBER = '69633368bff67c7fc8e5c7c2';
+const MEMBER = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const COMPENSATION_ID = '6a1b2c3d4e5f60718293a4b5';
 const COMPENSATION_AT = new Date('2026-10-20T03:00:00.000Z');
@@ -44,7 +44,7 @@ const COMPENSATION = {
 /** The Lazada order a member's partner row carries, tagged to the member. */
 function lazadaRow(overrides: Row = {}): Row {
   return {
-    conversion_id: 787184300,
+    conversion_id: 900003524,
     offer_id: 4648,
     merchant_id: 1,
     offer_name: 'Lazada Talent TH',
@@ -62,7 +62,7 @@ function lazadaRow(overrides: Row = {}): Row {
 /** The Shopee line: the order is the second part of adv_sub1 (#3093). */
 function shopeeRow(overrides: Row = {}): Row {
   return {
-    conversion_id: 787184410,
+    conversion_id: 900003634,
     offer_id: 4700,
     merchant_id: 9,
     offer_name: 'Shopee TH',
@@ -323,7 +323,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
 
   it('I9: a matched Involve postback that is pending is held, and the notice still reports upserted', async () => {
     const outcome = await service.upsertFromPostback({
-      conversion_id: '787184300',
+      conversion_id: '900003524',
       offer_id: '4648',
       status: 'pending',
       aff_sub: `user_id:${MEMBER}`,
@@ -367,7 +367,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
 
   it('I10b: an Optimise row from the real mapper is not held, for the same reason', async () => {
     const mapped = mapOptimiseConversionToConversionPayload({
-      conversionId: 'OPT-787184300',
+      conversionId: 'OPT-900003524',
       productId: 4648,
       campaignName: 'Lazada TH',
       uid: MEMBER,
@@ -393,7 +393,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     await build({ catalogue: false });
 
     const outcome = await service.upsertFromPostback({
-      conversion_id: '787184300',
+      conversion_id: '900003524',
       offer_id: '4648',
       status: 'pending',
       aff_sub: `user_id:${MEMBER}`,
@@ -415,7 +415,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
   it('I11: a row that already pays is never moved (money is never taken back)', async () => {
     stored = {
       _id: 'row-1',
-      conversion_id: 787184300,
+      conversion_id: 900003524,
       source: 'involve',
       conversion_status: 'approved',
       user_id: new Types.ObjectId(MEMBER),
@@ -438,7 +438,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
       .mockImplementation(() => undefined);
     stored = {
       _id: 'row-1',
-      conversion_id: 787184300,
+      conversion_id: 900003524,
       source: 'involve',
       conversion_status: 'approved',
       user_id: new Types.ObjectId(MEMBER),
@@ -468,7 +468,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
   describe('claim-attach and release', () => {
     const HELD_SHOPEE_ROW: Row = {
       _id: new Types.ObjectId(),
-      conversion_id: 787184410,
+      conversion_id: 900003634,
       source: 'involve',
       conversion_status: 'quarantined',
       flag_reason: 'unattributed_manual_link',
@@ -490,14 +490,14 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
       stored = { ...HELD_SHOPEE_ROW };
       const claimant = MEMBER;
 
-      const preview = await service.previewClaimAttach('787184410', claimant);
+      const preview = await service.previewClaimAttach('900003634', claimant);
       expect(preview).toMatchObject({
         attachable: false,
         reason: 'order_compensated',
       });
 
       const result = await service.attachClaimMemberToUnattributedConversion(
-        '787184410',
+        '900003634',
         {
           userId: claimant,
           reviewedBy: 'ops@gogocash.co',
@@ -529,7 +529,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
       };
 
       await expect(
-        service.releaseQuarantinedAttribution('787184410', {
+        service.releaseQuarantinedAttribution('900003634', {
           reviewedBy: 'ops@gogocash.co',
         }),
       ).resolves.toEqual({ released: false, reason: 'wrong_flag_reason' });
@@ -540,7 +540,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
       await build({ lifecycle: true });
       stored = {
         _id: new Types.ObjectId(),
-        conversion_id: 787184300,
+        conversion_id: 900003524,
         source: 'involve',
         conversion_status: 'quarantined',
         flag_reason: 'unattributed_manual_link',
@@ -558,14 +558,14 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
         raw: { original_conversion_status: 'approved' },
       };
 
-      const preview = await service.previewClaimAttach('787184300', MEMBER);
+      const preview = await service.previewClaimAttach('900003524', MEMBER);
       expect(preview).toMatchObject({
         attachable: false,
         reason: 'order_compensated',
       });
 
       const result = await service.attachClaimMemberToUnattributedConversion(
-        '787184300',
+        '900003524',
         {
           userId: MEMBER,
           reviewedBy: 'ops@gogocash.co',

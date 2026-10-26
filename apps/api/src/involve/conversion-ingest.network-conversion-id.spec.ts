@@ -13,7 +13,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * (`conversion_id_1`, docs/mongo-index-baseline.md): an insert that reuses a
  * stored id throws E11000, as Mongo does.
  */
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const RELEASE_AT = new Date('2026-10-22T03:00:00.000Z');
 
 type Doc = Record<string, unknown>;
@@ -405,8 +405,8 @@ describe('#3110: Optimise and AccessTrade conversion ids no longer collide', () 
 
     await service.upsertFromAuthoritativePull(
       {
-        conversion_id: 787184300,
-        provider_conversion_id: '787184300',
+        conversion_id: 900003524,
+        provider_conversion_id: '900003524',
         conversion_status: 'pending',
         offer_id: 1001,
         merchant_id: 50,
@@ -421,7 +421,7 @@ describe('#3110: Optimise and AccessTrade conversion ids no longer collide', () 
     );
 
     expect(store.docs).toHaveLength(1);
-    expect(store.docs[0].conversion_id).toBe(787184300);
+    expect(store.docs[0].conversion_id).toBe(900003524);
     expect(
       store.reads.some(
         (filter) =>

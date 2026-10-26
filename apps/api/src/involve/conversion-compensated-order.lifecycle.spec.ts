@@ -22,7 +22,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * (approved writes reach the merchant-order fence), and an upsert inserts a
  * row when none matches, as the legacy write does for a first postback.
  */
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const COMPENSATION_ID = '6a1b2c3d4e5f60718293a4b5';
 const COMPENSATION_AT = new Date('2026-10-20T03:00:00.000Z');
@@ -33,7 +33,7 @@ const PURCHASED_AT = new Date('2026-07-31T05:00:00.000Z');
 type Doc = Record<string, unknown>;
 
 function same(left: unknown, right: unknown): boolean {
-  // Mongoose casts `conversion_id: '787184300'` to the schema's number.
+  // Mongoose casts `conversion_id: '900003524'` to the schema's number.
   return String(left) === String(right);
 }
 
@@ -198,7 +198,7 @@ function merchantClaimsCollection() {
 
 /** The Lazada order a member's partner row carries, tagged to the member. */
 const HELD_ROW_BASE: Doc = {
-  conversion_id: 787184300,
+  conversion_id: 900003524,
   source: 'involve',
   provider_account: 'default',
   offer_id: 4648,
@@ -353,7 +353,7 @@ function build(
 /** The Involve pull for the order. The tag names the member unless overridden. */
 function pull(overrides: Doc = {}): Doc {
   return {
-    conversion_id: 787184300,
+    conversion_id: 900003524,
     conversion_status: 'approved',
     offer_id: 4648,
     merchant_id: 1,
@@ -380,7 +380,7 @@ function postback(
   overrides: Record<string, string> = {},
 ) {
   return service.upsertFromPostback({
-    conversion_id: '787184300',
+    conversion_id: '900003524',
     offer_id: '4648',
     status,
     aff_sub: `user_id:${USER_ID}`,
@@ -606,12 +606,12 @@ describe('a compensated order is held on the real lifecycle (#3114)', () => {
     const { service, store } = build();
 
     await pullWith(service, {
-      conversion_id: 787184301,
+      conversion_id: 900003525,
       adv_sub2: 'LZ2410XYZ999',
     });
 
     const other = store.docs.find(
-      (doc) => String(doc.conversion_id) === '787184301',
+      (doc) => String(doc.conversion_id) === '900003525',
     );
     expect(other).toMatchObject({ conversion_status: 'approved' });
     expect(other).not.toHaveProperty('flag_reason', 'order_compensated');
