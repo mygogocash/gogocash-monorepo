@@ -202,13 +202,14 @@ export const DAILY_REPORT_COULD_NOT_READ = 'Could not be read';
 /** #2878: printed while tap recording (#2873) has no data for the day. */
 export const DAILY_REPORT_NOT_AVAILABLE = 'Not available yet';
 /**
- * #3100: the nightly points job in words. Only `apply` pays; the other two are
- * a line in the report, not a payment.
+ * #3100: the nightly points job in words. Only `apply` stamps rows for payment.
+ * `dry` and `off` stamp nothing, but the award loop still pays any row already
+ * stamped `ready`, so neither label may say the job does not pay.
  */
 export const DAILY_REPORT_POINTS_JOB = {
   apply: 'Paying',
-  dry: 'Reporting only, not paying',
-  off: 'Off, not paying',
+  dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
+  off: 'Off: stamps nothing, pays rows already stamped ready',
 } as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -380,6 +381,15 @@ function countOf(value?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * #3100: owed purchases the nightly job can still reach, past the grace period.
+ * The count before it includes purchases outside the job's reach, which the job
+ * cannot fail, so the subject and the closing line count only this difference.
+ */
+function owedPointsInReach(vars: OpsAlertVars): number {
+  return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
@@ -463,9 +473,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
-    const owedPoints = countOf(vars.pointsOwed);
+    const owedPoints = owedPointsInReach(vars);
     if (owedPoints > 0)
-      parts.push(`${owedPoints} purchase(s) still without points`);
+      parts.push(`up to ${owedPoints} purchase(s) still without points`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -514,12 +524,12 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
     ...optionalRow(
-      'Approved purchases still without points',
+      'Approved purchases still without points (upper bound)',
       vars.pointsOwed,
       5,
     ),
     ...optionalRow(
-      'Of those, too old for the nightly points job',
+      "Of those, outside the nightly points job's reach",
       vars.pointsOwedTooOld,
       5,
     ),
@@ -583,16 +593,16 @@ const dailyOpsReport: OpsAlertEventDefinition = {
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
       );
     }
-    if (countOf(vars.pointsOwed) > 0) {
+    if (owedPointsInReach(vars) > 0) {
       out.push(
         vars.pointsJob?.trim() === DAILY_REPORT_POINTS_JOB.apply
-          ? 'Purchases still without points: the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.'
-          : 'Purchases still without points: members are owed GGQ points for these approved purchases, and the nightly points job is not paying them. Send this email to a developer.',
+          ? 'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.'
+          : 'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
       );
     }
     if (countOf(vars.pointsOwedTooOld) > 0) {
       out.push(
-        "Of those, the ones approved more than 90 days ago are outside the nightly job's reach and need a one-time catch-up.",
+        "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
       );
     }
     if (dailyReportUnreadable(vars)) {

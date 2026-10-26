@@ -177,6 +177,11 @@ describe('classifyOwedPurchase > one refusal per fixture', () => {
       { user_id: MEMBER, aff_sub1: `user_id:${OTHER}` },
     ],
     [
+      'a member id that is not 24 hex characters',
+      'invalid_member',
+      { user_id: 'not-a-member-id', aff_sub1: undefined },
+    ],
+    [
       'a currency the writer does not pay',
       'unsupported_currency',
       { currency: 'VND' },

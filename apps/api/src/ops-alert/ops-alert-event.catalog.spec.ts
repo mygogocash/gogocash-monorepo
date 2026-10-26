@@ -1,4 +1,5 @@
 import {
+  DAILY_REPORT_POINTS_JOB,
   OPS_ALERT_EVENT_CATALOG,
   OPS_ALERT_EVENT_KEYS,
   renderOpsAlertEvent,
@@ -1565,44 +1566,89 @@ describe('ops.daily.report', () => {
    * #3100: approved member purchases still without their GGQ points. The
    * report counts them; it never pays. The closing line says who must act.
    */
-  it('#3100 > given the points job only reports > then the subject ends with the count, the rows are listed, and the closing line says the job is not paying', () => {
+  it('#3100 > given the points job only reports > then the subject counts only what the job can reach, the rows are listed, and the closing line says the job has not stamped them', () => {
     const rendered = renderOpsAlertEvent('ops.daily.report', {
       ...FULL,
       pointsOwed: '12',
       pointsOwedTooOld: '5',
-      pointsJob: 'Reporting only, not paying',
+      pointsJob: DAILY_REPORT_POINTS_JOB.dry,
     });
 
-    expect(rendered.subject).toMatch(/12 purchase\(s\) still without points$/);
-    expect(rendered.text).toContain(
-      'Approved purchases still without points : 12',
+    expect(rendered.subject).toMatch(
+      /up to 7 purchase\(s\) still without points$/,
     );
     expect(rendered.text).toContain(
-      'Of those, too old for the nightly points job : 5',
+      'Approved purchases still without points (upper bound) : 12',
     );
     expect(rendered.text).toContain(
-      'Nightly points job : Reporting only, not paying',
+      "Of those, outside the nightly points job's reach : 5",
+    );
+    expect(rendered.text).toContain(
+      `Nightly points job : ${DAILY_REPORT_POINTS_JOB.dry}`,
     );
     expect(rendered.closingLines).toContain(
-      'Purchases still without points: members are owed GGQ points for these approved purchases, and the nightly points job is not paying them. Send this email to a developer.',
+      'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
     );
     expect(rendered.closingLines).toContain(
-      "Of those, the ones approved more than 90 days ago are outside the nightly job's reach and need a one-time catch-up.",
+      "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
     );
   });
 
-  it('#3100 > given the points job pays > then the closing line says it could not pay as stored or failed', () => {
+  it('#3100 > given the points job pays > then the closing line says it could not pay as stored or failed, and that the count is an upper bound', () => {
     const rendered = renderOpsAlertEvent('ops.daily.report', {
       ...FULL,
       pointsOwed: '12',
       pointsOwedTooOld: '5',
-      pointsJob: 'Paying',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
     });
 
     expect(rendered.closingLines).toContain(
-      'Purchases still without points: the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.',
+      'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.',
     );
     expect(rendered.closingLines.join(' ')).not.toContain('is not paying them');
+  });
+
+  it('#3100 > given only purchases too old for the job > then no failure sentence appears, and the catch-up line still does', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '5',
+      pointsOwedTooOld: '5',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
+    });
+
+    expect(rendered.subject).not.toMatch(/still without points/);
+    expect(rendered.closingLines.join(' ')).not.toMatch(
+      /Purchases still without points/,
+    );
+    expect(rendered.closingLines).toContain(
+      "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
+    );
+  });
+
+  it('#3100 > given the points job is dry or off > then its label says the award still pays rows stamped ready, and never that it is not paying', () => {
+    for (const mode of ['dry', 'off'] as const) {
+      expect(DAILY_REPORT_POINTS_JOB[mode]).toMatch(
+        /pays rows already stamped ready/,
+      );
+      expect(DAILY_REPORT_POINTS_JOB[mode]).not.toMatch(/not paying/);
+    }
+  });
+
+  it('#3100 > given purchases outside the job reach > then the row says so, and no wording says approved more than 90 days ago', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '5',
+      pointsOwedTooOld: '2',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
+    });
+
+    expect(rendered.text).toContain(
+      "Of those, outside the nightly points job's reach : 2",
+    );
+    expect(rendered.text).not.toContain('approved more than 90 days ago');
+    expect(rendered.closingLines.join(' ')).not.toContain(
+      'approved more than 90 days ago',
+    );
   });
 
   it('#3100 > given no purchase is too old for the job > then the catch-up line is not written', () => {

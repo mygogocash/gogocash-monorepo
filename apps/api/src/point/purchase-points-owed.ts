@@ -26,6 +26,8 @@ export type OwedPurchaseRefusal =
   | 'guest'
   | 'no_member'
   | 'member_conflict'
+  | 'invalid_member'
+  | 'legacy_point_exists'
   | 'unsupported_currency'
   | 'invalid_amount';
 
@@ -43,6 +45,9 @@ export type OwedPurchaseVerdict =
   | { payable: false; reason: OwedPurchaseRefusal };
 
 type Currency = 'THB' | 'USD';
+
+/** A member id the writer can turn into an ObjectId: exactly 24 hex characters. */
+const MEMBER_ID = /^[0-9a-fA-F]{24}$/;
 
 function refuse(reason: OwedPurchaseRefusal): OwedPurchaseVerdict {
   return { payable: false, reason };
@@ -85,12 +90,54 @@ function memberOf(
     return { refusal: 'member_conflict' };
   }
   const userId = direct || affiliate;
-  if (userId) return { userId };
+  if (userId) {
+    // The writer builds `new Types.ObjectId(userId)`, which throws on anything but 24 hex characters.
+    return MEMBER_ID.test(userId) ? { userId } : { refusal: 'invalid_member' };
+  }
   return {
     refusal: isGuestAffSub(row.aff_sub1 as string | undefined)
       ? 'guest'
       : 'no_member',
   };
+}
+
+/**
+ * The key a purchase and its ledger row share: its conversion id and member.
+ * The retired job wrote one `points` row per purchase with these two fields and
+ * no idempotency key. `null` when the purchase has no conversion id to match on.
+ */
+export function legacyPointLedgerKey(
+  conversionId: unknown,
+  memberUserId: string,
+): string | null {
+  if (
+    conversionId === undefined ||
+    conversionId === null ||
+    conversionId === ''
+  ) {
+    return null;
+  }
+  return `${String(conversionId)}|${memberUserId}`;
+}
+
+export type LegacyPointLookup = {
+  conversionId: unknown;
+  memberUserId: string;
+};
+
+/**
+ * What the ledger check needs from one purchase. `null` when the purchase names
+ * no member, or no conversion id, so there is nothing to look up.
+ */
+export function legacyPointLookupOf(
+  row: Record<string, unknown>,
+): LegacyPointLookup | null {
+  const member = memberOf(row);
+  if ('refusal' in member) return null;
+  if (legacyPointLedgerKey(row.conversion_id, member.userId) === null) {
+    return null;
+  }
+  return { conversionId: row.conversion_id, memberUserId: member.userId };
 }
 
 /**
@@ -136,7 +183,11 @@ function amountOf(
 
 export function classifyOwedPurchase(
   row: Record<string, unknown>,
-  options: { thbPerUsd?: number } = {},
+  options: {
+    thbPerUsd?: number;
+    /** Keys from `legacyPointLedgerKey` for the purchases the retired job already credited. */
+    legacyPointKeys?: ReadonlySet<string>;
+  } = {},
 ): OwedPurchaseVerdict {
   // The repair's own refusals, in its order. A paid row is never reopened.
   if (row.add_point === true) return refuse('paid');
@@ -166,6 +217,13 @@ export function classifyOwedPurchase(
 
   const member = memberOf(row);
   if ('refusal' in member) return refuse(member.refusal);
+
+  // #3100: the retired job credited with no idempotency key, so a ledger row for
+  // this purchase means it is paid already. The writer would pay it again.
+  const ledgerKey = legacyPointLedgerKey(row.conversion_id, member.userId);
+  if (ledgerKey !== null && options.legacyPointKeys?.has(ledgerKey)) {
+    return refuse('legacy_point_exists');
+  }
 
   const currency = currencyOf(row);
   if (currency === null) return refuse('unsupported_currency');

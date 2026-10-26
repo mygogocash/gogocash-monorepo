@@ -58,6 +58,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * nightly pass, with room for the 12-hourly conversion pull.
  */
 const POINTS_OWED_GRACE_DAYS = 2;
+/** #3100: a slow owed-points count degrades to "Could not be read" instead of stalling the report. */
+const POINTS_OWED_MAX_TIME_MS = 20_000;
 
 /**
  * What the brand page's country and liveness rules read (`multiLinkBrands`),
@@ -694,19 +696,24 @@ export class OpsDailyReportService {
   /**
    * #3100: approved member purchases still without their GGQ points, counted
    * twice. `overdue` is approved more than `POINTS_OWED_GRACE_DAYS` ago; `tooOld`
-   * is outside the nightly job's 90-day reach. Counts only, never a member. The
+   * is outside the nightly job's 90-day reach. Both are an upper bound: this read
+   * does not check the retired job's points ledger, so they may include purchases
+   * already paid. Counts only, never a member. The
    * conversions collection is reached through the Offer model's connection, as
    * the claims read does, so no constructor change is needed.
    */
   private async readPointsOwed(now: Date): Promise<PointsOwedSection> {
     const conversions = this.offerModel.db.collection('conversions');
     const countOutside = (windowDays: number) =>
-      conversions.countDocuments({
-        $and: [
-          memberPurchasePointsOwedFilter(),
-          { $nor: [purchaseAwardWindow({ now, windowDays })] },
-        ],
-      });
+      conversions.countDocuments(
+        {
+          $and: [
+            memberPurchasePointsOwedFilter(),
+            { $nor: [purchaseAwardWindow({ now, windowDays })] },
+          ],
+        },
+        { maxTimeMS: POINTS_OWED_MAX_TIME_MS },
+      );
     const [overdue, tooOld] = await Promise.all([
       countOutside(POINTS_OWED_GRACE_DAYS),
       countOutside(PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS),

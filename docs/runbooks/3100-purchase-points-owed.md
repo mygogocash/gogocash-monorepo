@@ -75,6 +75,8 @@ first reason that applies is the one shown.
 | `guest` | A logged-out click (`user_id:guest`). There is no member to pay. The award scan's identity clause matches these rows, so a stamped one reaches the writer and is refused there. | A developer, before `apply`. |
 | `no_member` | No member can be read from `user_id` or `aff_sub1`. | A developer. |
 | `member_conflict` | `user_id` and `aff_sub1` name different members. The writer refuses it. | A developer. |
+| `invalid_member` | The member id is not 24 hex characters, so the writer cannot build an ObjectId from it and would throw. | A developer. |
+| `legacy_point_exists` | A `points` row for this purchase and member already exists. The retired job wrote it with no idempotency key, and the writer dedupes only on that key, so paying again would credit the purchase twice. | A developer, before `apply`. |
 | `unsupported_currency` | The currency is neither THB nor USD. | A developer. |
 | `invalid_amount` | The amount, frozen or from the sale, is not a whole number of points, 0 or more. | A developer. |
 
@@ -113,13 +115,19 @@ The audit's purchase-month table gives the figures for that decision.
 
 With `OPS_DAILY_REPORT_ENABLED=1`, the daily ops report adds three lines:
 
-- **Approved purchases still without points:** approved more than 2 days ago and
-  still without their points. Two days give the nightly job at least one full pass.
-- **Of those, too old for the nightly points job:** outside the 90-day reach.
-- **Nightly points job:** `Paying`, `Reporting only, not paying`, or
-  `Off, not paying`, read from `PURCHASE_PAYOUT_REPAIR` and `CRON_ENABLED`.
+- **Approved purchases still without points (upper bound):** approved more than 2
+  days ago and still without their points. Two days give the nightly job at least
+  one full pass. The report does not read the points ledger, so this count may
+  include purchases the retired job already paid. Run the audit for the exact list.
+- **Of those, outside the nightly points job's reach:** approved more than 90 days
+  ago, or with a future or unreadable approval date.
+- **Nightly points job:** `Paying`,
+  `Reporting only: stamps nothing, pays rows already stamped ready`, or
+  `Off: stamps nothing, pays rows already stamped ready`, read from
+  `PURCHASE_PAYOUT_REPAIR` and `CRON_ENABLED`.
 
-The report shows counts only, and it never changes data. When the first count is
-above 0, the email asks for a developer. To stop the line, unset
-`OPS_DAILY_REPORT_ENABLED`. The switch is listed in
-`../../knowledge/delivery/kill-switches.md`.
+The subject and the closing line count only the first count minus the second, so
+purchases outside the nightly job's reach never say the job failed. The report shows
+counts only, and it never changes data. When that difference is above 0, the email
+asks for a developer. To stop the line, unset `OPS_DAILY_REPORT_ENABLED`. The switch
+is listed in `../../knowledge/delivery/kill-switches.md`.

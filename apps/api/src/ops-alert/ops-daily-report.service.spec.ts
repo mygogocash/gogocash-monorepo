@@ -753,21 +753,29 @@ describe('#3100 > purchases still without their GGQ points', () => {
     expect(dispatch.mock.calls[0][0].vars).toMatchObject({
       pointsOwed: '12',
       pointsOwedTooOld: '5',
-      pointsJob: 'Reporting only, not paying',
+      pointsJob:
+        'Reporting only: stamps nothing, pays rows already stamped ready',
     });
     expect(collection).toHaveBeenCalledWith('conversions');
-    expect(countDocuments).toHaveBeenCalledWith({
-      $and: [
-        memberPurchasePointsOwedFilter(),
-        { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 2 })] },
-      ],
-    });
-    expect(countDocuments).toHaveBeenCalledWith({
-      $and: [
-        memberPurchasePointsOwedFilter(),
-        { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 90 })] },
-      ],
-    });
+    // Both counts carry a time limit, so a slow read degrades instead of stalling the report.
+    expect(countDocuments).toHaveBeenCalledWith(
+      {
+        $and: [
+          memberPurchasePointsOwedFilter(),
+          { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 2 })] },
+        ],
+      },
+      { maxTimeMS: 20000 },
+    );
+    expect(countDocuments).toHaveBeenCalledWith(
+      {
+        $and: [
+          memberPurchasePointsOwedFilter(),
+          { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 90 })] },
+        ],
+      },
+      { maxTimeMS: 20000 },
+    );
     expect(offerModel.updateOne).not.toHaveBeenCalled();
     expect(offerModel.updateMany).not.toHaveBeenCalled();
   });
@@ -783,7 +791,7 @@ describe('#3100 > purchases still without their GGQ points', () => {
     const unset = harness();
     await unset.service.sendDailyReport(NOW);
     expect(unset.dispatch.mock.calls[0][0].vars.pointsJob).toBe(
-      'Off, not paying',
+      'Off: stamps nothing, pays rows already stamped ready',
     );
   });
 

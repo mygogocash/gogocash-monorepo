@@ -18,6 +18,11 @@
  *   - outside the nightly window: the same counts, the approvals before the cutoff,
  *     after now, or with no readable date, and payable rows by Bangkok purchase month.
  *
+ * THE RETIRED JOB'S LEDGER: a purchase with a matching `points` row (an add of a
+ * purchase, same conversion and member) is refused as `legacy_point_exists`, not
+ * counted as owed. The ledger is read one page at a time. The nightly log count
+ * does not read it, so that count is an upper bound.
+ *
  * PDPA: by default only counts leave this process. With `--list` it also prints
  * one CSV row per purchase (conversion id and the last 6 characters of the member
  * id). Redirect it to a protected file and do not paste it into tickets or chat.
@@ -28,6 +33,7 @@
  *   (umask 077; npm run audit:purchase-points-owed -w gogocash-api -- --list > owed.csv)
  */
 
+import { Types } from 'mongoose';
 import {
   PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
   planPurchasePayoutStamp,
@@ -36,6 +42,9 @@ import {
 } from '../src/point/purchase-payout-repair';
 import {
   classifyOwedPurchase,
+  legacyPointLedgerKey,
+  legacyPointLookupOf,
+  type LegacyPointLookup,
   type OwedPurchaseVerdict,
 } from '../src/point/purchase-points-owed';
 import {
@@ -44,6 +53,7 @@ import {
 } from '../src/point/referral-bonus-launch';
 import {
   maskAuditId,
+  neutraliseCsvFormula,
   parseReadOnlyAuditArgs,
   ReadOnlyAuditUsageError,
   runReadOnlyAuditCli,
@@ -261,6 +271,64 @@ function listRowOf(
   };
 }
 
+/** Purchases read per ledger lookup: one `$in` query per page, never one per purchase. */
+const LEDGER_PAGE_SIZE = 200;
+
+/**
+ * The stored forms a conversion id may take. A numeric id is tried as a number
+ * and as text, so a ledger row typed either way is still found.
+ */
+function conversionIdForms(value: unknown): unknown[] {
+  const text = String(value);
+  const forms: unknown[] = [value, text];
+  const asNumber = Number(text);
+  if (Number.isSafeInteger(asNumber) && String(asNumber) === text) {
+    forms.push(asNumber);
+  }
+  return forms;
+}
+
+/**
+ * The retired job's ledger rows for one page of purchases, as keys. One query for
+ * the page. `user_id` is the indexed prefix (`point_user_type_v1`), which keeps the
+ * query bounded. The rows are checked again here on the fields the old writer set,
+ * so a looser match from the database cannot mark a purchase as paid.
+ */
+async function legacyPointKeysFor(
+  db: ReadOnlyAuditDb,
+  page: readonly Record<string, unknown>[],
+): Promise<Set<string>> {
+  const keys = new Set<string>();
+  const lookups = page
+    .map((row) => legacyPointLookupOf(row))
+    .filter((lookup): lookup is LegacyPointLookup => lookup !== null);
+  if (lookups.length === 0) return keys;
+
+  const conversionIds = [
+    ...new Set(
+      lookups.flatMap((lookup) => conversionIdForms(lookup.conversionId)),
+    ),
+  ];
+  const memberIds = [
+    ...new Set(lookups.map((lookup) => lookup.memberUserId)),
+  ].map((id) => new Types.ObjectId(id));
+  const cursor = db.collection('points').find(
+    {
+      user_id: { $in: memberIds },
+      type: 'add',
+      action: 'purchase',
+      conversion_id: { $in: conversionIds },
+    },
+    { _id: 0, user_id: 1, conversion_id: 1, type: 1, action: 1 },
+  );
+  for await (const point of cursor) {
+    if (point.type !== 'add' || point.action !== 'purchase') continue;
+    const key = legacyPointLedgerKey(point.conversion_id, String(point.user_id));
+    if (key !== null) keys.add(key);
+  }
+  return keys;
+}
+
 /**
  * Runs both reads and tallies them. `now` anchors the window exactly as the
  * nightly job's `purchaseAwardWindow` does, so the two cannot disagree.
@@ -285,13 +353,14 @@ export async function runPurchasePointsOwedAudit(
   let nightlyLogCount = 0;
   const list: OwedListRow[] = [];
 
-  const scan = async (
-    filter: Record<string, unknown>,
+  /** Classifies one page of purchases against the ledger read for that page. */
+  const tallyPage = async (
+    page: Record<string, unknown>[],
     bucket: 'inside' | 'outside',
   ) => {
-    const cursor = db.collection('conversions').find(filter, PROJECTION);
-    for await (const row of cursor) {
-      const verdict = classifyOwedPurchase(row, { thbPerUsd });
+    const legacyPointKeys = await legacyPointKeysFor(db, page);
+    for (const row of page) {
+      const verdict = classifyOwedPurchase(row, { thbPerUsd, legacyPointKeys });
       if (bucket === 'inside') {
         tally(insideTally, row, verdict);
         if (nightlyLogWouldStamp(row, now)) nightlyLogCount += 1;
@@ -308,6 +377,22 @@ export async function runPurchasePointsOwedAudit(
       }
       if (keepList) list.push(listRowOf(bucket, row, verdict));
     }
+  };
+
+  const scan = async (
+    filter: Record<string, unknown>,
+    bucket: 'inside' | 'outside',
+  ) => {
+    const cursor = db.collection('conversions').find(filter, PROJECTION);
+    let page: Record<string, unknown>[] = [];
+    for await (const row of cursor) {
+      page.push(row);
+      if (page.length === LEDGER_PAGE_SIZE) {
+        await tallyPage(page, bucket);
+        page = [];
+      }
+    }
+    if (page.length > 0) await tallyPage(page, bucket);
   };
 
   const windowClause = () => purchaseAwardWindow({ now, windowDays });
@@ -457,7 +542,7 @@ export function formatPurchasePointsOwedCsv(
       row.points_due,
       row.stamped_ready,
     ]
-      .map(csvCell)
+      .map((cell) => csvCell(neutraliseCsvFormula(cell)))
       .join(','),
   );
   return [CSV_HEADER.join(','), ...rows].join('\n');

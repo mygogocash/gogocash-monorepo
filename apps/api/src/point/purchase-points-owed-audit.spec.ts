@@ -65,6 +65,23 @@ function stamped(over: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
+/** A ledger row as the retired job wrote it: an add of a purchase, with no idempotency key. */
+function legacyLedgerRow(
+  conversionId: number,
+  member: string,
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: new Types.ObjectId(),
+    conversion_id: conversionId,
+    user_id: new Types.ObjectId(member),
+    point: 100,
+    type: 'add',
+    action: 'purchase',
+    ...over,
+  };
+}
+
 /** Inside the nightly window (approved 9 Sep 2026, ten days before NOW). */
 const INSIDE = [
   // A: payable THB, 125 points, not yet stamped.
@@ -191,10 +208,14 @@ const OUTSIDE = [
 /** Inside the window, with no refusal the warning counts. */
 const INSIDE_CLEAN = [INSIDE[0], INSIDE[1], INSIDE[4], INSIDE[5], INSIDE[6]];
 
-/** A fake of the one read-only facade the audit receives. Records every find. */
+/**
+ * A fake of the one read-only facade the audit receives. Records every find.
+ * `points` is the retired job's ledger; every find on it returns that ledger.
+ */
 function fakeDb(
   inside: Record<string, unknown>[],
   outside: Record<string, unknown>[],
+  points: Record<string, unknown>[] = [],
 ) {
   const calls: {
     name: string;
@@ -208,7 +229,12 @@ function fakeDb(
         projection: Record<string, unknown>,
       ) => {
         calls.push({ name, filter, projection });
-        const rows = JSON.stringify(filter).includes('$nor') ? outside : inside;
+        const rows =
+          name === 'points'
+            ? points
+            : JSON.stringify(filter).includes('$nor')
+              ? outside
+              : inside;
         return {
           [Symbol.asyncIterator]: async function* () {
             yield* rows;
@@ -227,15 +253,15 @@ describe('purchase-points-owed audit > the two reads', () => {
     const { db, calls } = fakeDb(INSIDE, OUTSIDE);
     await runPurchasePointsOwedAudit(db, { now: NOW });
 
-    expect(calls).toHaveLength(2);
-    expect(calls.every((call) => call.name === 'conversions')).toBe(true);
-    expect(calls[0].filter).toEqual({
+    const reads = calls.filter((call) => call.name === 'conversions');
+    expect(reads).toHaveLength(2);
+    expect(reads[0].filter).toEqual({
       $and: [
         purchasePointsUnpaidFilter(),
         purchaseAwardWindow({ now: NOW, windowDays: 90 }),
       ],
     });
-    expect(calls[1].filter).toEqual({
+    expect(reads[1].filter).toEqual({
       $and: [
         purchasePointsUnpaidFilter(),
         { $nor: [purchaseAwardWindow({ now: NOW, windowDays: 90 })] },
@@ -481,6 +507,114 @@ describe('purchase-points-owed audit > personal data', () => {
     expect(rows.filter((r) => r.bucket === 'inside')).toHaveLength(
       INSIDE.length,
     );
+  });
+});
+
+describe("purchase-points-owed audit > the retired job's ledger", () => {
+  it('given a purchase with a matching legacy points row > then it is legacy_point_exists, not payable', async () => {
+    const paid = row({
+      conversion_id: 987301,
+      provider_conversion_id: 'p-987301',
+    });
+    const { db } = fakeDb([paid], [], [legacyLedgerRow(987301, MEMBER)]);
+    const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    expect(summary.inside.payable).toBe(0);
+    expect(summary.inside.points_due).toBe(0);
+    expect(summary.inside.refused).toEqual({ legacy_point_exists: 1 });
+  });
+
+  it('given a ledger row for another member, or one that is not an add of a purchase > then the purchase stays payable', async () => {
+    const paid = row({
+      conversion_id: 987302,
+      provider_conversion_id: 'p-987302',
+    });
+    const ledger = [
+      legacyLedgerRow(987302, OTHER),
+      legacyLedgerRow(987302, MEMBER, { type: 'remove' }),
+    ];
+    const { db } = fakeDb([paid], [], ledger);
+    const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    expect(summary.inside.payable).toBe(1);
+    expect(summary.inside.refused).toEqual({});
+  });
+
+  it('given a purchase with no ledger row > then it stays payable', async () => {
+    const unpaid = row({
+      conversion_id: 987303,
+      provider_conversion_id: 'p-987303',
+    });
+    const { db } = fakeDb([unpaid], [], []);
+    const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    expect(summary.inside.payable).toBe(1);
+    expect(summary.inside.refused).toEqual({});
+  });
+
+  it('given a legacy-paid purchase inside the window > then the report still says not to apply, because the award would pay it again', async () => {
+    const paid = row({
+      conversion_id: 987304,
+      provider_conversion_id: 'p-987304',
+    });
+    const { db } = fakeDb([paid], [], [legacyLedgerRow(987304, MEMBER)]);
+    const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    expect(formatPurchasePointsOwedReport(summary)).toContain(
+      'Do not set PURCHASE_PAYOUT_REPAIR=apply yet',
+    );
+  });
+
+  it('given 450 purchases > then the ledger is read in pages of 200, one $in query per page, not once per purchase', async () => {
+    const many = Array.from({ length: 450 }, (_, i) =>
+      row({
+        conversion_id: 990000 + i,
+        provider_conversion_id: `p-${990000 + i}`,
+      }),
+    );
+    const { db, calls } = fakeDb(many, []);
+    await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    const ledgerReads = calls.filter((call) => call.name === 'points');
+    expect(ledgerReads).toHaveLength(3);
+    expect(ledgerReads[0].filter.conversion_id.$in).toEqual(
+      expect.arrayContaining([990000, '990000']),
+    );
+  });
+});
+
+describe('purchase-points-owed audit > spreadsheet safety', () => {
+  it.each(['=', '+', '-', '@'])(
+    'given a shop name that starts with %s > then its CSV cell is prefixed with a quote, so a spreadsheet keeps it as text',
+    async (lead) => {
+      const shop = row({
+        conversion_id: 987401,
+        provider_conversion_id: 'p-987401',
+        offer_name: `${lead}2+3`,
+      });
+      const { db } = fakeDb([shop], []);
+      const { list } = await runPurchasePointsOwedAudit(db, {
+        now: NOW,
+        keepList: true,
+      });
+      const lines = formatPurchasePointsOwedCsv(list).split('\n');
+      const header = lines[0].split(',');
+      const cells = lines[1].split(',');
+
+      expect(cells[header.indexOf('shop')]).toBe(`'${lead}2+3`);
+    },
+  );
+
+  it('given an ordinary shop name > then its CSV cell is unchanged', async () => {
+    const { db } = fakeDb([row({ offer_name: 'Shop A' })], []);
+    const { list } = await runPurchasePointsOwedAudit(db, {
+      now: NOW,
+      keepList: true,
+    });
+    const lines = formatPurchasePointsOwedCsv(list).split('\n');
+    const header = lines[0].split(',');
+
+    expect(lines[1].split(',')[header.indexOf('shop')]).toBe('Shop A');
   });
 });
 
