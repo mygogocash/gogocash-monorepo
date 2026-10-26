@@ -1,4 +1,9 @@
-import { ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import type { Model } from 'mongoose';
+import type { Offer } from './schemas/offer.schema';
 
 /**
  * #2874 / #3118: whether the partner lets us run cashback on a programme.
@@ -41,6 +46,47 @@ export function isCashbackAllowedOffer(offer: {
   cashback_allowed?: unknown;
 }): boolean {
   return offer.cashback_allowed !== false;
+}
+
+/** The code the owned mint answers with. Server side only (#3118). */
+const CASHBACK_NOT_ALLOWED = 'CASHBACK_NOT_ALLOWED';
+
+/**
+ * #3118: "Partner allows cashback: No" also stops links made before the flag
+ * was set. Three paths handed those links back without reading the flag:
+ * 1. the cached and legacy links that `createAffiliateForUser` returns, for
+ *    create-affiliate, Shop Now and GoGoTrack;
+ * 2. GoGoTrack's stored activation, for a repeated detection event;
+ * 3. a manual link that wraps an Involve programme through `provider_offer_id`.
+ * Each now calls this check before it reads the cache or the stored row.
+ *
+ * The rule: any Involve row for the programme that records "No" refuses it,
+ * even when a second row for the same offer id says otherwise. The flag
+ * records the partner's terms for the programme, so one "No" is enough. That
+ * is stricter than the owned mint's live lookup, which a second unflagged row
+ * would satisfy. Missing, `null` and `true` stay allowed, as
+ * `CASHBACK_ALLOWED_CLAUSE` reads them. Other networks' rows never count.
+ *
+ * The 422 and its message are the owned mint's, so clients see what they see
+ * for a refused programme today. The code stays server side: tap records and
+ * the 06:00 ops report read it to tell a flag refusal from a partner outage.
+ */
+export async function assertInvolveProgrammeAllowsCashback(
+  offerModel: Pick<Model<Offer>, 'exists'>,
+  offerId: number,
+): Promise<void> {
+  const flagged = await offerModel.exists({
+    offer_id: offerId,
+    source: { $in: ['involve', null] },
+    cashback_allowed: false,
+  });
+  if (flagged === null) return;
+  throw new UnprocessableEntityException({
+    statusCode: 422,
+    code: CASHBACK_NOT_ALLOWED,
+    message:
+      'This cashback program is not available right now. Please try another shop.',
+  });
 }
 
 /** Error code the admin reads when a go-live waits on the cashback answer. */

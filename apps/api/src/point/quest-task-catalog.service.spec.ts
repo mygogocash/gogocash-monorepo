@@ -10,6 +10,7 @@ import { QuestRevisionPreflightService } from './quest-revision-preflight.servic
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { Quest } from './schemas/quest.schema';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 function query(result: unknown) {
   const value: Record<string, jest.Mock> = {};
@@ -180,6 +181,58 @@ describe('QuestTaskCatalogService', () => {
     expect(offerModel.find.mock.results[0].value.limit).toHaveBeenCalledWith(
       100,
     );
+  });
+
+  it('given two qualifying brands, one the partner forbids cashback on > then only the other renders (#3118)', async () => {
+    const flaggedOfferId = new Types.ObjectId();
+    const shownOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    const offers = [
+      {
+        _id: flaggedOfferId,
+        offer_name_display: 'Flagged',
+        merchant_id: 10,
+        extra_point: 50,
+        cashback_allowed: false,
+      },
+      {
+        _id: shownOfferId,
+        offer_name_display: 'Shown',
+        merchant_id: 20,
+        extra_point: 50,
+      },
+    ];
+    // Honours only the cashback clause the lookup sends.
+    offerModel.find.mockImplementation((filter: Record<string, unknown>) =>
+      query(
+        offers.filter(
+          (offer) =>
+            !('cashback_allowed' in filter) ||
+            matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              offer,
+            ),
+        ),
+      ),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      `legacy:offer:${shownOfferId.toHexString()}`,
+      'legacy:points-threshold:300',
+    ]);
+    expect(JSON.stringify(result)).not.toContain(flaggedOfferId.toHexString());
   });
 
   /**
@@ -676,6 +729,64 @@ describe('QuestTaskCatalogService', () => {
       'task_brand_1',
       'legacy:points-threshold:300',
     ]);
+  });
+
+  it('given a stored brand task for a brand the partner forbids cashback on > then the task is not rendered (#3118)', async () => {
+    const flaggedOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_flagged',
+            task_type: 'brand_purchase',
+            offer: flaggedOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Flagged',
+            wording_th: 'ซื้อจาก Flagged',
+          },
+        ],
+      }),
+    );
+    const offers = [
+      {
+        _id: flaggedOfferId,
+        offer_name_display: 'Flagged',
+        merchant_id: 10,
+        extra_point: 50,
+        cashback_allowed: false,
+      },
+    ];
+    // Honours only the cashback clause the lookup sends, for both the
+    // qualifying read and the stored-offer top-up.
+    offerModel.find.mockImplementation((filter: Record<string, unknown>) =>
+      query(
+        offers.filter(
+          (offer) =>
+            !('cashback_allowed' in filter) ||
+            matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              offer,
+            ),
+        ),
+      ),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'legacy:points-threshold:300',
+    ]);
+    expect(JSON.stringify(result)).not.toContain(flaggedOfferId.toHexString());
   });
 
   it('given a stored task pointing at a non-qualifying offer > then it tops up with a second query', async () => {

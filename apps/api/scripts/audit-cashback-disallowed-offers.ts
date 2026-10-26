@@ -203,8 +203,9 @@ export function summariseCashbackDisallowed(input: {
     }
   }
 
-  // A manual link wraps a partner programme through provider_offer_id
-  // (Involve ids). Flag it too, or it keeps minting on the forbidden campaign.
+  // A manual link wraps a partner programme through provider_offer_id (Involve
+  // ids). Its activation is refused while that programme is flagged (#3118);
+  // flag it too so it also leaves browse.
   const involveRows = new Map(
     rows
       .filter((row) => row.source === 'involve')

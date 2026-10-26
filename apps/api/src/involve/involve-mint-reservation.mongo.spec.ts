@@ -67,11 +67,13 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     };
     // `runOwnedMintAttempt` reads the offer catalogue before the provider
     // call. No offer is seeded here, so the read misses and minting falls
-    // back to the identity ids — the path these tests exercise.
+    // back to the identity ids, the path these tests exercise. The #3118 check
+    // before the cache read finds no flagged row for the same reason.
     const offerModel = {
       findOne: jest.fn(() => ({
         lean: jest.fn().mockResolvedValue(null),
       })),
+      exists: jest.fn().mockResolvedValue(null),
     };
     return new InvolveService(
       cache as never,

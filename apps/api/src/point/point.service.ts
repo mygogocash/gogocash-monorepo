@@ -19,6 +19,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import {
@@ -167,9 +168,15 @@ import {
   questVisibleToCountrySet,
 } from './quest-geo-scope';
 
+// #3118: a brand the partner forbids cashback on is neither priced for quest
+// points nor added to a quest, the same as a brand switched off. Keep in step
+// with quest-task-catalog.service.ts, which shows the same set. This stays a
+// local filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability,
+// which the mint circuit flips, so pricing would follow circuit state.
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
+  ...CASHBACK_ALLOWED_CLAUSE,
 };
 
 /**

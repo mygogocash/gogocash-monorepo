@@ -30,6 +30,7 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { computeLeaderboardSnapshotHash } from '../tasks/legacy-reward-evidence-generator';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 // #1300 — mid-campaign task edits write an admin activity record. These specs
 // assert quest behaviour, not the audit sink, so the sink is a no-op double.
@@ -1618,6 +1619,90 @@ describe('PointService', () => {
       );
     });
 
+    /**
+     * #3118: a brand the partner forbids cashback on is not live, so a save
+     * cannot add it, the same as a brand switched off. The offer lookup honours
+     * only the cashback clause it is sent.
+     */
+    const saveNewBrandTask = (cashbackAllowed: unknown) => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+            },
+            tasks: [],
+          }),
+        ),
+      );
+      const row = {
+        _id: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        extra_point: 50,
+        status: 'approved',
+        disabled: false,
+        cashback_allowed: cashbackAllowed,
+      };
+      offerModel.find.mockImplementation((filter: Record<string, any>) =>
+        makeQuery(
+          'cashback_allowed' in filter &&
+            !matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              row,
+            )
+            ? []
+            : [row],
+        ),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(questId), tasks: [] }),
+      );
+
+      return service.updateQuestTasks(questId, {
+        ...config([
+          {
+            task_type: 'brand_purchase',
+            offer: offerObjectId.toHexString(),
+            points: 50,
+            enabled: true,
+            sort_order: 0,
+            wording_en: 'Buy from this brand',
+            wording_th: 'ซื้อจากแบรนด์นี้',
+            notes: '',
+          },
+        ]),
+        reward_model: 'legacy_v1',
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      } as never);
+    };
+
+    it('rejects a new brand task for a programme the partner forbids cashback on (#3118)', async () => {
+      const error = await saveNewBrandTask(false).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(400);
+      expect((error as HttpException).message).toBe(
+        "This brand isn't live. Remove it, or ask for it to be switched on.",
+      );
+    });
+
+    it('saves a new brand task while the partner has not answered cashback (#3118)', async () => {
+      await saveNewBrandTask(null);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
     it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
       const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
       process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '  YES  ';
@@ -2974,6 +3059,41 @@ describe('PointService', () => {
 
       await expect(extraPointTasksForRange()).resolves.toEqual([
         { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
+    it('given a brand the partner forbids cashback on > then it is not priced (#3118)', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
+      );
+      const rows = [
+        { merchant_id: 1, extra_point: 50, cashback_allowed: false },
+        { merchant_id: 2, extra_point: 50 },
+        { merchant_id: 3, extra_point: 50, cashback_allowed: null },
+      ];
+      // Honours only the cashback clause the lookup sends, then projects the
+      // two fields the service selects.
+      offerModel.find.mockImplementation((filter: Record<string, any>) =>
+        makeQuery(
+          rows
+            .filter(
+              (row) =>
+                !('cashback_allowed' in filter) ||
+                matchesMongoFilter(
+                  { cashback_allowed: filter.cashback_allowed },
+                  row,
+                ),
+            )
+            .map(({ merchant_id, extra_point }) => ({
+              merchant_id,
+              extra_point,
+            })),
+        ),
+      );
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 2, extra_point: 50 },
+        { merchant_id: 3, extra_point: 50 },
       ]);
     });
 

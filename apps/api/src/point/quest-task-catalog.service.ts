@@ -13,6 +13,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { assertQuestVisible } from './quest-geo-scope';
 
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
@@ -50,9 +51,12 @@ import {
   type BrandPopularityRow,
 } from './quest-brand-popularity';
 
+// #3118: keeps in step with point.service.ts, which prices the same set. A
+// brand the partner forbids cashback on is not offered as a quest brand.
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
+  ...CASHBACK_ALLOWED_CLAUSE,
 };
 
 // `banner`/`banner_mobile` are not rendered by the catalog — they are what

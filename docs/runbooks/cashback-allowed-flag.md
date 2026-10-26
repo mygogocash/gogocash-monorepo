@@ -10,12 +10,21 @@ sites as prohibited.
 - the shared liveness rule `ACTIVE_OFFER_FILTER` (shop detail, brand pages,
   flash sale, spend, the generic affiliate mint, the tracking-liveness sweep);
 - the customer catalogue rule (`GET /offer` browse, the extra-store list and
-  the GoGoTrack catalogue);
+  the GoGoTrack catalogue's offer-derived rows);
 - the home feed and compare;
 - the admin dashboard's "mintable offers" count;
 - all three Involve mint lookups (Xtra click, manual link activation, owned
   mint). A mint for a flagged programme is refused the same way as for a
-  disabled one.
+  disabled one;
+- tracked links made before the flag (#3118): a cached or legacy link handed
+  back by `POST /involve/create-affiliate` or `create-affiliate-ai`, and a
+  stored GoGoTrack activation link, are refused with 422 like a new mint;
+- GoGoTrack activation (`POST /gototrack/activate` and the agent route) for a
+  mapped merchant on the programme;
+- manual links that wrap the programme through `provider_offer_id`: their
+  activation is refused while the Involve row says No;
+- the quest brand list and legacy quest points from the Offer catalogue, as
+  for a brand switched off.
 
 It is separate from the admin Live switch on purpose: switching the programme
 back on does not bring it back. Absent, `null` or `true` means allowed for
@@ -76,8 +85,9 @@ db.offers.updateOne(
 ```
 
 Run it with a read-write user against the production primary. Flag any manual
-link the dry run lists as wrapping the programme too, or it keeps minting on
-the forbidden campaign. The script never runs these commands.
+link the dry run lists as wrapping the programme too. Its activation is already
+refused while the Involve row says No; flagging it also takes it out of browse.
+The script never runs these commands.
 
 ## 4. Verify
 
@@ -102,3 +112,7 @@ db.offers.updateOne(
   counts are the input for it.
 - It does not switch the brand off in admin. Do that as well when the brand
   should disappear entirely.
+- A mapped GoGoTrack merchant on the programme is still listed and still
+  detected; its activation is refused (#3118 follow-up).
+- A quest task already stored for the brand is hidden from the quest screens
+  but keeps its points on the legacy board (#3118 follow-up).

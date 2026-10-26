@@ -27,6 +27,7 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
+import { programmeRows } from 'src/test-support/offer-programme-rows';
 import { User } from '../user/schemas/user.schema';
 import { Category } from '../offer/schemas/category.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -232,6 +233,7 @@ describe('InvolveService', () => {
       findOne: jest.fn().mockReturnValue(query(null)),
       find: jest.fn(),
       aggregate: jest.fn(),
+      exists: jest.fn().mockResolvedValue(null),
     };
     reservationStore = new Map();
     reservationCollection = makeReservationCollection(reservationStore);
@@ -647,6 +649,82 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
+    it('createAffiliate > given a cached link for a programme the partner forbids cashback on (#3118) > then refuses it without a click record or a provider call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      const cached = {
+        _id: 'dl-existing',
+        deeplink: 'https://existing.example/tracked',
+        destination_url: 'https://merchant.example/deal?coupon=1',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>[]]>([
+      [
+        'cashback_allowed null',
+        [{ source: 'involve', offer_id: 7, cashback_allowed: null }],
+      ],
+      [
+        'only another network saying No',
+        [{ source: 'optimise', offer_id: 7, cashback_allowed: false }],
+      ],
+    ])(
+      'createAffiliate > given a cached link and %s (#3118) > then reuses the cached row',
+      async (_label, rows) => {
+        const user = { _id: new Types.ObjectId() };
+        userModel.findOne.mockResolvedValue(user);
+        deeplinkModel.collection.indexes.mockResolvedValue([
+          destinationIndex(),
+        ]);
+        const cached = {
+          _id: 'dl-existing',
+          deeplink: 'https://existing.example/tracked',
+          destination_url: 'https://merchant.example/deal?coupon=1',
+          source: 'involve',
+        };
+        deeplinkModel.findOne.mockResolvedValue(cached);
+        deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+        offerModel.exists.mockImplementation(programmeRows(rows));
+
+        const result = await service.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        );
+
+        expect(result).toEqual(cached);
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+      },
+    );
+
     it('createAffiliate > given a hash lookup collision with a different full destination > then fails closed without provider use', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
@@ -755,6 +833,54 @@ describe('InvolveService', () => {
       }
     });
 
+    it('createAffiliate > given a new mint for a programme the partner forbids cashback on (#3118) > then refuses it before any reservation is written', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      const stored = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 4896,
+        merchant_id: 103742,
+        offer_name: 'Shopee TH (KOL) - CPS',
+        cashback_allowed: false,
+      };
+      offerModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) => {
+          if (!filter || !isLiveInvolveMintLookup(filter)) {
+            return query({ _id: stored._id, offer_id: stored.offer_id });
+          }
+          // Only the cashback clause is evaluated: the rest of this lookup is
+          // pinned by the tests above.
+          const admits =
+            !('cashback_allowed' in filter) ||
+            matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              stored,
+            );
+          return query(admits ? stored : null);
+        },
+      );
+      // The partner's answer is read before the reservation is written.
+      offerModel.exists.mockImplementation(programmeRows([stored]));
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 4896,
+            merchant_id: 103742,
+            deeplink: 'https://merchant.example/kol',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
     it('createAffiliate > given a different destination hash > then mints and persists a separate exact target', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
@@ -830,6 +956,33 @@ describe('InvolveService', () => {
       );
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a hashless legacy Involve cache for a programme the partner forbids cashback on (#3118) > then refuses it without recording the tap time', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        _id: new Types.ObjectId(),
+        deeplink: 'https://existing.example/general',
+        source: 'involve',
+      });
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliate(
+          { offer_id: 7, merchant_id: 8, deeplink: '' } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
@@ -2916,6 +3069,32 @@ describe('InvolveService', () => {
       expect(result).toBe(existing);
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
+
+    it('createAffiliateAi > given an existing link for a programme the partner forbids cashback on (#3118) > then refuses it without calling Involve', async () => {
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
+      const existing = {
+        deeplink: 'https://existing-ai.example/tracked',
+        destination_url: '',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(existing);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 3, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliateAi(
+          { offer_id: 3, merchant_id: 4, email: 'a@x.co' } as never,
+          'a@x.co',
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
   });
 
   describe('createDeeplinkInvolve', () => {
@@ -3320,6 +3499,74 @@ describe('InvolveService', () => {
           });
           expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
         }
+      },
+    );
+
+    // A manual link with no answer of its own, wrapping Involve offer
+    // `providerOfferId`. Returns the activation evidence collection.
+    function wrappingManualLink(providerOfferId: number) {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      };
+      deeplinkModel.db.collection.mockImplementation((name: string) =>
+        name === 'gogosense_activation_events'
+          ? activationCollection
+          : reservationCollection,
+      );
+      const row = {
+        source: 'manual',
+        offer_id: 116955730846111,
+        merchant_id: 116955730846111,
+        provider_offer_id: providerOfferId,
+        provider_merchant_id: 103494,
+        max_cap: 250,
+        currency: 'THB',
+        updatedAt: new Date('2026-07-30T12:00:00.000Z'),
+        tracking_link: 'https://invl.me/manual-link',
+        status: 'approved',
+        disabled: false,
+      };
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(matchesMongoFilter(filter, row) ? row : null),
+      );
+      return activationCollection;
+    }
+
+    it('given a manual link that wraps an Involve programme the partner forbids cashback on (#3118) > then refuses it, whatever the manual row says', async () => {
+      const activationCollection = wrappingManualLink(4635);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 4635, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>[]]>([
+      [
+        'an Involve row that does not answer',
+        [{ source: 'involve', offer_id: 4635 }],
+      ],
+      ['no Involve row at all', []],
+    ])(
+      'given a manual link that wraps 4635 and %s (#3118) > then it activates',
+      async (_label, rows) => {
+        const activationCollection = wrappingManualLink(4635);
+        offerModel.exists.mockImplementation(programmeRows(rows));
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).resolves.toMatchObject({ deeplink: expect.any(String) });
+        expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
       },
     );
 

@@ -71,7 +71,10 @@ import type {
   OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import {
+  assertInvolveProgrammeAllowsCashback,
+  CASHBACK_ALLOWED_CLAUSE,
+} from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -1336,6 +1339,13 @@ export class InvolveService implements OnModuleInit {
         'Manual offer provider attribution is not configured',
       );
     }
+
+    // #3118: the manual link earns on the Involve programme it wraps, so that
+    // programme's answer applies too.
+    await assertInvolveProgrammeAllowsCashback(
+      this.offerModel,
+      Number(offer.provider_offer_id),
+    );
 
     const activationId = new Types.ObjectId();
     const tracked = new URL(canonicalTrackedDestination(offer.tracking_link));
@@ -2701,6 +2711,14 @@ export class InvolveService implements OnModuleInit {
     userId: string,
   ): Promise<DeeplinkCacheRow> {
     const identity = this.destinationIdentity(createInvolveDto, userId);
+    // #3118: before the cache read. A cached or legacy link was made before the
+    // partner's "No" and would otherwise be handed back unchecked. A new mint is
+    // refused here too, before any quota or reservation is spent. The check is
+    // not inside findExactDestination: the mint ledger calls that as well.
+    await assertInvolveProgrammeAllowsCashback(
+      this.offerModel,
+      identity.offer_id,
+    );
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact

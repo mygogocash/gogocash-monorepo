@@ -1,5 +1,9 @@
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
-import { ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { programmeRows } from 'src/test-support/offer-programme-rows';
 import {
   customerLiveOfferClauses,
   customerLiveOfferFilter,
@@ -7,6 +11,7 @@ import {
 import { OfferSchema } from './schemas/offer.schema';
 import {
   assertCashbackAllowedAnswered,
+  assertInvolveProgrammeAllowsCashback,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_CLAUSE,
   cashbackAllowedAnswerToSave,
@@ -216,5 +221,97 @@ describe('cashback_allowed guard (#2874)', () => {
     expect(reported.sort((a, b) => a - b)).toEqual([
       1732, 3337, 4406, 4635, 4648,
     ]);
+  });
+});
+
+/*
+ * #3118: "Partner allows cashback: No" also stops links made before the flag.
+ * Every path that hands a tracked link back calls this check, so its rule is
+ * pinned here against the in-memory `exists` double.
+ */
+describe('assertInvolveProgrammeAllowsCashback (#3118)', () => {
+  const OFFER_ID = 4635;
+  const REFUSAL = {
+    statusCode: 422,
+    code: 'CASHBACK_NOT_ALLOWED',
+    message:
+      'This cashback program is not available right now. Please try another shop.',
+  };
+
+  function guard(rows: Record<string, unknown>[]) {
+    const exists = jest.fn(programmeRows(rows));
+    const offerModel = { exists } as never;
+    return {
+      exists,
+      check: () => assertInvolveProgrammeAllowsCashback(offerModel, OFFER_ID),
+    };
+  }
+
+  it('P1: resolves when no row flags the programme, after one flag query', async () => {
+    const { exists, check } = guard([]);
+
+    await expect(check()).resolves.toBeUndefined();
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(exists).toHaveBeenCalledWith({
+      offer_id: OFFER_ID,
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+    });
+  });
+
+  it('P2: refuses an Involve row that says No with the owned mint 422', async () => {
+    const { check } = guard([
+      { source: 'involve', offer_id: OFFER_ID, cashback_allowed: false },
+    ]);
+
+    const error = await check().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    expect((error as UnprocessableEntityException).getResponse()).toEqual(
+      REFUSAL,
+    );
+  });
+
+  it('P3: refuses a legacy row with no source that says No', async () => {
+    const { check } = guard([{ offer_id: OFFER_ID, cashback_allowed: false }]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['is missing', { source: 'involve', offer_id: OFFER_ID }],
+    [
+      'is null',
+      { source: 'involve', offer_id: OFFER_ID, cashback_allowed: null },
+    ],
+    [
+      'is true',
+      { source: 'involve', offer_id: OFFER_ID, cashback_allowed: true },
+    ],
+  ])(
+    'P4: resolves when the Involve row answers nothing or Yes (flag %s)',
+    async (_label, row) => {
+      const { check } = guard([row]);
+
+      await expect(check()).resolves.toBeUndefined();
+    },
+  );
+
+  it('P5: one No is enough beside an unanswered legacy row for the same offer id', async () => {
+    const { check } = guard([
+      { source: 'involve', offer_id: OFFER_ID, cashback_allowed: false },
+      { offer_id: OFFER_ID },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('P6: only Involve rows decide, so manual and optimise rows that say No do not refuse', async () => {
+    const { check } = guard([
+      { source: 'manual', offer_id: OFFER_ID, cashback_allowed: false },
+      { source: 'optimise', offer_id: OFFER_ID, cashback_allowed: false },
+    ]);
+
+    await expect(check()).resolves.toBeUndefined();
   });
 });
