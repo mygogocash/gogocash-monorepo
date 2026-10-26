@@ -67,6 +67,30 @@ describe('unique-contact-fields (#2812)', () => {
       });
     });
 
+    it('given the same field at the top level and in $set > then the top-level value wins and the $set copy is dropped', () => {
+      expect(
+        routeBlankContactsToUnset({ email: 'a@b.co', $set: { email: '' } }),
+      ).toEqual({ email: 'a@b.co' });
+    });
+
+    it('given a blank top-level contact and a value for it in $set > then the top-level blank wins and only $unset carries it', () => {
+      expect(
+        routeBlankContactsToUnset({ email: '', $set: { email: 'a@b.co' } }),
+      ).toEqual({ $unset: { email: '' } });
+    });
+
+    it('given an undefined top-level key (not provided) > then a blank in $set is still unset', () => {
+      expect(
+        routeBlankContactsToUnset({ email: undefined, $set: { email: '' } }),
+      ).toEqual({ $unset: { email: '' } });
+    });
+
+    it('given a real $set value and a blank $set value on other fields > then the real value stays in $set', () => {
+      expect(
+        routeBlankContactsToUnset({ $set: { email: 'a@b.co', mobile: '' } }),
+      ).toEqual({ $set: { email: 'a@b.co' }, $unset: { mobile: '' } });
+    });
+
     it('given no blank contact > then it returns the same object untouched', () => {
       const update = { email: 'a@b.co', mobile: undefined, username: '' };
       expect(routeBlankContactsToUnset(update)).toBe(update);

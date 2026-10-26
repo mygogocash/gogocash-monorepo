@@ -14,6 +14,9 @@
  * "no contact" (the schema gives `email` / `mobile` no default), and it leaves
  * the sparse index entirely.
  *
+ * An array-valued field is never treated as blank: it is reported as
+ * `arrayValued` and left untouched.
+ *
  * `phone` and `wallet_address` are not schema paths but carry the same
  * production-only unique sparse index (docs/mongo-index-baseline.md), so they
  * are audited and cleaned through the raw driver, where Mongoose strict mode
@@ -43,9 +46,23 @@ function blankStringFilter(field: BlankUniqueContactField) {
   return { [field]: { $type: 'string', $regex: '^\\s*$' } };
 }
 
+/**
+ * Array-valued fields are excluded. MongoDB matches an array element by
+ * element, so `['', 'a@b.co']` would look blank and `$unset` would drop the
+ * real value as well. Such rows are reported as `arrayValued` and never written.
+ */
+function notArrayFilter(field: BlankUniqueContactField) {
+  return { [field]: { $not: { $type: 'array' } } };
+}
+
 /** Every document holding a blank the sparse index still indexes. */
 export function blankValueFilter(field: BlankUniqueContactField) {
-  return { $or: [blankStringFilter(field), nullValueFilter(field)] };
+  return {
+    $and: [
+      { $or: [blankStringFilter(field), nullValueFilter(field)] },
+      notArrayFilter(field),
+    ],
+  };
 }
 
 export function buildUnsetUpdate(field: BlankUniqueContactField) {
@@ -92,6 +109,8 @@ export type BlankContactFieldReport = {
   } | null;
   blankString: number;
   explicitNull: number;
+  /** Array-valued rows: reported so the operator sees them, never written. */
+  arrayValued: number;
   sampleIds: string[];
   /** Present only in apply mode. */
   unset?: { matched: number; modified: number; remaining: number };
@@ -148,8 +167,15 @@ export async function runBlankUniqueContactCleanup(
 
   const fields: BlankContactFieldReport[] = [];
   for (const field of BLANK_UNIQUE_CONTACT_FIELDS) {
-    const blankString = await users.countDocuments(blankStringFilter(field));
-    const explicitNull = await users.countDocuments(nullValueFilter(field));
+    const blankString = await users.countDocuments({
+      $and: [blankStringFilter(field), notArrayFilter(field)],
+    });
+    const explicitNull = await users.countDocuments({
+      $and: [nullValueFilter(field), notArrayFilter(field)],
+    });
+    const arrayValued = await users.countDocuments({
+      [field]: { $type: 'array' },
+    });
     const sample =
       blankString + explicitNull > 0
         ? await users
@@ -165,6 +191,7 @@ export async function runBlankUniqueContactCleanup(
       index: describeIndex(indexRows, field),
       blankString,
       explicitNull,
+      arrayValued,
       sampleIds: sample.map((row) => String(row._id)),
     };
 

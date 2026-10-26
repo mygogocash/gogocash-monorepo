@@ -15,32 +15,54 @@ type Doc = Record<string, unknown> & { _id: string };
 
 /**
  * Minimal in-memory `users` collection that understands exactly the filters
- * the cleanup issues: `{ f: { $type: 'null' } }`,
- * `{ f: { $type: 'string', $regex } }` and `$or` of those. Anything else
- * throws, so a filter change cannot silently match nothing here.
+ * the cleanup issues: `$and` / `$or` over field clauses, where a clause is
+ * `{ $type: 'null' }`, `{ $type: 'string', $regex }`, `{ $type: 'array' }` or
+ * `{ $not: <one of those> }`. Like MongoDB, a string or null clause also
+ * matches an array-valued field when one of its elements has that type, so a
+ * legacy `['', 'a@b.co']` row is a blank here exactly as it is on the server.
+ * Anything else throws, so a filter change cannot silently match nothing here.
  */
 function createDatabase(docs: Doc[], indexes: Record<string, unknown>[] = []) {
-  const matchesClause = (doc: Doc, clause: Record<string, unknown>) => {
-    const [field, cond] = Object.entries(clause)[0] as [
-      string,
-      { $type: string; $regex?: string },
-    ];
-    if (!Object.prototype.hasOwnProperty.call(doc, field)) return false;
-    const value = doc[field];
-    if (cond.$type === 'null') return value === null;
-    if (cond.$type === 'string') {
+  type Clause = { $type?: string; $regex?: string; $not?: Clause };
+  const typeMatches = (value: unknown, clause: Clause): boolean => {
+    if (clause.$type === 'null') return value === null;
+    if (clause.$type === 'string') {
       return (
-        typeof value === 'string' && new RegExp(cond.$regex ?? '').test(value)
+        typeof value === 'string' && new RegExp(clause.$regex ?? '').test(value)
       );
     }
-    throw new Error(`unexpected filter ${JSON.stringify(clause)}`);
+    if (clause.$type === 'array') return Array.isArray(value);
+    throw new Error(`unexpected $type ${JSON.stringify(clause)}`);
   };
-  const matches = (doc: Doc, filter: Record<string, unknown>) =>
-    Array.isArray(filter.$or)
-      ? (filter.$or as Record<string, unknown>[]).some((c) =>
-          matchesClause(doc, c),
-        )
-      : matchesClause(doc, filter);
+  const fieldMatches = (doc: Doc, field: string, clause: Clause): boolean => {
+    for (const key of Object.keys(clause)) {
+      if (!['$type', '$regex', '$not'].includes(key)) {
+        throw new Error(`unexpected operator ${key} on ${field}`);
+      }
+    }
+    if (clause.$not) return !fieldMatches(doc, field, clause.$not);
+    if (!Object.prototype.hasOwnProperty.call(doc, field)) return false;
+    const value = doc[field];
+    const candidates = Array.isArray(value) ? [value, ...value] : [value];
+    return candidates.some((candidate) => typeMatches(candidate, clause));
+  };
+  const matches = (doc: Doc, filter: Record<string, unknown>): boolean =>
+    Object.entries(filter).every(([key, value]) => {
+      if (key === '$and') {
+        return (value as Record<string, unknown>[]).every((f) =>
+          matches(doc, f),
+        );
+      }
+      if (key === '$or') {
+        return (value as Record<string, unknown>[]).some((f) =>
+          matches(doc, f),
+        );
+      }
+      if (key.startsWith('$')) {
+        throw new Error(`unexpected filter ${JSON.stringify(filter)}`);
+      }
+      return fieldMatches(doc, key, value as Clause);
+    });
 
   const updateMany = jest.fn(
     async (
@@ -104,9 +126,14 @@ describe('blank-unique-contacts cleanup (#2812)', () => {
   it('never matches a MISSING field (a bare `{ f: null }` would)', () => {
     expect(nullValueFilter('email')).toEqual({ email: { $type: 'null' } });
     expect(blankValueFilter('mobile')).toEqual({
-      $or: [
-        { mobile: { $type: 'string', $regex: '^\\s*$' } },
-        { mobile: { $type: 'null' } },
+      $and: [
+        {
+          $or: [
+            { mobile: { $type: 'string', $regex: '^\\s*$' } },
+            { mobile: { $type: 'null' } },
+          ],
+        },
+        { mobile: { $not: { $type: 'array' } } },
       ],
     });
     expect(buildUnsetUpdate('phone')).toEqual({ $unset: { phone: '' } });
@@ -172,6 +199,36 @@ describe('blank-unique-contacts cleanup (#2812)', () => {
     ]);
     const mobile = report.fields.find((f) => f.field === 'mobile');
     expect(mobile?.unset).toEqual({ matched: 2, modified: 2, remaining: 0 });
+  });
+
+  it('an array-valued contact > is reported under arrayValued, never counted as blank, and never written', async () => {
+    const { database, docs } = createDatabase([
+      { _id: 'arr', email: ['', 'a@b.co'] },
+      { _id: 'blank', email: '' },
+    ]);
+
+    const dry = await runBlankUniqueContactCleanup(database, { apply: false });
+    expect(dry.fields.find((f) => f.field === 'email')).toMatchObject({
+      arrayValued: 1,
+      blankString: 1,
+      explicitNull: 0,
+      sampleIds: ['blank'],
+    });
+
+    const applied = await runBlankUniqueContactCleanup(database, {
+      apply: true,
+    });
+    expect(docs).toEqual([
+      { _id: 'arr', email: ['', 'a@b.co'] },
+      { _id: 'blank' },
+    ]);
+    expect(applied.fields.find((f) => f.field === 'email')?.unset).toEqual({
+      matched: 1,
+      modified: 1,
+      remaining: 0,
+    });
+    // Counted before the write: only the real blank, never the array row.
+    expect(applied.totalBlank).toBe(1);
   });
 
   it('npm entries > the audit is forced read-only and the cleanup needs --apply typed out', () => {

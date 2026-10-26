@@ -34,6 +34,11 @@ export function isBlankContactValue(value: unknown): boolean {
  * Move blank unique-contact values out of an update's implicit (top-level) or
  * explicit `$set` and into `$unset`.
  *
+ * When one key is in both, the top-level value wins, as it does when Mongoose
+ * casts the update: the `$set` copy is dropped first, so the update never holds
+ * one path in both `$set` and `$unset` (a MongoDB path conflict). An
+ * `undefined` top-level key is "not provided" and does not win.
+ *
  * Returns the input object itself when there is nothing to move, so callers
  * and tests that compare the update by identity or shape see no change on the
  * common path.
@@ -47,14 +52,26 @@ export function routeBlankContactsToUnset<T extends Record<string, unknown>>(
     update.$set && typeof update.$set === 'object'
       ? { ...(update.$set as Record<string, unknown>) }
       : undefined;
+  let changed = false;
 
   for (const field of UNIQUE_SPARSE_CONTACT_FIELDS) {
+    // A defined top-level value wins over the same key in `$set`: drop the
+    // shadowed `$set` copy first, so one path is never in both operators.
+    if (
+      explicitSet &&
+      topLevel[field] !== undefined &&
+      Object.prototype.hasOwnProperty.call(explicitSet, field)
+    ) {
+      delete explicitSet[field];
+      changed = true;
+    }
     if (
       Object.prototype.hasOwnProperty.call(topLevel, field) &&
       isBlankContactValue(topLevel[field])
     ) {
       delete topLevel[field];
       cleared.push(field);
+      changed = true;
     }
     if (
       explicitSet &&
@@ -63,10 +80,11 @@ export function routeBlankContactsToUnset<T extends Record<string, unknown>>(
     ) {
       delete explicitSet[field];
       if (!cleared.includes(field)) cleared.push(field);
+      changed = true;
     }
   }
 
-  if (cleared.length === 0) return update;
+  if (!changed) return update;
 
   if (explicitSet) {
     if (Object.keys(explicitSet).length > 0) {
@@ -75,14 +93,16 @@ export function routeBlankContactsToUnset<T extends Record<string, unknown>>(
       delete topLevel.$set;
     }
   }
-  const existingUnset =
-    update.$unset && typeof update.$unset === 'object'
-      ? (update.$unset as Record<string, unknown>)
-      : {};
-  topLevel.$unset = {
-    ...existingUnset,
-    ...Object.fromEntries(cleared.map((field) => [field, ''])),
-  };
+  if (cleared.length > 0) {
+    const existingUnset =
+      update.$unset && typeof update.$unset === 'object'
+        ? (update.$unset as Record<string, unknown>)
+        : {};
+    topLevel.$unset = {
+      ...existingUnset,
+      ...Object.fromEntries(cleared.map((field) => [field, ''])),
+    };
+  }
   return topLevel as T;
 }
 
