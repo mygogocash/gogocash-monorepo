@@ -31,7 +31,7 @@ import OfferDeleteBlockedDialog, {
   OFFER_DELETE_BLOCKED,
   type BlockedOfferDelete,
 } from "./OfferDeleteBlockedDialog";
-import { isSuperadminApiRole } from "@/lib/rbac/roles";
+import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -117,15 +117,26 @@ export default function OffersTable({
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
-  const { countrySet = "all", apiRole } = usePermissions();
+  const { countrySet = "all", apiRole, can } = usePermissions();
   // #2885 — `POST /involve/import-offer` is superadmin-only; the API enforces
   // it, the option is hidden for roles it would refuse.
   const canImportInvolveBrand = isSuperadminApiRole(apiRole);
   const [importInvolveOpen, setImportInvolveOpen] = useState(false);
+  // #2890 role check: the other list controls mirror their API route's floor
+  // too, so an admin never sees a button whose request the API refuses.
+  // - `GET /involve` (Sync brand list): superadmin.
+  // - `PATCH /admin/update-offer/:id` (every editor section): superadmin;
+  //   other roles open the brand read only, through View.
+  // - `DELETE /offer/:id`: approver, or a custom role with brands:manage.
+  const canSyncBrandList = isSuperadminApiRole(apiRole);
+  const canEditOffer = isSuperadminApiRole(apiRole);
+  const canDeleteOffer = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("brands:manage"),
+  );
   // #3112: the Live switch saves through PATCH /admin/update-offer, which the
   // API keeps at superadmin, so only a Super Admin is offered "Open to switch
   // off" when a delete is refused.
-  const canSwitchOff = isSuperadminApiRole(apiRole);
+  const canSwitchOff = canEditOffer;
   const countryFilterOptions = filterCountryOptions(
     OFFERS_COUNTRY_FILTER_OPTIONS,
     countrySet,
@@ -388,6 +399,7 @@ export default function OffersTable({
         setForm={setForm}
         isLoading={isLoading}
         setIsLoading={setIsLoading}
+        canEdit={canEditOffer}
       />
     );
   }
@@ -425,7 +437,8 @@ export default function OffersTable({
                     const v = e.currentTarget.value;
                     e.currentTarget.value = "";
                     if (v === "create") router.push("/brands/create-brand");
-                    else if (v === "sync") updateListMutation.mutate();
+                    else if (v === "sync" && canSyncBrandList)
+                      updateListMutation.mutate();
                     else if (v === "import" && canImportInvolveBrand)
                       setImportInvolveOpen(true);
                   }}
@@ -440,12 +453,14 @@ export default function OffersTable({
                   >
                     Create brand
                   </option>
-                  <option
-                    value="sync"
-                    className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
-                  >
-                    Sync brand list
-                  </option>
+                  {canSyncBrandList ? (
+                    <option
+                      value="sync"
+                      className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
+                    >
+                      Sync brand list
+                    </option>
+                  ) : null}
                   {canImportInvolveBrand ? (
                     <option
                       value="import"
@@ -657,7 +672,7 @@ export default function OffersTable({
                           actions={[
                             {
                               key: "edit",
-                              label: "Edit",
+                              label: canEditOffer ? "Edit" : "View",
                               onSelect: () => openEditOfferModal(offer),
                             },
                             {
@@ -677,12 +692,16 @@ export default function OffersTable({
                               href: appLinks.offer(offer._id),
                               target: "_blank",
                             },
-                            {
-                              key: "delete",
-                              label: "Delete",
-                              tone: "destructive" as const,
-                              onSelect: () => openDeleteConfirm(offer),
-                            },
+                            ...(canDeleteOffer
+                              ? [
+                                  {
+                                    key: "delete",
+                                    label: "Delete",
+                                    tone: "destructive" as const,
+                                    onSelect: () => openDeleteConfirm(offer),
+                                  },
+                                ]
+                              : []),
                           ]}
                         />
                       }
@@ -988,7 +1007,7 @@ export default function OffersTable({
                                   actions={[
                                     {
                                       key: "edit",
-                                      label: "Edit",
+                                      label: canEditOffer ? "Edit" : "View",
                                       onSelect: () => openEditOfferModal(offer),
                                     },
                                     {
@@ -1010,12 +1029,17 @@ export default function OffersTable({
                                       href: appLinks.offer(offer._id),
                                       target: "_blank",
                                     },
-                                    {
-                                      key: "delete",
-                                      label: "Delete",
-                                      tone: "destructive" as const,
-                                      onSelect: () => openDeleteConfirm(offer),
-                                    },
+                                    ...(canDeleteOffer
+                                      ? [
+                                          {
+                                            key: "delete",
+                                            label: "Delete",
+                                            tone: "destructive" as const,
+                                            onSelect: () =>
+                                              openDeleteConfirm(offer),
+                                          },
+                                        ]
+                                      : []),
                                   ]}
                                 />
                               </td>

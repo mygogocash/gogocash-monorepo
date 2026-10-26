@@ -6,6 +6,7 @@ import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
 import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
@@ -25,7 +26,7 @@ export default function BrandDetailRouteClient({
 }: BrandDetailRouteClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { countrySet, isHq, can } = usePermissions();
+  const { countrySet, isHq, can, apiRole } = usePermissions();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyOfferRequestForm);
   const [isLoading, setIsLoading] = useState(false);
@@ -148,11 +149,15 @@ export default function BrandDetailRouteClient({
         <SingleLinkHeader
           offer={offer}
           brand={brandPage}
-          // The brand page says which brand-wide media this admin may change
-          // (#2876: a country admin gets a worldwide brand's logo only).
+          // With a brand, the save is `POST /brand/:id/media` (support or
+          // brands:manage), and the brand page says which images this admin
+          // may change (#2876: a country admin gets a worldwide brand's logo
+          // only). Without one, it is `PATCH /admin/update-offer/:id`, which
+          // is superadmin only (#2890 role check).
           canEdit={
-            can("brands:manage") &&
-            (!brandPage || brandPage.media_edit?.logo !== false)
+            brandPage
+              ? can("brands:manage") && brandPage.media_edit?.logo !== false
+              : isSuperadminApiRole(apiRole)
           }
           canEditCover={!brandPage || brandPage.media_edit?.cover !== false}
           onSaveMedia={async (files) => {
@@ -178,6 +183,9 @@ export default function BrandDetailRouteClient({
         isLoading={isLoading}
         setIsLoading={setIsLoading}
         pageLayout
+        // Every section saves through `PATCH /admin/update-offer/:id`, which
+        // the API allows for superadmin only (#2890 role check).
+        canEdit={isSuperadminApiRole(apiRole)}
         brandContext={
           inBrand && brandPage
             ? {

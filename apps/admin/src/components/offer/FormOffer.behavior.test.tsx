@@ -161,9 +161,11 @@ function form(id = "offer-1", commissionStore = 7): OfferRequestForm {
 function Harness({
   loadedForm,
   loadedOffer,
+  canEdit,
 }: {
   loadedForm: OfferRequestForm;
   loadedOffer: Offer;
+  canEdit?: boolean;
 }) {
   const [currentForm, setCurrentForm] = useState(loadedForm);
   const [loadedFormId, setLoadedFormId] = useState(loadedForm.id);
@@ -186,6 +188,7 @@ function Harness({
         setForm={setCurrentForm}
         isLoading={false}
         setIsLoading={vi.fn()}
+        canEdit={canEdit}
       />
     </>
   );
@@ -195,10 +198,15 @@ function root(
   queryClient: QueryClient,
   loadedForm: OfferRequestForm,
   loadedOffer: Offer,
+  canEdit?: boolean,
 ) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Harness loadedForm={loadedForm} loadedOffer={loadedOffer} />
+      <Harness
+        loadedForm={loadedForm}
+        loadedOffer={loadedOffer}
+        canEdit={canEdit}
+      />
     </QueryClientProvider>
   );
 }
@@ -1007,5 +1015,56 @@ describe("FormOffer partner allows cashback", () => {
 
     expect(brand.getByText("Partner allows cashback")).toBeInTheDocument();
     expect(brand.getByText("No")).toBeInTheDocument();
+  });
+});
+
+// #2890: every section saves through PATCH /admin/update-offer/:id, which only
+// a Super Admin may call. Without canEdit no section offers Edit.
+describe("FormOffer role gate (#2890)", () => {
+  const NOTICE_EDIT = "Only a Super Admin can change this brand's details.";
+
+  function renderOffer(canEdit?: boolean) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, form(), offer(), canEdit));
+  }
+
+  function editButtons() {
+    return screen.queryAllByRole("button", { name: /^Edit$/ });
+  }
+
+  beforeEach(() => {
+    cleanup();
+    mocks.fetcher.mockReset().mockResolvedValue([]);
+    mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    mocks.patch.mockReset().mockResolvedValue({ data: {} });
+    mocks.fetchOffers.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("given canEdit false > then no section offers Edit, one line says who can, and nothing is saved", () => {
+    renderOffer(false);
+
+    expect(editButtons()).toHaveLength(0);
+    expect(screen.getByText(NOTICE_EDIT)).toBeInTheDocument();
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("given canEdit omitted > then all seven sections offer Edit and no notice shows", () => {
+    renderOffer();
+
+    expect(editButtons()).toHaveLength(7);
+    expect(screen.queryByText(NOTICE_EDIT)).toBeNull();
+  });
+
+  it("given canEdit true > then all seven sections offer Edit", () => {
+    renderOffer(true);
+
+    expect(editButtons()).toHaveLength(7);
   });
 });

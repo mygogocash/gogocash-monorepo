@@ -452,6 +452,14 @@ interface FormOfferProps {
    * and each section is a card on the page.
    */
   pageLayout?: boolean;
+  /**
+   * Whether this admin may change the offer. Every section saves through
+   * `PATCH /admin/update-offer/:id`, which the API allows for superadmin only
+   * (#2890 role check), so callers pass `isSuperadminApiRole(apiRole)`. When
+   * false no section offers Edit, and one line says who can. Defaults to true;
+   * the API refuses the save either way.
+   */
+  canEdit?: boolean;
 }
 const FormOffer = ({
   fetchOffers,
@@ -462,6 +470,7 @@ const FormOffer = ({
   isLoading,
   brandContext,
   pageLayout = false,
+  canEdit = true,
 }: FormOfferProps) => {
   const inBrand = Boolean(brandContext);
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
@@ -2277,6 +2286,12 @@ const FormOffer = ({
           />
         ) : null}
 
+        {canEdit ? null : (
+          <p className="text-head-sm text-gray-600 dark:text-gray-400">
+            Only a Super Admin can change this brand&apos;s details.
+          </p>
+        )}
+
         <section
           id="offer-section-brand"
           className={sectionSurface(
@@ -2297,9 +2312,11 @@ const FormOffer = ({
               </h4>
               <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-2">
                 {!editingBrand ? (
-                  <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
-                    Edit
-                  </SecondaryButton>
+                  canEdit ? (
+                    <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
+                      Edit
+                    </SecondaryButton>
+                  ) : null
                 ) : (
                   <>
                     <button
@@ -2924,9 +2941,14 @@ const FormOffer = ({
             Save PATCHes cashback to the API, Cancel reverts. */}
             <div className="absolute top-0 right-0 z-10">
               {!editingCashback ? (
-                <SecondaryButton onClick={beginEditCashback} disabled={!offer}>
-                  Edit
-                </SecondaryButton>
+                canEdit ? (
+                  <SecondaryButton
+                    onClick={beginEditCashback}
+                    disabled={!offer}
+                  >
+                    Edit
+                  </SecondaryButton>
+                ) : null
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -3658,9 +3680,11 @@ const FormOffer = ({
           {/* Section actions — Edit unlocks; Save persists via PATCH (#471). */}
           <div className="absolute top-4 right-4 z-10">
             {!editingUpsize ? (
-              <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -4521,9 +4545,11 @@ const FormOffer = ({
                 Logos & media
               </h4>
               {!editingMedia ? (
-                <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
-                  Edit
-                </SecondaryButton>
+                canEdit ? (
+                  <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
+                    Edit
+                  </SecondaryButton>
+                ) : null
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <SecondaryButton
@@ -4649,9 +4675,11 @@ const FormOffer = ({
           {/* Section actions — pinned top-right, out of normal flow (ignores auto layout) */}
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTracking ? (
-              <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -5056,12 +5084,14 @@ const FormOffer = ({
         >
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTrackingPeriod ? (
-              <SecondaryButton
-                onClick={beginEditTrackingPeriod}
-                disabled={!offer}
-              >
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton
+                  onClick={beginEditTrackingPeriod}
+                  disabled={!offer}
+                >
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -5327,9 +5357,11 @@ const FormOffer = ({
               Terms &amp; conditions (policy)
             </h4>
             {!editingPolicy ? (
-              <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button

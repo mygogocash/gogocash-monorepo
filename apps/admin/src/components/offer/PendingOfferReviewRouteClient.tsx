@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { brandsListHref } from "@/lib/offerStatusFilter";
 import { canFetchForCountrySet } from "@/lib/rbac/geoScope";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { toPendingOfferRow, type PendingOfferRow } from "@/types/pendingOffer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -63,7 +64,12 @@ export default function PendingOfferReviewRouteClient({
     id: string;
     value: boolean;
   } | null>(null);
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", apiRole, can } = usePermissions();
+  // POST /admin/offer/:id/approve and /reject need approver, or a custom role
+  // with brands:manage (#2890 role check).
+  const canDecide = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("brands:manage"),
+  );
   const canFetch = canFetchForCountrySet(countrySet);
   const pendingOffersQueryKey = [
     "offers",
@@ -159,6 +165,7 @@ export default function PendingOfferReviewRouteClient({
 
   const handleApprove = useCallback(
     (o: PendingOfferRow) => {
+      if (!canDecide) return;
       if (approve.isPending || reject.isPending || rejectingOffer) return;
       // #3112: never send an unanswered programme for approval.
       if (cashbackAllowed === null) {
@@ -168,7 +175,7 @@ export default function PendingOfferReviewRouteClient({
       setActionError(null);
       approve.mutate({ id: o._id, answer: cashbackAllowed });
     },
-    [approve, reject.isPending, rejectingOffer, cashbackAllowed],
+    [approve, reject.isPending, rejectingOffer, cashbackAllowed, canDecide],
   );
 
   const handleCashbackAllowedChange = useCallback(
@@ -181,12 +188,13 @@ export default function PendingOfferReviewRouteClient({
 
   const handleReject = useCallback(
     (o: PendingOfferRow) => {
+      if (!canDecide) return;
       if (approve.isPending || reject.isPending) return;
       setActionError(null);
       setRejectionReason("");
       setRejectingOffer(o);
     },
-    [approve.isPending, reject.isPending],
+    [approve.isPending, reject.isPending, canDecide],
   );
 
   const handleClose = useCallback(() => {
@@ -282,6 +290,7 @@ export default function PendingOfferReviewRouteClient({
         busy={approve.isPending || reject.isPending || Boolean(rejectingOffer)}
         cashbackAllowed={cashbackAllowed}
         onCashbackAllowedChange={handleCashbackAllowedChange}
+        canDecide={canDecide}
       />
       <Modal
         isOpen={Boolean(rejectingOffer)}

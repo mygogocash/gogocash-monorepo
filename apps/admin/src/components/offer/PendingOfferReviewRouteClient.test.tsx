@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { PendingOfferReviewPage } from "./PendingOfferReviewContent";
 
@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   countrySet: "all" as "all" | readonly string[],
   push: vi.fn(),
   lastPageProps: null as ComponentProps<typeof PendingOfferReviewPage> | null,
+  apiRole: "approver" as string | undefined,
+  brandsManage: true,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -33,7 +35,9 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: mocks.countrySet,
-    can: () => true,
+    apiRole: mocks.apiRole,
+    can: (permission: string) =>
+      permission !== "brands:manage" || mocks.brandsManage,
     isHq: mocks.countrySet === "all",
   }),
 }));
@@ -91,6 +95,8 @@ describe("PendingOfferReviewRouteClient geo clamp", () => {
   beforeEach(() => {
     mocks.getOffers.mockReset();
     mocks.countrySet = "all";
+    mocks.apiRole = "approver";
+    mocks.brandsManage = true;
     mocks.getOffers.mockResolvedValue({
       data: [{ _id: "o1", offer_name: "Shopee TH" }],
     });
@@ -145,6 +151,8 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     mocks.push.mockReset();
     mocks.lastPageProps = null;
     mocks.countrySet = "all";
+    mocks.apiRole = "approver";
+    mocks.brandsManage = true;
     mocks.approveOffer.mockReset();
     mocks.rejectOffer.mockReset();
     mocks.getOffers.mockReset().mockResolvedValue({
@@ -331,6 +339,8 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
     mocks.push.mockReset();
     mocks.lastPageProps = null;
     mocks.countrySet = "all";
+    mocks.apiRole = "approver";
+    mocks.brandsManage = true;
     mocks.approveOffer.mockReset().mockResolvedValue({ ok: true });
     mocks.rejectOffer.mockReset().mockResolvedValue({ ok: true });
     mocks.getOffers.mockReset().mockResolvedValue({
@@ -370,5 +380,86 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
       ),
     );
     spy.mockRestore();
+  });
+});
+
+/**
+ * #2890: approve and reject need approver, or a custom role with brands:manage.
+ * The page hides both decisions from anyone else, and the route does not send
+ * them, so a stale tab cannot still approve or open the rejection form.
+ */
+describe("PendingOfferReviewRouteClient role gate (#2890)", () => {
+  beforeEach(() => {
+    cleanup();
+    mocks.push.mockReset();
+    mocks.lastPageProps = null;
+    mocks.countrySet = "all";
+    mocks.apiRole = "approver";
+    mocks.brandsManage = true;
+    mocks.approveOffer.mockReset().mockResolvedValue({ ok: true });
+    mocks.rejectOffer.mockReset().mockResolvedValue({ ok: true });
+    mocks.getOffers.mockReset().mockResolvedValue({
+      data: [
+        {
+          _id: "o1",
+          offer_id: 1,
+          offer_name: "Merchant One",
+          offer_name_display: "Merchant One",
+          status: "pending_review",
+          countries: "Thailand",
+          cashback_allowed: true,
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  afterEach(() => cleanup());
+
+  function offered(name: string) {
+    return screen.queryByRole("button", { name }) !== null;
+  }
+
+  it.each([
+    ["support", true, false],
+    ["viewer", true, false],
+    [undefined, true, false],
+    ["approver", true, true],
+    ["superadmin", true, true],
+    ["ops_lead", true, true],
+    ["ops_lead", false, false],
+  ] as Array<[string | undefined, boolean, boolean]>)(
+    "given apiRole %s with brands:manage %s > then the decisions shown: %s",
+    async (apiRole, brandsManage, shown) => {
+      mocks.apiRole = apiRole;
+      mocks.brandsManage = brandsManage;
+      renderPending("o1");
+
+      await screen.findByTestId("pending-review-page");
+      expect(mocks.lastPageProps?.canDecide).toBe(shown);
+      expect(offered("Approve only")).toBe(shown);
+      expect(offered("Reject")).toBe(shown);
+    },
+  );
+
+  it("given support > then Approve only does not reach the API", async () => {
+    mocks.apiRole = "support";
+    renderPending("o1");
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
+  });
+
+  it("given support > then Reject does not open the rejection reason", async () => {
+    mocks.apiRole = "support";
+    renderPending("o1");
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+
+    act(() => mocks.lastPageProps!.onReject(mocks.lastPageProps!.offer));
+    expect(screen.queryByLabelText("Rejection reason")).toBeNull();
   });
 });
