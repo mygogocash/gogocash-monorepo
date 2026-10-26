@@ -79,6 +79,13 @@ derived from that id: a 31-bit hash for rows stored before #3110, a 52-bit id
 above every Involve id since). Not by the provider-identity address: that
 unique index is partial on `$type`, so an exact-address query collection-scans.
 
+Rollback (#3110): never revert to the 31-bit mapper, or reset main past #3110,
+once `db.conversions.countDocuments({ source: { $in: ["optimise", "accesstrade"] }, conversion_id: { $gt: 4503599627370496 } })` is greater than 0.
+Roll forward instead. A revert would have the legacy lifecycle write the 31-bit
+id onto a stored 52-bit row, which detaches it from its withdrawal, referral and
+sponsor references, and fails with E11000 when another row holds that id. The
+same rule is in the header of `apps/api/src/affiliate/network-conversion-id.ts`.
+
 ## Where it breaks
 
 Steps 3–4 are outside our control and are the usual failure point. A user who

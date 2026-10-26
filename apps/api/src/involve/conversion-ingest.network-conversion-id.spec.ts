@@ -460,4 +460,22 @@ describe('#3110: Optimise and AccessTrade conversion ids no longer collide', () 
     expect(store.docs).toHaveLength(2);
     expect(quarantineModel.updateOne).not.toHaveBeenCalled();
   });
+
+  it('N10: given an order stored under its 52-bit id and a payload still carrying the old 31-bit id (a reverted mapper) > then the stored row keeps its 52-bit id', async () => {
+    const { service, store, rowFor } = build([
+      storedRow('optimise', 'OPT12345', NEW_OPT12345),
+    ]);
+    const revertedPayload = {
+      ...optimiseOrder('OPT12345', 'validated'),
+      conversion_id: LEGACY_OPT12345,
+    };
+
+    await service.upsertFromAuthoritativePull(revertedPayload, 'optimise');
+
+    expect(store.docs).toHaveLength(1);
+    expect(rowFor('OPT12345')[0]).toMatchObject({
+      conversion_id: NEW_OPT12345,
+      conversion_status: 'approved',
+    });
+  });
 });

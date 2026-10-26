@@ -315,10 +315,15 @@ describe('classifyUniversalQuery (#3132)', () => {
     expect([...classifyUniversalQuery('shopper')]).toEqual([]);
     expect([...classifyUniversalQuery('.*')]).toEqual([]);
     expect([...classifyUniversalQuery('{"$gt":""}')]).toEqual([]);
-    // 16 digits: past a safe partner record id and a phone number.
-    expect([...classifyUniversalQuery('1234567890123456')]).toEqual([
-      'order_number',
-    ]);
+    // #3110: a 52-bit Optimise or AccessTrade id is a safe integer, so it is a
+    // partner record id even though it has 16 digits.
+    expect([...classifyUniversalQuery('8987341635016171')]).toContain(
+      'partner_record',
+    );
+    // Past Number.MAX_SAFE_INTEGER the value rounds, so it is not one.
+    expect([...classifyUniversalQuery('9999999999999999')]).not.toContain(
+      'partner_record',
+    );
   });
 });
 
@@ -396,6 +401,62 @@ describe('UniversalSearchService (#3132)', () => {
         amount_net: 80,
         currency: 'THB',
       });
+    });
+  });
+
+  describe('partner record ids past 15 digits (#3110)', () => {
+    it('finds a 52-bit Optimise or AccessTrade id as a partner record', async () => {
+      const { service, models } = setup({
+        extraConversions: [
+          {
+            conversion_id: 8987341635016171,
+            offer_name: 'Optimise TH',
+            conversion_status: 'pending',
+            user_id: thMember,
+            market: 'TH',
+          },
+        ],
+      });
+
+      const result = await service.search('8987341635016171', {}, HQ_ACCESS);
+
+      expect(result.searched_as).toContain('partner_record');
+      expect(models.conversion.calls.map((call) => call.filter)).toContainEqual(
+        { conversion_id: { $in: ['8987341635016171', 8987341635016171] } },
+      );
+      expect(result.chains).toHaveLength(1);
+      expect(result.chains[0].conversions[0]).toMatchObject({
+        conversion_id: '8987341635016171',
+        market: 'TH',
+      });
+    });
+
+    it('expands a claim that links a 52-bit partner record id', async () => {
+      // No member of its own (an untagged order), so only the claim links it.
+      const { service, data } = setup({
+        extraConversions: [
+          {
+            conversion_id: 8987341635016171,
+            offer_name: 'Optimise TH',
+            conversion_status: 'pending',
+            market: 'TH',
+          },
+        ],
+      });
+      data.claims[0].partner_record_conversion_ids = [
+        '763322654',
+        '555000111',
+        '8987341635016171',
+      ];
+
+      // The claim is found by its order number, then its partner records are
+      // read by id (conversionsByIds).
+      const result = await service.search('LZD-555', {}, HQ_ACCESS);
+
+      const ids = result.chains.flatMap((chain) =>
+        chain.conversions.map((row) => row.conversion_id),
+      );
+      expect(ids).toContain('8987341635016171');
     });
   });
 

@@ -13,6 +13,13 @@ import { createHash } from 'node:crypto';
  * writer uses that range: Involve ids, the old 31-bit hashes and the reward
  * ids (`numericRewardConversionId`, at most 2^52) are lower, and the synthetic
  * and admin ids are negative. Every value is a safe JavaScript integer.
+ *
+ * Rollback: never revert to the 31-bit mapper, or reset main past #3110, once
+ * `db.conversions.countDocuments({ source: { $in: ["optimise", "accesstrade"] },
+ * conversion_id: { $gt: 4503599627370496 } })` is greater than 0. Roll forward
+ * instead. A revert would have the legacy lifecycle write the 31-bit id onto a
+ * stored 52-bit row, which detaches it from its withdrawal, referral and sponsor
+ * references, and fails with E11000 when another row holds that 31-bit id.
  */
 const NETWORK_ID_FLOOR = 2 ** 52 + 1;
 const NETWORK_ID_SPAN = 2 ** 52 - 1;
