@@ -104,6 +104,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
+import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
@@ -2668,6 +2669,9 @@ export class AdminService {
     ) {
       assertSafeTrackingLink(updateData.tracking_link);
     }
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(updateData.max_cap, 'Max cap');
+    assertMaxCapNotNegative(updateData.upsize_max_cap, 'Upsize Max cap');
     if (!isHqCountrySet(access.countrySet)) {
       const existingOffer = await this.offerModel.findById(id).lean().exec();
       if (!existingOffer) {

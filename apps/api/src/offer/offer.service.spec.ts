@@ -2934,6 +2934,67 @@ describe('OfferService', () => {
       expect(result).toEqual({ _id: 'created-offer' });
     });
 
+    // #2837 slice 1: a negative Max cap is refused before anything is written.
+    it.each([['-5'], [' -0.5 '], [-5]])(
+      'createAdminOffer > given a negative max_cap %j > then rejects before persistence',
+      async (maxCap) => {
+        const failure = await service
+          .createAdminOffer({
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: maxCap,
+          } as never)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message: 'Max cap cannot be negative',
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createAdminOffer > given a negative max_cap with a logo > then rejects before upload or persistence', async () => {
+      const failure = await service
+        .createAdminOffer(
+          {
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: '-5',
+          },
+          {
+            logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+          },
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['', null],
+      ['0', 0],
+    ])(
+      'createAdminOffer > given max_cap %j > then creates with max_cap %j',
+      async (maxCap, stored) => {
+        await service.createAdminOffer({
+          brand_name: 'Orbit Airways',
+          affiliate_tracking_link: 'https://track.example/orbit',
+          policy_category_id: '507f1f77bcf86cd799439011',
+          max_cap: maxCap,
+        });
+
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ max_cap: stored }),
+        );
+      },
+    );
+
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
       await expect(
         service.createAdminOffer({

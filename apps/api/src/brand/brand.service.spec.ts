@@ -1557,6 +1557,212 @@ describe('BrandService', () => {
     });
   });
 
+  // #2837 slice 1: a negative Max cap is refused before any read or write.
+  describe('negative Max cap refusal (#2837)', () => {
+    const adminActor = { id: 'admin-1', label: 'Admin' };
+
+    function mockManualAttach(
+      brandId: Types.ObjectId,
+      integrationId: Types.ObjectId,
+    ) {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'manual' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+    }
+
+    it('attachIntegration > manual URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://affiliate.example/track',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('attachIntegration > manual URL without max_cap > saves max_cap 0', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      await service.attachIntegration(
+        String(brandId),
+        {
+          source: 'manual',
+          sync_mode: 'manual',
+          tracking_link: 'https://affiliate.example/track',
+          countries: ['Thailand'],
+        } as never,
+        adminActor,
+      );
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ max_cap: 0 }),
+      );
+    });
+
+    it('attachIntegration > Impact paste URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Envato',
+          brand_slug: 'envato',
+          is_global: false,
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'impact' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'impact',
+            sync_mode: 'manual',
+            tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { max_cap: -5 } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findById).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap 0 > then sets max_cap to 0', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 0 } as never,
+        adminActor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { max_cap: 0 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+  });
+
   describe('attachIntegration', () => {
     it('attachIntegration > manual URL > creates a manual Offer and route without inventing provider ids', async () => {
       const brandId = new Types.ObjectId();

@@ -28,6 +28,7 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
+import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -1692,6 +1693,8 @@ export class OfferService implements OnApplicationBootstrap {
         'Provider identity must be configured through the reviewed manual-offer binding command',
       );
     }
+    // #2837: a negative Max cap is refused before any read, upload or write.
+    assertMaxCapNotNegative(body.max_cap, 'Max cap');
     const rawTrackingLink = String(
       body.affiliate_tracking_link ?? body.tracking_link ?? '',
     ).trim();
