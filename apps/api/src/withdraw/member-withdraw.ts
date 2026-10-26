@@ -208,11 +208,12 @@ export function toMemberListCheck<T extends { withdrawList?: unknown }>(
  * totals and whether `data` is empty. So the list is the purchase's identity
  * only.
  *
- * Everything else stays server-side: the stored postback (`raw`), staff stamps
- * and notes, flag reasons, partner remarks, the partner payout (GoGoCash's
- * commission, not the member's amount), the stamped terms, the catalog
- * snapshots, the click ids and the joined offer document. A field added to the
- * conversion schema later stays private until someone adds it here on purpose.
+ * Everything else stays server-side on this route: the stored postback (`raw`),
+ * staff stamps and notes, flag reasons, partner remarks, the partner payout
+ * (GoGoCash's commission, not the member's amount), the stamped terms, the
+ * catalog snapshots, the click ids and the joined offer document. A field added
+ * to the conversion schema later stays private until someone adds it here on
+ * purpose.
  */
 const MEMBER_CHECK_CONVERSION_FIELDS = [
   'conversion_id',

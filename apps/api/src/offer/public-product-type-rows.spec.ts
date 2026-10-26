@@ -36,7 +36,10 @@ const APP_ROW = {
   currency: 'THB',
 };
 
-/** A stored row: the app's fields, the partner's raw links and an unknown field. */
+/**
+ * A stored row: the app's fields, the partner's raw links, a raw commission, a
+ * description and an unknown field. None of the extra fields reaches a public row.
+ */
 function storedRow(name: string) {
   return {
     ...APP_ROW,
@@ -44,6 +47,8 @@ function storedRow(name: string) {
     deeplink: RAW_ROW_LINK,
     tracking_link: RAW_ROW_LINK,
     url: RAW_ROW_LINK,
+    commission_raw: '21',
+    description: 'subtitle',
     future_internal: 'admin-only',
   };
 }
@@ -103,6 +108,19 @@ describe('public product-type rows (#3130 slice A)', () => {
     expect(picked).not.toHaveProperty('product_type');
     expect(picked).not.toHaveProperty('upsize_product_types');
   });
+
+  it('a product_type that is not an array picks as [] on both routes', () => {
+    const notAnArray = JSON.stringify([storedRow('x')]);
+
+    expect(
+      pickPublicOfferListItem({ ...storedOffer(), product_type: notAnArray })
+        .product_type,
+    ).toEqual([]);
+    expect(
+      pickPublicOfferDetail({ ...storedOffer(), product_type: notAnArray })
+        ?.product_type,
+    ).toEqual([]);
+  });
 });
 
 describe('toPublicProductTypeRows (#3130 slice A)', () => {
@@ -123,5 +141,25 @@ describe('toPublicProductTypeRows (#3130 slice A)', () => {
         { name: 'Plan', deeplink: RAW_ROW_LINK },
       ]),
     ).toEqual([{ name: 'Plan' }]);
+  });
+
+  it('keeps only plain values under an allowed key, so no object or array carries a link', () => {
+    const rows = toPublicProductTypeRows([
+      {
+        name: { deeplink: RAW_ROW_LINK },
+        commission_info: [RAW_ROW_LINK],
+      },
+    ]);
+
+    expect(rows).toEqual([{}]);
+    expect(JSON.stringify(rows)).not.toContain('invl.us');
+  });
+
+  it('keeps a null amount, so a cash row keeps its blank amount', () => {
+    expect(
+      toPublicProductTypeRows([
+        { pay_in: 'cash', amount: null, currency: 'THB' },
+      ]),
+    ).toEqual([{ pay_in: 'cash', amount: null, currency: 'THB' }]);
   });
 });

@@ -6,8 +6,9 @@
  * `shop_now_url` and `app_deeplink` are admin-writable to any URL. Shop Now
  * asks the signed-in mint (or `POST /involve/xtra-click`) for a member-tagged
  * link instead. `public-offer.contract.spec.ts` keeps them out of every
- * allowlist below, and `toPublicProductTypeRows` keeps them out of every
- * product-type row (#3130 slice A).
+ * allowlist below, and the public pickers cut each product-type row to
+ * `PUBLIC_PRODUCT_TYPE_ROW_FIELDS` (`toPublicProductTypeRows`), so a row's own
+ * deeplink stays out too (#3130 slice A).
  */
 export const RAW_PARTNER_LINK_FIELDS = [
   'tracking_link',
@@ -22,7 +23,9 @@ export const RAW_PARTNER_LINK_FIELDS = [
  * (`ProductTypeCashbackRow`, apps/app/src/api/offerCashbackFormat.ts). A stored
  * row can also hold the partner's own `deeplink`, `tracking_link` and `url`,
  * and a deeplink carries no member tag (#3130). The contract spec keeps this
- * list equal to the app type.
+ * list equal to the app type. Routes that apply it: GET /offer, /offer/extra,
+ * /offer/extra-point, /offer/:id and /brand/resolve/:slug (through the
+ * pickers), and /offer/favorite (through `toPublicProductTypeRows`).
  */
 export const PUBLIC_PRODUCT_TYPE_ROW_FIELDS = [
   'is_tagline',
@@ -40,11 +43,62 @@ const PUBLIC_PRODUCT_TYPE_OFFER_FIELDS = [
   'upsize_product_types',
 ] as const;
 
+/** A key of `PUBLIC_PRODUCT_TYPE_ROW_FIELDS`. */
+type PublicProductTypeRowField =
+  (typeof PUBLIC_PRODUCT_TYPE_ROW_FIELDS)[number];
+
+/** Plain data only: a string, a boolean, a finite number, or `null`. */
+function isPlainProductTypeValue(
+  value: unknown,
+): value is string | number | boolean | null {
+  return (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  );
+}
+
+/**
+ * One stored product-type row, cut to `PUBLIC_PRODUCT_TYPE_ROW_FIELDS`. Only a
+ * plain value survives under an allowed key: an object or an array is dropped,
+ * so a raw link cannot ride inside `name` or `commission_info` (#3130).
+ * `null` survives too, so a cash row keeps its blank amount, unless `keepNull`
+ * is false (GoLink's decision rows have always dropped it). The public rows and
+ * GoLink share this reducer, so the two cannot drift apart.
+ */
+export function toPublicProductTypeRow(
+  row: Record<string, unknown>,
+  options?: { keepNull?: true },
+): Partial<Record<PublicProductTypeRowField, string | number | boolean | null>>;
+export function toPublicProductTypeRow(
+  row: Record<string, unknown>,
+  options: { keepNull: false },
+): Partial<Record<PublicProductTypeRowField, string | number | boolean>>;
+export function toPublicProductTypeRow(
+  row: Record<string, unknown>,
+  { keepNull = true }: { keepNull?: boolean } = {},
+): Partial<
+  Record<PublicProductTypeRowField, string | number | boolean | null>
+> {
+  const picked: Partial<
+    Record<PublicProductTypeRowField, string | number | boolean | null>
+  > = {};
+  for (const field of PUBLIC_PRODUCT_TYPE_ROW_FIELDS) {
+    const value = row[field];
+    if (!isPlainProductTypeValue(value)) continue;
+    if (value === null && !keepNull) continue;
+    picked[field] = value;
+  }
+  return picked;
+}
+
 /**
  * #3130 slice A: the public projection of stored product-type rows. Each row
- * keeps only `PUBLIC_PRODUCT_TYPE_ROW_FIELDS`. A non-array becomes `[]`, and a
- * non-object row is dropped. Server-side rate maths reads the stored rows
- * before this projection, so it is unaffected.
+ * keeps only plain values under `PUBLIC_PRODUCT_TYPE_ROW_FIELDS` (see
+ * `toPublicProductTypeRow`). A non-array becomes `[]`, and a non-object row is
+ * dropped. Server-side rate maths reads the stored rows before this projection,
+ * so it is unaffected.
  */
 export function toPublicProductTypeRows(rows: unknown): Record<string, any>[] {
   if (!Array.isArray(rows)) return [];
@@ -53,7 +107,7 @@ export function toPublicProductTypeRows(rows: unknown): Record<string, any>[] {
       (row): row is Record<string, any> =>
         row !== null && typeof row === 'object' && !Array.isArray(row),
     )
-    .map((row) => pickFields(row, PUBLIC_PRODUCT_TYPE_ROW_FIELDS));
+    .map((row) => toPublicProductTypeRow(row));
 }
 
 /** Projects each product-type field the offer carries. */

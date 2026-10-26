@@ -195,7 +195,8 @@ export class WithdrawController {
     const id = user?.sub;
     // #3928 — a balance read: answer from the rate table we have rather than
     // wait on the FX site. `undefined` keeps the default (unscoped) access.
-    // #3130: the member never receives the joined offer document.
+    // #3130: the member gets only six identity fields per row (no postback,
+    // staff note or joined offer document).
     return toMemberCheckWithdraw(
       await this.withdrawService.checkWithdraw(id, undefined, BALANCE_READ_FX),
     );

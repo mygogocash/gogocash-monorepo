@@ -19,7 +19,10 @@ import {
   ExploreService,
   type XtraShopCoverageRow,
 } from 'src/involve-xtra/explore.service';
-import { PUBLIC_PRODUCT_TYPE_ROW_FIELDS } from 'src/offer/public-offer-fields';
+import {
+  PUBLIC_PRODUCT_TYPE_ROW_FIELDS,
+  toPublicProductTypeRow,
+} from 'src/offer/public-offer-fields';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 
@@ -143,18 +146,9 @@ function toDecisionProductTypes(
   const rows: GoLinkDecisionProductType[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
-    const raw = entry as Record<string, unknown>;
-    const row: GoLinkDecisionProductType = {};
-    for (const field of GOLINK_PRODUCT_TYPE_FIELDS) {
-      const fieldValue = raw[field];
-      if (
-        typeof fieldValue === 'string' ||
-        typeof fieldValue === 'boolean' ||
-        (typeof fieldValue === 'number' && Number.isFinite(fieldValue))
-      ) {
-        row[field] = fieldValue;
-      }
-    }
+    const row = toPublicProductTypeRow(entry as Record<string, unknown>, {
+      keepNull: false,
+    });
     if (Object.keys(row).length > 0) rows.push(row);
   }
   return rows.length > 0 ? rows : undefined;

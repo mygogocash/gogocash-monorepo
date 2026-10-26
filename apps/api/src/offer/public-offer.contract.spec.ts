@@ -322,4 +322,18 @@ describe('public product-type rows > customer app contract (#3130)', () => {
       [...fields].sort(),
     );
   });
+
+  it('never lists a row link key', () => {
+    const appRowFields = declaredFields(
+      offerCashbackFormat,
+      'ProductTypeCashbackRow',
+    );
+
+    for (const field of ['deeplink', 'url', ...RAW_PARTNER_LINK_FIELDS]) {
+      expect(PUBLIC_PRODUCT_TYPE_ROW_FIELDS as readonly string[]).not.toContain(
+        field,
+      );
+      expect(appRowFields).not.toContain(field);
+    }
+  });
 });

@@ -869,6 +869,7 @@ describe('HomeFeedService composition', () => {
     });
     const json = JSON.stringify(await page(service, { limit: '30' }));
 
+    expect(json).toContain('Alpha Brand');
     for (const secret of ['invl.us', 'deeplink', 'future_internal']) {
       expect(json).not.toContain(secret);
     }

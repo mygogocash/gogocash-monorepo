@@ -518,6 +518,34 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
     expect(json).not.toContain('future_internal');
   });
 
+  // The decision has always dropped a null rate field, where the public rows
+  // keep a cash row's blank amount. The shared reducer keeps that split.
+  it('drops a null rate field from the decision row', async () => {
+    const { service } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          product_type: [
+            {
+              name: 'Cash plan',
+              pay_in: 'cash',
+              amount: null,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const decision = await service.resolve('https://shopee.co.th/', {
+      country: 'TH',
+      preview: preview(null),
+    });
+
+    expect(decision?.offer?.product_type).toEqual([
+      { name: 'Cash plan', pay_in: 'cash', currency: 'THB' },
+    ]);
+  });
+
   it('leaves product_type out when the offer has no usable rows', async () => {
     for (const product_type of [undefined, [], [{ tracking_link: RAW_LINK }]]) {
       const { service } = build({ tokenRows: [{ ...SHOPEE, product_type }] });
