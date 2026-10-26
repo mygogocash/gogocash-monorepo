@@ -4,21 +4,24 @@
  * A compensation credits a member for an order the partner never tracked. Unless
  * the credit is linked to that order, a later partner confirmation of the same
  * order pays the member a second time. This module owns the one link (the
- * `compensation_order` record), the one match key, and the grant-time refusals.
- * The ingest hold and the claim-attach read the same filter, so the grant and
- * the hold cannot drift apart.
+ * `compensation_order` record), the one key builder (`orderNumberKeysOf`) and the
+ * grant-time refusals. The grant check, the ingest hold and the claim-attach all
+ * read their keys from that builder, so they cannot drift apart.
  *
  * The match is on the member and the order number only. Partner and shop are
  * recorded for the books and never narrow the match, so a wrong sibling offer
  * or the other network a brand runs on cannot reopen a second payment. Every
- * lookup is scoped to one member's `user_id`.
+ * lookup is scoped to one member: their `user_id`, or the legacy `aff_sub1` tag
+ * the balance also counts.
  *
- * Residual risk (review of #3114): a partner row is keyed only when the #3093
- * reader finds its order number in an adv_sub field. The AccessTrade and
- * Optimise mappers write no adv_sub field, so every AccessTrade and Optimise
- * row, and an Involve row whose adv_sub2 is not order-shaped, gets neither the
- * grant check nor the hold. For that reason compensation is open for Involve
- * orders only.
+ * Residual risk (review of #3114): a partner row is keyed only when an adv_sub
+ * field holds its order number as a whole value or as one `|` part, and that
+ * part passes the order-number rule (4 to 64 letters, digits, dots, slashes or
+ * hyphens, with at least one digit, and not a date). The AccessTrade and
+ * Optimise mappers write no adv_sub field, so every AccessTrade and Optimise row
+ * gets neither the grant check nor the hold. So does an Involve row whose order
+ * number sits in no adv_sub field in that form. For that reason compensation is
+ * open for Involve orders only.
  */
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
@@ -36,7 +39,9 @@ import {
   trackedOrderFilter,
 } from 'src/offer/missing-order-tracked-order';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import {
+  isSyntheticReward,
   MERCHANT_ORDER_ADV_SUB_FIELDS,
   readMerchantOrder,
 } from 'src/quest-task-engine/merchant-order-claim';
@@ -211,34 +216,62 @@ export function conversionOrderNumberKey(
 }
 
 /**
- * True when an adv_sub field of the row holds the order number as a whole value
- * or as one `|` part, NFKC-folded, trimmed and upper case. This is the shape
- * `trackedOrderFilter` selects, so the refusal never narrows below the filter.
- * It reads every adv_sub field, not only the one the reader keys (#3114 review).
+ * Every field `orderNumberKeysOf` reads. A write that names no order takes its
+ * keys from the stored row (#3114), and the stored-row read selects exactly
+ * these fields, so the projection and the key builder cannot drift apart.
+ */
+export const ORDER_NUMBER_KEY_FIELDS = [
+  'conversion_id',
+  'provider_conversion_id',
+  'merchant_id',
+  'offer_name',
+  ...MERCHANT_ORDER_ADV_SUB_FIELDS,
+  'quest_synthetic_reward',
+  'reward_idempotency_key',
+  'quest_payout_key',
+] as const;
+
+/**
+ * Every order-number key a partner row names: the reader's key first, then each
+ * adv_sub1 to adv_sub5 value and each `|` part of it, NFKC-folded, trimmed and
+ * upper case, kept only when `normalizeClaimOrderNumber` accepts it. A synthetic
+ * reward names no order, so it has no keys. The grant check, the ingest hold and
+ * claim-attach all read this one list (#3114 round 2).
+ */
+export function orderNumberKeysOf(row: Record<string, unknown>): string[] {
+  if (isSyntheticReward(row)) return [];
+  const keys = new Set<string>();
+  const readerKey = conversionOrderNumberKey(row);
+  if (readerKey !== null) keys.add(readerKey);
+  for (const field of MERCHANT_ORDER_ADV_SUB_FIELDS) {
+    const value = row[field];
+    if (typeof value !== 'string') continue;
+    for (const part of value.split('|')) {
+      const key = normalizeClaimOrderNumber(
+        part.normalize('NFKC').trim().toUpperCase(),
+      );
+      if (key !== null) keys.add(key);
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * True when the row names the order number, by the key builder the hold and
+ * claim-attach share. It reads every adv_sub field, not only the one the reader
+ * keys (#3114 review). The Mongo filter only narrows the read.
  */
 function namesOrderNumber(
   row: Record<string, unknown>,
   orderNumberKey: string,
 ): boolean {
-  return MERCHANT_ORDER_ADV_SUB_FIELDS.some((field) => {
-    const value = row[field];
-    return (
-      typeof value === 'string' &&
-      value
-        .split('|')
-        .some(
-          (part) =>
-            part.normalize('NFKC').trim().toUpperCase() === orderNumberKey,
-        )
-    );
-  });
+  return orderNumberKeysOf(row).includes(orderNumberKey);
 }
 
 /**
- * The one filter for "this member was compensated for this order". Shared by
- * the grant check, the ingest hold and claim-attach. It seeks the `user_id`
- * index; there is deliberately no index on the order key (a deploy never builds
- * indexes).
+ * The one filter for "this member was compensated for this order", for the grant
+ * check. It seeks the `user_id` index; there is deliberately no index on the
+ * order key (a deploy never builds indexes).
  */
 export function orderCompensationFilter(
   userId: Types.ObjectId,
@@ -252,6 +285,24 @@ export function orderCompensationFilter(
   };
 }
 
+/**
+ * The member's compensations for any of the given order keys, for the ingest
+ * hold and claim-attach (#3114): one `$in` read on the `user_id` index. Callers
+ * make no read when there are no keys.
+ */
+export function orderCompensationKeysFilter(
+  userId: Types.ObjectId,
+  orderNumberKeys: readonly string[],
+) {
+  return {
+    user_id: userId,
+    type: 'credit' as const,
+    reward_kind: 'compensation' as const,
+    'compensation_order.order_number_key': { $in: [...orderNumberKeys] },
+  };
+}
+
+/** The day of a compensation in Bangkok time, the day the admin and the member read. */
 function dayOf(value: unknown): string {
   const at =
     value instanceof Date
@@ -260,7 +311,7 @@ function dayOf(value: unknown): string {
         ? new Date(value)
         : null;
   return at && Number.isFinite(at.getTime())
-    ? at.toISOString().slice(0, 10)
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(at)
     : 'an earlier date';
 }
 
@@ -292,17 +343,25 @@ export async function assertCompensationAllowed(
     });
   }
 
+  // The member's rows for the order, in the scope the balance reads: their
+  // user_id, or the legacy aff_sub1 tag that has no user_id (#3114 round 2).
   const rows = (await models.conversionModel
     .find(
-      trackedOrderFilter(target.userId, target.orderNumberKey) as never,
+      {
+        $and: [
+          buildUserConversionScopeFilter(target.userId),
+          { $or: trackedOrderFilter(target.userId, target.orderNumberKey).$or },
+        ],
+      } as never,
       TRACKED_ORDER_PROJECTION,
     )
     .session(session ?? null)
     .lean()) as unknown as Record<string, unknown>[];
   // The Mongo filter only narrows the read, and the refusal never narrows below
   // it: a row counts when an adv_sub field holds the number as a whole value or
-  // as one `|` part, whatever the reader keys. A Shopee checkout id, or an order
-  // beside a product label in adv_sub2, still names the order (#3114 review).
+  // as one `|` part, whatever the reader keys (orderNumberKeysOf). A Shopee
+  // checkout id, or an order beside a product label in adv_sub2, still names the
+  // order (#3114 review).
   const open = rows.find(
     (row) =>
       namesOrderNumber(row, target.orderNumberKey) &&

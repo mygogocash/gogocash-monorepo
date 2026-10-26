@@ -210,10 +210,19 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     walletAdjustmentModel = {
       findOne: jest.fn((filter: Row) => {
         walletFilters.push(filter);
+        // The hold reads its keys in one `$in` (#3114); a string is one key.
         const key = filter['compensation_order.order_number_key'];
+        const keys: unknown[] =
+          typeof key === 'string'
+            ? [key]
+            : (((key as Row | undefined)?.$in as unknown[] | undefined) ?? []);
+        const hitKey = keys.find(
+          (candidate): candidate is string =>
+            typeof candidate === 'string' && candidate in compensations,
+        );
         const hit =
-          String(filter.user_id) === MEMBER && typeof key === 'string'
-            ? compensations[key]
+          String(filter.user_id) === MEMBER && hitKey !== undefined
+            ? compensations[hitKey]
             : undefined;
         const query = {
           sort: () => query,
@@ -281,7 +290,9 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     });
     expect(walletFilters).toContainEqual(
       expect.objectContaining({
-        'compensation_order.order_number_key': '2410SHP123456',
+        'compensation_order.order_number_key': {
+          $in: expect.arrayContaining(['2410SHP123456']),
+        },
       }),
     );
   });
@@ -450,7 +461,7 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
       user_id: new Types.ObjectId(MEMBER),
       type: 'credit',
       reward_kind: 'compensation',
-      'compensation_order.order_number_key': 'LZ2410ABC123',
+      'compensation_order.order_number_key': { $in: ['LZ2410ABC123'] },
     });
   });
 
@@ -522,6 +533,53 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
           reviewedBy: 'ops@gogocash.co',
         }),
       ).resolves.toEqual({ released: false, reason: 'wrong_flag_reason' });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+    });
+
+    it('I16: a member compensated for the order cannot claim an untagged row that names it in adv_sub1 (#3114)', async () => {
+      await build({ lifecycle: true });
+      stored = {
+        _id: new Types.ObjectId(),
+        conversion_id: 787184300,
+        source: 'involve',
+        conversion_status: 'quarantined',
+        flag_reason: 'unattributed_manual_link',
+        flagged: true,
+        offer_id: 4648,
+        merchant_id: 1,
+        offer_name: 'Lazada Talent TH',
+        adv_sub1: 'LZ2410ABC123',
+        adv_sub2: 'Talent Shampoo 250ml',
+        aff_sub1: '',
+        currency: 'THB',
+        sale_amount: 1000,
+        payout: 30,
+        datetime_conversion: PURCHASED,
+        raw: { original_conversion_status: 'approved' },
+      };
+
+      const preview = await service.previewClaimAttach('787184300', MEMBER);
+      expect(preview).toMatchObject({
+        attachable: false,
+        reason: 'order_compensated',
+      });
+
+      const result = await service.attachClaimMemberToUnattributedConversion(
+        '787184300',
+        {
+          userId: MEMBER,
+          reviewedBy: 'ops@gogocash.co',
+          reason: 'Member missing-order claim (#3114)',
+          orderId: 'LZ2410ABC123',
+          idempotencyKey: 'claim-3114-key-0016',
+          verifyStateHash: () => true,
+          audit: async () => undefined,
+        },
+      );
+      expect(result).toMatchObject({
+        attached: false,
+        reason: 'order_compensated',
+      });
       expect(lifecycle.ingest).not.toHaveBeenCalled();
     });
   });

@@ -102,8 +102,9 @@ import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
-  conversionOrderNumberKey,
-  orderCompensationFilter,
+  ORDER_NUMBER_KEY_FIELDS,
+  orderCompensationKeysFilter,
+  orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';
 
 /**
@@ -151,6 +152,19 @@ type StoredTrustState = {
   aff_sub1?: unknown;
   hold_release?: unknown;
   raw?: unknown;
+  // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
+  conversion_id?: unknown;
+  provider_conversion_id?: unknown;
+  merchant_id?: unknown;
+  offer_name?: unknown;
+  adv_sub1?: unknown;
+  adv_sub2?: unknown;
+  adv_sub3?: unknown;
+  adv_sub4?: unknown;
+  adv_sub5?: unknown;
+  quest_synthetic_reward?: unknown;
+  reward_idempotency_key?: unknown;
+  quest_payout_key?: unknown;
 };
 
 /**
@@ -717,8 +731,9 @@ export class ConversionIngestService {
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
     // #3114: a member's compensations, read to hold a partner row for an order
-    // already compensated. Missing = no hold, so InvolveModule registers the
-    // model and involve.module.spec asserts it is registered.
+    // already compensated. Missing = no new hold (a row already held keeps its
+    // hold, see heldCompensationOf), so InvolveModule registers the model and
+    // involve.module.spec asserts it is registered.
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
@@ -1143,6 +1158,8 @@ export class ConversionIngestService {
    * `conversion_id`s are a 31-bit hash of the network's id, so for them the
    * network's own id must match too. Legacy Involve rows may lack `source`.
    * The compensation fields are read too (#3114), so a later write keeps a hold.
+   * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
+   * a write that names no order can take its key from the stored row.
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1164,34 +1181,33 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
   }
 
   /**
-   * #3114: the member's compensation for the row's order, or null. Reads the
-   * one filter the grant check uses (`orderCompensationFilter`) and is scoped to
-   * one member. Null without the model, a member or an order number.
+   * #3114: the member's compensation for any of the order keys, or null. One
+   * `$in` read on the `user_id` index, scoped to one member. Null without the
+   * model, a member or a key: no keys means no read.
    */
   private async findOrderCompensation(
-    row: Record<string, unknown>,
+    orderNumberKeys: readonly string[],
     userId: string | null,
   ): Promise<{ adjustmentId: string; compensatedAt: string | null } | null> {
     if (
       !this.walletAdjustmentModel ||
       !userId ||
-      !OBJECT_ID_HEX_24.test(userId)
+      !OBJECT_ID_HEX_24.test(userId) ||
+      orderNumberKeys.length === 0
     ) {
       return null;
     }
-    const orderNumberKey = conversionOrderNumberKey(row);
-    if (!orderNumberKey) return null;
     const found = (await this.walletAdjustmentModel
       .findOne(
-        orderCompensationFilter(
+        orderCompensationKeysFilter(
           new Types.ObjectId(userId),
-          orderNumberKey,
+          orderNumberKeys,
         ) as never,
       )
       .sort({ createdAt: 1 })
@@ -1217,8 +1233,10 @@ export class ConversionIngestService {
    * that already pays is never moved: money is never taken back, and an operator
    * write skips the lifecycle's forward-only rule, so the stored status is read
    * here. A held row stays held: a write that does not name the compensated order
-   * (its key is missing, or reads differently) keeps the hold the stored row
-   * already carries. Logs carry no member id and no amounts.
+   * keeps the hold the stored row already carries. A write that names no order
+   * takes its keys from the stored row first (#3114 round 2), so a rejection that
+   * already landed cannot let a later write without the order number release the
+   * hold. Logs carry no member id and no amounts.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
@@ -1227,11 +1245,14 @@ export class ConversionIngestService {
     const source = (
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
+    const stored = await this.findPostbackPredecessor(row, source);
+    const rowKeys = orderNumberKeysOf(row);
     const compensation = await this.findOrderCompensation(
-      row,
+      rowKeys.length > 0 || stored === null
+        ? rowKeys
+        : orderNumberKeysOf(stored),
       storedUserIdOf(row),
     );
-    const stored = await this.findPostbackPredecessor(row, source);
     if (!compensation) {
       const kept = heldCompensationOf(stored);
       if (!kept) return row;
@@ -3052,7 +3073,7 @@ export class ConversionIngestService {
     // #3114: a member compensated for this order cannot take the held row.
     if (
       evaluation.attachable &&
-      (await this.findOrderCompensation(stored, memberId))
+      (await this.findOrderCompensation(orderNumberKeysOf(stored), memberId))
     ) {
       return {
         attachable: false,
@@ -3169,7 +3190,7 @@ export class ConversionIngestService {
       };
     }
     // #3114: a member compensated for this order cannot take the held row.
-    if (await this.findOrderCompensation(stored, userId)) {
+    if (await this.findOrderCompensation(orderNumberKeysOf(stored), userId)) {
       return { attached: false, reason: 'order_compensated' };
     }
     if (!attach.verifyStateHash(evaluation.state_hash)) {

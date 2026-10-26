@@ -352,6 +352,23 @@ describe('assertCompensationAllowed (#3114)', () => {
     expect(m.conversionModel.find).not.toHaveBeenCalled();
   });
 
+  it('names the day in Bangkok time: 00:30 on 26 October is the 26th, not the 25th (409)', async () => {
+    const m = models({
+      compensation: { createdAt: new Date('2026-10-25T17:30:00.000Z') },
+    });
+    const error = await assertCompensationAllowed(
+      m.deps as never,
+      { userId: USER, orderNumberKey: KEY },
+      undefined,
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'ORDER_ALREADY_COMPENSATED',
+      message:
+        'This member was already compensated for this order on 2026-10-26. Nothing was credited.',
+    });
+  });
+
   it.each(['pending', 'approved', 'quarantined', ''])(
     'refuses a partner row for the order with status %p (409)',
     async (status) => {

@@ -9,8 +9,10 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * which is what production runs. A partner row for an order the member was
  * compensated for is held as `order_compensated` on every write that does not
  * already pay. A held row stays held when a later write cannot name the order
- * (L4 to L9). A rejection is never re-approved by a pull, and a rejection still
- * lands (L6). An approved row is never moved: money is never taken back (L3).
+ * (L4 to L10). The order is read from every adv_sub field, not only adv_sub2
+ * (L11, L12), and a write that names no order takes its key from the stored row
+ * (L13). A rejection is never re-approved by a pull, and a rejection still lands
+ * (L6). An approved row is never moved: money is never taken back (L3).
  *
  * The harness is the one conversion-hold-release.lifecycle.spec.ts uses, with
  * two additions: the merchant-order claims collection is an in-memory stand-in
@@ -297,9 +299,14 @@ function build(
   // The member's compensation for the order (#3114). Another member has none.
   const walletAdjustments = {
     findOne: jest.fn((filter: Doc) => {
+      // The hold reads every key the row names in one `$in` (#3114).
+      const key = filter['compensation_order.order_number_key'];
+      const keys: unknown[] =
+        typeof key === 'string'
+          ? [key]
+          : (((key as Doc | undefined)?.$in as unknown[] | undefined) ?? []);
       const hit =
-        String(filter.user_id) === USER_ID &&
-        filter['compensation_order.order_number_key'] === ORDER_NUMBER
+        String(filter.user_id) === USER_ID && keys.includes(ORDER_NUMBER)
           ? {
               _id: new Types.ObjectId(COMPENSATION_ID),
               createdAt: COMPENSATION_AT,
@@ -492,6 +499,55 @@ describe('a compensated order is held on the real lifecycle (#3114)', () => {
 
     await postback(service, 'approved', { adv_sub2: '' });
     expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+  });
+
+  it('L11: an Involve pull that names the order only in adv_sub1 is held from pending, and an approved pull after it stays held', async () => {
+    const { service, row } = build();
+    const named = {
+      adv_sub1: ORDER_NUMBER,
+      adv_sub2: 'Talent Shampoo 250ml',
+    };
+
+    await pullWith(service, { conversion_status: 'pending', ...named });
+    expect(row()).toMatchObject(HELD);
+
+    await pullWith(service, { conversion_status: 'approved', ...named });
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+  });
+
+  it('L12: a Shopee order with no offer_name, its order in adv_sub1 beside a checkout id, is held from pending and stays held when approved', async () => {
+    const { service, row } = build();
+    const shopee = {
+      offer_id: '9001',
+      adv_sub1: `CHK9988|${ORDER_NUMBER}`,
+      adv_sub2: 'Shopee Talent Shampoo',
+    };
+
+    await postback(service, 'pending', shopee);
+    expect(row()).toMatchObject(HELD);
+
+    await postback(service, 'approved', shopee);
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+  });
+
+  it('L13: a held order that is rejected, then pulled as approved without the order number, never ends approved', async () => {
+    const { service, row } = build();
+
+    await postback(service, 'pending');
+    expect(row()).toMatchObject(HELD);
+
+    await postback(service, 'rejected');
+    expect(row()).toMatchObject({ conversion_status: 'rejected' });
+
+    await pullWith(service, {
+      conversion_status: 'approved',
+      adv_sub2: undefined,
+    });
+
+    expect(['quarantined', 'rejected']).toContain(row().conversion_status);
     expect(row().conversion_status).not.toBe('approved');
   });
 

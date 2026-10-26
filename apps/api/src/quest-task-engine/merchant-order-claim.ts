@@ -105,7 +105,10 @@ function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
   return 'other';
 }
 
-function isSyntheticReward(conversion: Record<string, unknown>): boolean {
+/** A quest reward row: it reuses the adv_sub fields for labels and names no order. */
+export function isSyntheticReward(
+  conversion: Record<string, unknown>,
+): boolean {
   return (
     conversion.quest_synthetic_reward === true ||
     (typeof conversion.reward_idempotency_key === 'string' &&

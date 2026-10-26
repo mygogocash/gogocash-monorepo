@@ -9,6 +9,7 @@ import {
   claimedOrderFilter,
   trackedOrderFilter,
 } from 'src/offer/missing-order-tracked-order';
+import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 
 import { WalletsService } from './wallets.service';
 
@@ -51,6 +52,9 @@ function matchesFilter(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === '$or') {
       return (condition as Row[]).some((part) => matchesFilter(row, part));
+    }
+    if (key === '$and') {
+      return (condition as Row[]).every((part) => matchesFilter(row, part));
     }
     const value = valueAt(row, key);
     if (
@@ -296,6 +300,41 @@ function lazadaRow(userObjectId: Types.ObjectId, overrides: Row = {}): Row {
     adv_sub2: 'LZ2410ABC123',
     conversion_status: 'pending',
     ...overrides,
+  };
+}
+
+/** Every member id a filter names: each user_id, and each legacy aff_sub1 tag. */
+function membersNamedBy(filter: unknown): string[] {
+  if (Array.isArray(filter)) return filter.flatMap(membersNamedBy);
+  if (
+    !filter ||
+    typeof filter !== 'object' ||
+    filter instanceof Types.ObjectId
+  ) {
+    return [];
+  }
+  return Object.entries(filter as Row).flatMap(([key, value]) => {
+    if (key === 'user_id') return [String(value)];
+    if (key === 'aff_sub1' && typeof value === 'string') {
+      return [value.replace(/^user_id:/, '')];
+    }
+    return membersNamedBy(value);
+  });
+}
+
+/**
+ * The grant's conversion read (#3114): the member's scope (user_id or the legacy
+ * aff_sub1 tag), and the order's adv_sub match.
+ */
+function scopedTrackedOrderFilter(
+  userObjectId: Types.ObjectId,
+  orderNumber: string,
+): Row {
+  return {
+    $and: [
+      buildUserConversionScopeFilter(userObjectId),
+      { $or: trackedOrderFilter(userObjectId, orderNumber).$or },
+    ],
   };
 }
 
@@ -765,7 +804,7 @@ describe('a compensation names its order (#3114)', () => {
       );
       expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
       expect(h.filters.conversion).toContainEqual(
-        trackedOrderFilter(new Types.ObjectId(MEMBER), 'LZ2410ABC123'),
+        scopedTrackedOrderFilter(new Types.ObjectId(MEMBER), 'LZ2410ABC123'),
       );
       expect(h.adjustments).toHaveLength(0);
     },
@@ -841,7 +880,7 @@ describe('a compensation names its order (#3114)', () => {
     );
     expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
     expect(h.filters.conversion).toContainEqual(
-      trackedOrderFilter(new Types.ObjectId(MEMBER), 'CHK9988'),
+      scopedTrackedOrderFilter(new Types.ObjectId(MEMBER), 'CHK9988'),
     );
     expect(h.adjustments).toHaveLength(0);
   });
@@ -862,6 +901,28 @@ describe('a compensation names its order (#3114)', () => {
         { ...COMPENSATION } as never,
         ACTOR,
         'w9-label',
+      ),
+    );
+    expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it('W9: refuses a legacy approved row that carries the member only in aff_sub1, with no user_id (409, nothing written)', async () => {
+    const h = buildHarness();
+    h.conversions.push(
+      lazadaRow(h.userObjectId, {
+        user_id: undefined,
+        aff_sub1: `user_id:${MEMBER}`,
+        conversion_status: 'approved',
+      }),
+    );
+
+    const refusal = await refusalOf(
+      h.service.adjust(
+        h.userId,
+        { ...COMPENSATION } as never,
+        ACTOR,
+        'w9-legacy-aff-sub1',
       ),
     );
     expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
@@ -920,7 +981,11 @@ describe('a compensation names its order (#3114)', () => {
       ...h.filters.claim,
     ];
     for (const filter of scoped) {
-      expect(String(filter.user_id)).toBe(MEMBER);
+      // The member a filter names: its user_id, or the legacy aff_sub1 tag that
+      // the conversion read keeps inside its `$and` scope (#3114 round 2).
+      const named = membersNamedBy(filter);
+      expect(named.length).toBeGreaterThan(0);
+      for (const member of named) expect(member).toBe(MEMBER);
     }
   });
 
