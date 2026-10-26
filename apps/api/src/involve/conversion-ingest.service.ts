@@ -1159,7 +1159,7 @@ export class ConversionIngestService {
    * network's own id must match too. Legacy Involve rows may lack `source`.
    * The compensation fields are read too (#3114), so a later write keeps a hold.
    * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
-   * a write that names no order can take its key from the stored row.
+   * the hold can look up the stored row's order keys too (#3114 round 3).
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1233,10 +1233,11 @@ export class ConversionIngestService {
    * that already pays is never moved: money is never taken back, and an operator
    * write skips the lifecycle's forward-only rule, so the stored status is read
    * here. A held row stays held: a write that does not name the compensated order
-   * keeps the hold the stored row already carries. A write that names no order
-   * takes its keys from the stored row first (#3114 round 2), so a rejection that
-   * already landed cannot let a later write without the order number release the
-   * hold. Logs carry no member id and no amounts.
+   * keeps the hold the stored row already carries. The keys looked up are the
+   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
+   * rejection that already landed cannot let a later write release the hold,
+   * whichever order-like value that write carries. Logs carry no member id and no
+   * amounts.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
@@ -1246,11 +1247,14 @@ export class ConversionIngestService {
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
     const stored = await this.findPostbackPredecessor(row, source);
-    const rowKeys = orderNumberKeysOf(row);
+    const orderKeys = [
+      ...new Set([
+        ...orderNumberKeysOf(row),
+        ...(stored ? orderNumberKeysOf(stored) : []),
+      ]),
+    ];
     const compensation = await this.findOrderCompensation(
-      rowKeys.length > 0 || stored === null
-        ? rowKeys
-        : orderNumberKeysOf(stored),
+      orderKeys,
       storedUserIdOf(row),
     );
     if (!compensation) {

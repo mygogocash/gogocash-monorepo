@@ -216,9 +216,10 @@ export function conversionOrderNumberKey(
 }
 
 /**
- * Every field `orderNumberKeysOf` reads. A write that names no order takes its
- * keys from the stored row (#3114), and the stored-row read selects exactly
- * these fields, so the projection and the key builder cannot drift apart.
+ * Every field `orderNumberKeysOf` reads. The hold looks up the union of the
+ * write's keys and the stored row's keys (#3114 round 3), and the stored-row
+ * read selects exactly these fields, so the projection and the key builder
+ * cannot drift apart.
  */
 export const ORDER_NUMBER_KEY_FIELDS = [
   'conversion_id',
