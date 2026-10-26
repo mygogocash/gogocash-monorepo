@@ -42,16 +42,34 @@ OFF='\033[0m'
 say() { printf "${BLUE}[pre-push]${OFF} %s\n" "$1" >&2; }
 fail() { printf "${RED}[pre-push] %s${OFF}\n" "$1" >&2; exit 1; }
 
-# Base to diff against. Prefer the merge-base with origin/main so a long-lived
-# branch only gates its own changes; fall back to the full set when origin/main is
-# unknown (fresh clone, detached state).
+# Base to diff against. Git passes the destination remote as $1, so a push to a
+# fork is gated against that fork's main. Prefer the merge-base with that main so
+# a long-lived branch only gates its own changes; fall back to origin/main, then to
+# the full set, when neither is known (fresh clone, detached state).
+REMOTE="${1:-origin}"
+BASE_REF=""
+BASE_NAME=""
+if git rev-parse --verify --quiet "refs/remotes/$REMOTE/main" >/dev/null; then
+  BASE_REF="refs/remotes/$REMOTE/main"
+  BASE_NAME="$REMOTE/main"
+elif git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+  BASE_REF="refs/remotes/origin/main"
+  BASE_NAME="origin/main"
+fi
 BASE=""
-if git rev-parse --verify --quiet origin/main >/dev/null; then
-  BASE="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+if [ -n "$BASE_REF" ]; then
+  BASE="$(git merge-base HEAD "$BASE_REF" 2>/dev/null || true)"
+fi
+
+# Testability: report the base this push would diff against and stop before any
+# gate runs. ci-workflows.test.mjs asserts the remote selection through this switch.
+if [ -n "${PRE_PUSH_PRINT_BASE:-}" ]; then
+  printf '%s\n' "${BASE:-none}"
+  exit 0
 fi
 
 if [ -z "$BASE" ]; then
-  say 'no origin/main to compare against — running the full gate set'
+  say "no ${BASE_NAME:-$REMOTE/main} to compare against — running the full gate set"
   # One pseudo-path per line: touched() matches ^-anchored patterns per line,
   # so a single space-joined string used to light only the ^apps/api/ flag
   # while claiming to be the full set. package.json trips ROOT_CONFIG (fans
@@ -72,7 +90,7 @@ else
 fi
 
 if [ -z "$CHANGED" ]; then
-  say 'nothing changed vs origin/main — skipping'
+  say "nothing changed vs $BASE_NAME — skipping"
   exit 0
 fi
 

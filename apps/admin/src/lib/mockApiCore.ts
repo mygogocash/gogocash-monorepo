@@ -3914,8 +3914,8 @@ async function handleMockPOST(
         return fallback;
       };
 
-      const disabledOffer = parseBool(b.disabled, false);
-      const extraStore = parseBool(b.extra_store, false);
+      // The API creates every programme switched off, without extra store
+      // (#3825), whatever the request asks for.
       const allProductTypes = parseBool(b.all_product_types, true);
 
       let productTypesParsed: ReturnType<typeof normalizeOfferProductTypes> =
@@ -3998,12 +3998,12 @@ async function handleMockPOST(
         tracking_link: trackingLink,
         tracking_type: "link",
         validation_terms: 30,
-        disabled: disabledOffer,
+        disabled: true,
         commission_store: commissionStore,
         max_cap: maxCap,
         partner_max_cap: null,
         banner_mobile: "",
-        extra_store: extraStore,
+        extra_store: false,
         lookup_value: lookup,
         affiliate_partner: affiliateNetworkName(networkId),
         deeplink_store_id: storeId,

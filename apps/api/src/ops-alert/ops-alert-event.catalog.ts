@@ -392,6 +392,8 @@ function saveFailedReasonWords(reason?: string): string {
       return '';
     case 'ingest_exception':
       return 'Saving stopped with an error';
+    case 'lookup_exception':
+      return 'A lookup before the save failed';
     case 'refused':
       return 'Saving was refused: the order could not be priced, or it had no conversion ID';
     default:
@@ -878,9 +880,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
    * again and a new day of the same loss does. OPT-IN via
    * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
    *
-   * `ingest_exception`: saving threw and the postback answered with an error,
-   * so the partner sends the notice again. Any other reason was answered
-   * 200 OK, so the partner will not send it again by itself.
+   * `ingest_exception` and `lookup_exception`: saving, or a lookup before the
+   * save, threw and the postback answered with an error, so the partner sends
+   * the notice again. Any other reason was answered 200 OK, so the partner will
+   * not send it again by itself.
    */
   'ops.conversion.save_failed': {
     key: 'ops.conversion.save_failed',
@@ -893,7 +896,8 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         : 'An order notice could not be saved';
     },
     lines: (vars) => [
-      vars.reason?.trim() === 'ingest_exception'
+      vars.reason?.trim() === 'ingest_exception' ||
+      vars.reason?.trim() === 'lookup_exception'
         ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.'
         : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
     ],

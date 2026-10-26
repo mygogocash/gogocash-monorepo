@@ -12,6 +12,7 @@ import {
   IsUrl,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 export const AFFILIATE_INTEGRATION_SOURCES = [
@@ -109,8 +110,9 @@ export class UpdateAffiliateIntegrationDto {
   @IsUrl({ require_tld: false })
   tracking_link?: string;
 
+  /** `null` is validated, not skipped: only an absent field is left out (#3825). */
   @ApiPropertyOptional({ enum: ['available', 'unavailable', 'unknown'] })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(['available', 'unavailable', 'unknown'])
   partner_availability?: 'available' | 'unavailable' | 'unknown';
 
@@ -125,7 +127,7 @@ export class UpdateAffiliateIntegrationDto {
   enabled?: boolean;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Type(() => Number)
   @IsNumber()
   @Min(0)

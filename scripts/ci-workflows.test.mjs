@@ -512,6 +512,46 @@ test('app-web nginx runtime pins a brotli-libs floor past CVE-2026-111497', () =
   }
 });
 
+test('app-web nginx runtime pins curl and libcurl floors past CVE-2026-92392', () => {
+  // The app-web candidate scan on f676d4eca (2026-10-26) failed closed on HIGH
+  // CVE-2026-92392 (curl HTTP/2 upload use-after-free) in curl and libcurl
+  // 8.22.0-r0, packages nginx:alpine ships itself, so the preview app was not
+  // repinned. Alpine v3.24 carries the fix (8.23.0-r0). Same quoted floor as
+  // libexpat, libx11 and brotli-libs, for the same cache and redirect reasons.
+  //
+  // The unquoted check is a lookbehind, not `[^"]curl>=`: that form also matches
+  // inside the correctly quoted "libcurl>=..." (the `b` before `curl` is not a
+  // quote), so it would reject the right file.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"curl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade curl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libcurl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade libcurl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])curl>=/,
+      `${file} must quote the curl floor so the shell does not redirect`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])libcurl>=/,
+      `${file} must quote the libcurl floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
@@ -2568,6 +2608,101 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
       nativeKeys,
       [],
       `${rel} still declares retired native admin keys`,
+    );
+  }
+});
+
+// Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
+// inherited from an outer hook, and a fixed identity for commits.
+const gitTestEnv = (extra = {}) => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
+  return {
+    ...env,
+    GIT_AUTHOR_NAME: 'pre-push test',
+    GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
+    GIT_COMMITTER_NAME: 'pre-push test',
+    GIT_COMMITTER_EMAIL: 'pre-push-test@example.invalid',
+    ...extra,
+  };
+};
+
+test('pre-push diffs against the main of the remote it pushes to', () => {
+  // Git passes the destination remote as $1. The hook used to ignore it and
+  // always diffed against origin/main, so a push to a fork was gated against the
+  // wrong base. PRE_PUSH_PRINT_BASE makes the hook print the base it chose and
+  // exit before any gate runs, so the choice is asserted without pushing.
+  const root = mkdtempSync(join(tmpdir(), 'pre-push-base-'));
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: gitTestEnv() });
+    assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const printBase = (remote) => {
+    const result = spawnSync('sh', [resolve(repoRoot, PRE_PUSH), remote, 'https://example.invalid'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: gitTestEnv({ PRE_PUSH_PRINT_BASE: '1' }),
+      timeout: 30000,
+    });
+    assert.ifError(result.error);
+    assert.equal(
+      result.status,
+      0,
+      `hook exited ${result.status} when pushing to ${remote}:\n${result.stdout}${result.stderr}`,
+    );
+    return result.stdout.trim();
+  };
+
+  try {
+    git('init', '-q');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'A');
+    const a = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'change.txt'), 'B\n');
+    git('add', 'change.txt');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'B');
+    const b = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', a);
+    git('update-ref', 'refs/remotes/fork/main', b);
+
+    assert.equal(
+      printBase('fork'),
+      git('merge-base', 'HEAD', 'refs/remotes/fork/main'),
+      'a push to fork must diff against fork/main',
+    );
+    assert.equal(
+      printBase('origin'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a push to origin must diff against origin/main',
+    );
+    assert.equal(
+      printBase('other'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a remote with no main of its own must fall back to origin/main',
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test('shared Claude settings enable only the official plugin marketplace', () => {
+  // .claude/settings.json is checked in and applies to every contributor. A
+  // third-party marketplace once slipped in inside an unrelated PR (#1859), so the
+  // shared file may enable only plugins from the official marketplace and must not
+  // register a marketplace of its own.
+  const settings = JSON.parse(read('.claude/settings.json'));
+  assert.equal(
+    'extraKnownMarketplaces' in settings,
+    false,
+    'shared Claude settings must not register extraKnownMarketplaces (see #1859)',
+  );
+  for (const plugin of Object.keys(settings.enabledPlugins ?? {})) {
+    assert.match(
+      plugin,
+      /@claude-plugins-official$/,
+      `${plugin} must come from the official plugin marketplace`,
     );
   }
 });

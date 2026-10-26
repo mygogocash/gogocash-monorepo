@@ -1557,6 +1557,212 @@ describe('BrandService', () => {
     });
   });
 
+  // #2837 slice 1: a negative Max cap is refused before any read or write.
+  describe('negative Max cap refusal (#2837)', () => {
+    const adminActor = { id: 'admin-1', label: 'Admin' };
+
+    function mockManualAttach(
+      brandId: Types.ObjectId,
+      integrationId: Types.ObjectId,
+    ) {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'manual' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+    }
+
+    it('attachIntegration > manual URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://affiliate.example/track',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('attachIntegration > manual URL without max_cap > saves max_cap 0', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      await service.attachIntegration(
+        String(brandId),
+        {
+          source: 'manual',
+          sync_mode: 'manual',
+          tracking_link: 'https://affiliate.example/track',
+          countries: ['Thailand'],
+        } as never,
+        adminActor,
+      );
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ max_cap: 0 }),
+      );
+    });
+
+    it('attachIntegration > Impact paste URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Envato',
+          brand_slug: 'envato',
+          is_global: false,
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'impact' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'impact',
+            sync_mode: 'manual',
+            tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { max_cap: -5 } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findById).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap 0 > then sets max_cap to 0', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 0 } as never,
+        adminActor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { max_cap: 0 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+  });
+
   describe('attachIntegration', () => {
     it('attachIntegration > manual URL > creates a manual Offer and route without inventing provider ids', async () => {
       const brandId = new Types.ObjectId();
@@ -3664,6 +3870,240 @@ describe('BrandService', () => {
       expect(result.map((row) => row.has_member_rate)).toEqual([true, false]);
       // Only the answer leaves the API, not the rows it was read from.
       expect(result[0]).not.toHaveProperty('product_type');
+    });
+
+    // #3825: a PATCH that shows a hidden link puts it live when the row is on
+    // and approved. That is a go-live, so it needs the same member rate and
+    // rules as a switch-on. A PATCH that leaves the row off is never blocked.
+    it('updateIntegration > showing a hidden, enabled, approved link with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const current = makeLeanQuery({
+        _id: integrationId,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        partner_availability: 'unavailable',
+        cashback_allowed: true,
+      });
+      offerModel.findOne.mockReturnValue(current);
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'available' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      // The gate can only see a hidden row if the read asks for its availability.
+      const fields = String(current.select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toContain('partner_availability');
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: "unknown" is not "unavailable", so showing a hidden link as unknown
+    // makes it live too. The gate must see it, not only "available".
+    it('updateIntegration > showing a hidden, enabled, approved link as unknown with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'unknown' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: null is a value, not "left out". A null availability is not
+    // "unavailable", so it shows the link; the gate must refuse it.
+    it('updateIntegration > showing a hidden, enabled, approved link as null with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: null } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: a null member rate sent with the show is no member rate, even when
+    // the stored rate is set. The check must read the sent null, not the stored rate.
+    it('updateIntegration > showing a hidden, enabled, approved link while clearing its member rate (null) > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          {
+            partner_availability: 'available',
+            commission_store: null,
+          } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > showing a hidden, enabled, approved link with a member rate and rules that allow cashback > saves', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        integrationId,
+      );
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { partner_availability: 'available' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // Guard: a link that stays off (disabled) is not a go-live, so showing it
+    // saves with no member rate and no rules check.
+    it('updateIntegration > showing a link that stays off with no member rate > saves with no check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { partner_availability: 'available' } },
+        { returnDocument: 'after', runValidators: true },
+      );
     });
   });
 

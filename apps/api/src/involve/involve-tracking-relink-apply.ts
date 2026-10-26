@@ -4,6 +4,7 @@ import {
   buildInPlaceInvolveTrackingRelinkPatch,
   findUniqueInvolveTrackingReplacement,
   type InvolveTrackingFeedRow,
+  type InvolveTrackingRelinkPatch,
 } from './involve-tracking-identity-relink';
 
 export type RelinkCatalogRow = {
@@ -14,6 +15,13 @@ export type RelinkCatalogRow = {
   tracking_link?: string;
   provider_offer_id?: number;
   provider_merchant_id?: number;
+  /** Read by the go-live gate of the admin relink scan (#3825). */
+  disabled?: boolean;
+  status?: string;
+  partner_availability?: string;
+  cashback_allowed?: boolean | null;
+  commission_store?: number | null;
+  product_type?: unknown;
 };
 
 type OfferWriter = {
@@ -27,6 +35,11 @@ type OfferWriter = {
 /**
  * Unique-match Class A retarget. Never GETs. Monthly persist passes the
  * integrity session; admin relink-scan does not.
+ *
+ * `mayRevive` (#3825) decides whether the write may also set
+ * `partner_availability: 'available'`. When it resolves false the link is still
+ * repaired, the row keeps its availability, and the provider id is still
+ * claimed. Without it the write is unchanged.
  */
 export async function relinkMissingInvolveTrackingIdentities(
   offerModel: OfferWriter,
@@ -34,6 +47,10 @@ export async function relinkMissingInvolveTrackingIdentities(
   feed: readonly InvolveTrackingFeedRow[],
   now: Date,
   session?: ClientSession,
+  mayRevive?: (
+    row: RelinkCatalogRow,
+    patch: InvolveTrackingRelinkPatch,
+  ) => Promise<boolean>,
 ): Promise<Set<number>> {
   const claimedFeedOfferIds = new Set<number>();
   const writeOptions = session ? { session } : undefined;
@@ -57,7 +74,11 @@ export async function relinkMissingInvolveTrackingIdentities(
     if (!replacement) continue;
     const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement, now);
     if (!patch) continue;
-    await offerModel.updateOne({ _id: row._id }, { $set: patch }, writeOptions);
+    const set: Partial<InvolveTrackingRelinkPatch> = { ...patch };
+    if (mayRevive && !(await mayRevive(row, patch))) {
+      delete set.partner_availability;
+    }
+    await offerModel.updateOne({ _id: row._id }, { $set: set }, writeOptions);
     claimedFeedOfferIds.add(patch.provider_offer_id);
   }
   return claimedFeedOfferIds;

@@ -11,6 +11,7 @@ import {
 } from './schemas/involve-tracking-liveness-run.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -72,6 +73,9 @@ import {
     // losses nobody hears about), so involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
+    // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED.
+    // Leaf-only imports (see programme-rules.module.ts), so no cycle.
+    ProgrammeRulesModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
     // #2464 — optional SponsorAttributionService observer. Leaf module only:

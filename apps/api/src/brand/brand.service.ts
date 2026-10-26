@@ -22,7 +22,10 @@ import {
 } from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
-import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import {
+  ACTIVE_OFFER_FILTER,
+  isActiveOffer,
+} from '../offer/active-offer-filter';
 import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAnswerToSave,
@@ -63,6 +66,7 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { assertSafeTrackingLink } from '../offer/safe-tracking-link';
+import { assertMaxCapNotNegative } from '../offer/negative-max-cap';
 import {
   projectBrandPresentation,
   projectIntegrationWithBrandPresentation,
@@ -1245,6 +1249,8 @@ export class BrandService {
     actor: BrandMutationActor,
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const countries = normalizedCountries(dto.countries);
     const auditActor = this.requireMutationActor(actor);
     this.assertBrandAffiliateIndexesReady();
@@ -1568,7 +1574,9 @@ export class BrandService {
   ): Promise<void> {
     const current = await this.offerModel
       .findOne({ _id: integrationId, brand_id: brandId })
-      .select('status disabled cashback_allowed commission_store product_type')
+      .select(
+        'status disabled cashback_allowed commission_store product_type partner_availability',
+      )
       .lean();
     if (!current)
       throw new NotFoundException('Affiliate integration not found.');
@@ -1582,6 +1590,14 @@ export class BrandService {
     // #3112 S4: a link that is live after this write and was not before
     // needs a member rate, stored or sent with it. Approving a link that
     // stays off is not live yet; its switch-on is checked when it happens.
+    // #3825: "live" is the serving rule (`isActiveOffer`), so showing a hidden
+    // link (partner_availability) is a go-live as well.
+    const before = {
+      disabled: current.disabled,
+      status: current.status,
+      partner_availability: current.partner_availability,
+      cashback_allowed: current.cashback_allowed,
+    };
     const nextDisabled =
       dto.enabled !== undefined ? !dto.enabled : current.disabled === true;
     const nextStatus =
@@ -1590,13 +1606,23 @@ export class BrandService {
           ? 'approved'
           : 'pending_review'
         : current.status;
-    const reviewed = (status: unknown) =>
-      status !== 'pending_review' && status !== 'rejected';
-    const liveBefore = current.disabled !== true && reviewed(current.status);
-    const liveAfter = !nextDisabled && reviewed(nextStatus);
-    if (liveAfter && !liveBefore) {
+    // A sent null is the value null (#3825), not "left out": `??` would read
+    // it as the stored value.
+    const after = {
+      ...before,
+      disabled: nextDisabled,
+      status: nextStatus,
+      partner_availability:
+        dto.partner_availability !== undefined
+          ? dto.partner_availability
+          : current.partner_availability,
+    };
+    if (isActiveOffer(after) && !isActiveOffer(before)) {
       assertMemberRateForGoLive({
-        commission_store: dto.commission_store ?? current.commission_store,
+        commission_store:
+          dto.commission_store !== undefined
+            ? dto.commission_store
+            : current.commission_store,
         product_type: current.product_type,
       });
       // #3130 slice D: and a rules record that allows cashback.
@@ -2341,6 +2367,8 @@ export class BrandService {
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
     const integrationId = requireObjectId(integrationIdValue, 'integration id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const auditActor = this.requireMutationActor(actor);
     const brand = await this.brandModel.findById(brandId).lean();
     if (!brand) throw new NotFoundException('Brand not found.');
@@ -2376,7 +2404,13 @@ export class BrandService {
         throw accesstradeLinkRefused();
       }
     }
-    if (dto.approved === true || dto.enabled === true) {
+    // #3825: the check works out the before and after state itself, so any
+    // liveness change goes through it (approve, switch, or any availability).
+    if (
+      dto.approved !== undefined ||
+      dto.enabled !== undefined ||
+      dto.partner_availability !== undefined
+    ) {
       await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }
     // #3112 S4: a member rate above partner x (1 - fee) is flagged; the fee

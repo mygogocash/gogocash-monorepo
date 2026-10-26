@@ -140,6 +140,7 @@ Observe.configure({
         "email",
         "id_token",
         "liff.state",
+        "oobCode",
         "phone",
         "referral_id",
         "refresh_token",

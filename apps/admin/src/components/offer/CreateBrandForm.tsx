@@ -150,8 +150,6 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   lookupValue: "",
   syncLookupFromBrandCountry: true,
   description: "",
-  disabledOffer: false,
-  topBrands: false,
   isGlobal: false,
   isPlatform: false,
   commissionEntryMode: "manual" as "manual" | "auto",
@@ -213,8 +211,6 @@ export default function CreateBrandForm() {
   const [syncLookupFromBrandCountry, setSyncLookupFromBrandCountry] =
     useState(true);
   const [description, setDescription] = useState("");
-  const [disabledOffer, setDisabledOffer] = useState(false);
-  const [topBrands, setTopBrands] = useState(false);
   // Brand visibility: when isGlobal=true the brand is shown to customers in every country;
   // otherwise only customers whose country matches `countries` see it. Global brands fall
   // back to the fixed Thailand variant for users whose country has no dedicated line.
@@ -288,8 +284,6 @@ export default function CreateBrandForm() {
     setTemplateTermsTouched(false);
     setCustomTerms("");
     setOfferDisplayTags({ ...DEFAULT_OFFER_DISPLAY_TAGS });
-    setDisabledOffer(false);
-    setTopBrands(false);
     // Cashback tracking period is per-country too (a partner's windows differ by
     // market), so it resets with the rest — otherwise the next variant silently
     // inherits the previous country's manual day counts.
@@ -319,8 +313,6 @@ export default function CreateBrandForm() {
           lookupValue,
           syncLookupFromBrandCountry,
           description,
-          disabledOffer,
-          topBrands,
           isGlobal,
           isPlatform,
           commissionEntryMode,
@@ -356,8 +348,6 @@ export default function CreateBrandForm() {
       lookupValue,
       syncLookupFromBrandCountry,
       description,
-      disabledOffer,
-      topBrands,
       isGlobal,
       isPlatform,
       commissionEntryMode,
@@ -651,8 +641,6 @@ export default function CreateBrandForm() {
     formData.append("countries", countries.join(", ") || "Thailand");
     formData.append("currency", currency);
     formData.append("deeplink_store_id", deeplinkStoreId);
-    formData.append("disabled", String(disabledOffer));
-    formData.append("extra_store", String(topBrands));
     formData.append("commission_entry_mode", commissionEntryMode);
     if (commission_store != null) {
       formData.append("commission_store", String(commission_store));
@@ -741,7 +729,7 @@ export default function CreateBrandForm() {
             ?.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       } else {
-        toast.success(`Brand "${name}" created and linked.`);
+        toast.success(`Brand "${name}" created, switched off.`);
         router.push("/brands");
       }
     } catch (err: unknown) {
@@ -1129,30 +1117,10 @@ export default function CreateBrandForm() {
             <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
               Brand &amp; offer
             </h2>
-            <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
-              <div className="min-w-0 sm:max-w-md">
-                <Switch
-                  key="create-brand-active"
-                  label="Active offer"
-                  defaultChecked={!disabledOffer}
-                  onChange={(checked) => setDisabledOffer(!checked)}
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                  Show this offer to users. Turn off to hide it.
-                </p>
-              </div>
-              <div className="min-w-0 sm:max-w-md">
-                <Switch
-                  key="create-brand-top-brands"
-                  label="Top Brands"
-                  defaultChecked={topBrands}
-                  onChange={setTopBrands}
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                  Highlight this offer in top-brand placements in the app.
-                </p>
-              </div>
-            </div>
+            <p className="text-head-sm-desc">
+              New programmes start switched off. Turn one on from the brand page
+              once its member rate and programme rules are set.
+            </p>
 
             <div className="min-w-0">
               <FieldLabel

@@ -3,10 +3,20 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 import { hashOtp } from 'src/common/otp-hash';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
+
+/** The `find().select().lean().exec()` chain the identity read uses. */
+const identityQuery = (rows: unknown[]) => ({
+  select: jest.fn().mockReturnValue({
+    lean: jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue(rows),
+    }),
+  }),
+});
 
 describe('UserContactOtpService (#424)', () => {
   const userId = new Types.ObjectId().toHexString();
@@ -22,6 +32,7 @@ describe('UserContactOtpService (#424)', () => {
   };
   let emailService: { sendOtp: jest.Mock };
   let notifications: { dispatch: jest.Mock };
+  let identityModel: { find: jest.Mock };
   let service: UserContactOtpService;
 
   beforeEach(() => {
@@ -40,6 +51,7 @@ describe('UserContactOtpService (#424)', () => {
           _id: userId,
           email: 'old@example.com',
           mobile: '0811111111',
+          id_firebase: 'uid-old',
         }),
       }),
       findByIdAndUpdate: jest.fn().mockReturnValue({
@@ -57,11 +69,13 @@ describe('UserContactOtpService (#424)', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    identityModel = { find: jest.fn().mockReturnValue(identityQuery([])) };
     service = new UserContactOtpService(
       otpModel as never,
       userModel as never,
       emailService as never,
       notifications as never,
+      identityModel as never,
     );
   });
 
@@ -312,6 +326,328 @@ describe('UserContactOtpService (#424)', () => {
         emails: ['taken@example.com'],
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  // #2812 — production's UNIQUE sparse email_1 / mobile_1 skip only MISSING
+  // fields. Writing '' made the first cleared account the holder of '' and
+  // every later clear an E11000, so a clear must $unset.
+  describe('clearing a contact (#2812)', () => {
+    const lastUpdate = () =>
+      userModel.findByIdAndUpdate.mock.lastCall?.[1] as {
+        $set?: Record<string, unknown>;
+        $unset?: Record<string, unknown>;
+      };
+
+    it('given emails: [] > then it unsets email and keeps email_verified false in $set', async () => {
+      await service.updateWithdrawUser({ userId, emails: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '' });
+      expect(update.$set).toEqual({ email_verified: false });
+      expect(update.$set).not.toHaveProperty('email');
+    });
+
+    it('given mobiles: [] > then it unsets mobile and writes no mobile key', async () => {
+      await service.updateWithdrawUser({ userId, mobiles: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ mobile: '' });
+      expect(update).not.toHaveProperty('$set');
+    });
+
+    it('given whitespace-only entries > then they count as a clear', async () => {
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['   '],
+        mobiles: [' \t '],
+        fullName: 'Ada',
+      });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$set).toEqual({ email_verified: false, username: 'Ada' });
+    });
+
+    it("given the user already holds a legacy '' > then a clear unsets it too", async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: '',
+          mobile: '',
+          id_firebase: 'uid-old',
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+    });
+
+    it('given the user holds whitespace-only contacts > then a clear unsets them too', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: '   ',
+          mobile: '  ',
+          id_firebase: 'uid-old',
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+    });
+
+    it('given the user holds an explicit null > then a clear unsets it (sparse indexes index null too)', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: null,
+          mobile: null,
+          id_firebase: 'uid-old',
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$set).toEqual({ email_verified: false });
+    });
+
+    it('given the field is already absent > then nothing is written', async () => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: userId }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the write still hits E11000 > then 409, not a raw 500', async () => {
+      userModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+          ),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, fullName: 'Ada' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  // The contact editor may not clear a member's last way to sign in. The rule
+  // lives in sign-in-methods.ts; these tests pin how this service applies it.
+  describe('last sign-in method guard', () => {
+    const savedReadPrimary = process.env.USER_IDENTITIES_READ_PRIMARY;
+    const refusal = {
+      status: 422,
+      response: { code: 'LAST_SIGN_IN_METHOD' },
+    };
+    const storedMember = (fields: Record<string, unknown>) => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: userId, ...fields }),
+      });
+    };
+
+    beforeEach(() => {
+      delete process.env.USER_IDENTITIES_READ_PRIMARY;
+    });
+
+    afterEach(() => {
+      if (savedReadPrimary === undefined) {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      } else {
+        process.env.USER_IDENTITIES_READ_PRIMARY = savedReadPrimary;
+      }
+    });
+
+    it('given the last email of an email-only account > then 422 and nothing is written', async () => {
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the mobile of an account with only a stand-in id_firebase > then 422 and nothing is written', async () => {
+      storedMember({ id_firebase: 'email_6f2c', mobile: '0811111111' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, mobiles: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the last email of an account with id_google > then the email is unset', async () => {
+      storedMember({
+        email: 'old@example.com',
+        id_firebase: 'email_6f2c',
+        id_google: 'google-uid',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { email: '' } }),
+        expect.anything(),
+      );
+    });
+
+    it('given the mobile of an account with verified_phone_e164 > then the mobile is unset', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '0811111111',
+        id_firebase: 'email_6f2c',
+        verified_phone_e164: '+66811111111',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, mobiles: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { mobile: '' } }),
+        expect.anything(),
+      );
+    });
+
+    it('given USER_IDENTITIES_READ_PRIMARY is true and a live MiniPay row > then the last email is unset', async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      identityModel.find.mockReturnValue(
+        identityQuery([{ provider: 'minipay' }]),
+      );
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(identityModel.find).toHaveBeenCalledWith({
+        user_id: new Types.ObjectId(userId),
+        released: false,
+      });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given USER_IDENTITIES_READ_PRIMARY is unset and a MiniPay row exists > then the last email is still refused and no identity is read', async () => {
+      identityModel.find.mockReturnValue(
+        identityQuery([{ provider: 'minipay' }]),
+      );
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(identityModel.find).not.toHaveBeenCalled();
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a save that clears nothing > then no identity is loaded', async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['old@example.com'],
+        mobiles: ['0811111111'],
+        fullName: 'Ada Lovelace',
+      });
+
+      expect(identityModel.find).not.toHaveBeenCalled();
+    });
+
+    it('given a blank mobile on an email_ account and the email unchanged > then the save goes ahead and unsets the blank mobile', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          emails: ['old@example.com'],
+          mobiles: [],
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        { $unset: { mobile: '' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a blank mobile on an email_ account and an OTP-verified email change > then the save goes ahead', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          emails: ['new@example.com'],
+          mobiles: [],
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        {
+          $set: { email: 'new@example.com', email_verified: true },
+          $unset: { mobile: '' },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given the non-blank email of an email_ account is cleared > then 422 and nothing is written', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '',
+        id_firebase: 'email_6f2c',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [], mobiles: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the stored member is a hydrated Mongoose document > then its sign-in fields are read by name', async () => {
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(
+          UserDocumentModel.hydrate({
+            _id: userId,
+            email: 'old@example.com',
+            mobile: '0812345678',
+            id_firebase: 'email_6f2c',
+          }),
+        ),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { email: '' } }),
+        expect.anything(),
+      );
+    });
   });
 
   it('updateWithdrawUser > given new mobile > then rejects until SMS exists', async () => {

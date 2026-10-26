@@ -10,11 +10,22 @@ const formSource = readFileSync(
 );
 
 describe("CreateBrandForm — bug cluster #102–#105 (source signals)", () => {
-  it("#102 > Active offer switch inverts disabledOffer (on = visible)", () => {
-    expect(formSource).toContain('label="Active offer"');
+  it("#102 > the create form sets no Active offer or Top Brands switch (new programmes start off)", () => {
+    expect(formSource).not.toContain('label="Active offer"');
+    expect(formSource).not.toContain('label="Top Brands"');
+    expect(formSource).not.toContain("disabledOffer");
+    expect(formSource).not.toContain('"extra_store"');
     expect(formSource).toMatch(
-      /defaultChecked=\{!disabledOffer\}[\s\S]*?setDisabledOffer\(!checked\)/,
+      /<p className="text-head-sm-desc">\s*New programmes start switched off\./,
     );
+    expect(formSource.replace(/\s+/g, " ")).toContain(
+      "New programmes start switched off. Turn one on from the brand page once its member rate and programme rules are set.",
+    );
+  });
+
+  it("#102 > a created brand is reported as switched off, not as linked", () => {
+    expect(formSource).toContain("created, switched off.`");
+    expect(formSource).not.toContain("created and linked");
   });
 
   it("#103 > commission auto mode button uses the configurable fee copy", () => {

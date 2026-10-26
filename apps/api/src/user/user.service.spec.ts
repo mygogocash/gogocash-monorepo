@@ -625,6 +625,45 @@ describe('UserService', () => {
     });
   });
 
+  // #2812 — `update()` is the account-linking write auth uses
+  // (`email: doc.email || data.email`). If both sides are blank that expression
+  // is '', and '' is a real key in production's UNIQUE sparse email_1 /
+  // mobile_1 / uniq_user_verified_phone_e164. A blank contact must be removed.
+  describe('update (#2812 blank contacts)', () => {
+    const id = new Types.ObjectId();
+
+    it("update > given blank email / mobile / verified_phone_e164 > then they are $unset, never written as ''", async () => {
+      await service.update(id, {
+        email: '',
+        mobile: '   ',
+        verified_phone_e164: null,
+        username: 'alice',
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          username: 'alice',
+          $unset: { email: '', mobile: '', verified_phone_e164: '' },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('update > given real contact values > then the update is passed through unchanged', async () => {
+      await service.update(id, {
+        email: 'a@b.co',
+        username: 'alice',
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        { email: 'a@b.co', username: 'alice' },
+        { returnDocument: 'after' },
+      );
+    });
+  });
+
   describe('updateProfile', () => {
     const id = new Types.ObjectId();
 

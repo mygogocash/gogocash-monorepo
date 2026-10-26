@@ -19,9 +19,9 @@ import {
 
 /**
  * #3130 slice D: dated promotion-rules records per partner programme.
- * Imported by the go-live entry points (AdminModule, BrandModule) and the
- * partner sync seam (AffiliateModule). Depends only on leaf modules, so it
- * adds no import cycle.
+ * Imported by the go-live entry points (AdminModule, BrandModule,
+ * InvolveModule for the unhide gate, #3825) and the partner sync seam
+ * (AffiliateModule). Depends only on leaf modules, so it adds no import cycle.
  */
 @Module({
   imports: [

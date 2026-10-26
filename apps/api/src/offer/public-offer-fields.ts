@@ -6,7 +6,8 @@
  * `shop_now_url` and `app_deeplink` are admin-writable to any URL. Shop Now
  * asks the signed-in mint (or `POST /involve/xtra-click`) for a member-tagged
  * link instead. `public-offer.contract.spec.ts` keeps them out of every
- * allowlist below.
+ * allowlist below, and `toPublicProductTypeRows` keeps them out of every
+ * product-type row (#3130 slice A).
  */
 export const RAW_PARTNER_LINK_FIELDS = [
   'tracking_link',
@@ -17,11 +18,63 @@ export const RAW_PARTNER_LINK_FIELDS = [
 ] as const;
 
 /**
+ * The keys the customer app reads from one stored product-type row
+ * (`ProductTypeCashbackRow`, apps/app/src/api/offerCashbackFormat.ts). A stored
+ * row can also hold the partner's own `deeplink`, `tracking_link` and `url`,
+ * and a deeplink carries no member tag (#3130). The contract spec keeps this
+ * list equal to the app type.
+ */
+export const PUBLIC_PRODUCT_TYPE_ROW_FIELDS = [
+  'is_tagline',
+  'pay_in',
+  'commission_info',
+  'name',
+  'minimum',
+  'amount',
+  'currency',
+] as const;
+
+/** The offer fields that hold product-type rows on a public response. */
+const PUBLIC_PRODUCT_TYPE_OFFER_FIELDS = [
+  'product_type',
+  'upsize_product_types',
+] as const;
+
+/**
+ * #3130 slice A: the public projection of stored product-type rows. Each row
+ * keeps only `PUBLIC_PRODUCT_TYPE_ROW_FIELDS`. A non-array becomes `[]`, and a
+ * non-object row is dropped. Server-side rate maths reads the stored rows
+ * before this projection, so it is unaffected.
+ */
+export function toPublicProductTypeRows(rows: unknown): Record<string, any>[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter(
+      (row): row is Record<string, any> =>
+        row !== null && typeof row === 'object' && !Array.isArray(row),
+    )
+    .map((row) => pickFields(row, PUBLIC_PRODUCT_TYPE_ROW_FIELDS));
+}
+
+/** Projects each product-type field the offer carries. */
+function withPublicProductTypeRows(
+  offer: Record<string, any>,
+): Record<string, any> {
+  for (const field of PUBLIC_PRODUCT_TYPE_OFFER_FIELDS) {
+    if (offer[field] !== undefined) {
+      offer[field] = toPublicProductTypeRows(offer[field]);
+    }
+  }
+  return offer;
+}
+
+/**
  * The public Offer contract: the only fields an unauthenticated response may
  * carry. `GET /offer/:id` and `GET /brand/resolve/:slug` both serve offers to
  * anonymous callers, so both filter through this allowlist rather than
  * stripping known-internal fields — a new admin-only field stays private by
- * default. No raw partner link (`RAW_PARTNER_LINK_FIELDS`, #3130).
+ * default. No raw partner link (`RAW_PARTNER_LINK_FIELDS`, #3130), and each
+ * product-type row is cut to `PUBLIC_PRODUCT_TYPE_ROW_FIELDS` (#3130 slice A).
  */
 export const PUBLIC_OFFER_DETAIL_FIELDS = [
   '_id',
@@ -69,7 +122,9 @@ export const PUBLIC_OFFER_DETAIL_FIELDS = [
 
 export function pickPublicOfferDetail(offer: Record<string, any> | null) {
   if (!offer) return null;
-  return pickFields(offer, PUBLIC_OFFER_DETAIL_FIELDS);
+  return withPublicProductTypeRows(
+    pickFields(offer, PUBLIC_OFFER_DETAIL_FIELDS),
+  );
 }
 
 /**
@@ -154,7 +209,7 @@ export const PUBLIC_OFFER_EXTRA_POINT_SELECT = `${PUBLIC_OFFER_LIST_SELECT} extr
 export function pickPublicOfferListItem(
   offer: Record<string, any>,
 ): Record<string, any> {
-  return pickFields(offer, PUBLIC_OFFER_LIST_FIELDS);
+  return withPublicProductTypeRows(pickFields(offer, PUBLIC_OFFER_LIST_FIELDS));
 }
 
 function pickFields(

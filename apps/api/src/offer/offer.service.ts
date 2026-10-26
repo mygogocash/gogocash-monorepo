@@ -28,6 +28,7 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
+import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -137,7 +138,6 @@ import {
   normalizeLandingRailMeta,
   sortLandingRails,
 } from './landing-rail.contract';
-import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
@@ -196,6 +196,7 @@ import {
   PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
+  toPublicProductTypeRows,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -1696,6 +1697,8 @@ export class OfferService implements OnApplicationBootstrap {
         'Provider identity must be configured through the reviewed manual-offer binding command',
       );
     }
+    // #2837: a negative Max cap is refused before any read, upload or write.
+    assertMaxCapNotNegative(body.max_cap, 'Max cap');
     const rawTrackingLink = String(
       body.affiliate_tracking_link ?? body.tracking_link ?? '',
     ).trim();
@@ -1722,7 +1725,6 @@ export class OfferService implements OnApplicationBootstrap {
       MAX_NOTE_TO_USER_LENGTH,
     );
     const trackingPeriodFields = parseTrackingPeriodCreateFields(body);
-    const wantsTopBrand = parseBoolean(body.extra_store, false);
     const fallbackCountry = defaultCountryLabelForAccess(access);
     const countries =
       String(body.countries ?? fallbackCountry).trim() || fallbackCountry;
@@ -1804,10 +1806,12 @@ export class OfferService implements OnApplicationBootstrap {
           banner: bannerAsset,
           banner_mobile: bannerAsset,
           logo_circle: logoAsset,
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -1902,10 +1906,12 @@ export class OfferService implements OnApplicationBootstrap {
           banner: String(body.banner ?? '').trim(),
           banner_mobile: String(body.banner_mobile ?? body.banner ?? '').trim(),
           logo_circle: String(body.logo_circle ?? body.logo ?? '').trim(),
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -2054,25 +2060,6 @@ export class OfferService implements OnApplicationBootstrap {
       },
     });
 
-    // #475 — create with Top Brand on also upserts the curated list.
-    const createdId = String(
-      (created as { _id?: unknown } | null | undefined)?._id ?? '',
-    );
-    if (createdId && wantsTopBrand) {
-      try {
-        await syncOfferTopBrandMembership(
-          this.topBrandConfigModel,
-          createdId,
-          true,
-        );
-      } catch (error) {
-        // Keep Brand Info toggle aligned when the curated list is full.
-        await this.offerModel
-          .findByIdAndUpdate(createdId, { $set: { extra_store: false } })
-          .exec();
-        throw error;
-      }
-    }
     return created;
   }
 
@@ -2263,8 +2250,19 @@ export class OfferService implements OnApplicationBootstrap {
       populatedOffers,
       CUSTOMER_NAME,
     );
+    // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
+    const publicOffers = presentedOffers.map((offer) =>
+      'product_type' in offer
+        ? {
+            ...offer,
+            product_type: toPublicProductTypeRows(
+              (offer as Record<string, unknown>).product_type,
+            ),
+          }
+        : offer,
+    );
     const presentedById = new Map(
-      presentedOffers.map((offer) => [String(offer._id), offer]),
+      publicOffers.map((offer) => [String(offer._id), offer]),
     );
     const presentedData = data.map((favorite) => {
       const favoriteRow = favorite as unknown as Record<string, unknown>;

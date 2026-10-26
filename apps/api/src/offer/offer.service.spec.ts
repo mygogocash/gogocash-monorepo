@@ -1070,6 +1070,54 @@ describe('OfferService', () => {
       expect(query.limit).toHaveBeenCalledWith(100);
       expect(query.skip).toHaveBeenCalledWith(100);
     });
+
+    // #3130: favorites are member-visible, so a stored partner link must not reach the list.
+    it('#3130 > given a favorited offer with raw partner links on its product types > then the list returns only the public product-type fields', async () => {
+      const offerId = new Types.ObjectId();
+      const LOGO = 'https://media.gogocash.co/offers/oppo.webp';
+      favoriteOfferModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: new Types.ObjectId(),
+            user_id: new Types.ObjectId(userId),
+            offer_id: {
+              _id: offerId,
+              offer_name: 'Oppo',
+              logo: LOGO,
+              product_type: [
+                {
+                  name: 'Oppo phones',
+                  commission_info: '14.7',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                  url: 'https://invl.us/raw-1',
+                  future_internal: 'x',
+                },
+              ],
+            },
+          },
+        ]),
+      );
+      favoriteOfferModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.getFavoriteOfferByUser(userId, 1, 10);
+
+      const json = JSON.stringify(result);
+      expect(json).not.toContain('invl.us');
+      expect(json).not.toContain('future_internal');
+      const [favorite] = result.data;
+      const offer = favorite.offer_id as unknown as Record<string, unknown>;
+      expect(offer).toEqual(
+        expect.objectContaining({
+          _id: offerId,
+          offer_name: 'Oppo',
+          logo: LOGO,
+        }),
+      );
+      expect(offer.product_type).toEqual([
+        { name: 'Oppo phones', commission_info: '14.7' },
+      ]);
+    });
   });
 
   // Follow-up to #2842: the linked Brand's stored media assets carried their
@@ -2910,8 +2958,10 @@ describe('OfferService', () => {
           tracking_link: 'https://track.example/orbit',
           preview_url: 'https://track.example/orbit',
           directory_page: 'https://track.example/orbit',
-          disabled: false,
-          extra_store: true,
+          // #3830: created off even though the form said `disabled: false`.
+          disabled: true,
+          // #3830: a new programme is not on Top Brands until it is switched on.
+          extra_store: false,
           commission_store: 7.5,
           max_cap: 500,
           status: 'approved',
@@ -2933,6 +2983,128 @@ describe('OfferService', () => {
       );
       expect(result).toEqual({ _id: 'created-offer' });
     });
+
+    // #3830: a new manual programme has no programme-rules record and no member
+    // rate yet, so it is created off on both create paths, whatever the form
+    // says. Switching it on goes through the gated editor.
+    it('createAdminOffer > given body.disabled false on the legacy path > then creates the programme off (#3830)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    it('createAdminOffer > given body.disabled false on the category-integrity path > then creates the programme off (#3830)', async () => {
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    // #3830: a new programme is created off, and Top Brands lists only live
+    // programmes. So the create never stores `extra_store` from the body and
+    // never adds the programme to the curated list, on either create path.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given extra_store true on the %s path > then stores extra_store false and never touches the Top Brands config (#3830)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Top Brand Request',
+          affiliate_tracking_link: 'https://track.example/top-brand-request',
+          extra_store: true,
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(
+          expect.objectContaining({ disabled: true, extra_store: false }),
+        );
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    // #2837 slice 1: a negative Max cap is refused before anything is written.
+    it.each([['-5'], [' -0.5 '], [-5]])(
+      'createAdminOffer > given a negative max_cap %j > then rejects before persistence',
+      async (maxCap) => {
+        const failure = await service
+          .createAdminOffer({
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: maxCap,
+          } as never)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message: 'Max cap cannot be negative',
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createAdminOffer > given a negative max_cap with a logo > then rejects before upload or persistence', async () => {
+      const failure = await service
+        .createAdminOffer(
+          {
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: '-5',
+          },
+          {
+            logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+          },
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['', null],
+      ['0', 0],
+    ])(
+      'createAdminOffer > given max_cap %j > then creates with max_cap %j',
+      async (maxCap, stored) => {
+        await service.createAdminOffer({
+          brand_name: 'Orbit Airways',
+          affiliate_tracking_link: 'https://track.example/orbit',
+          policy_category_id: '507f1f77bcf86cd799439011',
+          max_cap: maxCap,
+        });
+
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ max_cap: stored }),
+        );
+      },
+    );
 
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
       await expect(

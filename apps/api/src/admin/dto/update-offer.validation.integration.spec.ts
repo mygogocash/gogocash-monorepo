@@ -232,6 +232,52 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     expect(response.body.body.product_types).toBe('[]');
   });
 
+  // #2837 slice 1: a negative Max cap is refused at the DTO. 0, blank,
+  // 'undefined' and '12.5' keep their meaning and pass through as strings.
+  it.each([
+    ['max_cap', '-5'],
+    ['max_cap', '-0.01'],
+    ['max_cap', ' -5 '],
+    ['upsize_max_cap', '-1'],
+  ])(
+    'given a negative multipart %s = %j > then validation rejects with 400',
+    async (field, value) => {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .field(field, value);
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain(`${field} cannot be negative`);
+    },
+  );
+
+  it('given a negative max_cap in a JSON body > then validation rejects with 400', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .send({ max_cap: -5 });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toContain('max_cap cannot be negative');
+  });
+
+  it.each([
+    ['max_cap', ''],
+    ['max_cap', 'undefined'],
+    ['max_cap', '12.5'],
+    ['upsize_max_cap', ''],
+    ['upsize_max_cap', '0'],
+  ])(
+    'given %s = %j > then validation accepts and echoes the string unchanged',
+    async (field, value) => {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .field(field, value);
+
+      expect(response.status).toBe(200);
+      expect(response.body.body[field]).toBe(value);
+    },
+  );
+
   it('given competitor_rates JSON > then the DTO whitelist accepts the field', async () => {
     const competitorRates = JSON.stringify([
       {

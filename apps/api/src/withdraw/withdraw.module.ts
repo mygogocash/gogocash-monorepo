@@ -6,6 +6,10 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CacheModule } from '@nestjs/cache-manager';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import {
+  UserIdentity,
+  UserIdentitySchema,
+} from 'src/user/schemas/user-identity.schema';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
@@ -116,6 +120,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
       { name: Deeplink.name, schema: DeeplinkSchema },
       { name: User.name, schema: UserSchema },
       { name: UserContactOtp.name, schema: UserContactOtpSchema },
+      { name: UserIdentity.name, schema: UserIdentitySchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },

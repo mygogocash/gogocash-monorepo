@@ -81,22 +81,65 @@ function rebindFeatureFlagSubscriptions(): void {
   }
 }
 
+const TELEGRAM_SIGN_IN_KEY = /tgWebAppData/i;
+/** initData's auth_date and its 64-hex hash, matched together. */
+const INIT_DATA_AUTH_DATE = /auth_date=\d+/i;
+const INIT_DATA_HASH = /hash=[0-9a-f]{64}/i;
+
+/** Every string inside a log attribute value, at any depth. */
+function attributeStrings(value: unknown, seen = new Set<object>()): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object" || seen.has(value)) return [];
+  seen.add(value);
+  return Object.values(value).flatMap((item) => attributeStrings(item, seen));
+}
+
 /**
- * PostHog Logs stamps every record with `url.full` (the address at that
- * moment), outside the record this hook sees. While the address still carries
- * a chat link's `?context=` record id or a raw `?src=` (a landing, before the
- * thread clears them), the line is dropped rather than sent with it. Otherwise
- * any chat link in the line itself is scrubbed.
+ * True when the body or a string attribute holds the sign-in key, holds the live
+ * fragment while that fragment holds it, or holds raw initData (auth_date with a
+ * 64-hex hash).
  */
-function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions | null {
-  const href = typeof window !== "undefined" ? window.location?.href : undefined;
-  if (typeof href === "string" && redactChatLinkText(href) !== href) return null;
+function carriesTelegramSignIn(record: CaptureLogOptions): boolean {
+  const hash = typeof window !== "undefined" ? (window.location?.hash ?? "") : "";
+  const liveFragmentIsSignIn = TELEGRAM_SIGN_IN_KEY.test(hash);
+  return [record.body, ...attributeStrings(record.attributes)].some(
+    (text) =>
+      TELEGRAM_SIGN_IN_KEY.test(text) ||
+      (liveFragmentIsSignIn && text.includes(hash)) ||
+      (INIT_DATA_AUTH_DATE.test(text) && INIT_DATA_HASH.test(text)),
+  );
+}
+
+/**
+ * PostHog Logs stamps every record with `url.full` from the live address, and
+ * posthog-js copies the record's own attributes over that stamp. So this hook
+ * stamps a scrubbed `url.full` on each line it keeps: no fragment (where Telegram
+ * keeps its sign-in data), no SENSITIVE_URL_PARAMS, and no chat link text. A
+ * buffered console line is stamped when the buffer replays it, so it carries the
+ * scrubbed address at that moment, not the address it was logged on. Chat links
+ * in the body and the attributes are scrubbed as before. A line whose body or
+ * string attributes carry the Telegram sign-in data is dropped (null), since any
+ * script on the page can print location.href or location.hash into a console line,
+ * and Telegram's initData is the same signed payload without the tgWebAppData key.
+ */
+function chatLinkSafeLogRecord(
+  record: CaptureLogOptions,
+): CaptureLogOptions | null {
+  if (carriesTelegramSignIn(record)) return null;
   const body = redactChatLinkText(record.body);
   const attributes = record.attributes
     ? redactChatLinkParams({ properties: record.attributes })?.properties
     : record.attributes;
-  if (body === record.body && attributes === record.attributes) return record;
-  return { ...record, body, attributes };
+  const href = typeof window !== "undefined" ? window.location?.href : undefined;
+  if (typeof href !== "string") return { ...record, body, attributes };
+  return {
+    ...record,
+    body,
+    attributes: {
+      ...attributes,
+      "url.full": redactChatLinkText(String(scrubUrl(href))),
+    },
+  };
 }
 
 function suppressVendorOptInEvent<T extends { event?: string }>(
@@ -122,6 +165,7 @@ const SENSITIVE_URL_PARAMS = [
   "email",
   "id_token",
   "liff.state",
+  "oobCode",
   "phone",
   "referral_id",
   "refresh_token",
@@ -134,6 +178,8 @@ const URL_PROPERTIES = [
   "$referrer",
   "$initial_current_url",
   "$initial_referrer",
+  "$session_entry_url",
+  "$session_entry_referrer",
 ];
 
 function scrubUrl(value: unknown): unknown {
@@ -175,14 +221,42 @@ function scrubUrlProperties(bag: unknown): void {
   }
 }
 
-function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
-  event: T | null,
-): T | null {
+/**
+ * posthog-js keys `$heatmap_data` by the raw href, fragment included. Each key
+ * is rewritten through scrubUrl; keys that collapse to one URL keep all points.
+ */
+function scrubHeatmapData(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return data;
+  }
+  const scrubbed: Record<string, unknown> = {};
+  const entries = Object.entries(data as Record<string, unknown>);
+  for (const [url, points] of entries) {
+    const key = scrubUrl(url) as string;
+    const previous = scrubbed[key];
+    scrubbed[key] =
+      Array.isArray(previous) && Array.isArray(points)
+        ? [...previous, ...points]
+        : points;
+  }
+  return scrubbed;
+}
+
+function scrubSensitiveUrlParams<
+  T extends { properties?: unknown; $set?: unknown; $set_once?: unknown },
+>(event: T | null): T | null {
+  // posthog-js puts $set and $set_once at the top level of the event, not in
+  // properties, so person-property URLs are scrubbed there as well.
+  scrubUrlProperties(event?.$set);
+  scrubUrlProperties(event?.$set_once);
   const properties = event?.properties as Record<string, unknown> | undefined;
   if (properties) {
     scrubUrlProperties(properties);
     scrubUrlProperties(properties.$set);
     scrubUrlProperties(properties.$set_once);
+    if ("$heatmap_data" in properties) {
+      properties.$heatmap_data = scrubHeatmapData(properties.$heatmap_data);
+    }
   }
   return event;
 }
@@ -303,6 +377,13 @@ export function createPostHogClient(
         capture_pageview: false,
         capture_pageleave: true,
         capture_heatmaps: true,
+        // Strips URL fragments from every URL posthog-js captures on its own:
+        // $current_url, $initial_current_url, $session_entry_url, the initial
+        // person properties sent to /flags, autocapture hrefs, heatmap keys,
+        // web vitals, replay meta, and logs url.full (buffered console lines
+        // too). The Telegram Mini App keeps its signed sign-in payload in the
+        // fragment (#3632).
+        disable_capture_url_hashes: true,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",

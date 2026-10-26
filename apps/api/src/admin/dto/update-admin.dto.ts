@@ -35,6 +35,7 @@ import {
 } from 'src/offer/banner-destination.contract';
 import { MAX_TOP_BRANDS } from 'src/offer/top-brand.contract';
 import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
+import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
 import {
   MAX_CUSTOM_TERMS_LENGTH,
   MAX_NOTE_TO_USER_LENGTH,
@@ -381,6 +382,7 @@ export class UpdateOfferAdminDto {
 
   @ApiProperty()
   @IsOptional()
+  @NotNegativeMaxCap()
   max_cap: number;
 
   @ApiProperty()
@@ -491,6 +493,7 @@ export class UpdateOfferAdminDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @NotNegativeMaxCap()
   upsize_max_cap?: number | string;
 
   @ApiProperty({ required: false })

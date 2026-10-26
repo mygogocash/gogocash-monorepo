@@ -4486,7 +4486,7 @@
       "file": "src/components/offer/CreateBrandForm.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 36
+      "count": 34
     },
     {
       "file": "src/components/offer/CreateBrandForm.tsx",
@@ -4528,7 +4528,7 @@
       "file": "src/components/offer/CreateBrandForm.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 45
+      "count": 43
     },
     {
       "file": "src/components/offer/FormOffer.tsx",

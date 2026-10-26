@@ -376,6 +376,40 @@ describe('WithdrawController', () => {
       expect(result).toEqual({ balance: 100 });
     });
 
+    // #3130: the joined offer document (raw partner links, commission fields)
+    // is admin-only, so the member's balance answer must not carry it.
+    it('checkWithdraw > given approved rows joined to an offer > then the response has no offer and no partner link', async () => {
+      service.checkWithdraw.mockResolvedValueOnce({
+        totalPayoutTHB: 100,
+        data: [
+          {
+            conversion_id: 'c1',
+            payout: 10,
+            max_cap: 5,
+            offer: {
+              offer_id: 1,
+              product_type: [
+                {
+                  name: 'Oppo',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                },
+              ],
+              tracking_link: 'https://invl.us/raw-2',
+            },
+          },
+        ],
+      } as never);
+
+      const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+      expect(JSON.stringify(result)).not.toContain('invl.us');
+      expect(result).toEqual({
+        totalPayoutTHB: 100,
+        data: [{ conversion_id: 'c1', payout: 10, max_cap: 5 }],
+      });
+    });
+
     it('checkWithdraw > given a request with no user > then it forwards undefined (no cross-user leak)', async () => {
       await controller.checkWithdraw(reqWithUser(undefined));
 

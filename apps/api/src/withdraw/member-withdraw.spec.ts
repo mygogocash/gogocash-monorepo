@@ -1,6 +1,7 @@
 import {
   MEMBER_WITHDRAW_FIELDS,
   PDPA_WITHDRAW_EXPORT_FIELDS,
+  toMemberCheckWithdraw,
   toMemberListCheck,
   toMemberWithdraw,
   toMemberWithdrawCommand,
@@ -88,6 +89,78 @@ describe('toMemberWithdrawDetail', () => {
     expect(toMemberWithdrawDetail(storedWithdraw())).toEqual(
       toMemberWithdraw(storedWithdraw()),
     );
+  });
+});
+
+describe('toMemberCheckWithdraw', () => {
+  // A joined row as `checkWithdraw` returns it: each approved conversion carries
+  // its whole offer document, and the raw partner links live in that document
+  // (#3130).
+  const joinedRow = () => ({
+    conversion_id: 'c1',
+    payout: 10,
+    max_cap: 5,
+    offer: {
+      offer_id: 1,
+      product_type: [
+        {
+          name: 'Oppo',
+          deeplink: 'https://invl.us/raw-1',
+          tracking_link: 'https://invl.us/raw-1',
+        },
+      ],
+      tracking_link: 'https://invl.us/raw-2',
+    },
+  });
+
+  it('given approved rows joined to an offer > then the rows come back without offer', () => {
+    const member = toMemberCheckWithdraw({
+      totalPayoutTHB: 100,
+      data: [joinedRow()],
+    });
+
+    expect(member.data).toEqual([
+      { conversion_id: 'c1', payout: 10, max_cap: 5 },
+    ]);
+  });
+
+  it('given approved rows joined to an offer > then no partner link reaches the JSON', () => {
+    const json = JSON.stringify(
+      toMemberCheckWithdraw({ totalPayoutTHB: 100, data: [joinedRow()] }),
+    );
+
+    expect(json).not.toContain('invl.us');
+    expect(json).not.toContain('"offer"');
+  });
+
+  it('given approved rows > then conversion_id, payout, max_cap and totalPayoutTHB are unchanged', () => {
+    const member = toMemberCheckWithdraw({
+      totalPayoutTHB: 100,
+      data: [joinedRow()],
+    });
+    const rows = member.data as Record<string, unknown>[];
+
+    expect(member.totalPayoutTHB).toBe(100);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      conversion_id: 'c1',
+      payout: 10,
+      max_cap: 5,
+    });
+  });
+
+  it('given data that is not an array > then it passes through untouched', () => {
+    const data = { total: 2 };
+
+    expect(toMemberCheckWithdraw({ totalPayoutTHB: 100, data }).data).toBe(
+      data,
+    );
+  });
+
+  it('given a row that is not an object > then it passes through unchanged', () => {
+    const member = toMemberCheckWithdraw({ data: [null, 'c1', 7] });
+
+    expect(member.data).toEqual([null, 'c1', 7]);
   });
 });
 

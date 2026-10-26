@@ -837,11 +837,104 @@ describe('ConversionIngestService', () => {
 
         await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
 
+        expect(record).toHaveBeenCalledTimes(1);
         expect(record).toHaveBeenCalledWith(
           expect.objectContaining({
             outcome: 'save_failed',
             reason: 'ingest_exception',
             conversion_id: 999,
+          }),
+        );
+      });
+
+      it('notes a lookup that throws as save_failed and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('issued mint lookup failed');
+        jest.spyOn(service, 'hasIssuedMint').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 999,
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a merchant lookup that throws before the payload is mapped, with the query ids, and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('offer lookup failed');
+        jest.spyOn(service, 'resolveMerchantId').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: '999',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a postback-trust lookup that throws as lookup_exception and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('postback trust lookup failed');
+        const trust = service as unknown as {
+          applyPostbackTrust: () => Promise<unknown>;
+        };
+        jest.spyOn(trust, 'applyPostbackTrust').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 999,
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a manual-offer lookup that throws as lookup_exception and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('manual offer lookup failed');
+        const lookups = service as unknown as {
+          findOwnedManualOfferActivation: () => Promise<unknown>;
+        };
+        const lookup = jest.spyOn(lookups, 'findOwnedManualOfferActivation');
+        lookup.mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: '999',
+            offer_id: 1,
           }),
         );
       });
