@@ -1070,6 +1070,54 @@ describe('OfferService', () => {
       expect(query.limit).toHaveBeenCalledWith(100);
       expect(query.skip).toHaveBeenCalledWith(100);
     });
+
+    // #3130: favorites are member-visible, so a stored partner link must not reach the list.
+    it('#3130 > given a favorited offer with raw partner links on its product types > then the list returns only the public product-type fields', async () => {
+      const offerId = new Types.ObjectId();
+      const LOGO = 'https://media.gogocash.co/offers/oppo.webp';
+      favoriteOfferModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: new Types.ObjectId(),
+            user_id: new Types.ObjectId(userId),
+            offer_id: {
+              _id: offerId,
+              offer_name: 'Oppo',
+              logo: LOGO,
+              product_type: [
+                {
+                  name: 'Oppo phones',
+                  commission_info: '14.7',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                  url: 'https://invl.us/raw-1',
+                  future_internal: 'x',
+                },
+              ],
+            },
+          },
+        ]),
+      );
+      favoriteOfferModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.getFavoriteOfferByUser(userId, 1, 10);
+
+      const json = JSON.stringify(result);
+      expect(json).not.toContain('invl.us');
+      expect(json).not.toContain('future_internal');
+      const [favorite] = result.data;
+      const offer = favorite.offer_id as unknown as Record<string, unknown>;
+      expect(offer).toEqual(
+        expect.objectContaining({
+          _id: offerId,
+          offer_name: 'Oppo',
+          logo: LOGO,
+        }),
+      );
+      expect(offer.product_type).toEqual([
+        { name: 'Oppo phones', commission_info: '14.7' },
+      ]);
+    });
   });
 
   // Follow-up to #2842: the linked Brand's stored media assets carried their

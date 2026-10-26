@@ -192,6 +192,7 @@ import {
   PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
+  toPublicProductTypeRows,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -2255,8 +2256,19 @@ export class OfferService implements OnApplicationBootstrap {
       populatedOffers,
       CUSTOMER_NAME,
     );
+    // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
+    const publicOffers = presentedOffers.map((offer) =>
+      'product_type' in offer
+        ? {
+            ...offer,
+            product_type: toPublicProductTypeRows(
+              (offer as Record<string, unknown>).product_type,
+            ),
+          }
+        : offer,
+    );
     const presentedById = new Map(
-      presentedOffers.map((offer) => [String(offer._id), offer]),
+      publicOffers.map((offer) => [String(offer._id), offer]),
     );
     const presentedData = data.map((favorite) => {
       const favoriteRow = favorite as unknown as Record<string, unknown>;
