@@ -7001,6 +7001,178 @@ describe('AdminService', () => {
           expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
         },
       );
+
+      // #3808: a go-live also refuses an AccessTrade link on a row that is not an
+      // AccessTrade programme, because AccessTrade ignores the member tag. These
+      // rows store the link; the save does not send one. An AccessTrade row, a save
+      // that leaves the row off, and a row that is already live are not refused.
+      const storedAccesstradeLink = {
+        _id: offerId,
+        source: 'manual',
+        status: 'approved',
+        disabled: true,
+        partner_availability: 'available',
+        cashback_allowed: true,
+        commission_store: 2.8,
+        countries_iso: ['TH'],
+        tracking_link: 'https://atth.me/x',
+      };
+
+      it.each(writePaths)(
+        'given a switched-off manual row that stores an AccessTrade link, with a member rate, on the %s path > when it is switched on > then it is refused with 422 AFFILIATE_MEMBER_TAG_UNAVAILABLE and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...storedAccesstradeLink }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await expect(
+            service.updateOffer(offerId, { disabled: false }, undefined, actor),
+          ).rejects.toMatchObject({
+            status: 422,
+            response: expect.objectContaining({
+              code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+            }),
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(writePaths)(
+        'given a manual row waiting for review that stores an AccessTrade link, with a member rate, on the %s path > when it is kept on and approved > then it is refused with 422 AFFILIATE_MEMBER_TAG_UNAVAILABLE and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...storedAccesstradeLink,
+              status: 'pending_review',
+              disabled: false,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await expect(
+            service.updateOffer(offerId, { disabled: false }, undefined, actor),
+          ).rejects.toMatchObject({
+            status: 422,
+            response: expect.objectContaining({
+              code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+            }),
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given a manual pending row that stores an AccessTrade link, with a member rate, when it is saved with extra_store true > then it is refused with 422 before Top Brands is synced', async () => {
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+        );
+        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        offerModel.findById.mockReturnValue(
+          projectedRead({
+            ...storedAccesstradeLink,
+            status: 'pending_review',
+            disabled: false,
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await expect(
+          service.updateOffer(offerId, { extra_store: true }, undefined, actor),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it.each(writePaths)(
+        'given a switched-off AccessTrade row that stores an AccessTrade link, with a member rate, on the %s path > when it is switched on > then the link is not refused by this check and the save goes through',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...storedAccesstradeLink, source: 'accesstrade' }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted.disabled).toBe(false);
+          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+            offerId,
+          );
+        },
+      );
+
+      it.each(writePaths)(
+        'given a manual row waiting for review that stores an AccessTrade link, on the %s path > when it is kept off > then it is not a go-live and the save goes through',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...storedAccesstradeLink,
+              status: 'pending_review',
+              disabled: true,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: true },
+            undefined,
+            actor,
+          );
+
+          expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(writePaths)(
+        'given an already-live manual row that stores an AccessTrade link, on the %s path > when it is edited > then it is not refused',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...storedAccesstradeLink, disabled: false }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { lookup_value: 'brand_th' },
+            undefined,
+            actor,
+          );
+
+          expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+          expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe('member rate rule (#3112 S4)', () => {
@@ -9604,6 +9776,79 @@ describe('AdminService', () => {
         const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
         expect(update.$set.status).toBe('approved');
         expect(update.$set).not.toHaveProperty('cashback_allowed');
+      });
+    });
+
+    // #3808: approving a row that is waiting for review and switched on puts it
+    // live, so it must be able to carry its tracking link. A row that is not an
+    // AccessTrade programme but stores an AccessTrade link cannot, so the approval
+    // is refused before the member-rate check and before any write.
+    describe('AccessTrade link on a non-AccessTrade row (#3808)', () => {
+      const pendingRow = (
+        offerId: string,
+        overrides: Record<string, unknown> = {},
+      ) => ({
+        _id: offerId,
+        countries_iso: ['TH'],
+        status: 'pending_review',
+        disabled: false,
+        cashback_allowed: true,
+        commission_store: 2.8,
+        source: 'manual',
+        tracking_link: 'https://atth.me/x',
+        ...overrides,
+      });
+
+      it('given a pending, switched-on manual row that stores an AccessTrade link > then approving it is refused with 422 AFFILIATE_MEMBER_TAG_UNAVAILABLE and nothing is written', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(makeQuery(pendingRow(offerId)));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await expect(
+          service.approveOffer(offerId, 'admin-1'),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('given the same row sourced from AccessTrade > then the link is not refused by this check and the approval goes through', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery(pendingRow(offerId, { source: 'accesstrade' })),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await service.approveOffer(offerId, 'admin-1');
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+          offerId,
+        );
+      });
+
+      it('given the same non-AccessTrade row switched off > then approving it is not a go-live and is not refused', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery(pendingRow(offerId, { disabled: true })),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await service.approveOffer(offerId, 'admin-1');
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       });
     });
   });

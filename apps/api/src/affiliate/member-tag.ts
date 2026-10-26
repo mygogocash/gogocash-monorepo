@@ -1,6 +1,7 @@
 import { UnprocessableEntityException } from '@nestjs/common';
 import { getDomain } from 'tldts';
 
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
 /**
@@ -35,6 +36,32 @@ export function accesstradeLinkRefused(): UnprocessableEntityException {
     message:
       'Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.',
   });
+}
+
+/**
+ * #3808: whether a programme can go live carrying its tracking link. An
+ * AccessTrade link on a row that is not an AccessTrade programme cannot carry the
+ * member tag, so it cannot. Pass the row as it will be after the write.
+ */
+export function goLiveLinkCanCarryMemberTag(row: {
+  source?: unknown;
+  tracking_link?: unknown;
+}): boolean {
+  return !(
+    row.source !== 'accesstrade' && isAccesstradeTrackingLink(row.tracking_link)
+  );
+}
+
+/**
+ * #3808: a programme going live must be able to carry the member tag. An
+ * AccessTrade link on a row that is not an AccessTrade programme cannot, so that
+ * go-live is refused. Pass the row as it will be after the write.
+ */
+export function assertGoLiveLinkCarriesMemberTag(row: {
+  source?: unknown;
+  tracking_link?: unknown;
+}): void {
+  if (!goLiveLinkCanCarryMemberTag(row)) throw accesstradeLinkRefused();
 }
 
 /**

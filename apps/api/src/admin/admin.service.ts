@@ -216,7 +216,10 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
-import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
+import {
+  accesstradeLinkRefused,
+  assertGoLiveLinkCarriesMemberTag,
+} from 'src/affiliate/member-tag';
 import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
@@ -514,7 +517,8 @@ function assertAdminSaveGoLiveAnswered(
 /**
  * #3112 S4: refuses an editor save that puts a programme live without a
  * member rate (`assertMemberRateForGoLive`), using the row the write path just
- * read merged with the rates sent in the same save.
+ * read merged with the rates sent in the same save. It also refuses, first, an
+ * AccessTrade link on a row that is not an AccessTrade programme (#3808).
  *
  * Going live here means the row is on after the save and was not live before:
  * it was switched off, or it was waiting for review and this save approves it
@@ -528,6 +532,13 @@ function assertAdminSaveGoLiveMemberRate(
   updateData: AdminOfferUpdateData,
 ): void {
   if (!adminSaveGoesLive(offer, updateData)) return;
+  assertGoLiveLinkCarriesMemberTag({
+    source: offer.source,
+    tracking_link:
+      updateData.tracking_link !== undefined
+        ? updateData.tracking_link
+        : offer.tracking_link,
+  });
   assertMemberRateForGoLive({
     commission_store: updateData.commission_store ?? offer.commission_store,
     product_type:
@@ -544,6 +555,8 @@ type AdminSaveGoLiveRow = LifecycleOfferRow & {
   cashback_allowed?: unknown;
   commission_store?: unknown;
   product_type?: unknown;
+  source?: unknown;
+  tracking_link?: unknown;
 };
 
 /**
@@ -2868,7 +2881,7 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(id))
       .select(
-        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type',
+        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type source tracking_link',
       )
       .lean()
       .exec();
@@ -5144,6 +5157,8 @@ export class AdminService {
     const waitingForReview =
       existing.status === 'pending_review' || existing.status === 'rejected';
     if (waitingForReview && existing.disabled !== true) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag(existing);
       assertMemberRateForGoLive(existing);
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(offerId);

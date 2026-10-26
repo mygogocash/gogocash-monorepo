@@ -3,6 +3,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+  goLiveLinkCanCarryMemberTag,
+} from 'src/affiliate/member-tag';
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
 import {
@@ -67,7 +71,7 @@ export type AutoReturnReport = {
    * `link_not_shop`, `link_check_off`, `changed_meanwhile`, or the go-live
    * gate's own code (`CASHBACK_ALLOWED_UNANSWERED`, `MEMBER_RATE_MISSING`,
    * `PROGRAMME_RULES_MISSING`, `PROGRAMME_RULES_PROHIBIT_CASHBACK`,
-   * `PROGRAMME_RULES_UNREADABLE`).
+   * `PROGRAMME_RULES_UNREADABLE`, `AFFILIATE_MEMBER_TAG_UNAVAILABLE`).
    */
   kept: { offerId: string; why: string }[];
 };
@@ -279,6 +283,10 @@ export class CatalogueAutoReturnService {
    * one that refuses. A rules read that fails keeps the programme hidden.
    */
   private async goLiveBlock(row: Candidate): Promise<string | null> {
+    // #3808: an AccessTrade link cannot be shown on a non-AccessTrade row.
+    if (!goLiveLinkCanCarryMemberTag(row)) {
+      return AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE;
+    }
     if (row.cashback_allowed === null) return CASHBACK_ALLOWED_UNANSWERED;
     if (!hasMemberRate(row)) return MEMBER_RATE_MISSING;
     try {

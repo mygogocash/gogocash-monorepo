@@ -79,7 +79,10 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
-import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
+import {
+  accesstradeLinkRefused,
+  assertGoLiveLinkCarriesMemberTag,
+} from 'src/affiliate/member-tag';
 import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import {
   isValidImpactTrackingLink,
@@ -1482,6 +1485,8 @@ export class BrandService {
       dto.cashback_allowed,
     );
     if (candidate.status !== 'approved' || candidate.disabled === true) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag(candidate);
       assertCashbackAllowedAnswered(
         cashbackAllowed ?? candidate.cashback_allowed,
       );
@@ -1575,7 +1580,7 @@ export class BrandService {
     const current = await this.offerModel
       .findOne({ _id: integrationId, brand_id: brandId })
       .select(
-        'status disabled cashback_allowed commission_store product_type partner_availability',
+        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
       )
       .lean();
     if (!current)
@@ -1618,6 +1623,14 @@ export class BrandService {
           : current.partner_availability,
     };
     if (isActiveOffer(after) && !isActiveOffer(before)) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag({
+        source: current.source,
+        tracking_link:
+          dto.tracking_link !== undefined
+            ? dto.tracking_link
+            : current.tracking_link,
+      });
       assertMemberRateForGoLive({
         commission_store:
           dto.commission_store !== undefined

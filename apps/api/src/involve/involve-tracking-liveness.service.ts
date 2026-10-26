@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   OnModuleInit,
+  UnprocessableEntityException,
   forwardRef,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -19,6 +20,10 @@ import {
   tokensFromOffer,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import {
+  AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+  assertGoLiveLinkCarriesMemberTag,
+} from 'src/affiliate/member-tag';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   ACTIVE_OFFER_FILTER,
@@ -416,7 +421,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
    * takes (unhide, relink). It needs the member rate and the programme rules the
    * admin editor needs, and it is refused before any write. A write that leaves
    * the row live, or leaves it off, is never blocked. `changes` is what the
-   * write sets.
+   * write sets. #3808: the link the row holds after the write must also be one
+   * this programme can tag (an AccessTrade link needs an AccessTrade row).
    */
   private async assertGoLiveTransition(
     offer: LivenessOfferDoc,
@@ -424,6 +430,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ): Promise<void> {
     if (!isActiveOffer({ ...offer, ...changes }) || isActiveOffer(offer))
       return;
+    assertGoLiveLinkCarriesMemberTag({ ...offer, ...changes });
     assertMemberRateForGoLive({
       commission_store: offer.commission_store,
       product_type: offer.product_type,
@@ -445,6 +452,14 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       return true;
     } catch (error) {
       if (error instanceof ConflictException) return false;
+      // #3808: a link this programme cannot tag keeps the row hidden the same way.
+      if (
+        error instanceof UnprocessableEntityException &&
+        (error.getResponse() as { code?: unknown }).code ===
+          AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE
+      ) {
+        return false;
+      }
       throw error;
     }
   }
@@ -830,7 +845,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const rows = await this.offerModel
       .find(this.relinkScanFilter(run.country_set))
       .select(
-        '_id offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability disabled status cashback_allowed commission_store product_type',
+        '_id source offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability disabled status cashback_allowed commission_store product_type',
       )
       .lean();
     // #3825: a hidden row the go-live gates refuse keeps its availability; its

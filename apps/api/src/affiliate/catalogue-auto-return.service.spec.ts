@@ -337,6 +337,38 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(adminActivity.append).not.toHaveBeenCalled();
   });
 
+  // #3808: a row that is not an AccessTrade programme cannot carry the member tag,
+  // so an AccessTrade link it stores keeps it hidden, and nothing is written.
+  it('keeps a non-AccessTrade row that stores an AccessTrade link hidden, with that reason, and never writes it (#3808)', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow({ tracking_link: 'https://atth.me/x' });
+    const { service, offerModel, programmeRules } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([
+      { offerId: String(row._id), why: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE' },
+    ]);
+    expect(report.returned).toEqual([]);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+    expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+  });
+
+  it('does not keep an AccessTrade programme for that reason (#3808)', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow({
+      source: 'accesstrade',
+      tracking_link: 'https://atth.me/x',
+    });
+    const { service, offerModel } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([]);
+    expect(report.returned).toEqual([String(row._id)]);
+    expect(returnWrites(offerModel)).toHaveLength(1);
+  });
+
   it('never throws', async () => {
     const { service, offerModel } = setup([]);
     offerModel.find.mockImplementation(() => {

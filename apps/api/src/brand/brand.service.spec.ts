@@ -2076,6 +2076,134 @@ describe('BrandService', () => {
       );
     });
 
+    // #3808: attaching puts a managed programme live with the candidate's own
+    // tracking link. A candidate that is not an AccessTrade programme but stores an
+    // AccessTrade link cannot go live, so the attach is refused before the claim.
+    describe('attachIntegration > AccessTrade link on a non-AccessTrade candidate (#3808)', () => {
+      const candidateRow = (integrationId: Types.ObjectId, source: string) => ({
+        _id: integrationId,
+        source,
+        offer_id: 42,
+        provider_external_id: 'campaign-42',
+        sync_mode: 'managed',
+        partner_availability: 'available',
+        tracking_link: 'https://atth.me/x',
+        preview_url: 'https://partner.example/store',
+        cashback_allowed: true,
+        commission_store: 2.8,
+      });
+
+      /** The mocks the managed attach test sets up, so the attach runs to its claim write. */
+      function arrangeAttach(
+        brandId: Types.ObjectId,
+        candidate: ReturnType<typeof candidateRow> & Record<string, unknown>,
+      ) {
+        brandModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Acme',
+            brand_slug: 'acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            logo_asset: {
+              url: 'https://media.gogocash.co/brands/acme.png',
+            },
+            description: 'GoGo-authored description',
+            categories: ['Travel'],
+            route_mode: 'legacy',
+          }),
+        );
+        offerModel.findOne.mockReturnValue(makeLeanQuery(candidate));
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: candidate._id,
+          source: candidate.source,
+          sync_mode: 'managed',
+          logo: 'https://partner.example/logo.png',
+          banner: 'https://partner.example/banner.png',
+          partner_display_name: 'Provider Acme',
+        });
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: candidate._id,
+              countries: 'Thailand',
+              disabled: false,
+              status: 'approved',
+            },
+          ]),
+        );
+        brandRouteModel.findOneAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        });
+        brandRouteModel.find.mockReturnValue(
+          makeLeanQuery([{ country: 'Thailand' }]),
+        );
+        brandModel.findByIdAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        });
+      }
+
+      const attachDto = (integrationId: Types.ObjectId, source: string) =>
+        ({
+          source,
+          sync_mode: 'managed',
+          integration_id: String(integrationId),
+          countries: ['Thailand'],
+        }) as never;
+
+      it.each([
+        ['pending review', { status: 'pending_review' }],
+        ['switched off', { status: 'approved', disabled: true }],
+      ])(
+        'attachIntegration > non-AccessTrade candidate that stores an AccessTrade link, %s (#3808) > refuses it with 422 before the claim write',
+        async (_label, state) => {
+          const brandId = new Types.ObjectId();
+          const integrationId = new Types.ObjectId();
+          arrangeAttach(brandId, {
+            ...candidateRow(integrationId, 'involve'),
+            ...state,
+            brand_id: brandId,
+          });
+
+          await expect(
+            service.attachIntegration(
+              String(brandId),
+              attachDto(integrationId, 'involve'),
+              { id: 'admin-1', label: 'Admin' },
+            ),
+          ).rejects.toMatchObject({
+            status: 422,
+            response: expect.objectContaining({
+              code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+            }),
+          });
+          expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('attachIntegration > AccessTrade candidate that stores an AccessTrade link (#3808) > is not refused by this check', async () => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        arrangeAttach(brandId, {
+          ...candidateRow(integrationId, 'accesstrade'),
+          status: 'pending_review',
+        });
+
+        await service.attachIntegration(
+          String(brandId),
+          attachDto(integrationId, 'accesstrade'),
+          { id: 'admin-1', label: 'Admin' },
+        );
+
+        // The first write is the claim; a later one syncs the route countries.
+        expect(offerModel.findOneAndUpdate.mock.calls[0][0]).toEqual(
+          expect.objectContaining({
+            _id: integrationId,
+            source: 'accesstrade',
+          }),
+        );
+      });
+    });
+
     it('updateIntegration > returns canonical Brand media instead of a provider logo', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
@@ -2311,6 +2439,115 @@ describe('BrandService', () => {
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
         { $set: { tracking_link: 'https://invl.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // #3808: a programme that goes live must carry the member tag. A row that is
+    // not an AccessTrade programme but already stores an AccessTrade link cannot,
+    // so switching it on or showing it is refused before any write. The read keeps
+    // only the fields its `.select()` names, as Mongoose does, so a `source` or
+    // `tracking_link` missing from that projection fails these tests.
+    const projectedLeanRead = (row: Record<string, unknown>) => ({
+      select: jest.fn((fields: string) =>
+        makeLeanQuery(
+          Object.fromEntries(
+            Object.entries(row).filter(([key]) =>
+              ['_id', ...fields.split(' ')].includes(key),
+            ),
+          ),
+        ),
+      ),
+    });
+
+    it.each([
+      ['switched on', { enabled: true }, { disabled: true }],
+      [
+        'shown',
+        { partner_availability: 'available' },
+        { partner_availability: 'unavailable' },
+      ],
+    ])(
+      'updateIntegration > manual integration that stores an AccessTrade link, %s (#3808) > refuses it with 422 and writes nothing',
+      async (_label, dto, hidden) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          projectedLeanRead({
+            _id: integrationId,
+            brand_id: brandId,
+            source: 'manual',
+            status: 'approved',
+            disabled: false,
+            partner_availability: 'available',
+            cashback_allowed: true,
+            commission_store: 2.8,
+            tracking_link: 'https://atth.me/x',
+            ...hidden,
+          }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        });
+
+        await expect(
+          service.updateIntegration(
+            String(brandId),
+            String(integrationId),
+            dto as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > AccessTrade integration that stores an AccessTrade link, switched on (#3808) > still saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://atth.me/x',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { disabled: false } },
         { returnDocument: 'after', runValidators: true },
       );
     });
