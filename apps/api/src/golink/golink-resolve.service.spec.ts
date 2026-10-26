@@ -484,6 +484,40 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
     expect(JSON.stringify(decision)).not.toContain('25.2');
   });
 
+  // #3130 slice A: a row's own partner link never reaches the decision, even
+  // beside the rate fields the app reads.
+  it("never carries a product-type row's own partner link", async () => {
+    const { service } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          product_type: [
+            {
+              name: 'Team plans',
+              commission_info: '14.7',
+              deeplink: 'https://invl.us/raw-1',
+              tracking_link: 'https://invl.us/raw-1',
+              url: 'https://invl.us/raw-1',
+              future_internal: 'admin-only',
+            },
+          ],
+        },
+      ],
+    });
+    const decision = await service.resolve('https://shopee.co.th/', {
+      country: 'TH',
+      preview: preview(null),
+    });
+
+    expect(decision?.status).toBe('matched');
+    expect(decision?.offer?.product_type).toEqual([
+      { name: 'Team plans', commission_info: '14.7' },
+    ]);
+    const json = JSON.stringify(decision);
+    expect(json).not.toContain('invl.us');
+    expect(json).not.toContain('future_internal');
+  });
+
   it('leaves product_type out when the offer has no usable rows', async () => {
     for (const product_type of [undefined, [], [{ tracking_link: RAW_LINK }]]) {
       const { service } = build({ tokenRows: [{ ...SHOPEE, product_type }] });
