@@ -175,10 +175,13 @@ function memberConversionBuckets(data: unknown): unknown {
 /**
  * `POST /withdraw/list-check` for the member. Every other key (summaries,
  * conversions, fee, saved methods, the member's own profile summary) is passed
- * through, so the wallet balance and history totals are the very values the
- * admin route returns. The withdraw rows are projected, and a conversion that
- * carries a rejection reason type loses the partner's own note (#3131): the
- * type says why, and the note is admin-only. Amounts are never touched.
+ * through, so the wallet balance and history totals are the values the admin
+ * route returns, with one difference made upstream: the service already counts
+ * a hold the team can still release as pending for the member (#3095, owner
+ * rule D1, `memberStatusWords`). The withdraw rows are projected, and a
+ * conversion that carries a rejection reason type loses the partner's own note
+ * (#3131): the type says why, and the note is admin-only. Amounts are never
+ * touched.
  */
 export function toMemberListCheck<T extends { withdrawList?: unknown }>(
   result: T,

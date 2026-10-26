@@ -237,14 +237,16 @@ export class WithdrawController {
   async listCheckWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    // Same computation as the admin route below; the member gets the withdraw
-    // rows through the allowlist (`member-withdraw.ts`). Amounts and totals are
-    // passed through untouched.
+    // The admin route's computation, with the member's status words (#3095,
+    // owner rule D1): a hold the team can still release is sent as pending.
+    // The member gets the withdraw rows through the allowlist
+    // (`member-withdraw.ts`). Amounts are passed through untouched.
     return toMemberListCheck(
       await this.withdrawService.listCheckWithdrawNew(
         id,
         undefined,
         BALANCE_READ_FX,
+        { memberStatusWords: true },
       ),
     );
   }
