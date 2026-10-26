@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import {
   MULTI_LINK_PARTNER_SOURCES,
@@ -16,6 +17,13 @@ import {
 import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
+  PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+  memberPurchasePointsOwedFilter,
+  purchaseAwardWindow,
+  purchasePayoutRepairMode,
+  type PurchasePayoutRepairMode,
+} from 'src/point/purchase-payout-repair';
+import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
   type FailedTapsReport,
@@ -23,6 +31,7 @@ import {
 import {
   DAILY_REPORT_COULD_NOT_READ as COULD_NOT_READ,
   DAILY_REPORT_NOT_AVAILABLE as NOT_AVAILABLE_YET,
+  DAILY_REPORT_POINTS_JOB,
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
@@ -41,6 +50,14 @@ const MAX_TABLE_ROWS = 60;
 /** Bangkok is UTC+7 all year (no daylight saving). */
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * #3100: how long a purchase must have been approved before it counts as overdue
+ * for its points. The nightly points job runs at midnight and this report at
+ * 06:00 Bangkok, so two days gives every counted purchase at least one full
+ * nightly pass, with room for the 12-hourly conversion pull.
+ */
+const POINTS_OWED_GRACE_DAYS = 2;
 
 /**
  * What the brand page's country and liveness rules read (`multiLinkBrands`),
@@ -141,6 +158,20 @@ export interface OpsDailyReportInput {
    * caller that predates it reads as "not handed".
    */
   readonly involveNotices?: PartnerNoticeTotals | null;
+  /**
+   * #3100: approved member purchases still without their GGQ points. Optional
+   * so a caller that predates it reads as "not handed"; `null` when unreadable.
+   */
+  readonly pointsOwed?: PointsOwedSection | null;
+}
+
+/** #3100: the owed-points counts and the mode the nightly points job runs in. */
+export interface PointsOwedSection {
+  /** Approved more than `POINTS_OWED_GRACE_DAYS` ago, still without points. */
+  readonly overdue: number;
+  /** Of those, the ones outside the nightly job's 90-day reach. */
+  readonly tooOld: number;
+  readonly job: PurchasePayoutRepairMode;
 }
 
 interface ClaimGroupRow {
@@ -370,6 +401,16 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.involveNotices = COULD_NOT_READ;
   }
 
+  // 6. #3100: approved member purchases still without their GGQ points.
+  // Counts and the job's mode only; never a row in the table.
+  if (input.pointsOwed) {
+    vars.pointsOwed = String(input.pointsOwed.overdue);
+    vars.pointsOwedTooOld = String(input.pointsOwed.tooOld);
+    vars.pointsJob = DAILY_REPORT_POINTS_JOB[input.pointsOwed.job];
+  } else if (input.pointsOwed === null) {
+    vars.pointsOwed = COULD_NOT_READ;
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -378,8 +419,10 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
 
 /**
  * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
- * claims, offers, tap records and (#3133) the order-notice log, and writes
- * nothing but the delivery ledger row `OpsAlertService` keeps for every alert.
+ * claims, offers, tap records, (#3133) the order-notice log and (#3100)
+ * approved purchases still without their GGQ points, counted, never listed. It
+ * writes nothing but the delivery ledger row `OpsAlertService` keeps for every
+ * alert.
  *
  * PDPA: counts and shop names only. No member id, name, email or phone is read
  * into the email, the same rule as the stuck-mint alert.
@@ -410,6 +453,7 @@ export class OpsDailyReportService {
       failedTaps,
       droppedTaps,
       involveNotices,
+      pointsOwed,
     ] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('claims near the partner deadline', () =>
@@ -434,6 +478,7 @@ export class OpsDailyReportService {
           window.todayStart,
         ),
       ),
+      this.section('purchases owed points', () => this.readPointsOwed(now)),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
@@ -443,6 +488,7 @@ export class OpsDailyReportService {
       failedTaps,
       droppedTaps,
       involveNotices,
+      pointsOwed,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
@@ -643,5 +689,35 @@ export class OpsDailyReportService {
       }),
     );
     return { pairs: brands.length, rows };
+  }
+
+  /**
+   * #3100: approved member purchases still without their GGQ points, counted
+   * twice. `overdue` is approved more than `POINTS_OWED_GRACE_DAYS` ago; `tooOld`
+   * is outside the nightly job's 90-day reach. Counts only, never a member. The
+   * conversions collection is reached through the Offer model's connection, as
+   * the claims read does, so no constructor change is needed.
+   */
+  private async readPointsOwed(now: Date): Promise<PointsOwedSection> {
+    const conversions = this.offerModel.db.collection('conversions');
+    const countOutside = (windowDays: number) =>
+      conversions.countDocuments({
+        $and: [
+          memberPurchasePointsOwedFilter(),
+          { $nor: [purchaseAwardWindow({ now, windowDays })] },
+        ],
+      });
+    const [overdue, tooOld] = await Promise.all([
+      countOutside(POINTS_OWED_GRACE_DAYS),
+      countOutside(PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS),
+    ]);
+    return {
+      overdue,
+      tooOld,
+      job: purchasePayoutRepairMode({
+        cronEnabled: isLegacyCronEnabled(),
+        repair: process.env.PURCHASE_PAYOUT_REPAIR,
+      }),
+    };
   }
 }

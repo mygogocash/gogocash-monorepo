@@ -1560,6 +1560,77 @@ describe('ops.daily.report', () => {
     );
     expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
+
+  /*
+   * #3100: approved member purchases still without their GGQ points. The
+   * report counts them; it never pays. The closing line says who must act.
+   */
+  it('#3100 > given the points job only reports > then the subject ends with the count, the rows are listed, and the closing line says the job is not paying', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '12',
+      pointsOwedTooOld: '5',
+      pointsJob: 'Reporting only, not paying',
+    });
+
+    expect(rendered.subject).toMatch(/12 purchase\(s\) still without points$/);
+    expect(rendered.text).toContain(
+      'Approved purchases still without points : 12',
+    );
+    expect(rendered.text).toContain(
+      'Of those, too old for the nightly points job : 5',
+    );
+    expect(rendered.text).toContain(
+      'Nightly points job : Reporting only, not paying',
+    );
+    expect(rendered.closingLines).toContain(
+      'Purchases still without points: members are owed GGQ points for these approved purchases, and the nightly points job is not paying them. Send this email to a developer.',
+    );
+    expect(rendered.closingLines).toContain(
+      "Of those, the ones approved more than 90 days ago are outside the nightly job's reach and need a one-time catch-up.",
+    );
+  });
+
+  it('#3100 > given the points job pays > then the closing line says it could not pay as stored or failed', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '12',
+      pointsOwedTooOld: '5',
+      pointsJob: 'Paying',
+    });
+
+    expect(rendered.closingLines).toContain(
+      'Purchases still without points: the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.',
+    );
+    expect(rendered.closingLines.join(' ')).not.toContain('is not paying them');
+  });
+
+  it('#3100 > given no purchase is too old for the job > then the catch-up line is not written', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '3',
+      pointsOwedTooOld: '0',
+      pointsJob: 'Off, not paying',
+    });
+
+    expect(rendered.closingLines.join(' ')).not.toContain('catch-up');
+  });
+
+  it('#3100 > given a quiet day with the owed count at zero > then the subject says nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      pointsOwed: '0',
+    });
+
+    expect(rendered.subject).toMatch(/nothing needs action$/);
+  });
+
+  it('#3100 > given the owed count could not be read > then the subject says some numbers could not be read', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      pointsOwed: 'Could not be read',
+    });
+
+    expect(rendered.subject).toMatch(/some numbers could not be read$/);
+  });
 });
 
 /**

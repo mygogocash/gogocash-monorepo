@@ -23,6 +23,7 @@ them, do not summarise them from memory.
 | Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |
 | Quest task v2 mismatched | [quest-task-v2-reconciliation.md](../../docs/quest-task-v2-reconciliation.md) |
 | Member says a GoGoQuest reward is missing | [missing-quest-reward-cs-sop.md](../../docs/missing-quest-reward-cs-sop.md) |
+| Approved purchases still without their GGQ points (#3100) | [3100-purchase-points-owed.md](../../docs/runbooks/3100-purchase-points-owed.md) |
 
 ## Rule
 
