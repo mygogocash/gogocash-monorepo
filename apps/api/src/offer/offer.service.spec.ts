@@ -1070,6 +1070,54 @@ describe('OfferService', () => {
       expect(query.limit).toHaveBeenCalledWith(100);
       expect(query.skip).toHaveBeenCalledWith(100);
     });
+
+    // #3130: favorites are member-visible, so a stored partner link must not reach the list.
+    it('#3130 > given a favorited offer with raw partner links on its product types > then the list returns only the public product-type fields', async () => {
+      const offerId = new Types.ObjectId();
+      const LOGO = 'https://media.gogocash.co/offers/oppo.webp';
+      favoriteOfferModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: new Types.ObjectId(),
+            user_id: new Types.ObjectId(userId),
+            offer_id: {
+              _id: offerId,
+              offer_name: 'Oppo',
+              logo: LOGO,
+              product_type: [
+                {
+                  name: 'Oppo phones',
+                  commission_info: '14.7',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                  url: 'https://invl.us/raw-1',
+                  future_internal: 'x',
+                },
+              ],
+            },
+          },
+        ]),
+      );
+      favoriteOfferModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.getFavoriteOfferByUser(userId, 1, 10);
+
+      const json = JSON.stringify(result);
+      expect(json).not.toContain('invl.us');
+      expect(json).not.toContain('future_internal');
+      const [favorite] = result.data;
+      const offer = favorite.offer_id as unknown as Record<string, unknown>;
+      expect(offer).toEqual(
+        expect.objectContaining({
+          _id: offerId,
+          offer_name: 'Oppo',
+          logo: LOGO,
+        }),
+      );
+      expect(offer.product_type).toEqual([
+        { name: 'Oppo phones', commission_info: '14.7' },
+      ]);
+    });
   });
 
   // Follow-up to #2842: the linked Brand's stored media assets carried their
@@ -2994,6 +3042,67 @@ describe('OfferService', () => {
         );
         expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
         expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    // #2837 slice 1: a negative Max cap is refused before anything is written.
+    it.each([['-5'], [' -0.5 '], [-5]])(
+      'createAdminOffer > given a negative max_cap %j > then rejects before persistence',
+      async (maxCap) => {
+        const failure = await service
+          .createAdminOffer({
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: maxCap,
+          } as never)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message: 'Max cap cannot be negative',
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createAdminOffer > given a negative max_cap with a logo > then rejects before upload or persistence', async () => {
+      const failure = await service
+        .createAdminOffer(
+          {
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: '-5',
+          },
+          {
+            logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+          },
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['', null],
+      ['0', 0],
+    ])(
+      'createAdminOffer > given max_cap %j > then creates with max_cap %j',
+      async (maxCap, stored) => {
+        await service.createAdminOffer({
+          brand_name: 'Orbit Airways',
+          affiliate_tracking_link: 'https://track.example/orbit',
+          policy_category_id: '507f1f77bcf86cd799439011',
+          max_cap: maxCap,
+        });
+
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ max_cap: stored }),
+        );
       },
     );
 

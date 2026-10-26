@@ -19,6 +19,7 @@ import {
   ExploreService,
   type XtraShopCoverageRow,
 } from 'src/involve-xtra/explore.service';
+import { PUBLIC_PRODUCT_TYPE_ROW_FIELDS } from 'src/offer/public-offer-fields';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 
@@ -43,17 +44,10 @@ const GOLINK_OFFER_SELECT =
 /**
  * #3129 — the product-type fields the app's shop-page rate rule reads
  * (`ProductTypeCashbackRow` in apps/app/src/api/offerCashbackFormat.ts):
- * percent rows and fixed-amount rows. Every other row key stays here.
+ * percent rows and fixed-amount rows. Every other row key stays here. #3130
+ * slice A: the shared public row allowlist, so the two cannot drift apart.
  */
-const GOLINK_PRODUCT_TYPE_FIELDS = [
-  'name',
-  'commission_info',
-  'minimum',
-  'pay_in',
-  'is_tagline',
-  'amount',
-  'currency',
-] as const;
+const GOLINK_PRODUCT_TYPE_FIELDS = PUBLIC_PRODUCT_TYPE_ROW_FIELDS;
 
 type GoLinkDecisionProductType = Partial<
   Record<(typeof GOLINK_PRODUCT_TYPE_FIELDS)[number], string | number | boolean>

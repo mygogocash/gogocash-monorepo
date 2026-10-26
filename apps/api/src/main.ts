@@ -11,7 +11,7 @@ import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
 import { sanitiseLogUrl } from './common/sanitise-log-url';
 import {
   API_CORS_ALLOWED_HEADERS,
-  API_PREVIEW_CORS_ORIGINS,
+  apiBaseCorsOrigins,
   buildCorsAllowSet,
   isCorsOriginAllowed,
 } from './common/cors-origins';
@@ -89,38 +89,7 @@ async function bootstrap() {
   // Browsers reject `origin: '*'` when `credentials: true`. Use an explicit
   // allow-list and fall through to reflect the origin for non-credentialed
   // requests (useful for public GETs, curl, Swagger UI, etc.).
-  const CORS_ALLOWLIST = [
-    // Dev (nested env)
-    // Staging (nested env)
-    'https://app.staging.gogocash.co',
-    'https://admin.staging.gogocash.co',
-    // Staging (legacy hyphenated hostnames — keep until fully migrated)
-    'https://app-staging.gogocash.co',
-    'https://admin-staging.gogocash.co',
-    'https://staging.gogocash.co',
-    'https://gogocash-staging-637d5.web.app',
-    'https://gogocash-web--gogocash-app-staging.us-central1.hosted.app',
-    // AI test
-    'https://app-ai-test.gogocash.co',
-    'https://admin-ai-test.gogocash.co',
-    'https://gogocash-admin-ai-test.web.app',
-    'https://gogocash-web-ai-test--gogocash-app-staging.us-central1.hosted.app',
-    // Railway preview custom domains
-    ...API_PREVIEW_CORS_ORIGINS,
-    // Local dev
-    'http://localhost:3000',
-    'http://localhost:3001',
-    'http://localhost:3002',
-    // Expo web dev server (apps/mobile)
-    'http://localhost:8081',
-    'http://localhost:19006',
-    // Production
-    'https://app.gogocash.co',
-    'https://admin.gogocash.co',
-    // Path B readiness: Expo on apex (+ www before edge 301) — safe no-op for Path A
-    'https://gogocash.co',
-    'https://www.gogocash.co',
-  ];
+  const CORS_ALLOWLIST = apiBaseCorsOrigins(process.env);
   // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
   // exact-match only — no wildcards): the Railway preview hosts during migration
   // testing and the production custom domains, without a per-environment code

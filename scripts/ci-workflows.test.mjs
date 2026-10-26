@@ -512,6 +512,46 @@ test('app-web nginx runtime pins a brotli-libs floor past CVE-2026-111497', () =
   }
 });
 
+test('app-web nginx runtime pins curl and libcurl floors past CVE-2026-92392', () => {
+  // The app-web candidate scan on f676d4eca (2026-10-26) failed closed on HIGH
+  // CVE-2026-92392 (curl HTTP/2 upload use-after-free) in curl and libcurl
+  // 8.22.0-r0, packages nginx:alpine ships itself, so the preview app was not
+  // repinned. Alpine v3.24 carries the fix (8.23.0-r0). Same quoted floor as
+  // libexpat, libx11 and brotli-libs, for the same cache and redirect reasons.
+  //
+  // The unquoted check is a lookbehind, not `[^"]curl>=`: that form also matches
+  // inside the correctly quoted "libcurl>=..." (the `b` before `curl` is not a
+  // quote), so it would reject the right file.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"curl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade curl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libcurl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade libcurl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])curl>=/,
+      `${file} must quote the curl floor so the shell does not redirect`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])libcurl>=/,
+      `${file} must quote the libcurl floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then

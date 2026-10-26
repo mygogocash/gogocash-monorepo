@@ -28,6 +28,7 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
+import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -191,6 +192,7 @@ import {
   PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
+  toPublicProductTypeRows,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -1691,6 +1693,8 @@ export class OfferService implements OnApplicationBootstrap {
         'Provider identity must be configured through the reviewed manual-offer binding command',
       );
     }
+    // #2837: a negative Max cap is refused before any read, upload or write.
+    assertMaxCapNotNegative(body.max_cap, 'Max cap');
     const rawTrackingLink = String(
       body.affiliate_tracking_link ?? body.tracking_link ?? '',
     ).trim();
@@ -2238,8 +2242,19 @@ export class OfferService implements OnApplicationBootstrap {
       populatedOffers,
       CUSTOMER_NAME,
     );
+    // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
+    const publicOffers = presentedOffers.map((offer) =>
+      'product_type' in offer
+        ? {
+            ...offer,
+            product_type: toPublicProductTypeRows(
+              (offer as Record<string, unknown>).product_type,
+            ),
+          }
+        : offer,
+    );
     const presentedById = new Map(
-      presentedOffers.map((offer) => [String(offer._id), offer]),
+      publicOffers.map((offer) => [String(offer._id), offer]),
     );
     const presentedData = data.map((favorite) => {
       const favoriteRow = favorite as unknown as Record<string, unknown>;

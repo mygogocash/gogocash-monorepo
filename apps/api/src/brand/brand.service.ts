@@ -66,6 +66,7 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { assertSafeTrackingLink } from '../offer/safe-tracking-link';
+import { assertMaxCapNotNegative } from '../offer/negative-max-cap';
 import {
   projectBrandPresentation,
   projectIntegrationWithBrandPresentation,
@@ -1246,6 +1247,8 @@ export class BrandService {
     actor: BrandMutationActor,
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const countries = normalizedCountries(dto.countries);
     const auditActor = this.requireMutationActor(actor);
     this.assertBrandAffiliateIndexesReady();
@@ -2358,6 +2361,8 @@ export class BrandService {
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
     const integrationId = requireObjectId(integrationIdValue, 'integration id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const auditActor = this.requireMutationActor(actor);
     const brand = await this.brandModel.findById(brandId).lean();
     if (!brand) throw new NotFoundException('Brand not found.');

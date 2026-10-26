@@ -1,12 +1,14 @@
 // CORS origin allow-list helpers.
 //
-// The base allow-list lives in main.ts; deploy environments can add extra exact
-// origins via the CORS_EXTRA_ORIGINS env var (comma-separated) — e.g. the
+// The base allow-list lives in apiBaseCorsOrigins below. Deploy environments can
+// add extra exact origins via the CORS_EXTRA_ORIGINS env var (comma-separated): e.g. the
 // Railway preview hosts (*.up.railway.app) during migration testing and the
 // production custom domains — WITHOUT a code change per environment.
 //
 // This stays a strict EXACT-match allow-list: no wildcards, no suffix/substring
 // matching. Empty CORS_EXTRA_ORIGINS reproduces the prior behavior exactly.
+
+import { isProductionDeployment } from 'src/customer-billing/revenuecat-deployment-environment';
 
 /**
  * Browser request headers explicitly accepted by the API preflight.
@@ -35,6 +37,52 @@ export const API_PREVIEW_CORS_ORIGINS = [
   'https://preview.gogocash.co',
   'https://admin-preview.gogocash.co',
 ] as const;
+
+/**
+ * Local development origins. Included only outside production; see
+ * apiBaseCorsOrigins.
+ */
+export const API_LOCAL_DEV_CORS_ORIGINS = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://localhost:3002',
+  // Expo web dev server (apps/mobile)
+  'http://localhost:8081',
+  'http://localhost:19006',
+] as const;
+
+/**
+ * The API's base CORS allow-list, in its established order. The AI-test
+ * environment is retired, so its four origins are absent in every environment.
+ * The localhost origins are included only outside production, so a production
+ * credentialed allow-list never trusts them.
+ */
+export function apiBaseCorsOrigins(
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  return [
+    // Dev (nested env)
+    // Staging (nested env)
+    'https://app.staging.gogocash.co',
+    'https://admin.staging.gogocash.co',
+    // Staging (legacy hyphenated hostnames: keep until fully migrated)
+    'https://app-staging.gogocash.co',
+    'https://admin-staging.gogocash.co',
+    'https://staging.gogocash.co',
+    'https://gogocash-staging-637d5.web.app',
+    'https://gogocash-web--gogocash-app-staging.us-central1.hosted.app',
+    // Railway preview custom domains
+    ...API_PREVIEW_CORS_ORIGINS,
+    // Local dev (non-production only)
+    ...(isProductionDeployment(env) ? [] : API_LOCAL_DEV_CORS_ORIGINS),
+    // Production
+    'https://app.gogocash.co',
+    'https://admin.gogocash.co',
+    // Path B readiness: Expo on apex (+ www before edge 301); safe no-op for Path A
+    'https://gogocash.co',
+    'https://www.gogocash.co',
+  ];
+}
 
 /** Parse a comma-separated origins env value into trimmed, non-empty exact origins. */
 export function parseExtraOrigins(raw: string | undefined | null): string[] {
