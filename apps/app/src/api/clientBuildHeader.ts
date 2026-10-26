@@ -21,17 +21,15 @@ export const CLIENT_BUILD_HEADER = "X-GoGoCash-Client";
 export type ClientBuildPlatform = "ios" | "android" | "web" | "miniapp";
 
 /**
- * Platforms that put the header on the wire today.
+ * Platforms that put the header on the wire: all of them.
  *
- * Native requests are not subject to CORS, so iOS and Android can send it now.
- * A browser (web, and the MiniApp web view) must not send it until the API
- * release that lists it in API_CORS_ALLOWED_HEADERS is live in every
- * environment the web build talks to: before that, preflight would block the
- * Shop Now mint the header rides on. Same rollout rule as the Android-only
- * Play Integrity headers. Add "web" and "miniapp" here once that API is live.
+ * The API allows the header in every environment. It is listed in
+ * API_CORS_ALLOWED_HEADERS (apps/api/src/common/cors-origins.ts), and main.ts
+ * passes that list to CORS allowedHeaders, so a browser preflight (web, and the
+ * MiniApp web view) accepts it. Native requests are not subject to CORS at all.
  */
 export const CLIENT_BUILD_HEADER_WIRE_PLATFORMS: ReadonlySet<ClientBuildPlatform> =
-  new Set<ClientBuildPlatform>(["ios", "android"]);
+  new Set<ClientBuildPlatform>(["ios", "android", "web", "miniapp"]);
 
 /** Mirrors the API rule, so the app never sends a value the API would drop. */
 const VERSION_PATTERN = /^[0-9]+(\.[0-9]+){0,3}$/;

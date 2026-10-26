@@ -11,18 +11,29 @@ import {
 } from "@mobile/api/clientBuildHeader";
 import type { MobileSessionStore } from "@mobile/auth/session";
 
+const { isMiniPayRuntimeMock } = vi.hoisted(() => ({
+  isMiniPayRuntimeMock: vi.fn(() => false),
+}));
+
+vi.mock("@mobile/auth/minipaySiwe", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/minipaySiwe")>();
+  return { ...actual, isMiniPayRuntime: isMiniPayRuntimeMock };
+});
+
 /*
  * #3096 — every tracking tap should say which app build made it. The app sends
  * `X-GoGoCash-Client: <platform>/<version>` and the API stores the two parts on
- * the tap row. Only native builds send it for now: a browser would fail CORS
- * preflight on the mint until the API that allows the header is live, which
- * is the same reason the Play Integrity headers are Android-only.
+ * the tap row. Every platform sends it: the API lists the header in
+ * API_CORS_ALLOWED_HEADERS (apps/api/src/common/cors-origins.ts), so a browser
+ * preflight accepts it.
  */
 
 const originalOS = Platform.OS;
 
 afterEach(() => {
   (Platform as { OS: string }).OS = originalOS;
+  isMiniPayRuntimeMock.mockReturnValue(false);
 });
 
 function sessionStore(): MobileSessionStore {
@@ -75,10 +86,12 @@ describe("resolveClientBuildPlatform (#3096)", () => {
 });
 
 describe("readClientBuildHeader (#3096)", () => {
-  it("only native builds put the header on the wire for now", () => {
+  it("every platform puts the header on the wire", () => {
     expect([...CLIENT_BUILD_HEADER_WIRE_PLATFORMS].sort()).toEqual([
       "android",
       "ios",
+      "miniapp",
+      "web",
     ]);
   });
 
@@ -93,9 +106,15 @@ describe("readClientBuildHeader (#3096)", () => {
     expect(readClientBuildHeader()).toBe("ios/1.0.0");
   });
 
-  it("a web build sends nothing until the API allows the header", () => {
+  it("a web build sends web/<app version>", () => {
     (Platform as { OS: string }).OS = "web";
-    expect(readClientBuildHeader()).toBeNull();
+    expect(readClientBuildHeader()).toBe("web/1.0.0");
+  });
+
+  it("a MiniApp build sends miniapp/<app version>", () => {
+    (Platform as { OS: string }).OS = "web";
+    isMiniPayRuntimeMock.mockReturnValue(true);
+    expect(readClientBuildHeader()).toBe("miniapp/1.0.0");
   });
 });
 
