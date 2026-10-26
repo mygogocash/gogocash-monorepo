@@ -89,6 +89,8 @@ function rebindFeatureFlagSubscriptions(): void {
  * any chat link in the line itself is scrubbed.
  */
 function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions | null {
+  // url.full is stamped from the live address, fragment included; Telegram keeps its sign-in data there.
+  if (typeof window !== "undefined" && window.location?.hash) return null;
   const href = typeof window !== "undefined" ? window.location?.href : undefined;
   if (typeof href === "string" && redactChatLinkText(href) !== href) return null;
   const body = redactChatLinkText(record.body);
@@ -175,6 +177,27 @@ function scrubUrlProperties(bag: unknown): void {
   }
 }
 
+/**
+ * posthog-js keys `$heatmap_data` by the raw href, fragment included. Each key
+ * is rewritten through scrubUrl; keys that collapse to one URL keep all points.
+ */
+function scrubHeatmapData(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return data;
+  }
+  const scrubbed: Record<string, unknown> = {};
+  const entries = Object.entries(data as Record<string, unknown>);
+  for (const [url, points] of entries) {
+    const key = scrubUrl(url) as string;
+    const previous = scrubbed[key];
+    scrubbed[key] =
+      Array.isArray(previous) && Array.isArray(points)
+        ? [...previous, ...points]
+        : points;
+  }
+  return scrubbed;
+}
+
 function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
   event: T | null,
 ): T | null {
@@ -183,6 +206,9 @@ function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
     scrubUrlProperties(properties);
     scrubUrlProperties(properties.$set);
     scrubUrlProperties(properties.$set_once);
+    if ("$heatmap_data" in properties) {
+      properties.$heatmap_data = scrubHeatmapData(properties.$heatmap_data);
+    }
   }
   return event;
 }

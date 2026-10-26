@@ -425,6 +425,28 @@ describe("createPostHogClient (web / posthog-js)", () => {
     }
   });
 
+  it("logs.beforeSend > drops every line while the address has a fragment, where Telegram keeps its sign-in data", async () => {
+    // PostHog Logs stamps url.full from the live address, fragment included, so
+    // a line logged inside a Telegram Mini App would carry #tgWebAppData.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: { beforeSend?: (record: { body: string }) => unknown };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/home#tgWebAppData=abc");
+      expect(beforeSend?.({ body: "sign-in poll failed" })).toBeNull();
+      window.history.replaceState(null, "", "/home");
+      const plain = { body: "ok" };
+      expect(beforeSend?.(plain)).toBe(plain);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
   it("before_send > strips the referrer's user id and auth params from every URL property", async () => {
     // Invite links land as `/?referral_id=<userId>`. Autocapture, $pageleave
     // and heatmaps attach the full page URL, so the inviter's id reached
@@ -493,6 +515,35 @@ describe("createPostHogClient (web / posthog-js)", () => {
     expect(sent.properties.$set_once.$initial_current_url).toBe(
       "https://app.gogocash.co/",
     );
+  });
+
+  it("before_send > keys heatmap buffers by a fragment-free URL, so Telegram's sign-in data never reaches $heatmap_data", async () => {
+    // capture_heatmaps keys $heatmap_data by the raw href, fragment included.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "$$heatmap",
+      properties: {
+        $heatmap_data: {
+          "https://app.gogocash.co/home#tgWebAppData=abc": [{ x: 1 }],
+          "https://app.gogocash.co/home": [{ x: 2 }],
+        },
+      },
+    });
+
+    expect(Object.keys(sent.properties.$heatmap_data)).toEqual([
+      "https://app.gogocash.co/home",
+    ]);
+    expect(
+      sent.properties.$heatmap_data["https://app.gogocash.co/home"],
+    ).toEqual([{ x: 1 }, { x: 2 }]);
   });
 
   it("given consent withdrawn > then opts out without flush", async () => {
