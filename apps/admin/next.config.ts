@@ -34,7 +34,21 @@ const nextConfig: NextConfig = {
     ? {}
     : {
         async headers() {
-          return [{ source: "/:path*", headers: [...ADMIN_SECURITY_HEADERS] }];
+          // Next keeps a next.config header over the same header from a route
+          // handler, so the backend proxy sets its own CSP per response and it
+          // must not be set here.
+          return [
+            {
+              source: "/:path((?!api/backend/).*)",
+              headers: [...ADMIN_SECURITY_HEADERS],
+            },
+            {
+              source: "/api/backend/:path*",
+              headers: ADMIN_SECURITY_HEADERS.filter(
+                (h) => h.key !== "Content-Security-Policy",
+              ),
+            },
+          ];
         },
       }),
   async redirects() {

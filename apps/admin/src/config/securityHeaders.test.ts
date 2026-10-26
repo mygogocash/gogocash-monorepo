@@ -26,13 +26,14 @@ describe("admin security headers", () => {
     );
   });
 
-  it("is wired into next.config for every route, and X-Powered-By is off", () => {
+  it("is wired into next.config for every page and the backend proxy, and X-Powered-By is off", () => {
     const config = readFileSync(
       join(__dirname, "../../next.config.ts"),
       "utf8",
     );
     expect(config).toContain("ADMIN_SECURITY_HEADERS");
-    expect(config).toMatch(/source:\s*"\/:path\*"/);
+    expect(config).toMatch(/source:\s*"\/:path\(\(\?!api\/backend\/\)\.\*\)"/);
+    expect(config).toMatch(/source:\s*"\/api\/backend\/:path\*"/);
     expect(config).toMatch(/poweredByHeader:\s*false/);
   });
 });

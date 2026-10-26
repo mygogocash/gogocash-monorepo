@@ -329,10 +329,17 @@ const ACTIVE_CONTENT_TYPE =
 
 function hardenProxiedResponseHeaders(headers: Headers): void {
   headers.set("X-Content-Type-Options", "nosniff");
+  // Every proxied response is set here, not in next.config: Next would keep the
+  // next.config CSP over this route's own, and the sandbox would never be sent.
   const contentType = (headers.get("content-type") ?? "").trim();
   if (ACTIVE_CONTENT_TYPE.test(contentType)) {
     headers.set("Content-Disposition", "attachment");
-    headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
+    headers.set(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
+  } else {
+    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   }
 }
 

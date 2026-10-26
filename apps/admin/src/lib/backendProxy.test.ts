@@ -494,7 +494,7 @@ describe("proxyToBackend — stored files on the admin origin", () => {
 
       expect(response.headers.get("Content-Disposition")).toBe("attachment");
       expect(response.headers.get("Content-Security-Policy")).toBe(
-        "sandbox; default-src 'none'",
+        "sandbox; default-src 'none'; frame-ancestors 'none'",
       );
       expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     },
@@ -507,12 +507,14 @@ describe("proxyToBackend — stored files on the admin origin", () => {
     "application/pdf",
     "text/csv",
   ])(
-    "given a %s response > then it is passed through inline, never MIME-sniffed",
+    "given a %s response > then it is passed through inline, framed by no one, never MIME-sniffed",
     async (contentType) => {
       const response = await proxyStoredFile(contentType);
 
       expect(response.headers.get("Content-Disposition")).toBeNull();
-      expect(response.headers.get("Content-Security-Policy")).toBeNull();
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "frame-ancestors 'none'",
+      );
       expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     },
   );
