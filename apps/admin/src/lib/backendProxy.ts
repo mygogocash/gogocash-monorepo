@@ -321,25 +321,36 @@ export type ProxyToBackendArgs = {
  * type their uploader declared. Served inline from the admin origin, an HTML,
  * SVG or script file would run with the viewing admin's session, so one admin
  * could plant a page that acts as another (and same-origin calls pass the
- * CSRF check). Active types therefore download, in a sandbox, and nothing is
- * MIME-sniffed into an active type. JSON, images, PDFs and CSVs are unchanged.
+ * CSRF check). Nothing is MIME-sniffed into an inline type.
+ *
+ * INLINE_SAFE_CONTENT_TYPE lists the types a browser may render inline from the
+ * admin origin. Everything else downloads under a sandbox CSP, so a file
+ * declared as any other type (HTML, SVG, XML, XSL, RSS, unknown or missing) can
+ * never run script here (#3632).
  */
-const ACTIVE_CONTENT_TYPE =
-  /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/(?:java|ecma)script|application\/(?:x-)?(?:java|ecma)script)\b/i;
+const INLINE_SAFE_CONTENT_TYPE =
+  /^(?:application\/json|application\/problem\+json|application\/pdf|text\/plain|text\/csv|image\/(?:png|jpe?g|gif|webp|avif))\s*(?:;|$)/i;
+
+/** The disposition type is `attachment`, with or without parameters. */
+const ATTACHMENT_DISPOSITION = /^attachment\s*(?:;|$)/i;
 
 function hardenProxiedResponseHeaders(headers: Headers): void {
   headers.set("X-Content-Type-Options", "nosniff");
   // Every proxied response is set here, not in next.config: Next would keep the
   // next.config CSP over this route's own, and the sandbox would never be sent.
   const contentType = (headers.get("content-type") ?? "").trim();
-  if (ACTIVE_CONTENT_TYPE.test(contentType)) {
-    headers.set("Content-Disposition", "attachment");
+  if (INLINE_SAFE_CONTENT_TYPE.test(contentType)) {
+    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  } else {
+    // An upstream attachment keeps its filename. Anything else downloads.
+    const disposition = headers.get("Content-Disposition") ?? "";
+    if (!ATTACHMENT_DISPOSITION.test(disposition)) {
+      headers.set("Content-Disposition", "attachment");
+    }
     headers.set(
       "Content-Security-Policy",
       "sandbox; default-src 'none'; frame-ancestors 'none'",
     );
-  } else {
-    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   }
 }
 

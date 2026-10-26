@@ -32,8 +32,9 @@ describe("admin security headers", () => {
       "utf8",
     );
     expect(config).toContain("ADMIN_SECURITY_HEADERS");
-    expect(config).toMatch(/source:\s*"\/:path\(\(\?!api\/backend\/\)\.\*\)"/);
-    expect(config).toMatch(/source:\s*"\/api\/backend\/:path\*"/);
+    expect(config).toMatch(/source:\s*"\/:path\*"/);
+    expect(config).toMatch(/source:\s*"\/"/);
+    expect(config).toMatch(/source:\s*"\/:path\(\(\?!api\/backend\/\)\.\+\)"/);
     expect(config).toMatch(/poweredByHeader:\s*false/);
   });
 });

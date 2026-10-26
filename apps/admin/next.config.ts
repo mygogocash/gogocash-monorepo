@@ -35,19 +35,20 @@ const nextConfig: NextConfig = {
     : {
         async headers() {
           // Next keeps a next.config header over the same header from a route
-          // handler, so the backend proxy sets its own CSP per response and it
-          // must not be set here.
+          // handler, so the backend proxy sets its own CSP per response and no
+          // rule below may match /api/backend/*.
+          const csp = ADMIN_SECURITY_HEADERS.filter(
+            (h) => h.key === "Content-Security-Policy",
+          );
+          const otherHeaders = ADMIN_SECURITY_HEADERS.filter(
+            (h) => h.key !== "Content-Security-Policy",
+          );
           return [
-            {
-              source: "/:path((?!api/backend/).*)",
-              headers: [...ADMIN_SECURITY_HEADERS],
-            },
-            {
-              source: "/api/backend/:path*",
-              headers: ADMIN_SECURITY_HEADERS.filter(
-                (h) => h.key !== "Content-Security-Policy",
-              ),
-            },
+            // Every route, the backend proxy included, gets all but the CSP.
+            { source: "/:path*", headers: otherHeaders },
+            // `.+` needs a segment, so the root needs its own CSP rule.
+            { source: "/", headers: csp },
+            { source: "/:path((?!api/backend/).+)", headers: csp },
           ];
         },
       }),

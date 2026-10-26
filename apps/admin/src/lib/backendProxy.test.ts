@@ -459,7 +459,11 @@ describe("isPublicBackendPath", () => {
 });
 
 describe("proxyToBackend — stored files on the admin origin", () => {
-  function proxyStoredFile(contentType: string, body = "x") {
+  function proxyStoredFile(
+    contentType: string,
+    body = "x",
+    upstreamHeaders: Record<string, string> = {},
+  ) {
     return proxyToBackend({
       method: "GET",
       pathSegments: ["admin", "stored-media", "stream"],
@@ -471,7 +475,7 @@ describe("proxyToBackend — stored files on the admin origin", () => {
       fetchImpl: vi.fn().mockResolvedValue(
         new Response(body, {
           status: 200,
-          headers: { "Content-Type": contentType },
+          headers: { "Content-Type": contentType, ...upstreamHeaders },
         }),
       ),
     });
@@ -518,6 +522,63 @@ describe("proxyToBackend — stored files on the admin origin", () => {
       expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     },
   );
+
+  it.each([
+    "application/rss+xml",
+    "application/atom+xml",
+    "text/xsl",
+    "application/octet-stream",
+  ])(
+    "given an uploaded %s file > then it downloads in a sandbox, since only the inline-safe types are served inline",
+    async (contentType) => {
+      const response = await proxyStoredFile(
+        contentType,
+        "<script>steal()</script>",
+      );
+
+      expect(response.headers.get("Content-Disposition")).toBe("attachment");
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "sandbox; default-src 'none'; frame-ancestors 'none'",
+      );
+    },
+  );
+
+  it("given an uploaded file with no content type > then it downloads in a sandbox", async () => {
+    const response = await proxyStoredFile("", "<script>steal()</script>");
+
+    expect(response.headers.get("Content-Disposition")).toBe("attachment");
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
+  });
+
+  it("given an upload that already downloads > then its disposition and filename pass through, still sandboxed", async () => {
+    const response = await proxyStoredFile(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "PK",
+      { "Content-Disposition": 'attachment; filename="report.xlsx"' },
+    );
+
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="report.xlsx"',
+    );
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
+  });
+
+  it("given an active type that the upstream marks inline > then the proxy replaces inline with attachment", async () => {
+    const response = await proxyStoredFile(
+      "text/html; charset=utf-8",
+      "<script>steal()</script>",
+      { "Content-Disposition": 'inline; filename="page.html"' },
+    );
+
+    expect(response.headers.get("Content-Disposition")).toBe("attachment");
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
+  });
 });
 
 describe("proxyToBackend — public paths", () => {
