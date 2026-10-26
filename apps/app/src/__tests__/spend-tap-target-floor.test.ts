@@ -3,10 +3,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { CONTROL_HEIGHT } from "@mobile/spend/spendLayout";
 import {
   MINIMUM_TAP_TARGET,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
+
+import {
+  readSpendSources,
+  SPEND_STYLE_SHEETS,
+  styleBlocks,
+  styleBody,
+} from "../test-support/spendFigureStyles";
 
 /*
  * The records tab declared a 44pt floor and broke it. happy-dom has no font
@@ -154,6 +162,111 @@ describe("GoGoSpend records > the 44pt floor is not aspirational", () => {
       if (raw.includes("42")) continue; // rowChip's emoji tile, not a control.
       expect(Number(value), raw).toBeGreaterThanOrEqual(MINIMUM_TAP_TARGET);
     }
+  });
+});
+
+/*
+ * The records catch-all above never opened the Overview's stylesheet, and it
+ * measures against the painted 24, not 44 — so `slipOpenSettingsButton`
+ * shipped at 36 under a green suite (#2669). This one reads every sheet in
+ * SPEND_STYLE_SHEETS, one style block at a time, against CONTROL_HEIGHT.
+ *
+ * Literal numbers only. A named constant under the floor (SAVE_BUTTON_HEIGHT,
+ * EDIT_BUTTON_HEIGHT, CHIP_HEIGHT) is outside this scan; each one carries
+ * its exception comment where it is declared.
+ */
+const sources = readSpendSources(mobileRoot);
+const HEIGHT_LITERAL = /^\s*(?:min)?[Hh]eight: (\d+),/gm;
+
+/**
+ * Every block allowed a literal height under CONTROL_HEIGHT, keyed by sheet
+ * and NAME, never by value: a value skip (the `42` above) waves through any
+ * new control that happens to share the number.
+ */
+const UNDER_THE_FLOOR: Record<
+  (typeof SPEND_STYLE_SHEETS)[number],
+  Record<string, string>
+> = {
+  "src/spend/spendStyles.ts": {
+    introMark: "the intro's numbered badge, a View",
+    pieTrack: "a category bar's track, a View",
+    pieBar: "the fill inside pieTrack",
+    duoTrack: "the in/out comparison bar's track, a View",
+    duoFillIn: "the fill inside duoTrack",
+    duoFillOut: "the fill inside duoTrack",
+    groupDotIn: "a legend dot beside a group heading",
+    groupDotOut: "a legend dot beside a group heading",
+    donutDot: "a legend dot beside a donut row",
+    historyPill: "a label inside historyCard's target, not the target",
+  },
+  "src/spend/spendSharedControlStyles.ts": {},
+  "src/screens/CustomerSpendAllScreen.tsx": {
+    rowChip: "the emoji tile inside row, which paints CONTROL_HEIGHT itself",
+  },
+  "src/screens/CustomerSpendImportScreen.tsx": {},
+};
+
+function literalHeights(body: string) {
+  return [...body.matchAll(HEIGHT_LITERAL)].map(([raw, value]) => ({
+    raw: raw.trim(),
+    value: Number(value),
+  }));
+}
+
+describe("GoGoSpend overview > the 44pt floor", () => {
+  it("slipOpenSettingsButton paints CONTROL_HEIGHT", () => {
+    /*
+     * The way out of the denied camera/photos panel. The member is already
+     * blocked by the OS, so a mis-tap here costs the most.
+     */
+    expect(
+      styleBody(sources["src/spend/spendStyles.ts"], "slipOpenSettingsButton"),
+    ).toContain("minHeight: CONTROL_HEIGHT,");
+  });
+
+  it.each(SPEND_STYLE_SHEETS)(
+    "leaves no unlisted literal height under the floor in %s",
+    (sheet) => {
+      const blocks = styleBlocks(sources[sheet]);
+      const allowed = UNDER_THE_FLOOR[sheet];
+      let scanned = 0;
+      for (const [name, body] of blocks) {
+        for (const { raw, value } of literalHeights(body)) {
+          scanned++;
+          if (value >= CONTROL_HEIGHT) continue;
+          expect(allowed, `${name} — ${raw}`).toHaveProperty(name);
+        }
+      }
+      /*
+       * Every literal in the file has to sit in a block the loop above read.
+       * If styleBlocks ever stops seeing part of a sheet, the counts part and
+       * this fails, rather than the loop passing over nothing.
+       */
+      expect(scanned).toBe(literalHeights(sources[sheet]).length);
+      // A stale entry would shelter the next control given that name.
+      for (const name of Object.keys(allowed)) {
+        const body = blocks.get(name);
+        expect(body, `${name} is listed but gone`).toBeDefined();
+        expect(
+          literalHeights(body!).some(({ value }) => value < CONTROL_HEIGHT),
+          `${name} is listed but no longer under the floor`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it("scans a non-zero number of literals across the sheets", () => {
+    /*
+     * 14 today: thirteen on the Overview sheet, rowChip on Records; 10 leaves
+     * room for a few to move onto named constants. Not 0 — a rename or
+     * reformat that left the regex matching nothing would make every sheet
+     * above pass over zero subjects and still look green.
+     */
+    const total = SPEND_STYLE_SHEETS.reduce(
+      (sum, sheet) => sum + literalHeights(sources[sheet]).length,
+      0,
+    );
+    expect(total).toBeGreaterThanOrEqual(10);
   });
 });
 

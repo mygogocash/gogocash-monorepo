@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { SPEND_IMPORT_APPS } from "@mobile/spend/spendImportApps";
+import { typography } from "@mobile/theme/tokens";
+
+import { stripJsComments } from "../test-support/jsxSource";
 
 /*
  * The add tab draws a brand monogram in three places: the shelf, the bank
@@ -47,6 +50,34 @@ function styleArrayContaining(source: string, token: string) {
   return source.slice(opensAt, closesAt).replace(/\s+/g, " ");
 }
 
+/**
+ * Every `fontSize` in `source`, in points: a literal as written, a
+ * `typography.<key>` through the token it names. Throws on any other
+ * expression, and on a `fontSize` it did not read at all, so a size this does
+ * not understand is a red test instead of one the floor below walks past.
+ */
+function fontSizes(source: string): { entry: string; points: number }[] {
+  const code = stripJsComments(source);
+  const sizes = [...code.matchAll(/\bfontSize:\s*([^,\n}]+)/g)].map(
+    ([entry, expression]) => {
+      const value = expression.trim();
+      const token = /^typography\.(\w+)$/.exec(value)?.[1];
+      const points = /^\d+(?:\.\d+)?$/.test(value)
+        ? Number(value)
+        : token === undefined
+          ? undefined
+          : (typography as Record<string, unknown>)[token];
+      if (typeof points !== "number") throw new Error(`cannot read ${entry}`);
+      return { entry: entry.trim(), points };
+    },
+  );
+  const mentions = code.match(/\bfontSize\b/g)?.length ?? 0;
+  if (sizes.length !== mentions) {
+    throw new Error(`read ${sizes.length} of ${mentions} fontSize entries`);
+  }
+  return sizes;
+}
+
 const IMPORT = "src/screens/CustomerSpendImportScreen.tsx";
 const importScreen = read(IMPORT);
 
@@ -84,11 +115,30 @@ describe("GoGoSpend add tab > one brand mark, drawn one way", () => {
   });
 
   it("draws no type below the floor the rest of GoGoSpend keeps", () => {
-    for (const [, size] of importScreen.matchAll(/fontSize: (\d+(?:\.\d+)?)/g)) {
-      expect(Number(size), `fontSize: ${size}`).toBeGreaterThanOrEqual(
-        TYPE_FLOOR,
-      );
+    /*
+     * Literals and tokens alike, every one of them (#2666). This was a loop
+     * over numeric literals alone: it never saw the `typography.*` sizes, and
+     * the day the last literal became a token it would have walked past
+     * nothing at all and stayed green.
+     */
+    const sizes = fontSizes(importScreen);
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const { entry, points } of sizes) {
+      expect(points, entry).toBeGreaterThanOrEqual(TYPE_FLOOR);
     }
+  });
+
+  it("reads every form a size can take, and refuses the rest", () => {
+    // The reader on a fixed sample, so a change to it cannot quietly narrow
+    // what the floor above sees.
+    const sample = "a: { fontSize: 15 }, b: { fontSize: typography.caption },";
+    expect(fontSizes(sample).map(({ points }) => points)).toEqual([
+      15,
+      typography.caption,
+    ]);
+    expect(() => fontSizes("a: { fontSize: SIZE_SMALL },")).toThrow();
+    expect(() => fontSizes("a: { fontSize: typography.nope },")).toThrow();
+    expect(() => fontSizes("<SvgText fontSize={8} />")).toThrow();
   });
 
   it("gives the tile room for the four letters it has to hold", () => {
@@ -159,7 +209,7 @@ describe("GoGoSpend add tab > the select bar tells the truth about itself", () =
     expect(importScreen).not.toContain("turns green once something is chosen");
   });
 
-  it("still seeds a default, which is the reason the frame is green", () => {
-    expect(importScreen).toContain("useState(SPEND_IMPORT_APPS[0].id)");
-  });
+  // That a default is still seeded — the reason the frame is green — is
+  // checked on the mounted tab, by what the select says it holds, in
+  // spend-add-tab-select-default.render.test.tsx (#2666).
 });

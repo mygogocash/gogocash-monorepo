@@ -88,13 +88,6 @@ export function createSpendStyles(colors: ThemeColors) {
       gap: spacing.sm,
       padding: spacing.md,
     },
-    cardTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: typography.titleWeight,
-      lineHeight: typography.titleLineHeight,
-    },
     /* ── the first look ──────────────────────────────────────────── */
     /** The intro's whole rhythm. See INTRO_GROUP_GAP for why it lives here. */
     introPage: {
@@ -463,7 +456,8 @@ export function createSpendStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 36,
+      // 44, not 36: the denied panel's way out (#2669, UI_DESIGN_SYSTEM §1).
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.sm,
     },
     slipOpenSettingsText: {
@@ -540,15 +534,6 @@ export function createSpendStyles(colors: ThemeColors) {
     placeholder: {
       color: colors.placeholder,
     },
-    primaryButton: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: radii.chip,
-      justifyContent: "center",
-      marginTop: spacing.xs,
-      minHeight: CONTROL_HEIGHT,
-      paddingHorizontal: spacing.md,
-    },
     /*
      * Full panel width (owner call 2026-08-30) at 38 tall — BELOW the 44 floor
      * in UI_DESIGN_SYSTEM §1, the same exception the category chips carry. The
@@ -572,30 +557,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.label,
       fontWeight: typography.actionWeight,
       lineHeight: typography.labelLineHeight,
-    },
-    primaryLabel: {
-      color: colors.onPrimary,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
-    },
-    secondaryButton: {
-      alignItems: "center",
-      borderColor: colors.borderStrong,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      justifyContent: "center",
-      marginTop: spacing.xs,
-      minHeight: CONTROL_HEIGHT,
-      paddingHorizontal: spacing.md,
-    },
-    secondaryLabel: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
     },
     /* Every number below is FavoriteBrandsHero's — the banner this copies. */
     historyCard: {
@@ -702,13 +663,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
-    },
-    step: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.captionWeight,
-      lineHeight: typography.captionLineHeight,
     },
     pieRow: {
       gap: spacing.xs,

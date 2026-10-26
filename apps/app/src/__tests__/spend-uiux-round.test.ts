@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { translateCopy } from "@mobile/i18n/messages";
 import { SPEND_BANKS } from "@mobile/spend/spendFrontPage";
 
+import { jsxElementWhere } from "../test-support/jsxSource";
+
 /*
  * Owner's GoGoSpend pass, 2026-09-11. Five separate complaints from one walk
  * through the pages, pinned together because each is a single decision that a
@@ -67,26 +69,36 @@ describe("GoGoSpend slip photo — three sources, not just the file browser", ()
   });
 
   it("puts photos first in the menu the camera button opens", () => {
-    const menu = front.slice(
-      front.indexOf("slipMenuOpen ? ("),
-      front.indexOf("styles.slipMenu}"),
+    // Read inside the menu itself (#2666): an empty slice used to pass here.
+    const menu = jsxElementWhere(front, "View", (head) =>
+      /\bstyles\.slipMenu\b/.test(head),
     );
-    expect(front.indexOf('["photos", "Choose from photos"]')).toBeLessThan(
-      front.indexOf('["files", "Browse files"]'),
-    );
-    expect(menu.length).toBeGreaterThan(0);
+    expect(menu).toContain("onReadSlip(source)");
+    const photos = menu.indexOf('["photos", "Choose from photos"]');
+    expect(photos).toBeGreaterThanOrEqual(0);
+    expect(photos).toBeLessThan(menu.indexOf('["camera", "Take a photo"]'));
+    expect(photos).toBeLessThan(menu.indexOf('["files", "Browse files"]'));
   });
 });
 
 describe("GoGoSpend summary card — the whole body is View all", () => {
   const front = read(FRONT);
+  /*
+   * The card body, found by its opening tag and closed on its matching
+   * `</Pressable>` (#2666). This used to be an `indexOf` slice between the
+   * literal `style={styles.summaryBody}` and `style={styles.viewAll}` texts,
+   * which kept both controls from taking a pressed state: the pressed form
+   * moved the text, the slice came back empty, and the `not.toContain` below
+   * went green over nothing. Read per test, so a lost anchor fails these
+   * tests by name rather than the whole file at collection.
+   */
+  const summaryBody = () =>
+    jsxElementWhere(front, "Pressable", (head) =>
+      /\bstyles\.summaryBody\b/.test(head),
+    );
 
   it("wraps the frames, the chart and the list in one navigating Pressable", () => {
-    expect(front).toContain("styles.summaryBody");
-    const body = front.slice(
-      front.indexOf("style={styles.summaryBody}"),
-      front.indexOf("style={styles.viewAll}"),
-    );
+    const body = summaryBody();
     expect(body).toContain("styles.framesRow");
     expect(body).toContain("sliceGroups.map");
   });
@@ -97,13 +109,18 @@ describe("GoGoSpend summary card — the whole body is View all", () => {
      * invalid markup whose handlers both fire — picking "Money in" would also
      * navigate to the records page.
      */
-    const body = front.slice(
-      front.indexOf("style={styles.summaryBody}"),
-      front.indexOf("style={styles.viewAll}"),
-    );
-    expect(body).not.toContain("styles.monthDropdown");
-    expect(body).not.toContain("setSummaryFilter");
-    expect(body).not.toContain("styles.segmentButton");
+    const body = summaryBody();
+    for (const control of [
+      "styles.monthDropdown",
+      "setSummaryFilter",
+      "styles.segmentButton",
+    ]) {
+      // On the screen, so not finding it in the body means something.
+      expect(front).toContain(control);
+      expect(body).not.toContain(control);
+    }
+    // The rule itself: no control of any kind inside this one.
+    expect(body).not.toMatch(/<(Animated)?Pressable\b/);
   });
 
   it("keeps the View all line as the thing that says so", () => {
@@ -143,9 +160,8 @@ describe("GoGoSpend add panel — Expense and Income", () => {
   const front = read(FRONT);
 
   it("names what is being recorded on the panel's own switch", () => {
-    const panel = front.slice(
-      front.indexOf("<View style={styles.segment}>"),
-      front.indexOf("styles.entryDateRow"),
+    const panel = jsxElementWhere(front, "View", (head) =>
+      /\bstyles\.segment\b/.test(head),
     );
     expect(panel).toContain('tc("Expense")');
     expect(panel).toContain('tc("Income")');

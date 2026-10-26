@@ -111,6 +111,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryTermsCloseText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryCategoryTextActive"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryPageButtonTextActive"],
+  ["spend/spendSharedControlStyles.ts", "primaryLabel"],
   ["spend/spendSharedControlStyles.ts", "segmentButtonLabelActive"],
   ["webmcp/ActivateConfirmSheet.tsx", "confirmLabel"],
 ];

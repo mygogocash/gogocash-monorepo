@@ -1263,13 +1263,6 @@ function createStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
-    primaryLabel: {
-      color: colors.onPrimary,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
-    },
     deleteButton: {
       alignItems: "center",
       borderColor: colors.danger,

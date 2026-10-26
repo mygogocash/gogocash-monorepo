@@ -1529,24 +1529,15 @@ export function CustomerSpendScreen() {
          * All / in / out buttons stay OUTSIDE it — on web a Pressable renders
          * a <button>, and a button inside a button is invalid markup that
          * fires both handlers, so picking a filter would also navigate away.
-         *
-         * LEFT WITHOUT a pressed state, deliberately, along with `viewAll`
-         * below (Task i1). `spend-uiux-round.test.ts`'s "wraps the frames..."
-         * guard locates this Pressable by searching for the exact source text
-         * of its plain, static `style` prop assignment (`styles.summaryBody`,
-         * `styles.viewAll`) to slice out its body and prove the card's
-         * structure; switching either to the array/function form every other
-         * control on this screen now takes would make that search miss and
-         * silently empty the slice instead of failing loudly. That test file
-         * is outside this task's file list, so the fix here is to leave these
-         * two static rather than break a guard this pass is not authorized to
-         * update. See STATIC_EXEMPT in spend-control-states.test.ts.
          */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={tc("View all")}
           onPress={() => router.push("/spend/all")}
-          style={styles.summaryBody}
+          style={({ pressed }) => [
+            styles.summaryBody,
+            pressed && styles.controlPressed,
+          ]}
         >
           {/* 3 · frames */}
           <View style={styles.framesRow}>
@@ -1792,11 +1783,13 @@ export function CustomerSpendScreen() {
 
         </Pressable>
 
-        {/* See the note above `summaryBody`: left static for the same reason. */}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push("/spend/all")}
-          style={styles.viewAll}
+          style={({ pressed }) => [
+            styles.viewAll,
+            pressed && styles.controlPressed,
+          ]}
         >
           <Text style={styles.viewAllLabel}>{tc("View all")}</Text>
         </Pressable>
