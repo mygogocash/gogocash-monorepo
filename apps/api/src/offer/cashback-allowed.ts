@@ -48,14 +48,18 @@ export function isCashbackAllowedOffer(offer: {
   return offer.cashback_allowed !== false;
 }
 
-/** The code the owned mint answers with. Server side only (#3118). */
+/**
+ * The code this check answers with; the owned mint's own refusal stays
+ * PROVIDER_PROGRAM_UNAVAILABLE. Server side only (#3118).
+ */
 const CASHBACK_NOT_ALLOWED = 'CASHBACK_NOT_ALLOWED';
 
 /**
  * #3118: "Partner allows cashback: No" also stops links made before the flag
  * was set. Three paths handed those links back without reading the flag:
- * 1. the cached and legacy links that `createAffiliateForUser` returns, for
- *    create-affiliate, Shop Now and GoGoTrack;
+ * 1. the cached and legacy links `createAffiliateForUser` returns to
+ *    create-affiliate and create-affiliate-ai (including the row a Shop Now
+ *    tap or a GoGoTrack activation wrote);
  * 2. GoGoTrack's stored activation, for a repeated detection event;
  * 3. a manual link that wraps an Involve programme through `provider_offer_id`.
  * Each now calls this check before it reads the cache or the stored row.
@@ -81,7 +85,36 @@ export async function assertInvolveProgrammeAllowsCashback(
     cashback_allowed: false,
   });
   if (flagged === null) return;
-  throw new UnprocessableEntityException({
+  throw cashbackNotAllowedRefusal();
+}
+
+/**
+ * #3118: the manual-link check. A manual link wraps a live Involve programme by
+ * `provider_offer_id`. An in-place relinked Involve row keeps its catalogue
+ * `offer_id` and stores the live programme in `provider_offer_id`
+ * (involve-tracking-identity-relink.ts), so the "No" can sit under either id.
+ * One query matches both ids. The rows that count are the guard's: Involve or
+ * no-source rows that say No.
+ */
+export async function assertInvolveWrappedProgrammeAllowsCashback(
+  offerModel: Pick<Model<Offer>, 'exists'>,
+  providerOfferId: number,
+): Promise<void> {
+  const flagged = await offerModel.exists({
+    source: { $in: ['involve', null] },
+    cashback_allowed: false,
+    $or: [
+      { offer_id: providerOfferId },
+      { provider_offer_id: providerOfferId },
+    ],
+  });
+  if (flagged === null) return;
+  throw cashbackNotAllowedRefusal();
+}
+
+/** The 422 every path answers with for a flagged programme (#2874, #3118). */
+function cashbackNotAllowedRefusal(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
     statusCode: 422,
     code: CASHBACK_NOT_ALLOWED,
     message:

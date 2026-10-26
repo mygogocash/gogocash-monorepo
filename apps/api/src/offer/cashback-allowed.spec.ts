@@ -12,6 +12,7 @@ import { OfferSchema } from './schemas/offer.schema';
 import {
   assertCashbackAllowedAnswered,
   assertInvolveProgrammeAllowsCashback,
+  assertInvolveWrappedProgrammeAllowsCashback,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_CLAUSE,
   cashbackAllowedAnswerToSave,
@@ -314,4 +315,134 @@ describe('assertInvolveProgrammeAllowsCashback (#3118)', () => {
 
     await expect(check()).resolves.toBeUndefined();
   });
+});
+
+/*
+ * #3118: a manual link wraps a live Involve programme by `provider_offer_id`.
+ * An in-place relinked Involve row keeps its catalogue `offer_id` and stores
+ * the live programme in `provider_offer_id`, so the "No" can sit under either
+ * id. One query matches both ids; the rows that count are the guard's.
+ */
+describe('assertInvolveWrappedProgrammeAllowsCashback (#3118)', () => {
+  const PROGRAMME_ID = 4635;
+  const CATALOGUE_ID = 2001;
+  const REFUSAL = {
+    statusCode: 422,
+    code: 'CASHBACK_NOT_ALLOWED',
+    message:
+      'This cashback program is not available right now. Please try another shop.',
+  };
+
+  function wrapped(rows: Record<string, unknown>[]) {
+    const exists = jest.fn(programmeRows(rows));
+    const offerModel = { exists } as never;
+    return {
+      exists,
+      check: () =>
+        assertInvolveWrappedProgrammeAllowsCashback(offerModel, PROGRAMME_ID),
+    };
+  }
+
+  it('W1: resolves when no row flags the programme, after one flag query that matches either id', async () => {
+    const { exists, check } = wrapped([]);
+
+    await expect(check()).resolves.toBeUndefined();
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(exists).toHaveBeenCalledWith({
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+      $or: [{ offer_id: PROGRAMME_ID }, { provider_offer_id: PROGRAMME_ID }],
+    });
+  });
+
+  it('W2: refuses an Involve row on the programme id with the owned mint 422', async () => {
+    const { check } = wrapped([
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ]);
+
+    const error = await check().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    expect((error as UnprocessableEntityException).getResponse()).toEqual(
+      REFUSAL,
+    );
+  });
+
+  it('W3: refuses a relinked Involve row that keeps its catalogue id and stores the programme in provider_offer_id', async () => {
+    const { check } = wrapped([
+      {
+        source: 'involve',
+        offer_id: CATALOGUE_ID,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: false,
+      },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('W4: refuses a legacy row with no source that stores the programme in provider_offer_id', async () => {
+    const { check } = wrapped([
+      {
+        offer_id: CATALOGUE_ID,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: false,
+      },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it.each(['manual', 'optimise'])(
+    'W5: a %s row that says No does not refuse, on either id',
+    async (source) => {
+      const { check } = wrapped([
+        {
+          source,
+          offer_id: CATALOGUE_ID,
+          provider_offer_id: PROGRAMME_ID,
+          cashback_allowed: false,
+        },
+        { source, offer_id: PROGRAMME_ID, cashback_allowed: false },
+      ]);
+
+      await expect(check()).resolves.toBeUndefined();
+    },
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    [
+      'is missing',
+      {
+        source: 'involve',
+        offer_id: CATALOGUE_ID,
+        provider_offer_id: PROGRAMME_ID,
+      },
+    ],
+    [
+      'is null',
+      {
+        source: 'involve',
+        offer_id: CATALOGUE_ID,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: null,
+      },
+    ],
+    [
+      'is true',
+      {
+        source: 'involve',
+        offer_id: CATALOGUE_ID,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: true,
+      },
+    ],
+  ])(
+    'W6: resolves when the relinked Involve row answers nothing or Yes (flag %s)',
+    async (_label, row) => {
+      const { check } = wrapped([row]);
+
+      await expect(check()).resolves.toBeUndefined();
+    },
+  );
 });

@@ -52,6 +52,11 @@ export const BACKUP_STATUS_WINDOW_MS = 30_000;
  * own states ("mint is still pending", reservation conflicts, lost fences).
  * Those carry no code, and in the ledger case a primary mint may still be in
  * flight or already made, so a backup would mint twice for one tap.
+ *
+ * `CASHBACK_NOT_ALLOWED` is deliberately NOT here either. A programme the
+ * partner forbids cashback on is not re-routed to a backup partner until #2880
+ * decides it (#3118). Backup runs only when BACKUP_PARTNER_ENABLED is "1",
+ * and it is off by default.
  */
 const BACKUP_QUALIFYING_CODES = new Set([
   // Involve: timeout, 5xx or network drop at the partner.

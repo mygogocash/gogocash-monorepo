@@ -104,10 +104,11 @@ function rejectionReason(offer: Record<string, unknown>): string | null {
   if (!Number.isSafeInteger(points) || points < 2 || points > 10_000) {
     return 'points_out_of_range';
   }
-  // #3118: a programme the partner forbids cashback on is never seeded. The
-  // catalogue does not read it, so the task would store a price nobody sees.
-  // The query already leaves these rows out; this keeps the plan safe if it
-  // ever stops doing so.
+  // #3118: a programme the partner forbids cashback on is never seeded: a
+  // stored task keeps pricing on the legacy board, so seeding it would start
+  // paying quest points for a brand the board no longer prices. The query
+  // already leaves these rows out; this keeps the plan safe if it ever stops
+  // doing so.
   if (offer.cashback_allowed === false) return 'cashback_not_allowed';
   return null;
 }

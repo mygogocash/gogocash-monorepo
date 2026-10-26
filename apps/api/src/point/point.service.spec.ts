@@ -1693,7 +1693,7 @@ describe('PointService', () => {
       expect(error).toBeInstanceOf(HttpException);
       expect((error as HttpException).getStatus()).toBe(400);
       expect((error as HttpException).message).toBe(
-        "This brand isn't live. Remove it, or ask for it to be switched on.",
+        "This brand can't be used in a quest right now. Remove it.",
       );
     });
 

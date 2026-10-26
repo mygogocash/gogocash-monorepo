@@ -125,6 +125,11 @@ describe('qualifiesForBackup (#2880)', () => {
       'ledger reservation conflict',
       new ServiceUnavailableException('Affiliate mint reservation conflict'),
     ],
+    [
+      // #3118: a flagged programme is not re-routed until #2880 decides it.
+      'programme the partner forbids cashback on',
+      new UnprocessableEntityException({ code: 'CASHBACK_NOT_ALLOWED' }),
+    ],
     ['a bug in our own code', new TypeError('x is undefined')],
     ['nothing', undefined],
   ])('does not qualify: %s', (_label, error) => {

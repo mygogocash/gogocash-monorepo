@@ -18,11 +18,14 @@ sites as prohibited.
   disabled one;
 - tracked links made before the flag (#3118): a cached or legacy link handed
   back by `POST /involve/create-affiliate` or `create-affiliate-ai`, and a
-  stored GoGoTrack activation link, are refused with 422 like a new mint;
+  stored GoGoTrack activation link, are refused with 422 like a new mint.
+  Links members already hold keep crediting until the #3118 keep/hold/reject
+  decision. Only handing a link out again is refused;
 - GoGoTrack activation (`POST /gototrack/activate` and the agent route) for a
   mapped merchant on the programme;
 - manual links that wrap the programme through `provider_offer_id`: their
-  activation is refused while the Involve row says No;
+  activation is refused while an Involve row for the programme (matched by
+  `offer_id` or `provider_offer_id`) says No;
 - the quest brand list and legacy quest points from the Offer catalogue, as
   for a brand switched off.
 
@@ -70,6 +73,11 @@ the ticket.
 
 ## 3. Flag it
 
+Before you flag: flagging re-prices every legacy quest board computed
+afterwards, including points already earned. Run the quest-impact read first:
+`npm run audit:quest-overlay-divergence` from `apps/api` is the read-only quest
+audit. Record its output in the ticket.
+
 Preferred: open the programme in admin (Brands, then the programme's editor),
 Brand info, Edit, set "Partner allows cashback" to **No** and save. The change
 is audited and takes effect through the same guard.
@@ -91,11 +99,25 @@ The script never runs these commands.
 
 ## 4. Verify
 
-Re-run step 1. Each flagged row must read `guarded`. Then check the app: the
-shop is gone from browse and the home feed, and its shop page no longer loads
-the offer.
+Re-run step 1. Each flagged row must read `guarded`. The refusal holds while ANY
+Involve row for that `offer_id` (source `involve` or no source) says No, so
+read every such row as well:
+
+```js
+db.offers.find(
+  { offer_id: <id>, source: { $in: ['involve', null] } },
+  { source: 1, cashback_allowed: 1 },
+);
+```
+
+Then check the app: the shop is gone from browse and the home feed, and its
+shop page no longer loads the offer.
 
 ## Rollback
+
+The refusal holds while any Involve row (source `involve` or no source) for
+that `offer_id` says No. Unset the flag on every such row that the read above
+lists, not only the one you flagged:
 
 ```js
 db.offers.updateOne(
@@ -115,4 +137,5 @@ db.offers.updateOne(
 - A mapped GoGoTrack merchant on the programme is still listed and still
   detected; its activation is refused (#3118 follow-up).
 - A quest task already stored for the brand is hidden from the quest screens
-  but keeps its points on the legacy board (#3118 follow-up).
+  but keeps its points on the legacy board and in task_v2 scoring (#3118
+  follow-up).
