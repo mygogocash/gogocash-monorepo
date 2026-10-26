@@ -320,6 +320,7 @@ describe("createPostHogClient (web / posthog-js)", () => {
         capture_pageview: false,
         capture_pageleave: true,
         capture_heatmaps: true,
+        disable_capture_url_hashes: true,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
@@ -472,6 +473,9 @@ describe("createPostHogClient (web / posthog-js)", () => {
             "https://app.gogocash.co/?referral_id=64f0c0ffee",
         },
       },
+      $set_once: {
+        $initial_current_url: "https://app.gogocash.co/?referral_id=64f0c0ffee",
+      },
     });
 
     expect(sent.properties.$current_url).toBe(
@@ -479,6 +483,9 @@ describe("createPostHogClient (web / posthog-js)", () => {
     );
     expect(sent.properties.$referrer).toBe("https://liff.line.me/x");
     expect(sent.properties.$set_once.$initial_current_url).toBe(
+      "https://app.gogocash.co/",
+    );
+    expect(sent.$set_once.$initial_current_url).toBe(
       "https://app.gogocash.co/",
     );
   });
@@ -506,6 +513,9 @@ describe("createPostHogClient (web / posthog-js)", () => {
           $initial_current_url: "https://app.gogocash.co/#tgWebAppData=x",
         },
       },
+      $set_once: {
+        $initial_current_url: "https://app.gogocash.co/#tgWebAppData=x",
+      },
     });
 
     expect(sent.properties.$current_url).toBe("https://app.gogocash.co/");
@@ -513,6 +523,9 @@ describe("createPostHogClient (web / posthog-js)", () => {
       "https://app.gogocash.co/wallet?utm_source=tg",
     );
     expect(sent.properties.$set_once.$initial_current_url).toBe(
+      "https://app.gogocash.co/",
+    );
+    expect(sent.$set_once.$initial_current_url).toBe(
       "https://app.gogocash.co/",
     );
   });
@@ -544,6 +557,61 @@ describe("createPostHogClient (web / posthog-js)", () => {
     expect(
       sent.properties.$heatmap_data["https://app.gogocash.co/home"],
     ).toEqual([{ x: 1 }, { x: 2 }]);
+  });
+
+  it("before_send > scrubs the top-level $set and $set_once, where posthog-js keeps person properties", async () => {
+    // posthog-js puts $set and $set_once at the top level of the event, beside
+    // properties, so a URL copied into a person property skipped the scrub.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "$pageview",
+      $set_once: {
+        $initial_current_url:
+          "https://app.gogocash.co/home?referral_id=abc#tgWebAppData=x",
+      },
+      $set: {
+        $current_url: "https://app.gogocash.co/p?token=t#tgWebAppData=x",
+      },
+    });
+
+    expect(sent.$set_once.$initial_current_url).toBe(
+      "https://app.gogocash.co/home",
+    );
+    expect(sent.$set.$current_url).toBe("https://app.gogocash.co/p");
+  });
+
+  it("before_send > strips the session entry URL and referrer, which posthog-js adds to every event", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "page_view",
+      properties: {
+        $session_entry_url:
+          "https://app.gogocash.co/?referral_id=64f0c0ffee#tgWebAppData=x",
+        $session_entry_referrer:
+          "https://liff.line.me/x?code=abc#access_token=xyz",
+      },
+    });
+
+    expect(sent.properties.$session_entry_url).toBe("https://app.gogocash.co/");
+    expect(sent.properties.$session_entry_referrer).toBe(
+      "https://liff.line.me/x",
+    );
   });
 
   it("given consent withdrawn > then opts out without flush", async () => {

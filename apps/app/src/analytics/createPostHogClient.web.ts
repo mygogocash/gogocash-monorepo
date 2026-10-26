@@ -136,6 +136,8 @@ const URL_PROPERTIES = [
   "$referrer",
   "$initial_current_url",
   "$initial_referrer",
+  "$session_entry_url",
+  "$session_entry_referrer",
 ];
 
 function scrubUrl(value: unknown): unknown {
@@ -198,9 +200,13 @@ function scrubHeatmapData(data: unknown): unknown {
   return scrubbed;
 }
 
-function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
-  event: T | null,
-): T | null {
+function scrubSensitiveUrlParams<
+  T extends { properties?: unknown; $set?: unknown; $set_once?: unknown },
+>(event: T | null): T | null {
+  // posthog-js puts $set and $set_once at the top level of the event, not in
+  // properties, so person-property URLs are scrubbed there as well.
+  scrubUrlProperties(event?.$set);
+  scrubUrlProperties(event?.$set_once);
   const properties = event?.properties as Record<string, unknown> | undefined;
   if (properties) {
     scrubUrlProperties(properties);
@@ -329,6 +335,13 @@ export function createPostHogClient(
         capture_pageview: false,
         capture_pageleave: true,
         capture_heatmaps: true,
+        // Strips URL fragments from every URL posthog-js captures on its own:
+        // $current_url, $initial_current_url, $session_entry_url, the initial
+        // person properties sent to /flags, autocapture hrefs, heatmap keys,
+        // web vitals, replay meta, and logs url.full (buffered console lines
+        // too). The Telegram Mini App keeps its signed sign-in payload in the
+        // fragment (#3632).
+        disable_capture_url_hashes: true,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
