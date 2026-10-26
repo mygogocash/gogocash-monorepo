@@ -197,7 +197,8 @@ export class Conversion {
 
   /**
    * The Max cap this purchase was paid under. Absent when it had no cap
-   * (bought before the cap was shown). A cap of 0 is a cap.
+   * (bought before the cap was shown). A cap of 0 or below is Off (#2837 / D1):
+   * it pays the global safety limit, or 0 when that limit is not readable.
    */
   @Prop({ type: Number, required: false })
   terms_max_cap?: number;

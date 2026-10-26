@@ -8681,16 +8681,17 @@ describe('WithdrawService', () => {
                     null,
                   ],
                 },
-                // #2837 / D1: a shop cap of 0 or below is Off (the global limit).
+                // #2837 / D1: a numeric shop cap at or below 0 is Off (offCap 5).
                 {
                   $cond: [
+                    { $isNumber: '$offer.max_cap' },
                     {
-                      $and: [
-                        { $isNumber: '$offer.max_cap' },
+                      $cond: [
                         { $gt: ['$offer.max_cap', 0] },
+                        '$offer.max_cap',
+                        5,
                       ],
                     },
-                    '$offer.max_cap',
                     5,
                   ],
                 },

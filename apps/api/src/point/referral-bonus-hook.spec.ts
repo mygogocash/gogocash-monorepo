@@ -841,17 +841,19 @@ describe('the bonus is a share of what the friend actually receives', () => {
   });
 
   it('#2837 / D1 > reads the fee singleton once for a stored cap that is Off, and never for a stored cap above 0', async () => {
+    // Global limit 100: the Off row's friend net is 100 (1400 after the fee,
+    // capped), so its bonus is 15. Uncapped it would be 210.
     const feeRead = jest.fn(() => ({
       lean: async () => ({
         referral_bonus_percent: 15,
         system: 30,
-        max_cap: 1000,
+        max_cap: 100,
       }),
     }));
     const base = deps({
       referral_bonus_percent: 15,
       system: 30,
-      max_cap: 1000,
+      max_cap: 100,
     });
     const input = {
       refereeUserId: REFEREE,
@@ -868,12 +870,16 @@ describe('the bonus is a share of what the friend actually receives', () => {
         feeRateModel: { findOne: feeRead } as never,
       })({ ...input, sourcePurchaseTerms } as never);
 
-    await hook({ terms_fee_percent: 30, terms_max_cap: 0 });
+    // The Off row reads the fee once and pays on the capped net: 15, not 210.
+    const offResult = await hook({ terms_fee_percent: 30, terms_max_cap: 0 });
     expect(feeRead).toHaveBeenCalledTimes(1);
+    expect(paidBonus(offResult)).toBe(15);
 
     feeRead.mockClear();
-    await hook({ terms_fee_percent: 30, terms_max_cap: 80 });
+    // A stored cap above 0 reads no fee: min(1400, 80) = 80, bonus 12.
+    const capResult = await hook({ terms_fee_percent: 30, terms_max_cap: 80 });
     expect(feeRead).not.toHaveBeenCalled();
+    expect(paidBonus(capResult)).toBe(12);
   });
 
   it('matches the wallet formula itself, not a copy of its answer', async () => {

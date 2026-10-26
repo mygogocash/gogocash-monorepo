@@ -50,13 +50,14 @@ describe('buildConversionOfferLookupVariables', () => {
             buildUpsizeMaxCapExpression(upsizeFrom),
             {
               $cond: [
+                { $isNumber: '$offer.max_cap' },
                 {
-                  $and: [
-                    { $isNumber: '$offer.max_cap' },
+                  $cond: [
                     { $gt: ['$offer.max_cap', 0] },
+                    '$offer.max_cap',
+                    500,
                   ],
                 },
-                '$offer.max_cap',
                 500,
               ],
             },
@@ -81,16 +82,13 @@ describe('buildConversionOfferLookupVariables', () => {
     expect(
       JSON.stringify(buildConversionMaxCapExpression(500, null)),
     ).not.toContain('upsize');
-    // #2837 / D1: a base cap of 0 or below is Off, so the global limit applies.
+    // #2837 / D1: a numeric shop cap at or below 0 is Off and pays offCap (500).
     expect(enforced.$cond[2].$ifNull[1]).toEqual({
       $cond: [
+        { $isNumber: '$offer.max_cap' },
         {
-          $and: [
-            { $isNumber: '$offer.max_cap' },
-            { $gt: ['$offer.max_cap', 0] },
-          ],
+          $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', 500],
         },
-        '$offer.max_cap',
         500,
       ],
     });

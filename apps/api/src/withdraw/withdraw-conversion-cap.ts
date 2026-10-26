@@ -69,6 +69,15 @@ export function isConfiguredMaxCap(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+/**
+ * #2837 / D1: what an Off cap (a Max cap at or below 0) pays: the global safety
+ * limit when it is readable, else 0. Off never means unlimited, so a missing
+ * limit fails closed. The MongoDB twins take the same value.
+ */
+export function offCapOf(globalMaxCap: number): number {
+  return Number.isFinite(globalMaxCap) ? globalMaxCap : 0;
+}
+
 export function effectiveMaxCap(args: {
   datetimeConversion: StoredTime;
   /**
@@ -93,10 +102,15 @@ export function effectiveMaxCap(args: {
   if (Number.isFinite(whenMs) && whenMs < args.cutoff.getTime()) {
     return Number.POSITIVE_INFINITY;
   }
-  // #2837 / D1: a shop cap of 0 or below is Off, so the global limit applies.
+  // #2837 / D1: a shop cap of 0 or below is Off, so the global limit applies;
+  // with no readable global limit it pays nothing. A missing shop cap keeps the
+  // global limit as before.
   const offerCap = args.offerMaxCap;
   if (isConfiguredMaxCap(offerCap)) {
     return offerCap;
+  }
+  if (typeof offerCap === 'number' && Number.isFinite(offerCap)) {
+    return offCapOf(args.feeMaxCap);
   }
   return args.feeMaxCap;
 }
@@ -180,7 +194,8 @@ export function purchaseTermsFieldsOf(
  * before #3106, or one whose snapshot was never written. Those keep the live
  * Fee Structure and Max cap and are never cut, exactly as before. A saved cap
  * above 0 is the cap; a saved cap at or below 0 is Off (#2837 / D1) and reads
- * as `feeMaxCap`, the global safety limit; no saved cap is uncapped.
+ * as `feeMaxCap`, the global safety limit (0 when that limit is not readable);
+ * no saved cap is uncapped.
  */
 export function storedPurchaseTerms(
   row: PurchaseTermsFields | null | undefined,
@@ -193,7 +208,7 @@ export function storedPurchaseTerms(
   if (isConfiguredMaxCap(cap)) {
     maxCap = cap;
   } else if (typeof cap === 'number' && Number.isFinite(cap)) {
-    maxCap = feeMaxCap;
+    maxCap = offCapOf(feeMaxCap);
   }
   return { feeSystemPercent: fee, maxCap };
 }

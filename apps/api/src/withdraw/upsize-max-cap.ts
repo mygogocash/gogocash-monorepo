@@ -11,8 +11,8 @@
  *    or unreadable end is open (the rule compare-rank.ts has always used).
  *  - `upsize_max_cap` is a positive number. 0, a negative number or no value
  *    means there is no upsize cap, and the base Max cap rule applies
- *    unchanged (main's rule: a base cap of 0 still caps at 0; #2844 is
- *    undecided).
+ *    (#2837 / D1: a base cap of 0 or below is Off, so the global limit applies,
+ *    or 0 when that limit is not readable).
  *  - The purchase was made on or after `UPSIZE_MAX_CAP_ENFORCE_FROM`, which
  *    the owner sets to the production release time. Unset or unreadable means
  *    the upsize cap is not enforced at all: every Max cap is worked out

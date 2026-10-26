@@ -136,6 +136,39 @@ describe('buildConversionPayoutStages — purchase-time terms (#3106)', () => {
     expect(JSON.stringify(legacy)).not.toContain('$trunc');
   });
 
+  it('with no readable global limit, an Off cap pays nothing in the stages (#2837 / D1)', () => {
+    const unreadable = buildConversionPayoutStages({
+      feeSystemPercent: 30,
+      feeMaxCap: Number.POSITIVE_INFINITY,
+      maxCapEnforceFrom: DEFAULT_MAX_CAP_ENFORCE_FROM,
+      upsizeEnforceFrom: null,
+    }) as unknown as Record<string, unknown>[];
+    const post = new Date('2026-09-01T00:00:00.000Z');
+    expect(
+      payoutNewOf(unreadable, {
+        payout: 2000,
+        datetime_conversion: post,
+        offer: { max_cap: 0 },
+      }),
+    ).toBe(0);
+    expect(
+      payoutNewOf(unreadable, {
+        payout: 2000,
+        datetime_conversion: post,
+        terms_fee_percent: 30,
+        terms_max_cap: 0,
+      }),
+    ).toBe(0);
+    // No shop cap keeps the global limit: unlimited, so the after-fee net stands.
+    expect(
+      payoutNewOf(unreadable, {
+        payout: 2000,
+        datetime_conversion: post,
+        offer: {},
+      }),
+    ).toBe(1400);
+  });
+
   it('leaves the Max cap stage untouched (the 503 policy check still runs)', () => {
     expect(Object.keys(stages[0].$addFields as object)).toEqual([
       'max_cap',

@@ -4532,13 +4532,10 @@ describe('AdminService', () => {
           },
           {
             $cond: [
+              { $isNumber: '$offer.max_cap' },
               {
-                $and: [
-                  { $isNumber: '$offer.max_cap' },
-                  { $gt: ['$offer.max_cap', 0] },
-                ],
+                $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', 100],
               },
-              '$offer.max_cap',
               100,
             ],
           },

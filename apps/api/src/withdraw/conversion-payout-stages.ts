@@ -6,7 +6,10 @@ import {
 } from './conversion-offer-identity.util';
 import { cutMoney2Expression } from './cut-money';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from './synthetic-payout-conversion';
-import { conversionCapTimeExpression } from './withdraw-conversion-cap';
+import {
+  conversionCapTimeExpression,
+  offCapOf,
+} from './withdraw-conversion-cap';
 
 /**
  * #2848: the ONE aggregation definition of what a conversion pays a member
@@ -133,11 +136,13 @@ export function buildConversionPayoutStages(args: {
  * #3106 — step 4 above: what a purchase with saved brand terms pays. The JS
  * twin is `purchaseTermsNet(payout, storedPurchaseTerms(row, feeMaxCap))`. A
  * saved cap above 0 caps at itself; one at or below 0 is Off and caps at
- * `feeMaxCap`, the global limit (#2837 / D1); no saved cap is uncapped.
+ * `offCapOf(feeMaxCap)`: the global limit, or 0 when it is not readable
+ * (#2837 / D1). No saved cap is uncapped.
  */
 export function purchaseTermsPayoutExpression(
   feeMaxCap: number,
 ): Record<string, unknown> {
+  const offCap = offCapOf(feeMaxCap);
   return cutMoney2Expression({
     $let: {
       vars: {
@@ -160,7 +165,7 @@ export function purchaseTermsPayoutExpression(
                   $cond: [
                     { $gt: ['$terms_max_cap', 0] },
                     '$terms_max_cap',
-                    feeMaxCap,
+                    offCap,
                   ],
                 },
               },

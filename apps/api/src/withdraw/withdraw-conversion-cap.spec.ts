@@ -212,6 +212,55 @@ describe('a Max cap of 0 or below is Off (#2837 / D1)', () => {
   });
 });
 
+describe('an Off cap with no readable global limit pays nothing (#2837 / D1)', () => {
+  const base = {
+    datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
+    cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+  };
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'a shop cap of 0 or below pays 0 when the global limit is %p',
+    (feeMaxCap) => {
+      expect(effectiveMaxCap({ ...base, offerMaxCap: 0, feeMaxCap })).toBe(0);
+      expect(effectiveMaxCap({ ...base, offerMaxCap: -5, feeMaxCap })).toBe(0);
+    },
+  );
+
+  it('a positive shop cap still applies with no readable global limit', () => {
+    expect(
+      effectiveMaxCap({ ...base, offerMaxCap: 50, feeMaxCap: Number.NaN }),
+    ).toBe(50);
+  });
+
+  it('a missing shop cap keeps the global limit, even when it is not finite', () => {
+    expect(
+      effectiveMaxCap({
+        ...base,
+        offerMaxCap: null,
+        feeMaxCap: Number.POSITIVE_INFINITY,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'a stored cap of 0 or below pays 0 when the global limit is %p',
+    (feeMaxCap) => {
+      expect(
+        storedPurchaseTerms(
+          { terms_fee_percent: 30, terms_max_cap: 0 },
+          feeMaxCap,
+        ),
+      ).toEqual({ feeSystemPercent: 30, maxCap: 0 });
+      expect(
+        storedPurchaseTerms(
+          { terms_fee_percent: 30, terms_max_cap: -5 },
+          feeMaxCap,
+        )?.maxCap,
+      ).toBe(0);
+    },
+  );
+});
+
 describe('resolveMaxCapEnforceFrom (#998 disclosure cutoff)', () => {
   it('defaults to #955 customer Max-cap disclosure merge time', () => {
     expect(resolveMaxCapEnforceFrom(undefined).toISOString()).toBe(

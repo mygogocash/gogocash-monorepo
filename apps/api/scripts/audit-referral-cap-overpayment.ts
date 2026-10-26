@@ -25,11 +25,12 @@
  * (`calculateReferralBonusPoints`). Overpayment = paid - owed, summed per
  * currency in minor units (2 dp, the precision bonuses are paid at).
  *
- * MAX CAP 0: on main a shop Max cap of 0 caps the friend at 0, so the inviter
- * is owed nothing and the whole bonus counts as overpaid. Those rows are summed
- * on their own line (`overpaid_zero_cap`), apart from shops with a positive
- * cap, because the founder's #2844 decision may make 0 mean "Off"; under that
- * rule they would not be overpaid at all.
+ * MAX CAP 0 (#2837 / D1): before the fix a shop Max cap of 0 capped the friend
+ * at 0, so the whole bonus counted as overpaid on its own line
+ * (`overpaid_zero_cap`). Since the fix a shop cap of 0 is Off: the friend's net
+ * carries the global limit, so these rows are no shop cap here and are not
+ * overpaid. `overpaid_zero_cap` is no longer reached; it stays in the summary
+ * so its shape is stable.
  *
  * Rows paid before 2026-09-10 carry no `source_net_cashback`: that rule paid a
  * share of the raw payout, not of what the friend received. They are counted
@@ -62,6 +63,7 @@ import {
 } from '../src/withdraw/conversion-offer-identity.util';
 import {
   effectiveMaxCap,
+  isConfiguredMaxCap,
   resolveMaxCapEnforceFrom,
 } from '../src/withdraw/withdraw-conversion-cap';
 import {
@@ -125,8 +127,8 @@ export type ReferralCapOverpaymentSummary = {
   /** Shops with a positive Max cap. */
   overpaid: Record<string, CurrencyOverpayment>;
   /**
-   * Shops with a Max cap of 0 or below. On main the friend is paid 0 there,
-   * so nothing was owed; kept apart because of the open #2844 decision.
+   * Shops with a Max cap of 0 or below, before #2837 / D1. Not reached since
+   * the fix: an Off cap is no shop cap. Kept so the summary shape is stable.
    */
   overpaid_zero_cap: Record<string, CurrencyOverpayment>;
 };
@@ -214,12 +216,14 @@ export function accumulateReferralCapOverpayment(
     }
     // The shop's live cap through the engine's own rule. An infinite global
     // limit stands in for "the safety limit already applied": it is already
-    // inside `source_net_cashback`.
+    // inside `source_net_cashback`. Since #2837 / D1 an Off cap (at or below 0)
+    // is that global limit, so it is no shop cap here, not a cap of 0.
+    const configured = conversionConfiguredMaxCap(source, input.offerMaxCaps);
     const cap = effectiveMaxCap({
       datetimeConversion,
       firstStoredAt,
       cutoff: input.cutoff,
-      offerMaxCap: conversionConfiguredMaxCap(source, input.offerMaxCaps),
+      offerMaxCap: isConfiguredMaxCap(configured) ? configured : null,
       feeMaxCap: Number.POSITIVE_INFINITY,
     });
     if (cap === Number.POSITIVE_INFINITY) {
@@ -253,7 +257,8 @@ export function accumulateReferralCapOverpayment(
       typeof payout.percent === 'number' && Number.isFinite(payout.percent)
         ? payout.percent
         : REFERRAL_BONUS_DEFAULT_PERCENT;
-    // A cap of 0 (or below) leaves the friend nothing, so nothing is owed.
+    // `cap` is a shop cap above 0 here (an Off cap is no shop cap, above), so
+    // the friend's net is capped at it.
     const owed = calculateReferralBonusPoints(
       Math.max(0, Math.min(net, cap)),
       percent,
@@ -263,6 +268,8 @@ export function accumulateReferralCapOverpayment(
       summary.not_overpaid += 1;
       continue;
     }
+    // Not reached since #2837 / D1: an Off cap is no shop cap above, so `cap` is
+    // above 0 here. Kept so the summary shape stays stable.
     const buckets = cap > 0 ? summary.overpaid : summary.overpaid_zero_cap;
     const bucket = (buckets[currency] ??= {
       count: 0,

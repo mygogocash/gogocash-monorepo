@@ -5,6 +5,7 @@ import {
   upsizeMaxCapEnforceFromEnv,
   type UpsizeMaxCapFields,
 } from './upsize-max-cap';
+import { offCapOf } from './withdraw-conversion-cap';
 
 /**
  * Resolve the GoGoCash catalogue row whose customer-facing rules apply to a
@@ -24,10 +25,11 @@ export function buildConversionOfferLookupVariables() {
 }
 
 /**
- * Manual conversions use the cap snapshotted at click time. A snapshot of 0 or
- * below is Off (#2837 / D1) and reads as the global limit; a missing snapshot is
- * fail-closed (null). Only non-manual rows keep the legacy offer/global
- * fallback, where a shop cap of 0 or below is Off as well.
+ * Manual conversions use the cap snapshotted at click time. A snapshot at or
+ * below 0 is Off (#2837 / D1) and pays `offCapOf` (the global limit, or 0 when
+ * it is not readable); a missing snapshot is fail-closed (null). Only non-manual
+ * rows keep the legacy offer/global fallback, where a shop cap at or below 0 is
+ * Off as well.
  *
  * #2845: when the upsize cap is enforced (`upsizeEnforceFrom` set), a
  * non-manual purchase's saved upsize snapshot, or for a purchase with no
@@ -38,13 +40,13 @@ export function buildConversionMaxCapExpression(
   globalMaxCap: number,
   upsizeEnforceFrom: Date | null = upsizeMaxCapEnforceFromEnv(),
 ) {
-  // #2837 / D1: a shop cap of 0 or below is Off, so the global limit applies.
+  // #2837 / D1: a numeric shop cap at or below 0 is Off and pays offCap; a
+  // missing cap uses the global limit, exactly as before.
+  const offCap = offCapOf(globalMaxCap);
   const baseCap = {
     $cond: [
-      {
-        $and: [{ $isNumber: '$offer.max_cap' }, { $gt: ['$offer.max_cap', 0] }],
-      },
-      '$offer.max_cap',
+      { $isNumber: '$offer.max_cap' },
+      { $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', offCap] },
       globalMaxCap,
     ],
   };
@@ -56,7 +58,8 @@ export function buildConversionMaxCapExpression(
           { $eq: ['$attribution_source', 'shop_detail_manual'] },
         ],
       },
-      // #2837 / D1: a snapshot of 0 or below is Off; a missing one is null.
+      // #2837 / D1: a numeric snapshot at or below 0 is Off (offCap); a missing
+      // one is null (fail-closed).
       {
         $cond: [
           { $isNumber: '$catalog_max_cap' },
@@ -64,7 +67,7 @@ export function buildConversionMaxCapExpression(
             $cond: [
               { $gt: ['$catalog_max_cap', 0] },
               '$catalog_max_cap',
-              globalMaxCap,
+              offCap,
             ],
           },
           null,

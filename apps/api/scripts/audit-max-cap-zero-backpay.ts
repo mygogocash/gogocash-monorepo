@@ -199,7 +199,7 @@ export function warnOnSafetyLimit(
   const limit = finiteNumber(fee.max_cap);
   if (limit === null) {
     summary.warnings.push(
-      `feerates.max_cap is ${String(fee.max_cap)}: Off would be uncapped. Confirm the production safety limit before deciding.`,
+      `feerates.max_cap is ${String(fee.max_cap)}: no readable safety limit, so Off pays nothing (fail closed) until it is set above 0.`,
     );
   } else if (limit <= 0) {
     summary.warnings.push(
@@ -355,8 +355,18 @@ export function accumulateMaxCapZeroBackpay(
         offerMaxCap,
         feeMaxCap,
       });
-    // Before the cutoff no cap applies under either rule (SEC-9 decides).
-    if (capFor(configured) === Number.POSITIVE_INFINITY) {
+    // Before the cutoff no cap applies under either rule (SEC-9 decides). This is
+    // the grandfather rule on its own, so a 0-cap purchase after the cutoff is
+    // never taken for a pre-cutoff one when the safety limit is not readable.
+    const grandfathered =
+      effectiveMaxCap({
+        datetimeConversion: when,
+        firstStoredAt,
+        cutoff: input.cutoff,
+        offerMaxCap: null,
+        feeMaxCap: 0,
+      }) === Number.POSITIVE_INFINITY;
+    if (grandfathered) {
       summary.skipped.before_cutoff += 1;
       continue;
     }
@@ -369,10 +379,11 @@ export function accumulateMaxCapZeroBackpay(
     if (configured < 0) summary.negative_cap_rows += 1;
 
     // The old rule (before #2837): the configured cap, so a cap of 0 paid
-    // nothing. The fix: a cap of 0 or below is Off, so the purchase falls back
-    // to the safety limit, as with no cap at all.
+    // nothing. The fix: a configured cap at or below 0 is Off and pays offCapOf
+    // (the safety limit, or 0 when it is not readable). Every row counted here
+    // has such a cap, so capFor(configured) is the amount the fix pays.
     const oldCap = configured;
-    const newCap = capFor(null);
+    const newCap = capFor(configured);
     const toMinorCap = (cap: number) =>
       Number.isFinite(cap) ? majorToMinorExact(cap) : Infinity;
     const payoutMinor = majorToMinorExact(payout);
@@ -420,8 +431,9 @@ export function accumulateMaxCapZeroBackpay(
       owed.owed_minor += referralOwedMinor;
       // Whether the daily debt note already shows it as owed today. Since
       // #2847 the note values a purchase with the wallet's own cap (a manual
-      // row's snapshot, a partner row's live offer cap), so on main a 0-cap
-      // purchase is not owed there. Ask main's own rule rather than guess.
+      // row's snapshot, a partner row's live offer cap). Since #2837 an Off cap
+      // is the global limit, so a 0-cap purchase is owed there too. The count
+      // comes from the note's own rule, not a guess.
       const debt = classifyBonusDebt(
         bonusDebtRowFrom(
           input.fee,

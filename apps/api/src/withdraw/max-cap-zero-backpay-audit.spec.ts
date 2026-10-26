@@ -280,7 +280,17 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
     warnOnSafetyLimit(s, {});
     warnOnSafetyLimit(s, {});
     expect(s.warnings).toHaveLength(1);
-    expect(s.warnings[0]).toMatch(/uncapped/);
+    expect(s.warnings[0]).toMatch(/pays nothing/);
+  });
+
+  it('a non-finite safety limit does not move a post-cutoff 0-cap purchase into before_cutoff, and Off pays nothing (#2837 / D1)', async () => {
+    const s = await summarise([conversion({ payout: 100 })], {
+      ...FEE,
+      max_cap: null,
+    });
+    expect(s.skipped.before_cutoff).toBe(0);
+    expect(s.backpay.THB.withdrawable_now.count).toBe(1);
+    expect(s.backpay.THB.withdrawable_now.extra_minor).toBe(0);
   });
 });
 
