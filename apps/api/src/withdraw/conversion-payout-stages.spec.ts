@@ -167,6 +167,15 @@ describe('buildConversionPayoutStages — purchase-time terms (#3106)', () => {
         offer: {},
       }),
     ).toBe(1400);
+    // A manual click snapshot of 0 is Off too: it pays 0, not the unlimited limit.
+    expect(
+      payoutNewOf(unreadable, {
+        payout: 2000,
+        datetime_conversion: post,
+        catalog_offer_source: 'manual',
+        catalog_max_cap: 0,
+      }),
+    ).toBe(0);
   });
 
   it('leaves the Max cap stage untouched (the 503 policy check still runs)', () => {
