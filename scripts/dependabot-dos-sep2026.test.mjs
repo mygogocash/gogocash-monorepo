@@ -120,16 +120,27 @@ test("qs > single deduped copy tracks the release-age clock (Dependabot #94/#95)
       "no qs override while the hold refuses 6.16.0 (npm ETARGET)",
     );
   } else {
-    assert.equal(
-      manifest().overrides?.qs,
-      "6.16.0",
-      'qs hold cleared 2026-09-05T23:50Z — land the `"qs": "6.16.0"` root override (GHSA-x5fp-wj9c-mxmx / GHSA-4mjr-xmp4-gh2g)',
+    const override = manifest().overrides?.qs;
+    assert.ok(
+      override !== undefined && compareVersions(override, "6.16.0") >= 0,
+      `qs hold cleared 2026-09-05T23:50Z: the root qs override must exist and be >= 6.16.0 (GHSA-x5fp-wj9c-mxmx / GHSA-4mjr-xmp4-gh2g), found ${JSON.stringify(override)}`,
     );
     assert.ok(
       compareVersions(found[0].version, "6.16.0") >= 0,
       `qs hold cleared — lockfile still at ${found[0].version}, regenerate package-lock.json`,
     );
   }
+});
+
+// body-parser 2.4.0 declares qs ^6.16.1, so a root qs override below 6.16.1
+// leaves that edge unsatisfied. This is a floor, not an exact pin, so a later
+// qs release does not require editing this test.
+test("qs > root override is >= 6.16.1, the floor body-parser 2.4.0 declares", () => {
+  const override = manifest().overrides?.qs;
+  assert.ok(
+    override !== undefined && compareVersions(override, "6.16.1") >= 0,
+    `root qs override must be >= 6.16.1 (body-parser 2.4.0 requires ^6.16.1), found ${JSON.stringify(override)}`,
+  );
 });
 
 test("decode-uri-component > the vulnerable CJS chain is gone and needs no global override (Dependabot #93)", () => {

@@ -18,7 +18,10 @@
 //   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
 //   #82/#83/#84 undici < 6.28.0       (CVE-2026-16728/-16729/-15157)
 //   #87 re2      < 1.26.1             (GHSA-j4r3-hg7j-8chg / CVE-2026-71498)
-//   multer   < 2.3.0                  (CVE-2026-77078 / CVE-2026-82333)
+//   multer   < 2.5.0                  (CVE-2026-77078 / CVE-2026-82333 /
+//                                     GHSA-q7qp-rjg7-q26m)
+//   body-parser 2.x < 2.4.0           (GHSA-27r3-jxmh-p828; the 1.x dev copies
+//                                     are tracked separately)
 //   #99 csv-parse < 7.0.2             (GHSA-8cw4-87c7-c6xx / CVE-2026-85063)
 //   #100/#101 svgo < 3.3.5            (GHSA-w27v-7q3p-w38r / GHSA-4vpr-x523-8j87)
 //   #102–104 hono < 4.13.5            (GHSA-gqvv-2mrq-wpjv / GHSA-g6gw-c38x-mqfc /
@@ -788,14 +791,29 @@ test("lockfile > re2 > every copy is >= 1.26.1 (Dependabot #87)", () => {
   );
 });
 
-test("lockfile > multer > every copy is >= 2.3.0 (CVE-2026-77078 / CVE-2026-82333)", () => {
+test("lockfile > multer > every copy is >= 2.5.0 (CVE-2026-77078 / CVE-2026-82333 / GHSA-q7qp-rjg7-q26m)", () => {
   const stale = lockEntriesFor("multer").filter(
-    ({ version }) => compareVersions(version, "2.3.0") < 0,
+    ({ version }) => compareVersions(version, "2.5.0") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "multer below 2.3.0 — CVE-2026-77078 (RangeError DoS via crafted field names) and CVE-2026-82333 (sparse-array CPU DoS). Nest FileInterceptor loads the hoisted copy, so a nested 2.3.0 under apps/api is not enough; force a root override and regenerate",
+    "multer below 2.5.0: CVE-2026-77078 (RangeError DoS via crafted field names), CVE-2026-82333 (sparse-array CPU DoS) and GHSA-q7qp-rjg7-q26m. Nest FileInterceptor loads the hoisted copy, so a nested 2.5.0 under apps/api is not enough; force a root override and regenerate",
+  );
+});
+
+// body-parser has two release lines in this tree. The GHSA-27r3-jxmh-p828 fix
+// lands in 2.4.0, so the floor reads the 2.x copies only. The 1.20.6 copies
+// under firebase-tools and exegesis are not covered by this floor. Their fix
+// (1.20.9) clears the release-age rule later, so it is not part of this check.
+test("lockfile > body-parser > no 2.x copy below 2.4.0 (GHSA-27r3-jxmh-p828)", () => {
+  const stale = lockEntriesFor("body-parser").filter(
+    ({ version }) => version?.startsWith("2.") && compareVersions(version, "2.4.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "body-parser 2.x below 2.4.0 (GHSA-27r3-jxmh-p828). Restore the 2.4.0 pin on the root copy and regenerate package-lock.json",
   );
 });
 
