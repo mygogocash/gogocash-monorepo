@@ -102,18 +102,10 @@ suite('referral cap overpayment audit — real Mongo', () => {
       source_missing: 1,
       manual_source: 1,
       before_cutoff: 1,
-      no_shop_cap: 0,
+      // #2837 / D1: a shop Max cap of 0 is Off, so the purchase has no shop cap.
+      no_shop_cap: 1,
       not_overpaid: 1,
-      // Main's rule: a shop Max cap of 0 pays the friend 0, so nothing was
-      // owed. Summed apart because #2844 may change that rule.
-      overpaid_zero_cap: {
-        THB: {
-          count: 1,
-          paid_minor: 21000,
-          owed_minor: 0,
-          overpaid_minor: 21000,
-        },
-      },
+      overpaid_zero_cap: {},
       overpaid: {
         THB: {
           count: 1,

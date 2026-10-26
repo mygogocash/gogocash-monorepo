@@ -280,7 +280,7 @@ describe('what the wallet pays with an upsize cap (JS twin)', () => {
     ).toBe(150);
   });
 
-  it('upsize cap 0 or missing: falls back to the base rule, a base cap of 0 included', async () => {
+  it('upsize cap 0 or missing: falls back to the base rule, a base cap of 0 is Off (#2837 / D1)', async () => {
     for (const upsize_max_cap of [0, null, undefined]) {
       expect(
         await walletNet(
@@ -288,13 +288,14 @@ describe('what the wallet pays with an upsize cap (JS twin)', () => {
           { payout: 1000, datetime_conversion: INSIDE },
         ),
       ).toBe(200);
-      // Main's base rule: a base cap of 0 caps at 0 (#2844 is undecided).
+      // #2837 / D1: a base cap of 0 is Off, so the global limit applies: 700
+      // after the 30% fee, under the 100,000 limit.
       expect(
         await walletNet(
           { ...EVENT_OFFER, max_cap: 0, upsize_max_cap },
           { payout: 1000, datetime_conversion: INSIDE },
         ),
-      ).toBe(0);
+      ).toBe(700);
     }
   });
 

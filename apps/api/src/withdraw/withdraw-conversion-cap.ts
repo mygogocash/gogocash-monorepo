@@ -61,6 +61,14 @@ function readableTimeMs(value: StoredTime): number {
   return Number.NaN;
 }
 
+/**
+ * #2837 / D1: a Max cap is a cap only above 0; 0 or below is Off, and the
+ * global feerates.max_cap applies. A non-finite or non-number value is not a cap.
+ */
+export function isConfiguredMaxCap(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 export function effectiveMaxCap(args: {
   datetimeConversion: StoredTime;
   /**
@@ -85,8 +93,9 @@ export function effectiveMaxCap(args: {
   if (Number.isFinite(whenMs) && whenMs < args.cutoff.getTime()) {
     return Number.POSITIVE_INFINITY;
   }
+  // #2837 / D1: a shop cap of 0 or below is Off, so the global limit applies.
   const offerCap = args.offerMaxCap;
-  if (typeof offerCap === 'number' && Number.isFinite(offerCap)) {
+  if (isConfiguredMaxCap(offerCap)) {
     return offerCap;
   }
   return args.feeMaxCap;
@@ -130,8 +139,8 @@ export function cappedConversionNet(
 /**
  * #3106 — the brand terms saved on a purchase when it was first stored
  * (`stampPurchaseTermsSnapshot`): the Fee Structure % and the Max cap that
- * applied then. `maxCap` is Infinity when that purchase had no cap. A cap of
- * 0 is a cap, exactly as in `effectiveMaxCap` (#2844 is undecided).
+ * applied then. `maxCap` is Infinity when that purchase had no cap. A saved
+ * cap of 0 or below is Off (#2837 / D1): `maxCap` is then the global limit.
  */
 export type PurchaseTerms = { feeSystemPercent: number; maxCap: number };
 
@@ -169,21 +178,42 @@ export function purchaseTermsFieldsOf(
 /**
  * The saved terms of a purchase, or null when it has none: a purchase stored
  * before #3106, or one whose snapshot was never written. Those keep the live
- * Fee Structure and Max cap and are never cut, exactly as before.
+ * Fee Structure and Max cap and are never cut, exactly as before. A saved cap
+ * above 0 is the cap; a saved cap at or below 0 is Off (#2837 / D1) and reads
+ * as `feeMaxCap`, the global safety limit; no saved cap is uncapped.
  */
 export function storedPurchaseTerms(
   row: PurchaseTermsFields | null | undefined,
+  feeMaxCap: number,
 ): PurchaseTerms | null {
   const fee = row?.terms_fee_percent;
   if (typeof fee !== 'number' || !Number.isFinite(fee)) return null;
   const cap = row?.terms_max_cap;
-  return {
-    feeSystemPercent: fee,
-    maxCap:
-      typeof cap === 'number' && Number.isFinite(cap)
-        ? cap
-        : Number.POSITIVE_INFINITY,
-  };
+  let maxCap = Number.POSITIVE_INFINITY;
+  if (isConfiguredMaxCap(cap)) {
+    maxCap = cap;
+  } else if (typeof cap === 'number' && Number.isFinite(cap)) {
+    maxCap = feeMaxCap;
+  }
+  return { feeSystemPercent: fee, maxCap };
+}
+
+/**
+ * #2837 / D1: true when a purchase with saved terms carries a Max cap that is
+ * Off (a finite number at or below 0), so its net needs the live global limit.
+ */
+export function storedTermsCapIsOff(
+  row: PurchaseTermsFields | null | undefined,
+): boolean {
+  const fee = row?.terms_fee_percent;
+  const cap = row?.terms_max_cap;
+  return (
+    typeof fee === 'number' &&
+    Number.isFinite(fee) &&
+    typeof cap === 'number' &&
+    Number.isFinite(cap) &&
+    cap <= 0
+  );
 }
 
 /**

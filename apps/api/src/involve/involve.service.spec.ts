@@ -3324,9 +3324,8 @@ describe('InvolveService', () => {
       feeRateModel.findOne.mockReturnValue(query({ max_cap: 500 }));
     });
 
-    it('given a manual link with Max cap 0 > then the click snapshots 0, not the global limit (main today; #2844 undecided)', async () => {
-      // The brand-page port (#2850) deliberately leaves the "0 means Off"
-      // change out, so the click-time snapshot keeps the shop's own 0.
+    it('given a manual link with Max cap 0 > then the click snapshots 0 (the writer is unchanged; the wallet reads a 0 snapshot as Off, #2837 / D1)', async () => {
+      // The writer keeps the shop's own 0; the wallet reads it as Off.
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),
         insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),

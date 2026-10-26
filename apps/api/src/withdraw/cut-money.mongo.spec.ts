@@ -92,6 +92,7 @@ describeLocalMongo('cutMoney2Expression / terms payout (local Mongo)', () => {
   });
 
   it('given saved terms > then the display amount equals purchaseTermsNet', async () => {
+    const feeMaxCap = 1000;
     const terms = [
       { payout: 50.935, terms_fee_percent: 30 },
       { payout: 50.935, terms_fee_percent: 30, terms_max_cap: 20.555 },
@@ -105,14 +106,18 @@ describeLocalMongo('cutMoney2Expression / terms payout (local Mongo)', () => {
     const rows = await collection
       .aggregate<{ i: number; net: number }>([
         {
-          $project: { _id: 0, i: 1, net: purchaseTermsPayoutExpression() },
+          $project: {
+            _id: 0,
+            i: 1,
+            net: purchaseTermsPayoutExpression(feeMaxCap),
+          },
         },
         { $sort: { i: 1 } },
       ])
       .toArray();
     expect(rows.map((row) => row.net)).toEqual(
       terms.map((row) =>
-        purchaseTermsNet(row.payout, storedPurchaseTerms(row)!),
+        purchaseTermsNet(row.payout, storedPurchaseTerms(row, feeMaxCap)!),
       ),
     );
   });

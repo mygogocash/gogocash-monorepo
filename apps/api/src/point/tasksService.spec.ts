@@ -943,11 +943,10 @@ describe('Point TasksService legacy purchase writer', () => {
     });
 
     /*
-     * Main's Max cap rule, unchanged by #2847: a shop cap of 0 caps the
-     * friend at 0 in the wallet, so a share of it is 0 too. Whether 0 should
-     * mean "Off" is the founder's #2844 decision, not this fix.
+     * #2837 / D1: a shop Max cap of 0 is Off, so the wallet caps the friend at
+     * the global safety limit, and the inviter is paid their share of that.
      */
-    it('given the shop has a Max cap of 0 > then the friend is paid 0 by the wallet and the inviter nothing', async () => {
+    it('given the shop has a Max cap of 0 > then the global safety limit applies, as in the wallet', async () => {
       const { svc, referralPayoutModel } = harness(
         [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 0 }],
         { award: [purchase({ _id: 'zero-cap' })] },
@@ -955,19 +954,10 @@ describe('Point TasksService legacy purchase writer', () => {
 
       await svc.handleCron();
 
-      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
-      const outcome = conversionModel.updateOne.mock.calls.find(
-        ([filter, update]: [
-          { _id?: unknown },
-          { $set?: Record<string, unknown> },
-        ]) =>
-          filter?._id === 'zero-cap' &&
-          update?.$set?.referral_bonus_dispatch_outcome !== undefined,
-      );
-      expect(outcome?.[1].$set).toMatchObject({
-        referral_bonus_dispatch_status: 'settled',
-        referral_bonus_dispatch_outcome: 'zero_bonus',
-      });
+      // 1,400 is under the 100,000 safety limit, so the friend keeps it all.
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(1400);
+      expect(audit.bonus_amount).toBe(210);
     });
 
     it('given the shop has no Max cap of its own > then the global safety limit applies, as in the wallet', async () => {

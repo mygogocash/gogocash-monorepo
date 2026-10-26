@@ -117,6 +117,48 @@ describe('member cashback (#3502)', () => {
       ),
     ).toBe(10);
   });
+
+  it('#2837 / D1: a saved cap of 0 is Off, so with no Fee Structure it cannot be priced', () => {
+    expect(
+      memberCashbackOf(
+        {
+          payout: 2000,
+          terms_fee_percent: 30,
+          terms_max_cap: 0,
+          currency: 'THB',
+        },
+        noOffer,
+      ),
+    ).toBeNull();
+  });
+
+  it('#2837 / D1: a saved cap of 0 is Off, so with Fee Structure it pays the global limit', () => {
+    expect(
+      memberCashbackOf(
+        {
+          payout: 2000,
+          terms_fee_percent: 30,
+          terms_max_cap: 0,
+          currency: 'THB',
+        },
+        liveFee,
+      ),
+    ).toBe(1000);
+  });
+
+  it('#2837 / D1: a saved cap above 0 prices with no Fee Structure', () => {
+    expect(
+      memberCashbackOf(
+        {
+          payout: 2000,
+          terms_fee_percent: 30,
+          terms_max_cap: 80,
+          currency: 'THB',
+        },
+        noOffer,
+      ),
+    ).toBe(80);
+  });
 });
 
 describe('settleConversions (#3502)', () => {

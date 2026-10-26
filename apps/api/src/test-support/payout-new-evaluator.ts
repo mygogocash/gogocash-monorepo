@@ -268,14 +268,36 @@ export const PAYOUT_PARITY_CASES: readonly {
     wallet: PAYOUT_PARITY_FEE.max_cap,
   },
   {
-    // Main's rule: a cap of 0 caps the net at 0 (#2844 is undecided).
+    // #2837 / D1: a shop cap of 0 is Off, so the global limit applies.
     name: 'partner purchase at a shop with a Max cap of 0',
     conversion: {
       payout: 2000,
       datetime_conversion: POST,
       offer: { max_cap: 0 },
     },
-    wallet: 0,
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a negative shop cap is Off too.
+    name: 'partner purchase at a shop with a negative Max cap',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      offer: { max_cap: -5 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a click-time snapshot of 0 or below is Off.
+    name: 'manual-link purchase with a click-time Max cap of 0',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 0,
+      offer: { max_cap: 900 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
   },
   {
     name: 'manual-link purchase on its click-time snapshot',
@@ -353,7 +375,7 @@ export const PAYOUT_PARITY_CASES: readonly {
     wallet: 80,
   },
   {
-    // #3106: a saved cap of 0 still pays nothing (#2844 is undecided).
+    // #2837 / D1: a saved cap of 0 is Off: the global limit applies.
     name: 'purchase with a saved Max cap of 0',
     conversion: {
       payout: 2000,
@@ -362,6 +384,18 @@ export const PAYOUT_PARITY_CASES: readonly {
       terms_max_cap: 0,
       offer: { max_cap: 50 },
     },
-    wallet: 0,
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a saved cap below 0 is Off too.
+    name: 'purchase with a saved Max cap below 0',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      terms_fee_percent: 30,
+      terms_max_cap: -5,
+      offer: { max_cap: 50 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
   },
 ];

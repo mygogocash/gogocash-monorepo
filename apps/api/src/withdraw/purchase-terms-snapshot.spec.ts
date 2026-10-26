@@ -191,7 +191,7 @@ describe('stampPurchaseTermsSnapshot (#3106)', () => {
     expect(rows[0]).toMatchObject({ terms_fee_percent: 30, terms_max_cap: 50 });
   });
 
-  it('saves a 0 Max cap as 0 (a 0 cap still blocks payment, #2844)', async () => {
+  it('stamps a 0 Max cap as the global limit, never 0 (#2837 / D1)', async () => {
     const rows = [newPurchase()];
     const d = deps(rows, [partnerOffer({ max_cap: 0 })], FEE);
     await stampPurchaseTermsSnapshot(
@@ -199,7 +199,7 @@ describe('stampPurchaseTermsSnapshot (#3106)', () => {
       { conversion_id: 99, source: 'involve' },
       { firstStoredFrom: INGEST_STARTED },
     );
-    expect(rows[0].terms_max_cap).toBe(0);
+    expect(rows[0].terms_max_cap).toBe(FEE.max_cap);
   });
 
   it('saves no cap for a purchase made before the cap was shown', async () => {

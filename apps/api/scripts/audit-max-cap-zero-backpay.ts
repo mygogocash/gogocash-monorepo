@@ -1,23 +1,23 @@
 /**
- * READ-ONLY count of the back-pay a "Max cap 0 = Off" fix WOULD release (#2844).
+ * READ-ONLY count of the back-pay the "Max cap 0 = Off" fix (#2837) releases (#2844).
  *
- * THE FIX IS NOT ON MAIN. On main today a shop Max cap of 0 caps every
+ * THE FIX IS ON MAIN (#2837 / D1). A shop Max cap of 0 or below is Off: the
+ * global safety limit applies. Before the fix, a shop Max cap of 0 capped every
  * purchase since the Max cap cutoff (26 Jul 2026 23:02:40 Bangkok) at 0, so
- * customers are shown the full rate and paid nothing (#2837). The fix that
- * reads 0 (or below) as "Off" was left out of the brand-page port on purpose:
- * whether to ship it, and how to handle the back-pay, is a founder decision
- * (#2844). This script is input for that decision. It does not pay anything,
- * it changes nothing, and it has no write path.
+ * customers were shown the full rate and paid nothing. The founder approved the
+ * back-pay this releases (#2844, 26 Oct 2026). This script measures that
+ * release against the old rule. It does not pay anything, it changes nothing,
+ * and it has no write path.
  *
  * WHAT IT COUNTS, per currency, in integer minor units (2 dp):
  *   - offers with a numeric `max_cap` of 0 or below (listed);
  *   - partner purchases on those offers, plus manual-link purchases whose
  *     click-time `catalog_max_cap` snapshot is 0 or below, on or after the
- *     cutoff (main's own `effectiveMaxCap` decides, SEC-9 included), excluding
+ *     cutoff (`effectiveMaxCap` decides, SEC-9 included), excluding
  *     quest and referral payouts (fee-exempt, never capped);
- *   - per purchase: old = what the wallet pays on main today (the configured
+ *   - per purchase: old = what the wallet paid before the fix (the configured
  *     cap, so 0 for a 0 cap and a negative number for a negative cap); new =
- *     what the fix would pay (the cap read as Off, so the global safety limit
+ *     what the wallet pays now (the cap read as Off, so the global safety limit
  *     `feerates.max_cap`); extra = new - old. The cap is chosen the way the
  *     wallet chooses it (`buildConversionMaxCapExpression`: a manual row's
  *     snapshot, otherwise the joined offer's `max_cap`). Amounts use the
@@ -64,9 +64,9 @@ import {
   type ReadOnlyAuditDb,
 } from './read-only-audit-cli';
 
-/** Said in every output, so nobody reads the totals as already released. */
-export const FIX_NOT_ON_MAIN_NOTICE =
-  'The Max cap 0 = Off fix (#2837 / #2844) is NOT on main. These are the amounts it WOULD release if the founder approves it. Nothing is paid.';
+/** Said in every output, so nobody reads the totals as paid by this script. */
+export const FIX_ON_MAIN_NOTICE =
+  'The Max cap 0 = Off fix (#2837) is on main. These are the amounts it releases compared with the old rule, under which a cap of 0 paid nothing. This script pays nothing.';
 
 export type BackpayConversionRow = {
   conversion_id?: unknown;
@@ -368,9 +368,10 @@ export function accumulateMaxCapZeroBackpay(
     if (isManualCatalogConversion(row)) summary.manual_rows += 1;
     if (configured < 0) summary.negative_cap_rows += 1;
 
-    // Main today: the configured cap. The fix: a cap of 0 or below is Off,
-    // so the purchase falls back to the safety limit, as with no cap at all.
-    const oldCap = capFor(configured);
+    // The old rule (before #2837): the configured cap, so a cap of 0 paid
+    // nothing. The fix: a cap of 0 or below is Off, so the purchase falls back
+    // to the safety limit, as with no cap at all.
+    const oldCap = configured;
     const newCap = capFor(null);
     const toMinorCap = (cap: number) =>
       Number.isFinite(cap) ? majorToMinorExact(cap) : Infinity;
@@ -485,7 +486,7 @@ export function formatMaxCapZeroBackpayReport(
 ): string {
   const lines = [
     'Max cap 0 = Off back-pay (#2844) - read-only count, nothing is paid',
-    `  ${FIX_NOT_ON_MAIN_NOTICE}`,
+    `  ${FIX_ON_MAIN_NOTICE}`,
     `  cutoff: ${context.cutoff.toISOString()}`,
     `  feerates.max_cap (safety limit Off would use): ${String(context.fee.max_cap)}; feerates.system: ${String(context.fee.system)}%`,
     `  offers with max_cap <= 0: ${context.zeroCapOffers.length}`,
@@ -531,7 +532,7 @@ const csvCell = (value: string) =>
 
 export function formatBackpayCsv(list: readonly BackpayListRow[]): string {
   return [
-    `# ${FIX_NOT_ON_MAIN_NOTICE}`,
+    `# ${FIX_ON_MAIN_NOTICE}`,
     CSV_HEADER,
     ...list.map((r) =>
       [
@@ -669,13 +670,13 @@ export async function runMaxCapZeroBackpayAudit(
 
 const USAGE = `Usage: npm run audit:max-cap-zero-backpay -- [--json] [--list] [--dry-run]
 
-Read-only (#2844). ${FIX_NOT_ON_MAIN_NOTICE}
+Read-only (#2844). ${FIX_ON_MAIN_NOTICE}
 
-Counts the cashback that would become withdrawable if a shop Max cap of 0 were
-read as Off: offers with max_cap <= 0, purchases since the cutoff on them (and
-manual links with a 0 snapshot), the extra amount per currency split into
-withdrawable at once / pending, and the referral zero_bonus rows that would turn
-owed. Nothing is paid or written.
+Counts the cashback the Max cap 0 = Off fix (#2837) releases against the old
+rule: offers with max_cap <= 0, purchases since the cutoff on them (and manual
+links with a 0 snapshot), the extra amount per currency split into withdrawable
+at once / pending, and the referral zero_bonus rows that would turn owed. Nothing
+is paid or written.
 
 --list prints one CSV row per purchase (partner conversion id, last 6 of the
 member id): redirect it to a protected file (umask 077), never paste it.
@@ -708,8 +709,8 @@ if (require.main === module) {
             {
               audit: 'max-cap-zero-backpay',
               issue: 2844,
-              fix_on_main: false,
-              notice: FIX_NOT_ON_MAIN_NOTICE,
+              fix_on_main: true,
+              notice: FIX_ON_MAIN_NOTICE,
               cutoff: cutoff.toISOString(),
               minor_unit_decimals: 2,
               fee: { system: fee.system, max_cap: fee.max_cap },

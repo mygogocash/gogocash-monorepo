@@ -1928,7 +1928,7 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
-        const terms = storedPurchaseTerms(item);
+        const terms = storedPurchaseTerms(item, fee.max_cap);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the

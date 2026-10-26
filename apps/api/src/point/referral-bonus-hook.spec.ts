@@ -3,6 +3,7 @@ import {
   buildReferralBonusHook,
   resolveReferralBonusPercent,
   resolveReferee,
+  friendNetCashbackFrom,
 } from './referral-bonus-hook';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
@@ -817,14 +818,62 @@ describe('the bonus is a share of what the friend actually receives', () => {
     expect(paidBonus(result)).toBe(15);
   });
 
-  it("given the offer's cap is 0 > then the friend's net is 0 and no bonus is paid (main today; #2844 undecided)", async () => {
-    // The brand-page port (#2850) deliberately leaves the "0 means Off"
-    // change out: the fee-wide 1000 limit must not replace the shop's 0.
+  it("given the offer's cap is 0 > then the cap is Off, the friend's net is the global limit's 140 and the bonus is 21 (#2837 / D1)", async () => {
+    // #2837 / D1: a shop cap of 0 is Off, so the fee-wide 1000 limit applies to
+    // the 140 net (200 x 70%), and the inviter gets 15% of it.
     const result = await pay(
       { referral_bonus_percent: 15, system: 30, max_cap: 1000 },
       { sourceMaxCap: () => 0 },
     );
-    expect(result.status).toBe('zero_bonus');
+    expect(paidBonus(result)).toBe(21);
+  });
+
+  it('#2837 / D1 > friendNetCashbackFrom: a stored cap of 0 pays the global limit', () => {
+    expect(
+      friendNetCashbackFrom(
+        { system: 30, max_cap: 100 },
+        {
+          sourceRawPayout: 2000,
+          sourcePurchaseTerms: { terms_fee_percent: 30, terms_max_cap: 0 },
+        },
+      ),
+    ).toBe(100);
+  });
+
+  it('#2837 / D1 > reads the fee singleton once for a stored cap that is Off, and never for a stored cap above 0', async () => {
+    const feeRead = jest.fn(() => ({
+      lean: async () => ({
+        referral_bonus_percent: 15,
+        system: 30,
+        max_cap: 1000,
+      }),
+    }));
+    const base = deps({
+      referral_bonus_percent: 15,
+      system: 30,
+      max_cap: 1000,
+    });
+    const input = {
+      refereeUserId: REFEREE,
+      sourceRawPayout: 2000,
+      sourceCurrency: 'THB',
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+      sourceDatetimeConversion: CAPPED_ERA,
+      percentOverride: 15,
+    };
+    const hook = (sourcePurchaseTerms: Record<string, unknown>) =>
+      buildReferralBonusHook({
+        ...base,
+        feeRateModel: { findOne: feeRead } as never,
+      })({ ...input, sourcePurchaseTerms } as never);
+
+    await hook({ terms_fee_percent: 30, terms_max_cap: 0 });
+    expect(feeRead).toHaveBeenCalledTimes(1);
+
+    feeRead.mockClear();
+    await hook({ terms_fee_percent: 30, terms_max_cap: 80 });
+    expect(feeRead).not.toHaveBeenCalled();
   });
 
   it('matches the wallet formula itself, not a copy of its answer', async () => {

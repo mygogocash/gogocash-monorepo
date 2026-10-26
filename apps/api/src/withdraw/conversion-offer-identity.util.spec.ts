@@ -7,6 +7,7 @@ import {
   OfferMaxCapIndexMissingError,
   tryLoadOfferMaxCapIndex,
 } from './conversion-offer-identity.util';
+import { payoutNewOf } from '../test-support/payout-new-evaluator';
 import { buildUpsizeMaxCapExpression } from './upsize-max-cap';
 
 describe('buildConversionOfferLookupVariables', () => {
@@ -29,12 +30,36 @@ describe('buildConversionOfferLookupVariables', () => {
             { $eq: ['$attribution_source', 'shop_detail_manual'] },
           ],
         },
-        { $ifNull: ['$catalog_max_cap', null] },
+        // #2837 / D1: a snapshot of 0 or below is Off; a missing one is null.
+        {
+          $cond: [
+            { $isNumber: '$catalog_max_cap' },
+            {
+              $cond: [
+                { $gt: ['$catalog_max_cap', 0] },
+                '$catalog_max_cap',
+                500,
+              ],
+            },
+            null,
+          ],
+        },
         {
           // #2845: a live upsize cap wins for purchases inside its window.
           $ifNull: [
             buildUpsizeMaxCapExpression(upsizeFrom),
-            { $ifNull: ['$offer.max_cap', 500] },
+            {
+              $cond: [
+                {
+                  $and: [
+                    { $isNumber: '$offer.max_cap' },
+                    { $gt: ['$offer.max_cap', 0] },
+                  ],
+                },
+                '$offer.max_cap',
+                500,
+              ],
+            },
           ],
         },
       ],
@@ -56,9 +81,18 @@ describe('buildConversionOfferLookupVariables', () => {
     expect(
       JSON.stringify(buildConversionMaxCapExpression(500, null)),
     ).not.toContain('upsize');
-    // Main's base rule, unchanged: a cap of 0 is a cap (#2844 undecided).
+    // #2837 / D1: a base cap of 0 or below is Off, so the global limit applies.
     expect(enforced.$cond[2].$ifNull[1]).toEqual({
-      $ifNull: ['$offer.max_cap', 500],
+      $cond: [
+        {
+          $and: [
+            { $isNumber: '$offer.max_cap' },
+            { $gt: ['$offer.max_cap', 0] },
+          ],
+        },
+        '$offer.max_cap',
+        500,
+      ],
     });
   });
 
@@ -272,5 +306,56 @@ describe('loadOfferMaxCapIndex + conversionConfiguredMaxCap', () => {
     // The error's kind, never its text: server errors can quote values.
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('TypeError'));
     expect(warn.mock.calls[0][0]).not.toContain('10.0.0.1');
+  });
+});
+
+describe('a Max cap of 0 or below is Off (#2837 / D1)', () => {
+  // The cap the max_cap stage resolves for one conversion, with the global
+  // limit at 1000, read through the same evaluator the parity tests use.
+  const capOf = (row: Record<string, unknown>) =>
+    payoutNewOf(
+      [
+        {
+          $addFields: { max_cap: buildConversionMaxCapExpression(1000, null) },
+        },
+        { $addFields: { payoutNew: '$max_cap' } },
+      ],
+      row,
+    );
+
+  it('a shop Max cap of 0 or below resolves to the global limit', () => {
+    expect(capOf({ offer: { max_cap: 0 } })).toBe(1000);
+    expect(capOf({ offer: { max_cap: -5 } })).toBe(1000);
+  });
+
+  it('a shop Max cap above 0 wins, and no shop cap resolves to the global limit', () => {
+    expect(capOf({ offer: { max_cap: 50 } })).toBe(50);
+    expect(capOf({})).toBe(1000);
+  });
+
+  it('a manual snapshot of 0 or below resolves to the global limit', () => {
+    expect(
+      capOf({
+        catalog_offer_source: 'manual',
+        catalog_max_cap: 0,
+        offer: { max_cap: 900 },
+      }),
+    ).toBe(1000);
+    expect(capOf({ catalog_offer_source: 'manual', catalog_max_cap: -5 })).toBe(
+      1000,
+    );
+  });
+
+  it('a manual snapshot above 0 wins, and a manual row with no snapshot resolves to null', () => {
+    expect(
+      capOf({
+        catalog_offer_source: 'manual',
+        catalog_max_cap: 70,
+        offer: { max_cap: 900 },
+      }),
+    ).toBe(70);
+    expect(
+      capOf({ catalog_offer_source: 'manual', offer: { max_cap: 900 } }),
+    ).toBeNull();
   });
 });

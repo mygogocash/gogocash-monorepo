@@ -22,6 +22,7 @@ import {
   effectiveMaxCap,
   purchaseTermsNet,
   storedPurchaseTerms,
+  storedTermsCapIsOff,
 } from 'src/withdraw/withdraw-conversion-cap';
 import {
   resolveConversionUpsizeMaxCap,
@@ -128,9 +129,15 @@ export function memberCashbackOf(
   const payout = finiteNumber(row.payout);
   if (payout === null) return null;
   if (isFeeExemptConversion(row)) return payout;
-  const terms = storedPurchaseTerms(row);
-  if (terms) return purchaseTermsNet(payout, terms);
   const live = pricing.live;
+  // #2837 / D1: a saved cap of 0 or below is Off and pays the live global
+  // limit. Without Fee Structure that limit is unknown, so it cannot be priced.
+  if (!live && storedTermsCapIsOff(row)) return null;
+  const terms = storedPurchaseTerms(
+    row,
+    live?.feeMaxCap ?? Number.POSITIVE_INFINITY,
+  );
+  if (terms) return purchaseTermsNet(payout, terms);
   if (!live) return null;
   if (isManualConversion(row)) {
     const snap = finiteNumber(row.catalog_max_cap);
