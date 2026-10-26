@@ -8,8 +8,9 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * #3114 against the REAL conversion lifecycle on its pre-task-v2 (legacy) path,
  * which is what production runs. A partner row for an order the member was
  * compensated for is held as `order_compensated` on every write that does not
- * already pay, and a rejection is never re-approved by a pull. An approved row
- * is never moved: money is never taken back (L3).
+ * already pay. A held row stays held when a later write cannot name the order
+ * (L4 to L9). A rejection is never re-approved by a pull, and a rejection still
+ * lands (L6). An approved row is never moved: money is never taken back (L3).
  *
  * The harness is the one conversion-hold-release.lifecycle.spec.ts uses, with
  * two additions: the merchant-order claims collection is an in-memory stand-in
@@ -225,7 +226,28 @@ const REJECTED_ROW: Doc = {
   raw: { original_conversion_status: 'rejected' },
 };
 
-function build(initial: Doc[] = []) {
+/** A row an earlier write already held for the order, as the ingest stores it. */
+const STORED_HOLD_ROW: Doc = {
+  ...HELD_ROW_BASE,
+  _id: new Types.ObjectId(),
+  conversion_status: 'quarantined',
+  flagged: true,
+  flag_reason: 'order_compensated',
+  raw: {
+    original_conversion_status: 'approved',
+    compensation_adjustment_id: COMPENSATION_ID,
+    compensated_at: COMPENSATION_AT.toISOString(),
+  },
+};
+
+/**
+ * `compensationLookup: false` leaves the WalletAdjustment model out, as a build
+ * that does not register it does. A held row must still stay held then.
+ */
+function build(
+  initial: Doc[] = [],
+  options: { compensationLookup?: boolean } = {},
+) {
   const store = memoryConversions(initial);
   const claims = merchantClaimsCollection();
   const connection = { collection: jest.fn(() => claims) };
@@ -246,14 +268,18 @@ function build(initial: Doc[] = []) {
     [USER_ID]: { _id: new Types.ObjectId(USER_ID), market: 'TH' },
     [OTHER_USER_ID]: { _id: new Types.ObjectId(OTHER_USER_ID), market: 'TH' },
   } as Record<string, Doc>;
+  // The catalogue: offer 4648 is Lazada (merchant 1), offer 9001 is Shopee (9).
+  const catalogue: Record<number, number> = { 4648: 1, 9001: 9 };
   const offerModel = {
-    findOne: jest.fn((filter: Doc) =>
-      queryReturning(
-        filter.source === 'involve' && filter.offer_id === 4648
-          ? { merchant_id: 1 }
-          : null,
-      ),
-    ),
+    findOne: jest.fn((filter: Doc) => {
+      const merchantId =
+        filter.source === 'involve'
+          ? catalogue[Number(filter.offer_id)]
+          : undefined;
+      return queryReturning(
+        merchantId === undefined ? null : { merchant_id: merchantId },
+      );
+    }),
   };
   // A mint exists for the member and the offer, so the order is attributed.
   const deeplinks = {
@@ -306,7 +332,9 @@ function build(initial: Doc[] = []) {
     undefined, // partnerNotices
     undefined, // rejectionReasons
     undefined, // feeRateModel
-    walletAdjustments as never,
+    (options.compensationLookup === false
+      ? undefined
+      : walletAdjustments) as never,
   );
   const row = () => store.docs[0];
   return { service, row, store };
@@ -398,6 +426,113 @@ describe('a compensated order is held on the real lifecycle (#3114)', () => {
     expect(row()).toMatchObject({
       conversion_status: 'approved',
       flagged: false,
+    });
+  });
+
+  it('L4: a postback that says approved without the order number cannot release a held order', async () => {
+    const { service, row } = build();
+
+    await postback(service, 'pending');
+    expect(row()).toMatchObject(HELD);
+
+    await postback(service, 'approved', { adv_sub2: '' });
+
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+    expect(row().conversion_status).not.toBe('paid');
+  });
+
+  it('L5: a Shopee order held from a pull stays held when a postback for the same line names no offer', async () => {
+    const { service, row } = build();
+
+    await pullWith(service, {
+      offer_id: 9001,
+      merchant_id: 9,
+      offer_name: 'Shopee TH',
+      adv_sub1: `CHK9988|${ORDER_NUMBER}`,
+      adv_sub2: 'Shopee Talent Shampoo',
+    });
+    expect(row()).toMatchObject(HELD);
+
+    // No offer_name: the mapper names the offer "Offer 9001", so the Shopee
+    // order in adv_sub1 is not read. The postback does reach the store.
+    await postback(service, 'approved', {
+      offer_id: '9001',
+      adv_sub1: `CHK9988|${ORDER_NUMBER}`,
+      adv_sub2: 'Shopee Talent Shampoo',
+    });
+
+    expect(row().offer_name).toBe('Offer 9001');
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+  });
+
+  it('L6: a rejection still lands on a held order, because a rejection pays nobody', async () => {
+    const { service, row } = build();
+
+    await postback(service, 'pending');
+    expect(row()).toMatchObject(HELD);
+
+    await postback(service, 'rejected');
+
+    expect(row()).toMatchObject({ conversion_status: 'rejected' });
+  });
+
+  it('L10: an out-of-range payout keeps its reason on a held order, and a later write that names no order still cannot release it', async () => {
+    const { service, row } = build();
+
+    await postback(service, 'pending');
+    expect(row()).toMatchObject(HELD);
+
+    await postback(service, 'approved', { payout: '99999999' });
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'amount_out_of_range',
+    });
+
+    await postback(service, 'approved', { adv_sub2: '' });
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+  });
+
+  describe('with no WalletAdjustment lookup wired, a stored hold is kept', () => {
+    it('L7: an approved pull does not release a stored hold, and the hold keeps its compensation', async () => {
+      const { service, row } = build([STORED_HOLD_ROW], {
+        compensationLookup: false,
+      });
+
+      await pullWith(service, { conversion_status: 'approved' });
+
+      expect(row()).toMatchObject(HELD);
+      expect(row().raw).toMatchObject({
+        compensation_adjustment_id: COMPENSATION_ID,
+      });
+    });
+
+    it('L8: an approved postback does not release a stored hold', async () => {
+      const { service, row } = build([STORED_HOLD_ROW], {
+        compensationLookup: false,
+      });
+
+      await postback(service, 'approved');
+
+      expect(row()).toMatchObject(HELD);
+    });
+
+    it('L9: a stored hold with no recorded adjustment id still holds (fail closed)', async () => {
+      const { service, row } = build(
+        [
+          {
+            ...STORED_HOLD_ROW,
+            raw: { original_conversion_status: 'approved' },
+          },
+        ],
+        { compensationLookup: false },
+      );
+
+      await pullWith(service, { conversion_status: 'approved' });
+
+      expect(row()).toMatchObject(HELD);
     });
   });
 });

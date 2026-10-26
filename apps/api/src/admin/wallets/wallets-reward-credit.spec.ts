@@ -806,6 +806,68 @@ describe('a compensation names its order (#3114)', () => {
     },
   );
 
+  it('W9: refuses a Shopee checkout id typed as the order, though the reader keys the order part of adv_sub1', async () => {
+    const h = buildHarness({
+      offers: [
+        {
+          offer_id: 9001,
+          source: 'involve',
+          merchant_id: 9,
+          offer_name: 'Shopee TH',
+        },
+      ],
+    });
+    h.conversions.push({
+      _id: new Types.ObjectId(),
+      user_id: h.userObjectId,
+      merchant_id: 9,
+      offer_name: 'Shopee TH',
+      adv_sub1: 'CHK9988|2410SHP123456',
+      adv_sub2: 'Shopee Talent Shampoo',
+      conversion_status: 'approved',
+    });
+
+    const refusal = await refusalOf(
+      h.service.adjust(
+        h.userId,
+        {
+          ...COMPENSATION,
+          order_shop_offer_id: 9001,
+          order_number: 'CHK9988',
+        } as never,
+        ACTOR,
+        'w9-checkout',
+      ),
+    );
+    expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
+    expect(h.filters.conversion).toContainEqual(
+      trackedOrderFilter(new Types.ObjectId(MEMBER), 'CHK9988'),
+    );
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it('W9: refuses an order number in adv_sub1 when adv_sub2 holds a product label', async () => {
+    const h = buildHarness();
+    h.conversions.push(
+      lazadaRow(h.userObjectId, {
+        adv_sub1: 'LZ2410ABC123',
+        adv_sub2: 'Lazada Shampoo',
+        conversion_status: 'approved',
+      }),
+    );
+
+    const refusal = await refusalOf(
+      h.service.adjust(
+        h.userId,
+        { ...COMPENSATION } as never,
+        ACTOR,
+        'w9-label',
+      ),
+    );
+    expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
+    expect(h.adjustments).toHaveLength(0);
+  });
+
   it.each([['pending'], ['under_review'], ['approved']])(
     'W10: refuses while a missing-order claim on the number is %s (409)',
     async (status) => {

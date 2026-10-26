@@ -50,6 +50,7 @@ import {
   applyCompensatedOrderHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
+  ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
   QUARANTINE_STATUS,
@@ -151,6 +152,44 @@ type StoredTrustState = {
   hold_release?: unknown;
   raw?: unknown;
 };
+
+/**
+ * #3114: the hold a stored row carries, read back so a later write keeps it, or
+ * null when the stored row is not held. A row is held when it is quarantined and
+ * either flagged `order_compensated` or carries the compensation on `raw`: a row
+ * held for an out-of-range amount keeps its own reason (applyCompensatedOrderHold).
+ * A held row with no recorded adjustment id is still held: a missing field must
+ * never release it.
+ */
+function heldCompensationOf(
+  stored: StoredTrustState | null,
+): { adjustmentId: string | null; compensatedAt: string | null } | null {
+  if (
+    !stored ||
+    canonicalConversionStatus(stored.conversion_status) !== QUARANTINE_STATUS
+  ) {
+    return null;
+  }
+  const raw =
+    stored.raw && typeof stored.raw === 'object'
+      ? (stored.raw as Record<string, unknown>)
+      : {};
+  const adjustmentId =
+    typeof raw.compensation_adjustment_id === 'string'
+      ? raw.compensation_adjustment_id
+      : null;
+  if (
+    adjustmentId === null &&
+    stored.flag_reason !== ORDER_COMPENSATED_REASON
+  ) {
+    return null;
+  }
+  return {
+    adjustmentId,
+    compensatedAt:
+      typeof raw.compensated_at === 'string' ? raw.compensated_at : null,
+  };
+}
 
 /**
  * The forensic copy of a stored row's release, read from `raw`, or null when
@@ -1103,6 +1142,7 @@ export class ConversionIngestService {
    * so an exact-address query collection-scans). Optimise and Accesstrade
    * `conversion_id`s are a 31-bit hash of the network's id, so for them the
    * network's own id must match too. Legacy Involve rows may lack `source`.
+   * The compensation fields are read too (#3114), so a later write keeps a hold.
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1124,7 +1164,7 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at`,
       )
       .lean<StoredTrustState | null>();
   }
@@ -1176,21 +1216,30 @@ export class ConversionIngestService {
    * every lane (storeConversion is the one write gate). A rejection passes. A row
    * that already pays is never moved: money is never taken back, and an operator
    * write skips the lifecycle's forward-only rule, so the stored status is read
-   * here. Logs carry no member id and no amounts.
+   * here. A held row stays held: a write that does not name the compensated order
+   * (its key is missing, or reads differently) keeps the hold the stored row
+   * already carries. Logs carry no member id and no amounts.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (isRejectedConversionStatus(row.conversion_status)) return row;
+    const source = (
+      typeof row.source === 'string' && row.source ? row.source : 'involve'
+    ) as NetworkSource;
     const compensation = await this.findOrderCompensation(
       row,
       storedUserIdOf(row),
     );
-    if (!compensation) return row;
-    const source = (
-      typeof row.source === 'string' && row.source ? row.source : 'involve'
-    ) as NetworkSource;
     const stored = await this.findPostbackPredecessor(row, source);
+    if (!compensation) {
+      const kept = heldCompensationOf(stored);
+      if (!kept) return row;
+      this.logger.log(
+        `compensated_order_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return applyCompensatedOrderHold(row, kept);
+    }
     if (canonicalConversionStatus(stored?.conversion_status) === 'approved') {
       this.logger.warn(
         `compensated_order_already_paid source=${source} conversion_id=${String(row.conversion_id)}`,

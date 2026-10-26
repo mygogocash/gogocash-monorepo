@@ -36,7 +36,10 @@ import {
   trackedOrderFilter,
 } from 'src/offer/missing-order-tracked-order';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { readMerchantOrder } from 'src/quest-task-engine/merchant-order-claim';
+import {
+  MERCHANT_ORDER_ADV_SUB_FIELDS,
+  readMerchantOrder,
+} from 'src/quest-task-engine/merchant-order-claim';
 
 /**
  * The partners a compensation's order can come from. Involve only: its rows
@@ -208,6 +211,30 @@ export function conversionOrderNumberKey(
 }
 
 /**
+ * True when an adv_sub field of the row holds the order number as a whole value
+ * or as one `|` part, NFKC-folded, trimmed and upper case. This is the shape
+ * `trackedOrderFilter` selects, so the refusal never narrows below the filter.
+ * It reads every adv_sub field, not only the one the reader keys (#3114 review).
+ */
+function namesOrderNumber(
+  row: Record<string, unknown>,
+  orderNumberKey: string,
+): boolean {
+  return MERCHANT_ORDER_ADV_SUB_FIELDS.some((field) => {
+    const value = row[field];
+    return (
+      typeof value === 'string' &&
+      value
+        .split('|')
+        .some(
+          (part) =>
+            part.normalize('NFKC').trim().toUpperCase() === orderNumberKey,
+        )
+    );
+  });
+}
+
+/**
  * The one filter for "this member was compensated for this order". Shared by
  * the grant check, the ingest hold and claim-attach. It seeks the `user_id`
  * index; there is deliberately no index on the order key (a deploy never builds
@@ -272,11 +299,13 @@ export async function assertCompensationAllowed(
     )
     .session(session ?? null)
     .lean()) as unknown as Record<string, unknown>[];
-  // The Mongo filter only narrows the read. The row's own key decides, whatever
-  // its merchant id (a merchant-0 row still names the order).
+  // The Mongo filter only narrows the read, and the refusal never narrows below
+  // it: a row counts when an adv_sub field holds the number as a whole value or
+  // as one `|` part, whatever the reader keys. A Shopee checkout id, or an order
+  // beside a product label in adv_sub2, still names the order (#3114 review).
   const open = rows.find(
     (row) =>
-      conversionOrderNumberKey(row) === target.orderNumberKey &&
+      namesOrderNumber(row, target.orderNumberKey) &&
       !isRejectedConversionStatus(row.conversion_status),
   );
   if (open) {

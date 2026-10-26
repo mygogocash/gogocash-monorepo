@@ -412,6 +412,54 @@ describe('assertCompensationAllowed (#3114)', () => {
     },
   );
 
+  it('refuses a Shopee checkout id typed as the order, though the reader keys the order part of adv_sub1 (409)', async () => {
+    const m = models({
+      rows: [
+        {
+          user_id: USER,
+          merchant_id: 9,
+          offer_name: 'Shopee TH',
+          adv_sub1: 'CHK9988|2410SHP123456',
+          adv_sub2: 'Shopee Talent Shampoo',
+          conversion_status: 'approved',
+        },
+      ],
+    });
+    await expect(
+      assertCompensationAllowed(
+        m.deps as never,
+        { userId: USER, orderNumberKey: 'CHK9988' },
+        undefined,
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'ORDER_ALREADY_TRACKED' },
+    });
+  });
+
+  it('refuses an order number in adv_sub1 when adv_sub2 holds a label (409)', async () => {
+    const m = models({
+      rows: [
+        {
+          user_id: USER,
+          merchant_id: 1,
+          offer_name: 'Lazada TH',
+          adv_sub1: KEY,
+          adv_sub2: 'Lazada Shampoo',
+          conversion_status: 'pending',
+        },
+      ],
+    });
+    await expect(
+      assertCompensationAllowed(
+        m.deps as never,
+        { userId: USER, orderNumberKey: KEY },
+        undefined,
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'ORDER_ALREADY_TRACKED' },
+    });
+  });
+
   it('refuses an open missing-order claim on the number (409)', async () => {
     const m = models({ claim: { status: 'under_review' } });
     await expect(

@@ -160,28 +160,26 @@ export const ORDER_COMPENSATED_REASON = 'order_compensated';
 /**
  * #3114: hold a partner row for an order the member was compensated for.
  *
- * Returns the payload unchanged when a rejection (it pays nobody), or a row
- * already held for a reason that is neither ours nor releasable (an out-of-range
- * amount, a forged reward name). Otherwise the row is held as
- * `order_compensated`, and the compensation that holds it is recorded on `raw`.
- * The writer replaces `raw` wholesale, so every write has to record it again.
+ * Returns the payload unchanged when a rejection (it pays nobody). Otherwise the
+ * row is held as `order_compensated`, except a row already held for a reason that
+ * is neither ours nor releasable (an out-of-range amount, a forged reward name):
+ * that row keeps its reason. Either way the compensation is recorded on `raw`, so
+ * a later write that does not name the order still finds the hold
+ * (heldCompensationOf). The writer replaces `raw` wholesale, so every write has
+ * to record it again.
  */
 export function applyCompensatedOrderHold(
   payload: Record<string, unknown>,
-  compensation: { adjustmentId: string; compensatedAt: string | null },
+  compensation: { adjustmentId: string | null; compensatedAt: string | null },
 ): Record<string, unknown> {
   if (isRejectedConversionStatus(payload.conversion_status)) return payload;
-  if (
+  const keepsOwnReason =
     payload.conversion_status === QUARANTINE_STATUS &&
     payload.flag_reason !== ORDER_COMPENSATED_REASON &&
-    !isReleasableQuarantineReason(payload.flag_reason)
-  ) {
-    return payload;
-  }
-  const held = applyPostbackTrustQuarantine(
-    payload,
-    ORDER_COMPENSATED_REASON,
-  ) as Record<string, unknown>;
+    !isReleasableQuarantineReason(payload.flag_reason);
+  const held = keepsOwnReason
+    ? payload
+    : applyPostbackTrustQuarantine(payload, ORDER_COMPENSATED_REASON);
   const rawBase =
     held.raw && typeof held.raw === 'object' && !Array.isArray(held.raw)
       ? (held.raw as Record<string, unknown>)

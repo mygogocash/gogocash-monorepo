@@ -221,16 +221,21 @@ describe('applyCompensatedOrderHold (#3114)', () => {
     expect(applyCompensatedOrderHold(rejected, COMPENSATION)).toBe(rejected);
   });
 
-  it('leaves a row held for a reason that is neither ours nor releasable as it is', () => {
+  it('keeps the reason of a row held for a reason that is neither ours nor releasable, and still records the compensation', () => {
     const outOfRange = applyPostbackIntegrityQuarantine({
       ...pending,
       conversion_status: 'approved',
       payout: 99999999,
     });
     expect(outOfRange.flag_reason).toBe(OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON);
-    expect(applyCompensatedOrderHold(outOfRange, COMPENSATION)).toBe(
-      outOfRange,
-    );
+    expect(applyCompensatedOrderHold(outOfRange, COMPENSATION)).toMatchObject({
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+      raw: {
+        compensation_adjustment_id: COMPENSATION.adjustmentId,
+        compensated_at: COMPENSATION.compensatedAt,
+      },
+    });
   });
 
   it('is never releasable: release refuses order_compensated', () => {
