@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -396,6 +402,48 @@ describe("FormOffer upsize cash line (#3129)", () => {
     expect(savedUpsizeLines()[0]).toMatchObject({
       pay_in: "cash",
       amount: null,
+    });
+  });
+
+  it("U3: given a saved cash upsize line at 6.37 with no currency > then Edit shows 6.37, and Update and Save keep 6.37 in THB", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm({
+            upsize_all_product_types: false,
+            upsize_start_date: "2026-07-01",
+            upsize_product_types: [
+              {
+                name: "Phones",
+                pay_in: "cash",
+                commission_info: "",
+                amount: 6.37,
+                currency: "",
+              },
+            ],
+          })}
+        />
+      </QueryClientProvider>,
+    );
+
+    const section = document.getElementById("offer-section-upsize")!;
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    await user.click(within(section).getByRole("button", { name: "Action" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+    const box = within(section).getByRole("textbox", { name: /for Phones$/ });
+    expect(box).toHaveValue("6.37");
+    await user.click(within(section).getByRole("button", { name: "Update" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      pay_in: "cash",
+      amount: 6.37,
+      currency: "THB",
     });
   });
 });
