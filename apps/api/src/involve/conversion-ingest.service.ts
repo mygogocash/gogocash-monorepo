@@ -47,6 +47,7 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  applyCompensatedOrderHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
   POSTBACK_TRUST_QUARANTINE_REASONS,
@@ -71,6 +72,7 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
+  canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
@@ -97,6 +99,11 @@ import {
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  conversionOrderNumberKey,
+  orderCompensationFilter,
+} from 'src/admin/rewards/compensation-order';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -461,7 +468,9 @@ export type ClaimAttachRefusal =
   | 'user_deletion_pending'
   | 'preview_stale'
   | 'lifecycle_quarantined'
-  | 'lifecycle_rejected';
+  | 'lifecycle_rejected'
+  // #3114: the member was compensated for this order, so it is already paid.
+  | 'order_compensated';
 
 /** The part of a conversion a claim-attach changes, before and after. */
 export type ClaimAttachSnapshot = {
@@ -668,6 +677,12 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #3114: a member's compensations, read to hold a partner row for an order
+    // already compensated. Missing = no hold, so InvolveModule registers the
+    // model and involve.module.spec asserts it is registered.
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {}
 
   /**
@@ -1112,6 +1127,80 @@ export class ConversionIngestService {
         `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
       )
       .lean<StoredTrustState | null>();
+  }
+
+  /**
+   * #3114: the member's compensation for the row's order, or null. Reads the
+   * one filter the grant check uses (`orderCompensationFilter`) and is scoped to
+   * one member. Null without the model, a member or an order number.
+   */
+  private async findOrderCompensation(
+    row: Record<string, unknown>,
+    userId: string | null,
+  ): Promise<{ adjustmentId: string; compensatedAt: string | null } | null> {
+    if (
+      !this.walletAdjustmentModel ||
+      !userId ||
+      !OBJECT_ID_HEX_24.test(userId)
+    ) {
+      return null;
+    }
+    const orderNumberKey = conversionOrderNumberKey(row);
+    if (!orderNumberKey) return null;
+    const found = (await this.walletAdjustmentModel
+      .findOne(
+        orderCompensationFilter(
+          new Types.ObjectId(userId),
+          orderNumberKey,
+        ) as never,
+      )
+      .sort({ createdAt: 1 })
+      .select('_id createdAt')
+      .lean()) as unknown as { _id?: unknown; createdAt?: unknown } | null;
+    if (!found) return null;
+    const at =
+      found.createdAt instanceof Date
+        ? found.createdAt
+        : found.createdAt
+          ? new Date(String(found.createdAt))
+          : null;
+    return {
+      adjustmentId: String(found._id),
+      compensatedAt:
+        at && Number.isFinite(at.getTime()) ? at.toISOString() : null,
+    };
+  }
+
+  /**
+   * #3114: hold a partner row for an order its member was compensated for, in
+   * every lane (storeConversion is the one write gate). A rejection passes. A row
+   * that already pays is never moved: money is never taken back, and an operator
+   * write skips the lifecycle's forward-only rule, so the stored status is read
+   * here. Logs carry no member id and no amounts.
+   */
+  private async holdCompensatedOrder(
+    row: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (isRejectedConversionStatus(row.conversion_status)) return row;
+    const compensation = await this.findOrderCompensation(
+      row,
+      storedUserIdOf(row),
+    );
+    if (!compensation) return row;
+    const source = (
+      typeof row.source === 'string' && row.source ? row.source : 'involve'
+    ) as NetworkSource;
+    const stored = await this.findPostbackPredecessor(row, source);
+    if (canonicalConversionStatus(stored?.conversion_status) === 'approved') {
+      this.logger.warn(
+        `compensated_order_already_paid source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return row;
+    }
+    this.logger.log(
+      `compensated_order_held source=${source} conversion_id=${String(row.conversion_id)}`,
+    );
+    return applyCompensatedOrderHold(row, compensation);
   }
 
   /**
@@ -1931,7 +2020,11 @@ export class ConversionIngestService {
       }
       return null;
     }
-    const priced = pricing.priced;
+    // #3114: a partner row for an order the member was compensated for is held
+    // here, before any write, so the lifecycle and the direct write see it.
+    const priced = (await this.holdCompensatedOrder(
+      pricing.priced,
+    )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
     // it adds `rejection_reason_type` and never touches the status, amounts
@@ -2901,7 +2994,24 @@ export class ConversionIngestService {
       };
     }
     const member = await this.loadClaimAttachMember(memberId);
-    return this.evaluateClaimAttach(conversionId, stored, memberId, member);
+    const evaluation = this.evaluateClaimAttach(
+      conversionId,
+      stored,
+      memberId,
+      member,
+    );
+    // #3114: a member compensated for this order cannot take the held row.
+    if (
+      evaluation.attachable &&
+      (await this.findOrderCompensation(stored, memberId))
+    ) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'order_compensated',
+      };
+    }
+    return evaluation;
   }
 
   /**
@@ -3008,6 +3118,10 @@ export class ConversionIngestService {
           ? { restored_status: evaluation.restored_status }
           : {}),
       };
+    }
+    // #3114: a member compensated for this order cannot take the held row.
+    if (await this.findOrderCompensation(stored, userId)) {
+      return { attached: false, reason: 'order_compensated' };
     }
     if (!attach.verifyStateHash(evaluation.state_hash)) {
       return { attached: false, reason: 'preview_stale' };

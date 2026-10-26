@@ -1257,6 +1257,10 @@ export async function postWalletAdjust(
     /** #3483: a credit with a type is the one reward record. */
     reward_kind?: RewardHistoryKind;
     reference?: string;
+    /** #3114: a compensation names its order: partner, shop offer ID, order number. */
+    order_partner?: "involve" | "accesstrade" | "optimise";
+    order_shop_offer_id?: number;
+    order_number?: string;
   },
   idempotencyKey: string,
 ) {

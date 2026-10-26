@@ -3,12 +3,16 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   ResolveCashbackRequestDto,
@@ -36,6 +40,12 @@ import {
   normalizeRewardFields,
   requireRewardAmount,
 } from '../rewards/reward-record';
+import {
+  assertCompensationAllowed,
+  readCompensationOrderInput,
+  resolveCompensationShop,
+  type CompensationOrderRecord,
+} from '../rewards/compensation-order';
 import {
   commitWalletAdjustment,
   type WalletAdjustmentEffect,
@@ -79,6 +89,16 @@ export class WalletsService {
     private readonly adminActivity: AdminActivityService,
     private readonly withdrawService: WithdrawService,
     @InjectConnection() private readonly connection: Connection,
+    // #3114: the partner catalogue (a compensation's shop offer ID) and the
+    // missing-order claims (an open claim on the order). Optional so hand-built
+    // specs keep compiling. A compensation without them fails closed with 503:
+    // it never credits an order it could not check.
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
+    @Optional()
+    @InjectModel(MissionOrder.name)
+    private readonly missionOrderModel?: Model<MissionOrder>,
   ) {}
 
   async findAll(
@@ -432,10 +452,18 @@ export class WalletsService {
       throw new BadRequestException('currency must be THB or USD');
     }
     // #3483: a credit that names a reward_kind is the one reward record:
-    // type, free-text reason, optional reference (required for
-    // compensation), at most 2 decimals. Debits never carry reward fields.
+    // type, free-text reason, optional reference, at most 2 decimals. Debits
+    // never carry reward fields. #3114: a compensation also names its order
+    // through the three order fields, which count as reward fields here.
+    const hasOrderFields = [
+      dto.order_partner,
+      dto.order_shop_offer_id,
+      dto.order_number,
+    ].some((value) => value !== undefined && value !== null);
     const wantsReward =
-      dto.reward_kind !== undefined || dto.reference !== undefined;
+      dto.reward_kind !== undefined ||
+      dto.reference !== undefined ||
+      hasOrderFields;
     if (wantsReward && type !== 'credit') {
       throw new BadRequestException(
         'reward_kind and reference apply to credits only',
@@ -449,6 +477,35 @@ export class WalletsService {
         })
       : undefined;
     if (reward) requireRewardAmount(amount);
+    if (hasOrderFields && reward?.reward_kind !== 'compensation') {
+      throw new BadRequestException({
+        code: 'COMPENSATION_ORDER_FIELDS_UNEXPECTED',
+        message: 'Only a compensation names an order. Nothing was credited.',
+      });
+    }
+    // #3114: a compensation's order is read and its shop resolved before the
+    // write. The "needs an order" check runs inside the write, after the
+    // replay check, so a command an older build wrote still replays.
+    const isCompensation = reward?.reward_kind === 'compensation';
+    const offerModel = this.offerModel;
+    const missionOrderModel = this.missionOrderModel;
+    let compensationOrder: CompensationOrderRecord | null = null;
+    if (isCompensation) {
+      if (!offerModel || !missionOrderModel) {
+        throw new ServiceUnavailableException({
+          code: 'COMPENSATION_CHECKS_UNAVAILABLE',
+          message:
+            'Compensation checks are unavailable right now. Nothing was credited.',
+        });
+      }
+      const orderInput = readCompensationOrderInput(dto);
+      if (orderInput) {
+        compensationOrder = await resolveCompensationShop(
+          offerModel,
+          orderInput,
+        );
+      }
+    }
     const reason = reward ? reward.reason : String(dto.reason ?? '').trim();
     if (!reason || reason.length > 500) {
       throw new BadRequestException(
@@ -472,6 +529,7 @@ export class WalletsService {
       reason,
       ...(reward ? { reward_kind: reward.reward_kind } : {}),
       ...(reward?.reference ? { reference: reward.reference } : {}),
+      ...(compensationOrder ? { compensation_order: compensationOrder } : {}),
     };
 
     const existing = await this.userModel.findById(userId).lean().exec();
@@ -507,7 +565,29 @@ export class WalletsService {
                   );
                 }
               }
-            : undefined,
+            : isCompensation
+              ? async (session) => {
+                  if (!compensationOrder || !offerModel || !missionOrderModel) {
+                    throw new BadRequestException({
+                      code: 'COMPENSATION_ORDER_REQUIRED',
+                      message:
+                        'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
+                    });
+                  }
+                  await assertCompensationAllowed(
+                    {
+                      conversionModel: this.conversionModel,
+                      walletAdjustmentModel: this.walletAdjustmentModel,
+                      missionOrderModel,
+                    },
+                    {
+                      userId: new Types.ObjectId(userId),
+                      orderNumberKey: compensationOrder.order_number_key,
+                    },
+                    session,
+                  );
+                }
+              : undefined,
         activity: (adjustmentId) => ({
           actor_type: 'admin',
           actor_id: actor.id,
@@ -526,6 +606,16 @@ export class WalletsService {
               ? {
                   reward_kind: reward.reward_kind,
                   reference: reward.reference ?? null,
+                }
+              : {}),
+            ...(compensationOrder
+              ? {
+                  compensation_order: {
+                    partner: compensationOrder.partner,
+                    shop_offer_id: compensationOrder.shop_offer_id,
+                    shop_name: compensationOrder.shop_name,
+                    order_number: compensationOrder.order_number,
+                  },
                 }
               : {}),
           },

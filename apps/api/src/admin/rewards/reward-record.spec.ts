@@ -26,10 +26,10 @@ describe('reward record (#3483)', () => {
     ).toEqual({ reward_kind: 'giveaway', reason: 'October winner' });
   });
 
-  it('requires a reference for compensation', () => {
-    expect(() =>
+  it('accepts a compensation without a reference: the writers require its order (#3114)', () => {
+    expect(
       normalizeRewardFields({ reward_kind: 'compensation', reason: 'x' }),
-    ).toThrow(BadRequestException);
+    ).toEqual({ reward_kind: 'compensation', reason: 'x' });
     expect(
       normalizeRewardFields({
         reward_kind: 'compensation',

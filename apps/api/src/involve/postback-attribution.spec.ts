@@ -1,12 +1,15 @@
 import {
   applyAttributionQuarantine,
+  applyCompensatedOrderHold,
   applyPostbackIntegrityQuarantine,
   FORGED_QUEST_REWARD_NAME_REASON,
   OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+  ORDER_COMPENSATED_REASON,
   QUARANTINE_STATUS,
   UNATTRIBUTED_LINK_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
+import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
 
 describe('applyAttributionQuarantine', () => {
   const approved = {
@@ -167,5 +170,72 @@ describe('applyPostbackIntegrityQuarantine', () => {
     const result = applyPostbackIntegrityQuarantine(already);
     expect(result.flag_reason).toBe(UNMATCHED_ATTRIBUTION_REASON);
     expect(result.conversion_status).toBe(QUARANTINE_STATUS);
+  });
+});
+
+describe('applyCompensatedOrderHold (#3114)', () => {
+  const COMPENSATION = {
+    adjustmentId: '6a1b2c3d4e5f60718293a4b5',
+    compensatedAt: '2026-10-20T03:00:00.000Z',
+  };
+  const pending = {
+    conversion_id: 787184300,
+    conversion_status: 'pending',
+    payout: 30,
+    raw: { source: 'involve_postback' },
+  };
+
+  it('holds a pending or approved order as order_compensated, keeping the partner status and the compensation', () => {
+    expect(applyCompensatedOrderHold(pending, COMPENSATION)).toMatchObject({
+      conversion_status: QUARANTINE_STATUS,
+      flagged: true,
+      flag_reason: ORDER_COMPENSATED_REASON,
+      raw: {
+        source: 'involve_postback',
+        original_conversion_status: 'pending',
+        compensation_adjustment_id: COMPENSATION.adjustmentId,
+        compensated_at: COMPENSATION.compensatedAt,
+      },
+    });
+  });
+
+  it('keeps the earlier attribution hold as the original reason when it replaces it', () => {
+    const attributed = applyAttributionQuarantine(
+      { ...pending, conversion_status: 'approved' },
+      false,
+      UNMATCHED_ATTRIBUTION_REASON,
+    );
+    expect(applyCompensatedOrderHold(attributed, COMPENSATION)).toMatchObject({
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: ORDER_COMPENSATED_REASON,
+      raw: {
+        original_flag_reason: UNMATCHED_ATTRIBUTION_REASON,
+        original_conversion_status: 'approved',
+        compensation_adjustment_id: COMPENSATION.adjustmentId,
+      },
+    });
+  });
+
+  it('passes a rejection through unchanged, because it pays nobody', () => {
+    const rejected = { ...pending, conversion_status: 'rejected' };
+    expect(applyCompensatedOrderHold(rejected, COMPENSATION)).toBe(rejected);
+  });
+
+  it('leaves a row held for a reason that is neither ours nor releasable as it is', () => {
+    const outOfRange = applyPostbackIntegrityQuarantine({
+      ...pending,
+      conversion_status: 'approved',
+      payout: 99999999,
+    });
+    expect(outOfRange.flag_reason).toBe(OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON);
+    expect(applyCompensatedOrderHold(outOfRange, COMPENSATION)).toBe(
+      outOfRange,
+    );
+  });
+
+  it('is never releasable: release refuses order_compensated', () => {
+    expect(RELEASABLE_QUARANTINE_REASONS).not.toContain(
+      ORDER_COMPENSATED_REASON,
+    );
   });
 });

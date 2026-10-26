@@ -41,7 +41,10 @@ async function fillReward() {
   const user = userEvent.setup();
   await screen.findByText("Add extra cashback");
   await user.type(screen.getByPlaceholderText("Amount"), "25");
-  await user.selectOptions(screen.getByRole("combobox"), "prize");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Type (required)" }),
+    "prize",
+  );
   await user.type(
     screen.getByPlaceholderText("Reason (required)"),
     "Quest winner",
@@ -81,7 +84,7 @@ describe("UserWalletPanel durable adjustment commands", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sends the one reward record: type, reason and reference, and needs a reference for compensation (#3483)", async () => {
+  it("a compensation names its order: partner, shop offer ID and order number, and the reference stays optional (#3114)", async () => {
     adminModulesApi.postWalletAdjust.mockImplementation(
       async (
         _userId: string,
@@ -97,7 +100,10 @@ describe("UserWalletPanel durable adjustment commands", () => {
     const user = userEvent.setup();
     await screen.findByText("Add extra cashback");
     await user.type(screen.getByPlaceholderText("Amount"), "50");
-    await user.selectOptions(screen.getByRole("combobox"), "compensation");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Type (required)" }),
+      "compensation",
+    );
     await user.type(
       screen.getByPlaceholderText("Reason (required)"),
       "Order not tracked",
@@ -105,9 +111,18 @@ describe("UserWalletPanel durable adjustment commands", () => {
     const save = screen.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
 
+    await user.selectOptions(
+      screen.getByLabelText("Partner (required)"),
+      "involve",
+    );
     await user.type(
-      screen.getByPlaceholderText(/Reference \(required\)/),
-      "Shopee #EXAMPLE123",
+      screen.getByPlaceholderText("Shop: partner offer ID (required)"),
+      "4648",
+    );
+    expect(save).toBeDisabled();
+    await user.type(
+      screen.getByPlaceholderText("Order number (required)"),
+      "LZ2410ABC123",
     );
     expect(save).toBeEnabled();
     await user.click(save);
@@ -121,9 +136,72 @@ describe("UserWalletPanel durable adjustment commands", () => {
       reason: "Order not tracked",
       type: "credit",
       reward_kind: "compensation",
-      reference: "Shopee #EXAMPLE123",
+      order_partner: "involve",
+      order_shop_offer_id: 4648,
+      order_number: "LZ2410ABC123",
     });
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it("folds a typed order number to NFKC and trims it before it is sent (#3114)", async () => {
+    adminModulesApi.postWalletAdjust.mockImplementation(
+      async (
+        _userId: string,
+        effect: Parameters<typeof walletAdjustmentEffectHash>[0],
+        key: string,
+      ) => ({
+        _id: "adjustment-10",
+        idempotency_key: key,
+        idempotency_effect_hash: await walletAdjustmentEffectHash(effect),
+      }),
+    );
+    renderPanel();
+    const user = userEvent.setup();
+    await screen.findByText("Add extra cashback");
+    await user.type(screen.getByPlaceholderText("Amount"), "50");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Type (required)" }),
+      "compensation",
+    );
+    await user.type(
+      screen.getByPlaceholderText("Reason (required)"),
+      "Order not tracked",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Partner (required)"),
+      "involve",
+    );
+    await user.type(
+      screen.getByPlaceholderText("Shop: partner offer ID (required)"),
+      "4648",
+    );
+    await user.type(
+      screen.getByPlaceholderText("Order number (required)"),
+      "\u3000lz\uff12\uff14\uff11\uff10abc\uff11\uff12\uff13 ",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(adminModulesApi.postWalletAdjust).toHaveBeenCalledTimes(1),
+    );
+    expect(adminModulesApi.postWalletAdjust.mock.calls[0]?.[1]).toMatchObject({
+      reward_kind: "compensation",
+      order_partner: "involve",
+      order_shop_offer_id: 4648,
+      order_number: "lz2410abc123",
+    });
+  });
+
+  it("a prize renders no Partner select and no order fields (#3114)", async () => {
+    renderPanel();
+    const user = userEvent.setup();
+    await screen.findByText("Add extra cashback");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Type (required)" }),
+      "prize",
+    );
+    expect(screen.queryByLabelText("Partner (required)")).toBeNull();
+    expect(screen.queryByPlaceholderText("Order number (required)")).toBeNull();
   });
 
   it("refuses more than 2 decimals for a credit (#3483)", async () => {

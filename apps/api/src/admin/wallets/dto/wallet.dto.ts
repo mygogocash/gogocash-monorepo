@@ -4,10 +4,12 @@ import {
   IsString,
   IsNumber,
   IsIn,
+  IsInt,
   IsNumberString,
   IsPositive,
   Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -17,6 +19,10 @@ import {
   REWARD_REFERENCE_MAX,
   type RewardKind,
 } from '../../rewards/reward-record';
+import {
+  COMPENSATION_PARTNERS,
+  type CompensationPartner,
+} from '../../rewards/compensation-order';
 
 export class WalletQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
@@ -97,6 +103,40 @@ export class WalletAdjustDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @MaxLength(REWARD_REFERENCE_MAX)
   reference?: string;
+
+  /** #3114: the partner of the order a compensation pays for (compensation only). */
+  @ApiPropertyOptional({
+    description: 'Partner of the order (compensation only)',
+    enum: COMPENSATION_PARTNERS,
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsIn([...COMPENSATION_PARTNERS])
+  order_partner?: CompensationPartner;
+
+  /** #3114: the partner's offer ID for the shop (compensation only). */
+  @ApiPropertyOptional({
+    description: "The partner's offer ID for the shop (compensation only)",
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  order_shop_offer_id?: number;
+
+  /** #3114: the order number as the partner shows it (compensation only). */
+  @ApiPropertyOptional({
+    description: 'Order number (compensation only)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @MaxLength(64)
+  order_number?: string;
 }
 
 /** Bounds for the freeze/unfreeze reason (#3479). 500 matches the adjust reason. */

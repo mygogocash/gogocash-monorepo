@@ -1,0 +1,403 @@
+import { Types } from 'mongoose';
+import { queryReturning } from 'src/test-support/query-returning';
+import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+
+import { ConversionIngestService } from './conversion-ingest.service';
+
+/**
+ * #3114 against the REAL conversion lifecycle on its pre-task-v2 (legacy) path,
+ * which is what production runs. A partner row for an order the member was
+ * compensated for is held as `order_compensated` on every write that does not
+ * already pay, and a rejection is never re-approved by a pull. An approved row
+ * is never moved: money is never taken back (L3).
+ *
+ * The harness is the one conversion-hold-release.lifecycle.spec.ts uses, with
+ * two additions: the merchant-order claims collection is an in-memory stand-in
+ * (approved writes reach the merchant-order fence), and an upsert inserts a
+ * row when none matches, as the legacy write does for a first postback.
+ */
+const USER_ID = '69633368bff67c7fc8e5c7c2';
+const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const COMPENSATION_ID = '6a1b2c3d4e5f60718293a4b5';
+const COMPENSATION_AT = new Date('2026-10-20T03:00:00.000Z');
+const ORDER_NUMBER = 'LZ2410ABC123';
+const MINTED_AT = new Date('2026-07-01T00:00:00.000Z');
+const PURCHASED_AT = new Date('2026-07-31T05:00:00.000Z');
+
+type Doc = Record<string, unknown>;
+
+function same(left: unknown, right: unknown): boolean {
+  // Mongoose casts `conversion_id: '787184300'` to the schema's number.
+  return String(left) === String(right);
+}
+
+function matches(doc: Doc, filter: Doc): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$and') {
+      return (condition as Doc[]).every((part) => matches(doc, part));
+    }
+    if (key === '$or') {
+      return (condition as Doc[]).some((part) => matches(doc, part));
+    }
+    const value = doc[key];
+    if (
+      condition &&
+      typeof condition === 'object' &&
+      !(condition instanceof Types.ObjectId) &&
+      !(condition instanceof Date)
+    ) {
+      return Object.entries(condition as Doc).every(([operator, operand]) => {
+        if (operator === '$exists') return (value !== undefined) === operand;
+        if (operator === '$in') {
+          return (operand as unknown[]).some((option) =>
+            option === null
+              ? value === undefined || value === null
+              : same(value, option),
+          );
+        }
+        throw new Error(`unsupported operator ${operator}`);
+      });
+    }
+    return value !== undefined && same(value, condition);
+  });
+}
+
+/** The top-level equality fields of a filter: what an upsert inserts. */
+function equalityFieldsOf(filter: Doc): Doc {
+  const fields: Doc = {};
+  for (const [key, condition] of Object.entries(filter)) {
+    if (key === '$and') {
+      for (const part of condition as Doc[])
+        Object.assign(fields, equalityFieldsOf(part));
+      continue;
+    }
+    if (key.startsWith('$')) continue;
+    const isOperator =
+      condition !== null &&
+      typeof condition === 'object' &&
+      !(condition instanceof Types.ObjectId) &&
+      !(condition instanceof Date);
+    if (!isOperator) fields[key] = condition;
+  }
+  return fields;
+}
+
+// A copy per read, as Mongo returns. Not structuredClone: that turns an
+// ObjectId into a plain object.
+function copy(doc: Doc): Doc {
+  const raw = doc.raw;
+  return raw && typeof raw === 'object'
+    ? { ...doc, raw: { ...(raw as Doc) } }
+    : { ...doc };
+}
+
+/**
+ * Mongo's `.select()` for the paths these specs name: the listed top-level
+ * fields and `raw.*` keys, with `_id` always.
+ */
+function project(doc: Doc, fields: string[]): Doc {
+  const out: Doc = { _id: doc._id };
+  for (const field of fields) {
+    if (field.startsWith('raw.')) {
+      const raw = doc.raw as Doc | undefined;
+      if (raw && typeof raw === 'object') {
+        const projected = (out.raw ?? {}) as Doc;
+        out.raw = projected;
+        const key = field.slice('raw.'.length);
+        if (key in raw) projected[key] = raw[key];
+      }
+    } else if (field in doc) {
+      out[field] = doc[field];
+    }
+  }
+  return out;
+}
+
+/**
+ * A query over one stored row. `.select()` projects it; a read with no
+ * `.select()` gets the whole document, as the lifecycle's own reads expect.
+ */
+function projectingQuery(found: Doc | null) {
+  return {
+    ...queryReturning(found),
+    select: (projection: string) =>
+      queryReturning(
+        found === null
+          ? null
+          : project(found, projection.split(/\s+/).filter(Boolean)),
+      ),
+  };
+}
+
+function memoryConversions(initial: Doc[]) {
+  const docs = initial.map((doc) => copy(doc));
+  const find = (filter: Doc) => docs.find((doc) => matches(doc, filter));
+  return {
+    docs,
+    model: {
+      findOne: jest.fn((filter: Doc) => {
+        const found = find(filter);
+        return projectingQuery(found ? copy(found) : null);
+      }),
+      countDocuments: jest.fn((filter: Doc) =>
+        queryReturning(docs.filter((doc) => matches(doc, filter)).length),
+      ),
+      findOneAndUpdate: jest.fn(
+        async (
+          filter: Doc,
+          update: { $set?: Doc; $setOnInsert?: Doc },
+          options?: Doc,
+        ) => {
+          const found = find(filter);
+          if (!found) {
+            if (!options?.upsert) return null;
+            const inserted: Doc = {
+              _id: new Types.ObjectId(),
+              ...equalityFieldsOf(filter),
+              ...(update.$setOnInsert ?? {}),
+              ...(update.$set ?? {}),
+            };
+            docs.push(copy(inserted));
+            return copy(inserted);
+          }
+          Object.assign(found, update.$set ?? {});
+          return copy(found);
+        },
+      ),
+      updateOne: jest.fn(),
+    },
+  };
+}
+
+/**
+ * The merchant-order claims collection (`connection.collection(...)`): an
+ * upsert that keeps the first `$setOnInsert` by `_id`, and a read by `_id`.
+ */
+function merchantClaimsCollection() {
+  const claims = new Map<string, Doc>();
+  return {
+    updateOne: jest.fn(async (filter: Doc, update: { $setOnInsert?: Doc }) => {
+      const id = String(filter._id);
+      if (!claims.has(id)) {
+        claims.set(id, { _id: filter._id, ...(update.$setOnInsert ?? {}) });
+      }
+      return { modifiedCount: 0 };
+    }),
+    findOne: jest.fn(async (filter: Doc) => {
+      const found = claims.get(String(filter._id));
+      return found ? { ...found } : null;
+    }),
+  };
+}
+
+/** The Lazada order a member's partner row carries, tagged to the member. */
+const HELD_ROW_BASE: Doc = {
+  conversion_id: 787184300,
+  source: 'involve',
+  provider_account: 'default',
+  offer_id: 4648,
+  merchant_id: 1,
+  offer_name: 'Lazada Talent TH',
+  adv_sub2: ORDER_NUMBER,
+  aff_sub1: `user_id:${USER_ID}`,
+  user_id: new Types.ObjectId(USER_ID),
+  currency: 'THB',
+  sale_amount: 1000,
+  payout: 30,
+  datetime_conversion: PURCHASED_AT,
+};
+
+/** The row as the ingest stored it before the compensation was given. */
+const APPROVED_ROW: Doc = {
+  ...HELD_ROW_BASE,
+  _id: new Types.ObjectId(),
+  conversion_status: 'approved',
+  flagged: false,
+  raw: { original_conversion_status: 'approved' },
+};
+
+/** A rejected order the member was compensated for. */
+const REJECTED_ROW: Doc = {
+  ...HELD_ROW_BASE,
+  _id: new Types.ObjectId(),
+  conversion_status: 'rejected',
+  flagged: false,
+  raw: { original_conversion_status: 'rejected' },
+};
+
+function build(initial: Doc[] = []) {
+  const store = memoryConversions(initial);
+  const claims = merchantClaimsCollection();
+  const connection = { collection: jest.fn(() => claims) };
+  const quarantineModel = { updateOne: jest.fn().mockResolvedValue({}) };
+  const lifecycle = new QuestConversionLifecycleService(
+    connection as never,
+    store.model as never,
+    { create: jest.fn() } as never,
+    quarantineModel as never,
+    { create: jest.fn() } as never,
+    {
+      durableJournalRequired: jest.fn().mockResolvedValue(false),
+      assertReady: jest.fn(),
+    } as never,
+    { freezeMatchingInSession: jest.fn() } as never,
+  );
+  const users = {
+    [USER_ID]: { _id: new Types.ObjectId(USER_ID), market: 'TH' },
+    [OTHER_USER_ID]: { _id: new Types.ObjectId(OTHER_USER_ID), market: 'TH' },
+  } as Record<string, Doc>;
+  const offerModel = {
+    findOne: jest.fn((filter: Doc) =>
+      queryReturning(
+        filter.source === 'involve' && filter.offer_id === 4648
+          ? { merchant_id: 1 }
+          : null,
+      ),
+    ),
+  };
+  // A mint exists for the member and the offer, so the order is attributed.
+  const deeplinks = {
+    exists: jest.fn().mockResolvedValue({ _id: 'mint' }),
+    // The first mint, for the postback clock check (SEC-9).
+    findOne: jest.fn(() => {
+      const query = {
+        sort: () => query,
+        select: () => query,
+        lean: async () => ({ createdAt: MINTED_AT }),
+      };
+      return query;
+    }),
+  };
+  // The member's compensation for the order (#3114). Another member has none.
+  const walletAdjustments = {
+    findOne: jest.fn((filter: Doc) => {
+      const hit =
+        String(filter.user_id) === USER_ID &&
+        filter['compensation_order.order_number_key'] === ORDER_NUMBER
+          ? {
+              _id: new Types.ObjectId(COMPENSATION_ID),
+              createdAt: COMPENSATION_AT,
+            }
+          : null;
+      const query = {
+        sort: () => query,
+        select: () => query,
+        lean: async () => hit,
+      };
+      return query;
+    }),
+  };
+  const service = new ConversionIngestService(
+    store.model as never,
+    offerModel as never,
+    deeplinks as never,
+    {
+      findById: jest.fn((id: unknown) =>
+        queryReturning(users[String(id)] ?? null),
+      ),
+    } as never,
+    lifecycle,
+    undefined, // analytics
+    undefined, // notifications
+    undefined, // activationEventModel
+    undefined, // provisionalScore
+    undefined, // sponsorAttribution
+    undefined, // trackingTaps
+    undefined, // partnerNotices
+    undefined, // rejectionReasons
+    undefined, // feeRateModel
+    walletAdjustments as never,
+  );
+  const row = () => store.docs[0];
+  return { service, row, store };
+}
+
+/** The Involve pull for the order. The tag names the member unless overridden. */
+function pull(overrides: Doc = {}): Doc {
+  return {
+    conversion_id: 787184300,
+    conversion_status: 'approved',
+    offer_id: 4648,
+    merchant_id: 1,
+    offer_name: 'Lazada Talent TH',
+    adv_sub2: ORDER_NUMBER,
+    datetime_conversion: PURCHASED_AT,
+    currency: 'THB',
+    sale_amount: 1000,
+    payout: 30,
+    aff_sub1: `user_id:${USER_ID}`,
+    raw: { from: 'involve-api' },
+    ...overrides,
+  };
+}
+
+function pullWith(service: ConversionIngestService, overrides: Doc = {}) {
+  return service.upsertFromAuthoritativePull(pull(overrides), 'involve');
+}
+
+/** An Involve postback for the order, tagged with the member. */
+function postback(
+  service: ConversionIngestService,
+  status: string,
+  overrides: Record<string, string> = {},
+) {
+  return service.upsertFromPostback({
+    conversion_id: '787184300',
+    offer_id: '4648',
+    status,
+    aff_sub: `user_id:${USER_ID}`,
+    adv_sub2: ORDER_NUMBER,
+    currency: 'THB',
+    sale_amount: '1000',
+    payout: '30',
+    datetime_conversion: '2026-07-31 12:00:00',
+    ...overrides,
+  });
+}
+
+const HELD = {
+  conversion_status: 'quarantined',
+  flag_reason: 'order_compensated',
+  flagged: true,
+};
+
+describe('a compensated order is held on the real lifecycle (#3114)', () => {
+  it('L1: a postback that says pending and a pull that says approved both leave the order held', async () => {
+    const { service, row } = build();
+
+    await postback(service, 'pending');
+    expect(row()).toMatchObject(HELD);
+
+    await pullWith(service, { conversion_status: 'approved' });
+    expect(row()).toMatchObject(HELD);
+    expect(row().conversion_status).not.toBe('approved');
+    expect(row().conversion_status).not.toBe('paid');
+  });
+
+  it('L2: a pull that says approved cannot re-approve a rejected order the member was compensated for', async () => {
+    const { service, row } = build([REJECTED_ROW]);
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({ conversion_status: 'rejected' });
+  });
+
+  it('L3: an approved order is never moved by a pull or an admin replay (money is never taken back)', async () => {
+    const { service, row } = build([APPROVED_ROW]);
+
+    await pullWith(service, { conversion_status: 'approved' });
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+    });
+
+    await service.upsertConversion(pull({ conversion_status: 'approved' }), {
+      adapter: 'admin',
+      authoritative: true,
+    });
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+    });
+  });
+});

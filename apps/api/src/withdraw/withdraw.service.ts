@@ -288,6 +288,20 @@ function withdrawMethodDuplicateConflict(): ConflictException {
   });
 }
 
+/**
+ * #3114: Create Reward cannot name the order a compensation pays for, so it
+ * refuses a new compensation with the switch on or off. A key that already
+ * granted one replays before this check runs.
+ */
+const COMPENSATION_FROM_MEMBER_WALLET_MESSAGE =
+  "Compensation must name its order. Give it from the member's page with Add extra cashback, type Compensation. Nothing was credited.";
+
+function isCompensationRewardKind(value: unknown): boolean {
+  return (
+    typeof value === 'string' && value.trim().toLowerCase() === 'compensation'
+  );
+}
+
 function normalizeRewardCommand(
   payload: RequestCreateConversionReward,
 ): NormalizedRewardCommand {
@@ -7023,6 +7037,13 @@ export class WithdrawService {
           }
         }
 
+        // #3114: after the replay and the spent-key checks, before the write.
+        if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
+          throw new BadRequestException({
+            code: 'COMPENSATION_FROM_MEMBER_WALLET',
+            message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
+          });
+        }
         [conversion] = (await this.conversionModel.create([data], {
           session,
         })) as unknown as Record<string, unknown>[];
@@ -7159,6 +7180,14 @@ export class WithdrawService {
               code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
               message:
                 'This reward was already given as a conversion. Nothing was credited a second time.',
+            });
+          }
+          // #3114: the record path refuses a new compensation too, after the
+          // racing check. A replay of a granted key never reaches this.
+          if (fields.reward_kind === 'compensation') {
+            throw new BadRequestException({
+              code: 'COMPENSATION_FROM_MEMBER_WALLET',
+              message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
             });
           }
         },

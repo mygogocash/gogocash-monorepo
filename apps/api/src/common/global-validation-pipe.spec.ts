@@ -167,6 +167,59 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
         });
       }));
 
+  it('accepts a compensation body that names its order (#3114)', () =>
+    request(app.getHttpServer())
+      .post('/pipe-test/wallet-adjust')
+      .send({
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'compensation',
+        order_partner: 'involve',
+        order_shop_offer_id: 4648,
+        order_number: 'LZ2410ABC123',
+      })
+      .expect(201));
+
+  it.each([
+    {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'compensation',
+      order_partner: 'shopee',
+      order_shop_offer_id: 4648,
+      order_number: 'LZ2410ABC123',
+    },
+    {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'compensation',
+      order_partner: 'involve',
+      order_shop_offer_id: '4648x',
+      order_number: 'LZ2410ABC123',
+    },
+    {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'compensation',
+      order_partner: 'involve',
+      order_shop_offer_id: 4648,
+      order_number: 'X'.repeat(65),
+    },
+  ])('rejects a compensation body with a bad order field %j', (body) =>
+    expectStatus(
+      request(app.getHttpServer()).post('/pipe-test/wallet-adjust').send(body),
+      400,
+    ),
+  );
+
   it.each([
     { type: 'credit', amount: 0, currency: 'THB', reason: 'Reward' },
     { type: 'credit', amount: -1, currency: 'THB', reason: 'Reward' },

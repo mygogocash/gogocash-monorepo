@@ -13,6 +13,9 @@ import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { WalletAdjustment } from './wallets/schemas/wallet-adjustment.schema';
+import { WalletsService } from './wallets/wallets.service';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -53,6 +56,20 @@ describe('AdminModule missing-order tracer wiring', () => {
       GototrackActivationEvent.name,
       TrackingTap.name,
     ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/**
+ * #3114: WalletsService takes Offer and MissionOrder @Optional(), so a missing
+ * registration would not stop the boot. A compensation then fails closed with
+ * 503 instead of naming its order. WalletAdjustment is the ledger it writes.
+ */
+describe('AdminModule compensation wiring', () => {
+  it('provides WalletsService with the Offer, MissionOrder and WalletAdjustment models', () => {
+    expect(providersOf(AdminModule)).toContain(WalletsService);
+    for (const name of [Offer.name, MissionOrder.name, WalletAdjustment.name]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
   });

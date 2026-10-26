@@ -5,10 +5,10 @@ import { hasAtMostDecimalPlaces } from 'src/common/admin-money-amount';
  * #3483: one reward record.
  *
  * A reward, a giveaway or a compensation is a `walletadjustments` credit that
- * carries `reward_kind`, a free-text `reason` and an optional `reference`
- * (required for compensation, for example partner + order number, #3127
- * rule 5). Older grants live in two other shapes and are read, never
- * rewritten:
+ * carries `reward_kind`, a free-text `reason` and an optional `reference`. A
+ * compensation names its order through `compensation_order` (#3114, see
+ * compensation-order.ts); `reference` is free text and optional for it. Older
+ * grants live in two other shapes and are read, never rewritten:
  *   - `walletadjustments` credits from "Add extra cashback" whose `reason` held
  *     the preset (Giveaway / Reward) or the typed text for "Others";
  *   - `reward_conversion_quest` conversions from Create Reward and the quest
@@ -42,8 +42,8 @@ export type RewardFields = {
 
 /**
  * Validate the three reward fields of a grant. Throws 400 with a message an
- * admin can act on. A compensation without a reference is refused, because
- * compensation must name what it compensates (#3127 rule 5).
+ * admin can act on. Whether a compensation names its order is decided by the
+ * writers, not here (#3114): this only checks the shape of the free text.
  */
 export function normalizeRewardFields(input: {
   reward_kind?: unknown;
@@ -77,11 +77,6 @@ export function normalizeRewardFields(input: {
   if (reference.length > REWARD_REFERENCE_MAX) {
     throw new BadRequestException(
       `reference must be at most ${REWARD_REFERENCE_MAX} characters`,
-    );
-  }
-  if (kind === 'compensation' && !reference) {
-    throw new BadRequestException(
-      'A compensation needs a reference, for example the partner and order number',
     );
   }
   return {

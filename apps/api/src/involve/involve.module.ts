@@ -26,6 +26,10 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
 } from './schemas/affiliate-mint-reservation.schema';
@@ -121,6 +125,13 @@ import {
       {
         name: PartnerFeedBaseline.name,
         schema: PartnerFeedBaselineSchema,
+      },
+      // #3114: ConversionIngestService reads a member's compensations to hold
+      // a partner row for an order already compensated. @Optional(), so a
+      // dropped registration would stop the hold without any boot error.
+      {
+        name: WalletAdjustment.name,
+        schema: WalletAdjustmentSchema,
       },
     ]),
   ],

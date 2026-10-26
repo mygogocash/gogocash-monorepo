@@ -6,6 +6,10 @@ export type WalletAdjustmentCommandEffect = Readonly<{
   /** #3483: the one reward record. Credits only. */
   reward_kind?: "prize" | "giveaway" | "compensation";
   reference?: string;
+  /** #3114: the order a compensation pays for. All three or none. */
+  order_partner?: string;
+  order_shop_offer_id?: number;
+  order_number?: string;
 }>;
 
 export type PendingWalletAdjustmentCommand = Readonly<{
@@ -93,8 +97,37 @@ function canonicalEffect(effect: WalletAdjustmentCommandEffect) {
       "The wallet command effect is invalid.",
     );
   }
+  // #3114: an order is named by all three fields on a compensation, or not at
+  // all. A partial order is refused rather than hashed as if it were whole.
+  const orderFields = [
+    effect.order_partner,
+    effect.order_shop_offer_id,
+    effect.order_number,
+  ];
+  const namedOrderFields = orderFields.filter(
+    (value) => value !== undefined,
+  ).length;
+  if (namedOrderFields > 0 && (namedOrderFields < 3 || !effect.reward_kind)) {
+    throw new WalletAdjustmentCommandStorageError(
+      "The wallet command effect is invalid.",
+    );
+  }
   // Keep this field order aligned with the API's idempotency-effect hash
   // (walletAdjustmentEffectHash). A credit without a type hashes as before.
+  if (effect.reward_kind && namedOrderFields === 3) {
+    const reference = effect.reference?.trim() ?? "";
+    return JSON.stringify({
+      amount,
+      currency: effect.currency,
+      order_number: effect.order_number?.trim(),
+      order_partner: effect.order_partner,
+      order_shop_offer_id: effect.order_shop_offer_id,
+      reason,
+      reference: reference || null,
+      reward_kind: effect.reward_kind,
+      type: effect.type,
+    });
+  }
   if (effect.reward_kind) {
     const reference = effect.reference?.trim() ?? "";
     return JSON.stringify({

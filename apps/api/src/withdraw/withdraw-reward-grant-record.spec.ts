@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV } from 'src/admin/rewards/reward-record';
@@ -12,12 +17,17 @@ import { WithdrawService } from './withdraw.service';
  * `walletadjustments` credit with `reward_kind`, `reason` and `reference`.
  * Quest rank payouts keep the conversion path either way.
  *
+ * #3114: Create Reward refuses every NEW compensation, with the switch on or
+ * off, because it cannot name the order. A key that already granted one
+ * replays exactly as before.
+ *
  * Both stores honour their real unique indexes here, so "credits once" is
  * proven by counting rows, including a retry that spans a flip of the switch.
  */
 
 const ACTOR = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
 const READY_ENV = 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY';
+const FLAG_ENV = REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV;
 
 function buildHarness() {
   const userId = new Types.ObjectId();
@@ -124,24 +134,45 @@ const grant = (userId: string, patch: Record<string, unknown> = {}) =>
     reward_amount: 50,
     reward_currency: 'THB',
     user: userId,
-    reward_kind: 'compensation',
+    reward_kind: 'prize',
     reason: 'Order not tracked',
     reference: 'Shopee #EXAMPLE123',
     ...patch,
   }) as never;
 
+/** Runs a write that must be refused, and returns the HTTP refusal. */
+async function refusalOf(run: Promise<unknown>): Promise<HttpException> {
+  const outcome = await run.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(outcome instanceof HttpException)) {
+    throw new Error(
+      outcome === null
+        ? 'expected the grant to be refused, but it was written'
+        : `expected an HTTP refusal, got ${String(outcome)}`,
+    );
+  }
+  return outcome;
+}
+
+function expectRefusal(refusal: HttpException, status: number, code: string) {
+  expect(refusal.getStatus()).toBe(status);
+  expect(refusal.getResponse()).toMatchObject({ code });
+}
+
 describe('Create Reward write switch (#3483)', () => {
   const saved = {
-    flag: process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV],
+    flag: process.env[FLAG_ENV],
     ready: process.env[READY_ENV],
   };
   beforeEach(() => {
     process.env[READY_ENV] = 'true';
-    delete process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV];
+    delete process.env[FLAG_ENV];
   });
   afterAll(() => {
     for (const [name, value] of [
-      [REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV, saved.flag],
+      [FLAG_ENV, saved.flag],
       [READY_ENV, saved.ready],
     ] as const) {
       if (value === undefined) delete process.env[name];
@@ -173,7 +204,7 @@ describe('Create Reward write switch (#3483)', () => {
   it.each(['0', 'true', ' 1 ', 'yes'])(
     'treats %p as off; only the literal 1 turns the switch on',
     async (value) => {
-      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = value;
+      process.env[FLAG_ENV] = value;
       const h = buildHarness();
       await h.service.createConversionReward(grant(h.userId), 'k', ACTOR);
       expect(h.adjustments).toHaveLength(0);
@@ -183,7 +214,7 @@ describe('Create Reward write switch (#3483)', () => {
 
   describe('with the switch on', () => {
     beforeEach(() => {
-      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      process.env[FLAG_ENV] = '1';
     });
 
     it('writes one reward record with type, reason, reference and the admin, and no conversion', async () => {
@@ -201,7 +232,7 @@ describe('Create Reward write switch (#3483)', () => {
         type: 'credit',
         amount: 50,
         currency: 'THB',
-        reward_kind: 'compensation',
+        reward_kind: 'prize',
         reason: 'Order not tracked',
         reference: 'Shopee #EXAMPLE123',
         admin_id: 'admin-7',
@@ -210,7 +241,7 @@ describe('Create Reward write switch (#3483)', () => {
       });
       expect(result).toMatchObject({
         record: 'wallet_adjustment',
-        reward_kind: 'compensation',
+        reward_kind: 'prize',
         idempotency_key: 'key-on-1',
       });
       expect(h.activityRows).toEqual([
@@ -219,7 +250,7 @@ describe('Create Reward write switch (#3483)', () => {
           entity_type: 'wallet_adjustment',
           metadata: expect.objectContaining({
             user_id: h.userId,
-            reward_kind: 'compensation',
+            reward_kind: 'prize',
             reason: 'Order not tracked',
             reference: 'Shopee #EXAMPLE123',
             amount: 50,
@@ -247,19 +278,6 @@ describe('Create Reward write switch (#3483)', () => {
       expect(h.activityRows).toHaveLength(1);
     });
 
-    it('returns 400 for a compensation without a reference and writes nothing', async () => {
-      const h = buildHarness();
-      await expect(
-        h.service.createConversionReward(
-          grant(h.userId, { reference: undefined }),
-          'key-on-3',
-          ACTOR,
-        ),
-      ).rejects.toThrow(BadRequestException);
-      expect(h.adjustments).toHaveLength(0);
-      expect(h.conversions).toHaveLength(0);
-    });
-
     it('returns 400 without a reward type, or with more than 2 decimals', async () => {
       const h = buildHarness();
       await expect(
@@ -281,13 +299,13 @@ describe('Create Reward write switch (#3483)', () => {
 
     it('does not pay again when the same key already granted a conversion before the switch was turned on', async () => {
       const h = buildHarness();
-      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '0';
+      process.env[FLAG_ENV] = '0';
       const before = (await h.service.createConversionReward(
         grant(h.userId),
         'key-flip',
         ACTOR,
       )) as Record<string, unknown>;
-      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      process.env[FLAG_ENV] = '1';
 
       const retried = (await h.service.createConversionReward(
         grant(h.userId),
@@ -307,7 +325,7 @@ describe('Create Reward write switch (#3483)', () => {
         'key-rollback',
         ACTOR,
       );
-      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '0';
+      process.env[FLAG_ENV] = '0';
 
       await expect(
         h.service.createConversionReward(
@@ -336,5 +354,138 @@ describe('Create Reward write switch (#3483)', () => {
       expect(h.conversions).toHaveLength(1);
       expect(h.adjustments).toHaveLength(0);
     });
+  });
+
+  it.each(['0', '1'])(
+    'C5: a prize and a giveaway are granted as before (switch %s)',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      await h.service.createConversionReward(
+        grant(h.userId, { reward_kind: 'prize' }),
+        'key-c5-prize',
+        ACTOR,
+      );
+      await h.service.createConversionReward(
+        grant(h.userId, { reward_kind: 'giveaway', reference: undefined }),
+        'key-c5-giveaway',
+        ACTOR,
+      );
+      if (flag === '1') {
+        expect(h.conversions).toHaveLength(0);
+        expect(h.adjustments).toHaveLength(2);
+      } else {
+        expect(h.conversions).toHaveLength(2);
+        expect(h.adjustments).toHaveLength(0);
+      }
+    },
+  );
+});
+
+describe('Create Reward refuses a new compensation (#3114)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it('C1: with the switch off, refuses a new compensation before any write', async () => {
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId, { reward_kind: 'compensation' }),
+        'key-c1',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'COMPENSATION_FROM_MEMBER_WALLET');
+    expect(h.conversions).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('C2: with the switch on, refuses a new compensation and writes no reward record', async () => {
+    process.env[FLAG_ENV] = '1';
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId, { reward_kind: 'compensation' }),
+        'key-c2',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'COMPENSATION_FROM_MEMBER_WALLET');
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.conversions).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('C3: with the switch off, a key that already granted a compensation conversion replays that row', async () => {
+    const h = buildHarness();
+    // The old path wrote the same conversion whatever reward_kind it was
+    // granted under (the reward kind is dropped and the conversion hash does
+    // not read it), so a prize grant seeds the row the old path left behind.
+    const before = (await h.service.createConversionReward(
+      grant(h.userId, { reward_kind: 'prize' }),
+      'key-c3',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    const retried = (await h.service.createConversionReward(
+      grant(h.userId, { reward_kind: 'compensation' }),
+      'key-c3',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(h.conversions).toHaveLength(1);
+    expect(h.adjustments).toHaveLength(0);
+    expect(String(retried._id)).toBe(String(before._id));
+  });
+
+  it('C4: with the switch on, a key that already granted a compensation reward record replays it', async () => {
+    process.env[FLAG_ENV] = '1';
+    const h = buildHarness();
+    const userObjectId = new Types.ObjectId(h.userId);
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-10-19T03:00:00.000Z'),
+      user_id: userObjectId,
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'compensation',
+      reference: 'Shopee #EXAMPLE123',
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'key-c4',
+      idempotency_effect_hash: createHash('sha256')
+        .update(
+          '{"amount":50,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"compensation","type":"credit"}',
+        )
+        .digest('hex'),
+    });
+    const seeded = h.adjustments[0];
+
+    const replayed = (await h.service.createConversionReward(
+      grant(h.userId, { reward_kind: 'compensation' }),
+      'key-c4',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.conversions).toHaveLength(0);
+    expect(String(replayed._id)).toBe(String(seeded._id));
   });
 });
