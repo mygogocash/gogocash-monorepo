@@ -197,6 +197,26 @@ describe('mapOptimiseConversionToConversionPayload', () => {
     expect(raw.conversionId).toBe('OPT-SECRET');
   });
 
+  it('given an order > then conversion_id is its #3110 52-bit id, not the old 31-bit hash', () => {
+    const payload = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT12345',
+      productId: 1001,
+    });
+    expect(payload?.conversion_id).toBe(8987341635016171);
+  });
+
+  it('given two orders the old hash could not tell apart > then their conversion_ids differ', () => {
+    const first = mapOptimiseConversionToConversionPayload({
+      conversionId: 'Aa',
+      productId: 1,
+    });
+    const second = mapOptimiseConversionToConversionPayload({
+      conversionId: 'BB',
+      productId: 1,
+    });
+    expect(first?.conversion_id).not.toBe(second?.conversion_id);
+  });
+
   it('returns null if conversionId is missing', () => {
     expect(mapOptimiseConversionToConversionPayload({})).toBeNull();
   });

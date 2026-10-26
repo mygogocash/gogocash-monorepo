@@ -75,9 +75,11 @@ export class Conversion {
    * Affiliate network of origin. `'involve'` default keeps every pre-existing
    * conversion valid without a backfill migration — the source-scoped balance
    * joins read a missing field as 'involve', so legacy money math is unchanged.
-   * New networks namespace their `conversion_id` as `'opt:<id>'` / `'act:<id>'`
-   * (string-prefixed) so the existing unique `conversion_id` index stays
-   * collision-free even when two networks reuse the same numeric id.
+   * Optimise and AccessTrade rows store a numeric `conversion_id` derived from
+   * the network's own order id (`networkConversionId`, #3110): 52 bits of
+   * SHA-256 in a range no Involve, reward, synthetic or admin id uses. Rows
+   * stored before #3110 keep the 31-bit id they were saved under, and
+   * `provider_conversion_id` keeps the network's own id.
    */
   @Prop({
     default: 'involve',

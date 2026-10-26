@@ -69,6 +69,12 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
+import {
+  type DerivedIdNetwork,
+  isDerivedIdNetwork,
+  legacyNetworkConversionId,
+  networkConversionId,
+} from 'src/affiliate/network-conversion-id';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
@@ -1162,12 +1168,50 @@ export class ConversionIngestService {
   }
 
   /**
+   * #3110: the conversion_id an Optimise or AccessTrade order is stored under.
+   * A new order gets `networkConversionId`. An order stored before #3110 keeps
+   * the 31-bit id it was saved under, so a withdrawal or referral row that
+   * names it still matches; a later order whose 31-bit id is the same never
+   * takes it, because the network's own id must match too. One read on
+   * `conversion_id_1` with two values; no write.
+   */
+  private async storedNetworkConversionId(
+    payload: Record<string, unknown>,
+    source: DerivedIdNetwork,
+  ): Promise<unknown> {
+    const providerConversionId =
+      typeof payload.provider_conversion_id === 'string'
+        ? payload.provider_conversion_id.trim()
+        : '';
+    if (!providerConversionId) return payload.conversion_id;
+    const derived = networkConversionId(source, providerConversionId);
+    const stored = await this.conversionModel
+      .findOne({
+        conversion_id: {
+          $in: [
+            derived,
+            legacyNetworkConversionId(source, providerConversionId),
+          ],
+        },
+        source,
+        provider_conversion_id: providerConversionId,
+      } as never)
+      .select('conversion_id')
+      .lean<{ conversion_id?: unknown } | null>();
+    const storedId = stored?.conversion_id;
+    return typeof storedId === 'number' && Number.isSafeInteger(storedId)
+      ? storedId
+      : derived;
+  }
+
+  /**
    * The stored row a postback or pull would update, as far as postback trust
    * needs it. Keyed on `conversion_id`, which every writer stores and which
    * carries its own index (the provider-identity index is partial on `$type`,
-   * so an exact-address query collection-scans). Optimise and Accesstrade
-   * `conversion_id`s are a 31-bit hash of the network's id, so for them the
-   * network's own id must match too. Legacy Involve rows may lack `source`.
+   * so an exact-address query collection-scans). Optimise and AccessTrade
+   * `conversion_id`s are derived from the network's id (a 31-bit hash before
+   * #3110, a 52-bit id since; see `storedNetworkConversionId`), so for them
+   * the network's own id must match too. Legacy Involve rows may lack `source`.
    * The compensation fields are read too (#3114), so a later write keeps a hold.
    * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
    * the hold can look up the stored row's order keys too (#3114 round 3).
@@ -1339,6 +1383,13 @@ export class ConversionIngestService {
     // it must never select another network's attribution receipt.
     delete providerConversion.source;
     const source = trustedSource;
+    // #3110: every read below is keyed on conversion_id, so settle it first.
+    if (isDerivedIdNetwork(source)) {
+      providerConversion.conversion_id = await this.storedNetworkConversionId(
+        providerConversion,
+        source,
+      );
+    }
     const affSub =
       typeof providerConversion.aff_sub1 === 'string'
         ? providerConversion.aff_sub1

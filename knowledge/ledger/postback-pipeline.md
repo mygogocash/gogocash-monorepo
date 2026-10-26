@@ -74,9 +74,10 @@ not overturned by later traffic. Each hold logs
 `postback_trust_quarantine reason=… source=… conversion_id=…`.
 
 The stored row is looked up by `conversion_id` (plus the network's own
-`provider_conversion_id` for Optimise/Accesstrade, whose `conversion_id` is a
-31-bit hash). Not by the provider-identity address: that unique index is
-partial on `$type`, so an exact-address query collection-scans.
+`provider_conversion_id` for Optimise/Accesstrade, whose `conversion_id` is
+derived from that id: a 31-bit hash for rows stored before #3110, a 52-bit id
+above every Involve id since). Not by the provider-identity address: that
+unique index is partial on `$type`, so an exact-address query collection-scans.
 
 ## Where it breaks
 
