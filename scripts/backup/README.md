@@ -103,9 +103,11 @@ Settings → **Variables**. Set these **by hand in the dashboard** — never in 
 > 1. G0-a ([#3038](https://github.com/mygogocash/gogocash-monorepo/issues/3038))
 >    has fingerprinted the historical archives. The first prune deletes every
 >    archive older than the window, and G0-a needs them.
-> 2. [Decision 5](../../docs/migration/zero-loss-plan.md#decision-5) has settled
->    the 2026-07-28 archive, `mongo/railway-2026-07-28T044029Z.archive.gz`. If
->    it stays in this bucket, `BACKUP_RETENTION_KEEP_KEYS` must name it, or the
+> 2. Decision 5 of the zero-loss migration plan has settled the 2026-07-28
+>    archive, `mongo/railway-2026-07-28T044029Z.archive.gz`. The plan is not on
+>    `main`; see the
+>    [archived copy](https://github.com/mygogocash/gogocash-monorepo/blob/archive/main-pre-reset-2026-10-16/docs/migration/zero-loss-plan.md#decision-5).
+>    If it stays in this bucket, `BACKUP_RETENTION_KEEP_KEYS` must name it, or the
 >    first prune deletes it.
 >
 > While it is unset or empty, the job lists and deletes nothing and logs one
