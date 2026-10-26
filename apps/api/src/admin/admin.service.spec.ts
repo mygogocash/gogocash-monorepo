@@ -5048,6 +5048,143 @@ describe('AdminService', () => {
     });
   });
 
+  /**
+   * #3808: a manual offer cannot carry an AccessTrade link, because it cannot
+   * take the member tag. The save is refused on both write paths before any
+   * media upload or write. An AccessTrade row, and an Involve link on a manual
+   * row, still save.
+   */
+  describe('updateOffer > manual rows and AccessTrade links (#3808)', () => {
+    const offerId = new Types.ObjectId().toHexString();
+
+    /** Sends the save through the legacy writer or the category-integrity enforced one. */
+    function routeWritesThrough(writePath: string) {
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ legacy, enforced }) =>
+          writePath === 'legacy' ? legacy() : enforced(),
+      );
+    }
+
+    it.each(['legacy', 'enforced'])(
+      'updateOffer > manual row on the %s write path > refuses an AccessTrade link with 422 and writes nothing',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            source: 'manual',
+            tracking_link: 'https://invl.me/old',
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, source: 'manual' }),
+        );
+
+        await expect(
+          service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['legacy', 'enforced'])(
+      'updateOffer > AccessTrade row on the %s write path > still saves an AccessTrade link',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            source: 'accesstrade',
+            tracking_link: 'https://atth.me/old',
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, source: 'accesstrade' }),
+        );
+
+        await service.updateOffer(offerId, {
+          tracking_link: 'https://atth.me/x',
+        });
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
+          new Types.ObjectId(offerId),
+          {
+            $set: expect.objectContaining({
+              tracking_link: 'https://atth.me/x',
+            }),
+          },
+          expect.anything(),
+        );
+      },
+    );
+
+    it.each(['legacy', 'enforced'])(
+      'updateOffer > manual row on the %s write path > still saves an Involve link',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            source: 'manual',
+            tracking_link: 'https://invl.me/old',
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, source: 'manual' }),
+        );
+
+        await service.updateOffer(offerId, {
+          tracking_link: 'https://invl.me/x',
+        });
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
+          new Types.ObjectId(offerId),
+          {
+            $set: expect.objectContaining({
+              tracking_link: 'https://invl.me/x',
+            }),
+          },
+          expect.anything(),
+        );
+      },
+    );
+
+    it('updateOffer > manual row saved with extra_store > refuses the AccessTrade link before the Top Brands config is read or written', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'manual',
+          tracking_link: 'https://invl.me/old',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ _id: offerId, source: 'manual' }),
+      );
+
+      await expect(
+        service.updateOffer(offerId, {
+          tracking_link: 'https://atth.me/x',
+          extra_store: true,
+        }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
 

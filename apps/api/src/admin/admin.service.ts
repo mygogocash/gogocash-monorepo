@@ -215,6 +215,8 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
+import { manualAccesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   assertCashbackAllowedAnswered,
@@ -2675,6 +2677,22 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    // #3808: a manual row cannot take an AccessTrade link. Refused here, before
+    // checkCashbackAnswerForSave and the Top Brands sync in writeOfferUpdate
+    // (extra_store), so a refused save leaves the curated list as it was.
+    if (
+      typeof updateData.tracking_link === 'string' &&
+      isAccesstradeTrackingLink(updateData.tracking_link.trim())
+    ) {
+      const row = await this.offerModel
+        .findById(requireObjectId(id))
+        .select('source')
+        .lean()
+        .exec();
+      if (row?.source === 'manual') {
+        throw manualAccesstradeLinkRefused();
+      }
+    }
     // #3112: switch-on needs "Partner allows cashback" answered, and a
     // changed answer is audited, so a save that changes it needs an actor.
     const cashbackBefore = await this.checkCashbackAnswerForSave(
@@ -3019,6 +3037,14 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
+    // #3808: a manual row cannot take an AccessTrade link (no member tag).
+    if (
+      offer.source === 'manual' &&
+      typeof updateData.tracking_link === 'string' &&
+      isAccesstradeTrackingLink(updateData.tracking_link.trim())
+    ) {
+      throw manualAccesstradeLinkRefused();
+    }
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -3164,6 +3190,14 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
+    // #3808: a manual row cannot take an AccessTrade link (no member tag).
+    if (
+      offer.source === 'manual' &&
+      typeof updateData.tracking_link === 'string' &&
+      isAccesstradeTrackingLink(updateData.tracking_link.trim())
+    ) {
+      throw manualAccesstradeLinkRefused();
+    }
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
         updateData.policy_category_id,

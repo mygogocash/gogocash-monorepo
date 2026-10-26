@@ -2364,6 +2364,18 @@ export class BrandService {
         'No editable integration fields were supplied.',
       );
     }
+    // #3808: a manual integration cannot take an AccessTrade link (it cannot
+    // carry the member tag). The row is read only for an AccessTrade link, and
+    // before any write.
+    if (isAccesstradeTrackingLink(patch.tracking_link)) {
+      const row = await this.offerModel
+        .findOne({ _id: integrationId, brand_id: brandId })
+        .select('source')
+        .lean();
+      if (row?.source === 'manual') {
+        throw manualAccesstradeLinkRefused();
+      }
+    }
     if (dto.approved === true || dto.enabled === true) {
       await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }

@@ -1941,6 +1941,116 @@ describe('BrandService', () => {
       expect(update.$set).not.toHaveProperty('directory_page');
     });
 
+    // #3808: a manual integration cannot take an AccessTrade link (it cannot
+    // carry the member tag), so the edit is refused before any write. The row's
+    // source decides it: an AccessTrade row keeps its link, and a manual row
+    // keeps an Involve link.
+    it('updateIntegration > manual integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > AccessTrade integration given an AccessTrade link (#3808) > still saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'accesstrade',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://atth.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://atth.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > manual integration given an Involve link (#3808) > still saves it without reading the row for the AccessTrade check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://invl.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://invl.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://invl.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
     // #3112: attaching a managed candidate approves it and switches it on, so
     // "Partner allows cashback" must be answered first.
     it.each([
