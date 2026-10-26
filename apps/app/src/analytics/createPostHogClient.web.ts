@@ -82,23 +82,29 @@ function rebindFeatureFlagSubscriptions(): void {
 }
 
 /**
- * PostHog Logs stamps every record with `url.full` (the address at that
- * moment), outside the record this hook sees. While the address still carries
- * a chat link's `?context=` record id or a raw `?src=` (a landing, before the
- * thread clears them), the line is dropped rather than sent with it. Otherwise
- * any chat link in the line itself is scrubbed.
+ * PostHog Logs stamps every record with `url.full` from the live address, and
+ * posthog-js copies the record's own attributes over that stamp. So this hook
+ * stamps a scrubbed `url.full` on each line it keeps: no fragment (where Telegram
+ * keeps its sign-in data), no SENSITIVE_URL_PARAMS, and no chat link text. A
+ * buffered console line is stamped when the buffer replays it, so it carries the
+ * scrubbed address at that moment, not the address it was logged on. Chat links
+ * in the body and the attributes are scrubbed as before.
  */
-function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions | null {
-  // url.full is stamped from the live address, fragment included; Telegram keeps its sign-in data there.
-  if (typeof window !== "undefined" && window.location?.hash) return null;
-  const href = typeof window !== "undefined" ? window.location?.href : undefined;
-  if (typeof href === "string" && redactChatLinkText(href) !== href) return null;
+function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions {
   const body = redactChatLinkText(record.body);
   const attributes = record.attributes
     ? redactChatLinkParams({ properties: record.attributes })?.properties
     : record.attributes;
-  if (body === record.body && attributes === record.attributes) return record;
-  return { ...record, body, attributes };
+  const href = typeof window !== "undefined" ? window.location?.href : undefined;
+  if (typeof href !== "string") return { ...record, body, attributes };
+  return {
+    ...record,
+    body,
+    attributes: {
+      ...attributes,
+      "url.full": redactChatLinkText(String(scrubUrl(href))),
+    },
+  };
 }
 
 function suppressVendorOptInEvent<T extends { event?: string }>(

@@ -387,27 +387,37 @@ describe("createPostHogClient (web / posthog-js)", () => {
     });
   });
 
-  it("logs.beforeSend > drops console lines while the address carries a chat link's record id or raw src", async () => {
+  it("logs.beforeSend > keeps the line on a chat-link address, with the link scrubbed from url.full and the body", async () => {
+    // PostHog Logs copies the record's own attributes over the url.full it stamps
+    // from the live address, so the hook stamps a scrubbed url.full on each line.
     const { createPostHogClient, posthog } = await loadWebFactory();
     createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
     const options = posthog.__getState().options as {
       logs?: {
-        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => unknown;
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
       };
     };
     const beforeSend = options.logs?.beforeSend;
     expect(beforeSend).toBeTypeOf("function");
     const id = "6512a1b2c3d4e5f6a7b8c9d0";
     const before = window.location.href;
+    const origin = window.location.origin;
     try {
-      // PostHog stamps each line with url.full = the address at that moment,
-      // outside the record this hook sees: the line itself has to go.
       window.history.replaceState(null, "", `/wallet/support?src=partner_x&context=missing_order:${id}`);
-      expect(beforeSend?.({ body: "thread poll failed" })).toBeNull();
+      expect(beforeSend?.({ body: "thread poll failed" })).toEqual({
+        body: "thread poll failed",
+        attributes: { "url.full": `${origin}/wallet/support` },
+      });
       window.history.replaceState(null, "", "/wallet?src=Somebody%20Else");
-      expect(beforeSend?.({ body: "hub poll failed" })).toBeNull();
+      expect(beforeSend?.({ body: "hub poll failed" })).toEqual({
+        body: "hub poll failed",
+        attributes: { "url.full": `${origin}/wallet` },
+      });
 
-      // A mapped src, or no chat params: the line is kept, any link in it scrubbed.
+      // A mapped src: the line is kept, and the chat link in its body and attributes is scrubbed.
       window.history.replaceState(null, "", "/wallet/support?src=line_rich_menu");
       expect(
         beforeSend?.({
@@ -416,33 +426,103 @@ describe("createPostHogClient (web / posthog-js)", () => {
         }),
       ).toEqual({
         body: "GET /wallet/support failed",
-        attributes: { href: "/login?callbackUrl=%2Fwallet%2Fsupport", n: 1 },
+        attributes: {
+          href: "/login?callbackUrl=%2Fwallet%2Fsupport",
+          n: 1,
+          "url.full": `${origin}/wallet/support?src=line_rich_menu`,
+        },
       });
       window.history.replaceState(null, "", "/shops?src=home");
-      const plain = { body: "ok" };
-      expect(beforeSend?.(plain)).toBe(plain);
+      expect(beforeSend?.({ body: "ok" })).toEqual({
+        body: "ok",
+        attributes: { "url.full": `${origin}/shops?src=home` },
+      });
     } finally {
       window.history.replaceState(null, "", before);
     }
   });
 
-  it("logs.beforeSend > drops every line while the address has a fragment, where Telegram keeps its sign-in data", async () => {
-    // PostHog Logs stamps url.full from the live address, fragment included, so
-    // a line logged inside a Telegram Mini App would carry #tgWebAppData.
+  it("logs.beforeSend > keeps the line on a Telegram sign-in address and stamps url.full without its query params or fragment", async () => {
+    // Telegram Mini Apps keep the signed sign-in data in the fragment, and an invite
+    // link keeps the inviter's id in the query. Neither may reach url.full.
     const { createPostHogClient, posthog } = await loadWebFactory();
     createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
     const options = posthog.__getState().options as {
-      logs?: { beforeSend?: (record: { body: string }) => unknown };
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
     };
     const beforeSend = options.logs?.beforeSend;
     expect(beforeSend).toBeTypeOf("function");
     const before = window.location.href;
+    const origin = window.location.origin;
     try {
-      window.history.replaceState(null, "", "/home#tgWebAppData=abc");
-      expect(beforeSend?.({ body: "sign-in poll failed" })).toBeNull();
-      window.history.replaceState(null, "", "/home");
-      const plain = { body: "ok" };
-      expect(beforeSend?.(plain)).toBe(plain);
+      window.history.replaceState(null, "", "/home?tgWebAppData=x&referral_id=1#frag");
+      const kept = beforeSend?.({ body: "sign-in poll failed" });
+      expect(kept).not.toBeNull();
+      expect(kept?.attributes?.["url.full"]).toBe(`${origin}/home`);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > keeps the line on a fragment-only address and stamps url.full without the fragment", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/home#section");
+      const kept = beforeSend?.({ body: "section poll failed" });
+      expect(kept).not.toBeNull();
+      expect(kept?.attributes?.["url.full"]).toBe(`${origin}/home`);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
+  it("logs.beforeSend > keeps the record's other attributes, and replaces any url.full they carry", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => {
+          body: string;
+          attributes?: Record<string, unknown>;
+        } | null;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const before = window.location.href;
+    const origin = window.location.origin;
+    try {
+      window.history.replaceState(null, "", "/home?referral_id=1");
+      expect(
+        beforeSend?.({ body: "ok", attributes: { "http.method": "GET", n: 1 } }),
+      ).toEqual({
+        body: "ok",
+        attributes: { "http.method": "GET", n: 1, "url.full": `${origin}/home` },
+      });
+      expect(
+        beforeSend?.({
+          body: "ok",
+          attributes: { "url.full": "https://app.gogocash.co/home?referral_id=1" },
+        }),
+      ).toEqual({ body: "ok", attributes: { "url.full": `${origin}/home` } });
     } finally {
       window.history.replaceState(null, "", before);
     }
