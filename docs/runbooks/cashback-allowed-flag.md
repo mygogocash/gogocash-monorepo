@@ -17,10 +17,12 @@ sites as prohibited.
   mint). A mint for a flagged programme is refused the same way as for a
   disabled one;
 - tracked links made before the flag (#3118): a cached or legacy link handed
-  back by `POST /involve/create-affiliate` or `create-affiliate-ai`, and a
-  stored GoGoTrack activation link, are refused with 422 like a new mint.
-  Links members already hold keep crediting until the #3118 keep/hold/reject
-  decision. Only handing a link out again is refused;
+  back by `POST /involve/create-affiliate` or `create-affiliate-ai`, a cached
+  link handed back by the Shop Now status poll
+  (`POST /affiliate/tracking-link/status`), and a stored GoGoTrack activation
+  link, are refused with 422 like a new mint. Links members already hold keep
+  crediting until the #3118 keep/hold/reject decision. Only handing a link out
+  again is refused;
 - GoGoTrack activation (`POST /gototrack/activate` and the agent route) for a
   mapped merchant on the programme;
 - manual links that wrap the programme through `provider_offer_id`: their
@@ -74,9 +76,19 @@ the ticket.
 ## 3. Flag it
 
 Before you flag: flagging re-prices every legacy quest board computed
-afterwards, including points already earned. Run the quest-impact read first:
-`npm run audit:quest-overlay-divergence` from `apps/api` is the read-only quest
-audit. Record its output in the ticket.
+afterwards, including points already earned. No brand-scoped quest-impact read
+exists yet, so list the quests that store a task for the brand by hand, using
+the offer row's `merchant_id`, and record the result in the ticket:
+
+```js
+db.quests.find(
+  { 'tasks.merchant_id': <merchant_id> },
+  { name: 1, start_date: 1, end_date: 1 },
+);
+```
+
+`npm run audit:quest-overlay-divergence` is not that read: it takes no brand,
+and its SAFE verdict does not clear a brand.
 
 Preferred: open the programme in admin (Brands, then the programme's editor),
 Brand info, Edit, set "Partner allows cashback" to **No** and save. The change
@@ -87,7 +99,7 @@ command per unflagged row, keyed by `_id`:
 
 ```js
 db.offers.updateOne(
-  { _id: ObjectId("<id>") },
+  { _id: ObjectId("<_id>") },
   { $set: { cashback_allowed: false } },
 );
 ```
@@ -100,13 +112,17 @@ The script never runs these commands.
 ## 4. Verify
 
 Re-run step 1. Each flagged row must read `guarded`. The refusal holds while ANY
-Involve row for that `offer_id` (source `involve` or no source) says No, so
-read every such row as well:
+Involve row (source `involve` or no source) for the programme says No. The
+manual-link check matches the id on `offer_id` or `provider_offer_id`, so read
+every such row on either id:
 
 ```js
 db.offers.find(
-  { offer_id: <id>, source: { $in: ['involve', null] } },
-  { source: 1, cashback_allowed: 1 },
+  {
+    source: { $in: ['involve', null] },
+    $or: [{ offer_id: <offer_id> }, { provider_offer_id: <offer_id> }],
+  },
+  { source: 1, offer_id: 1, provider_offer_id: 1, cashback_allowed: 1 },
 );
 ```
 
@@ -115,13 +131,14 @@ shop page no longer loads the offer.
 
 ## Rollback
 
-The refusal holds while any Involve row (source `involve` or no source) for
-that `offer_id` says No. Unset the flag on every such row that the read above
-lists, not only the one you flagged:
+The refusal holds while any Involve row (source `involve` or no source) for the
+programme says No, matched on `offer_id` or `provider_offer_id` as in step 4.
+Unset the flag on every such row that the read there lists, not only the one
+you flagged. Run this once per row, with that row's `_id`:
 
 ```js
 db.offers.updateOne(
-  { _id: ObjectId("<id>") },
+  { _id: ObjectId("<_id>") },
   { $unset: { cashback_allowed: "" } },
 );
 ```

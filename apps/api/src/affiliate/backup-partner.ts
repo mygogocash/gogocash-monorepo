@@ -53,10 +53,19 @@ export const BACKUP_STATUS_WINDOW_MS = 30_000;
  * Those carry no code, and in the ledger case a primary mint may still be in
  * flight or already made, so a backup would mint twice for one tap.
  *
- * `CASHBACK_NOT_ALLOWED` is deliberately NOT here either. A programme the
- * partner forbids cashback on is not re-routed to a backup partner until #2880
- * decides it (#3118). Backup runs only when BACKUP_PARTNER_ENABLED is "1",
- * and it is off by default.
+ * `CASHBACK_NOT_ALLOWED` is deliberately NOT here either. On the twin path (a
+ * flagged Involve row beside an unflagged row for the same offer id) the mint
+ * refuses with that code, so the flagged programme is not re-routed to a backup
+ * partner until #2880 decides it (#3118).
+ *
+ * Open #2880 question, to settle before BACKUP_PARTNER_ENABLED is turned on: a
+ * flagged row with no unflagged twin fails earlier with OFFER_NOT_ACTIVE, which
+ * is in this set, and findBackup does not check the primary row's flag, so that
+ * path can still re-route a flagged programme. The status poll does not apply
+ * this set either: when its primary read throws for any reason, it can return a
+ * cached backup link if the member's primary tap failed recently
+ * (readMintStatus). Backup runs only when BACKUP_PARTNER_ENABLED is "1", and it
+ * is off by default.
  */
 const BACKUP_QUALIFYING_CODES = new Set([
   // Involve: timeout, 5xx or network drop at the partner.

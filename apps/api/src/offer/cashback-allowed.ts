@@ -56,13 +56,18 @@ const CASHBACK_NOT_ALLOWED = 'CASHBACK_NOT_ALLOWED';
 
 /**
  * #3118: "Partner allows cashback: No" also stops links made before the flag
- * was set. Three paths handed those links back without reading the flag:
+ * was set. Four paths handed those links back without reading the flag:
  * 1. the cached and legacy links `createAffiliateForUser` returns to
  *    create-affiliate and create-affiliate-ai (including the row a Shop Now
  *    tap or a GoGoTrack activation wrote);
  * 2. GoGoTrack's stored activation, for a repeated detection event;
- * 3. a manual link that wraps an Involve programme through `provider_offer_id`.
- * Each now calls this check before it reads the cache or the stored row.
+ * 3. a manual link that wraps an Involve programme through `provider_offer_id`;
+ * 4. the Shop Now status poll, which reads the cached link through
+ *    `readCachedAffiliateForUser`.
+ * Each now calls its check before it reads the cache or the stored row. Paths
+ * 1, 2 and 4 call this function. Path 3 calls
+ * `assertInvolveWrappedProgrammeAllowsCashback`, which also matches the
+ * programme's `provider_offer_id`.
  *
  * The rule: any Involve row for the programme that records "No" refuses it,
  * even when a second row for the same offer id says otherwise. The flag
