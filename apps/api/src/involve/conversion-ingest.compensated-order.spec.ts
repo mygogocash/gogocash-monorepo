@@ -3,6 +3,8 @@ import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { queryReturning } from 'src/test-support/query-returning';
+import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
+import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -15,8 +17,11 @@ import { Deeplink } from './schemas/deeplink.schema';
 
 /*
  * #3114: a partner row for an order the member was compensated for is held as
- * `order_compensated` in every lane, and a row that already pays is never
- * moved (money is never taken back). These cases run the ingest with the
+ * `order_compensated` in every lane that carries the order number (Involve).
+ * The AccessTrade and Optimise mappers carry no order number in an adv_sub
+ * field, so their rows are not keyed (I10, I10b; a residual risk in the PR
+ * body). A row that already pays is never moved (money is never taken back).
+ * These cases run the ingest with the
  * lifecycle left out, so the direct write at the end of storeConversion stores
  * the row in a fake store, except where a case says otherwise.
  */
@@ -88,9 +93,10 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
   let lifecycle: { ingest: jest.Mock };
 
   async function build(
-    options: { mint?: boolean; lifecycle?: boolean } = {},
+    options: { mint?: boolean; lifecycle?: boolean; catalogue?: boolean } = {},
   ): Promise<void> {
     const mint = options.mint ?? true;
+    const catalogue = options.catalogue ?? true;
     deeplinkExists = jest.fn(async () => (mint ? { _id: 'mint' } : null));
     lifecycle = {
       ingest: jest.fn(async () => ({
@@ -108,7 +114,9 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
           // needs it for the postback lane, which carries no merchant id.
           findOne: jest.fn((filter: Row) => {
             const hit =
-              filter.offer_id === 4648 && filter.source === 'involve'
+              catalogue &&
+              filter.offer_id === 4648 &&
+              filter.source === 'involve'
                 ? { merchant_id: 1, offer_name: 'Lazada Talent TH' }
                 : null;
             const query = {
@@ -321,15 +329,73 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     });
   });
 
-  it('I10: an AccessTrade postback for a compensated order is held', async () => {
-    await service.upsertFromNetworkPostback(
-      lazadaRow({
-        provider_conversion_id: 'AT-787184300',
-        conversion_status: 'pending',
-      }),
-      'accesstrade',
-    );
+  it('I10: an AccessTrade row from the real mapper is not held, because no adv_sub field carries its order (residual risk, see the PR body)', async () => {
+    // The mapper keeps the AccessTrade order in raw.orderId only. The reader
+    // reads adv_sub fields, so it finds no order: no key, no lookup, no hold.
+    const mapped = mapAccesstradeConversionToConversionPayload({
+      orderId: 'LZ2410ABC123',
+      campaignId: 4648,
+      campaignName: 'Lazada TH',
+      uid: MEMBER,
+      status: 'pending',
+      totalAmount: 1000,
+      reward: 30,
+      conversionTime: PURCHASED.toISOString(),
+    });
+    if (!mapped) throw new Error('the AccessTrade mapper refused the fixture');
+
+    await service.upsertFromNetworkPostback(mapped, 'accesstrade');
+
     expect(stored).toMatchObject({
+      source: 'accesstrade',
+      conversion_status: 'pending',
+    });
+    expect(stored).not.toHaveProperty('flag_reason', 'order_compensated');
+    expect(walletFilters).toEqual([]);
+  });
+
+  it('I10b: an Optimise row from the real mapper is not held, for the same reason', async () => {
+    const mapped = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-787184300',
+      productId: 4648,
+      campaignName: 'Lazada TH',
+      uid: MEMBER,
+      orderId: 'LZ2410ABC123',
+      status: 'pending',
+      orderValue: 1000,
+      commission: 30,
+      conversionDate: PURCHASED.toISOString(),
+    });
+    if (!mapped) throw new Error('the Optimise mapper refused the fixture');
+
+    await service.upsertFromNetworkPostback(mapped, 'optimise');
+
+    expect(stored).toMatchObject({
+      source: 'optimise',
+      conversion_status: 'pending',
+    });
+    expect(stored).not.toHaveProperty('flag_reason', 'order_compensated');
+    expect(walletFilters).toEqual([]);
+  });
+
+  it('I15: an Involve postback for an offer missing from the catalogue (merchant_id 0) is held, because the order number still names the row', async () => {
+    await build({ catalogue: false });
+
+    const outcome = await service.upsertFromPostback({
+      conversion_id: '787184300',
+      offer_id: '4648',
+      status: 'pending',
+      aff_sub: `user_id:${MEMBER}`,
+      adv_sub2: 'LZ2410ABC123',
+      currency: 'THB',
+      sale_amount: '1000',
+      payout: '30',
+      datetime_conversion: '2026-10-20 10:00:00',
+    });
+
+    expect(outcome).toBe('upserted');
+    expect(stored).toMatchObject({
+      merchant_id: 0,
       conversion_status: 'quarantined',
       flag_reason: 'order_compensated',
     });

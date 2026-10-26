@@ -54,7 +54,12 @@ describe("isValidRewardCredit (#3114)", () => {
 
   it.each([
     ["no partner", { partner: "" }],
-    ["a partner outside the three", { partner: "shopee" }],
+    ["a partner other than Involve", { partner: "shopee" }],
+    [
+      "AccessTrade, whose rows carry no order number yet",
+      { partner: "accesstrade" },
+    ],
+    ["Optimise, whose rows carry no order number yet", { partner: "optimise" }],
     ["no shop offer ID", { shopOfferId: "" }],
     ["a shop offer ID of 0", { shopOfferId: "0" }],
     ["a shop offer ID that is not whole", { shopOfferId: "4648.5" }],

@@ -13,21 +13,16 @@ export function isValidCashbackAddition(
 export type RewardCreditKind = "prize" | "giveaway" | "compensation";
 
 /**
- * #3114: the partners a compensation's order can come from. The values are the
- * API's (compensation-order.ts); the labels are what the admin reads.
+ * #3114: the partners a compensation's order can come from. Involve only, as
+ * the API accepts (compensation-order.ts): AccessTrade and Optimise rows carry
+ * no order number yet. The label is what the admin reads.
  */
-export const COMPENSATION_PARTNERS = [
-  "involve",
-  "accesstrade",
-  "optimise",
-] as const;
+export const COMPENSATION_PARTNERS = ["involve"] as const;
 export type CompensationPartner = (typeof COMPENSATION_PARTNERS)[number];
 
 export const COMPENSATION_PARTNER_LABELS: Record<CompensationPartner, string> =
   {
     involve: "Involve Asia",
-    accesstrade: "AccessTrade",
-    optimise: "Optimise",
   };
 
 export function isCompensationPartner(

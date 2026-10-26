@@ -1258,7 +1258,7 @@ export async function postWalletAdjust(
     reward_kind?: RewardHistoryKind;
     reference?: string;
     /** #3114: a compensation names its order: partner, shop offer ID, order number. */
-    order_partner?: "involve" | "accesstrade" | "optimise";
+    order_partner?: "involve";
     order_shop_offer_id?: number;
     order_number?: string;
   },

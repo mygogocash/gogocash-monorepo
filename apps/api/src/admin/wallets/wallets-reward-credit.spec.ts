@@ -587,6 +587,12 @@ describe('a compensation names its order (#3114)', () => {
     ['2026-10-20 (a date)', '2026-10-20', 'COMPENSATION_ORDER_NUMBER_INVALID'],
     ['LZ 2410 (a space)', 'LZ 2410', 'COMPENSATION_ORDER_NUMBER_INVALID'],
     ['shopee as the partner', 'shopee', 'COMPENSATION_PARTNER_INVALID'],
+    [
+      'accesstrade as the partner',
+      'accesstrade',
+      'COMPENSATION_PARTNER_UNSUPPORTED',
+    ],
+    ['optimise as the partner', 'optimise', 'COMPENSATION_PARTNER_UNSUPPORTED'],
     ['shop 0', 0, 'COMPENSATION_SHOP_INVALID'],
     ['shop -3', -3, 'COMPENSATION_SHOP_INVALID'],
     ['shop 1.5', 1.5, 'COMPENSATION_SHOP_INVALID'],
@@ -596,7 +602,8 @@ describe('a compensation names its order (#3114)', () => {
     async (_label, value, code) => {
       const h = buildHarness();
       const patch =
-        code === 'COMPENSATION_PARTNER_INVALID'
+        code === 'COMPENSATION_PARTNER_INVALID' ||
+        code === 'COMPENSATION_PARTNER_UNSUPPORTED'
           ? { order_partner: value }
           : code === 'COMPENSATION_SHOP_INVALID' ||
               code === 'COMPENSATION_SHOP_NOT_FOUND'
@@ -648,7 +655,7 @@ describe('a compensation names its order (#3114)', () => {
     });
   });
 
-  it('W5: looks an AccessTrade offer up under its own source only', async () => {
+  it('W5: refuses an AccessTrade order before any shop lookup, since its rows carry no order number yet', async () => {
     const h = buildHarness({
       offers: [
         {
@@ -659,25 +666,20 @@ describe('a compensation names its order (#3114)', () => {
         },
       ],
     });
-    await h.service.adjust(
-      h.userId,
-      {
-        ...COMPENSATION,
-        order_partner: 'accesstrade',
-      } as never,
-      ACTOR,
-      'w5-at',
+    const refusal = await refusalOf(
+      h.service.adjust(
+        h.userId,
+        {
+          ...COMPENSATION,
+          order_partner: 'accesstrade',
+        } as never,
+        ACTOR,
+        'w5-at',
+      ),
     );
-    expect(h.filters.offer).toEqual([
-      { offer_id: 4648, source: 'accesstrade' },
-    ]);
-    expect(h.adjustments[0]).toMatchObject({
-      compensation_order: {
-        partner: 'accesstrade',
-        shop_merchant_id: 3,
-        shop_name: 'AT Shop',
-      },
-    });
+    expectRefusal(refusal, 400, 'COMPENSATION_PARTNER_UNSUPPORTED');
+    expect(h.filters.offer).toEqual([]);
+    expect(h.adjustments).toHaveLength(0);
   });
 
   it('W6: refuses order fields on a prize, and on a debit, and writes nothing', async () => {
@@ -782,6 +784,27 @@ describe('a compensation names its order (#3114)', () => {
     );
     expect(h.adjustments).toHaveLength(1);
   });
+
+  it.each([
+    ['0', 0],
+    ['missing', undefined],
+  ])(
+    'W9: refuses while a partner row whose merchant id is %s names the order (409, nothing written)',
+    async (_label, merchantId) => {
+      const h = buildHarness();
+      h.conversions.push(
+        lazadaRow(h.userObjectId, {
+          merchant_id: merchantId,
+          conversion_status: 'approved',
+        }),
+      );
+      const refusal = await refusalOf(
+        h.service.adjust(h.userId, { ...COMPENSATION } as never, ACTOR, 'w9-m'),
+      );
+      expectRefusal(refusal, 409, 'ORDER_ALREADY_TRACKED');
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
 
   it.each([['pending'], ['under_review'], ['approved']])(
     'W10: refuses while a missing-order claim on the number is %s (409)',

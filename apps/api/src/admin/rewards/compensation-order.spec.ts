@@ -78,6 +78,16 @@ describe('readCompensationOrderInput (#3114)', () => {
 
   it.each([
     ['shopee', 'COMPENSATION_PARTNER_INVALID', { order_partner: 'shopee' }],
+    [
+      'accesstrade',
+      'COMPENSATION_PARTNER_UNSUPPORTED',
+      { order_partner: 'accesstrade' },
+    ],
+    [
+      'optimise',
+      'COMPENSATION_PARTNER_UNSUPPORTED',
+      { order_partner: 'optimise' },
+    ],
     ['shop 0', 'COMPENSATION_SHOP_INVALID', { order_shop_offer_id: 0 }],
     ['shop -3', 'COMPENSATION_SHOP_INVALID', { order_shop_offer_id: -3 }],
     ['shop 1.5', 'COMPENSATION_SHOP_INVALID', { order_shop_offer_id: 1.5 }],
@@ -165,22 +175,6 @@ describe('resolveCompensationShop (#3114)', () => {
     expect(seen).toHaveLength(2);
   });
 
-  it('looks an AccessTrade offer up under its own source only', async () => {
-    const { model, seen } = offers([
-      {
-        offer_id: 4648,
-        source: 'accesstrade',
-        merchant_id: 3,
-        offer_name: 'AT',
-      },
-    ]);
-    await resolveCompensationShop(model as never, {
-      ...INPUT,
-      partner: 'accesstrade',
-    });
-    expect(seen).toEqual([{ offer_id: 4648, source: 'accesstrade' }]);
-  });
-
   it.each([
     ['no offer', []],
     [
@@ -241,6 +235,22 @@ describe('conversionOrderNumberKey (#3114)', () => {
         conversion_id: 787184410,
       }),
     ).toBe('2410SHP123456');
+  });
+
+  it('reads the order of a row whose merchant id is 0 or missing: the order number still names it', () => {
+    expect(
+      conversionOrderNumberKey({
+        merchant_id: 0,
+        offer_name: 'Lazada TH',
+        adv_sub2: 'lz2410abc123',
+      }),
+    ).toBe('LZ2410ABC123');
+    expect(
+      conversionOrderNumberKey({
+        offer_name: 'Lazada TH',
+        adv_sub2: 'LZ2410ABC123',
+      }),
+    ).toBe('LZ2410ABC123');
   });
 
   it('is null for a synthetic reward and for a row with no readable order', () => {
@@ -380,6 +390,27 @@ describe('assertCompensationAllowed (#3114)', () => {
       ),
     ).resolves.toBeUndefined();
   });
+
+  it.each([
+    ['0', 0],
+    ['missing', undefined],
+  ])(
+    'refuses a partner row whose merchant id is %s, because the order number still names it (409)',
+    async (_label, merchantId) => {
+      const m = models({
+        rows: [{ ...lazada('approved'), merchant_id: merchantId }],
+      });
+      await expect(
+        assertCompensationAllowed(
+          m.deps as never,
+          { userId: USER, orderNumberKey: KEY },
+          undefined,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'ORDER_ALREADY_TRACKED' },
+      });
+    },
+  );
 
   it('refuses an open missing-order claim on the number (409)', async () => {
     const m = models({ claim: { status: 'under_review' } });

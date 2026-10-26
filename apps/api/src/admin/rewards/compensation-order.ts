@@ -12,6 +12,13 @@
  * recorded for the books and never narrow the match, so a wrong sibling offer
  * or the other network a brand runs on cannot reopen a second payment. Every
  * lookup is scoped to one member's `user_id`.
+ *
+ * Residual risk (review of #3114): a partner row is keyed only when the #3093
+ * reader finds its order number in an adv_sub field. The AccessTrade and
+ * Optimise mappers write no adv_sub field, so every AccessTrade and Optimise
+ * row, and an Involve row whose adv_sub2 is not order-shaped, gets neither the
+ * grant check nor the hold. For that reason compensation is open for Involve
+ * orders only.
  */
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
@@ -27,18 +34,22 @@ import {
   normalizeClaimOrderNumber,
   TRACKED_ORDER_PROJECTION,
   trackedOrderFilter,
-  trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { resolveMerchantOrderIdentity } from 'src/quest-task-engine/merchant-order-claim';
+import { readMerchantOrder } from 'src/quest-task-engine/merchant-order-claim';
 
-/** The partners a compensation's order can come from (the three networks). */
-export const COMPENSATION_PARTNERS = [
-  'involve',
-  'accesstrade',
-  'optimise',
-] as const;
+/**
+ * The partners a compensation's order can come from. Involve only: its rows
+ * carry the order number in an adv_sub field, which the #3093 reader keys.
+ * AccessTrade and Optimise rows do not (their mappers write no adv_sub field),
+ * so a compensation for them would be neither checked nor held. Widen this list
+ * only with a mapper change that carries the order number into an adv_sub field.
+ */
+export const COMPENSATION_PARTNERS = ['involve'] as const;
 export type CompensationPartner = (typeof COMPENSATION_PARTNERS)[number];
+
+/** Partners refused until their rows carry the order number. */
+const PARTNERS_WITHOUT_ORDER_NUMBER = ['accesstrade', 'optimise'] as const;
 
 /** Shop names are cut to this length when they are stored on the link. */
 const COMPENSATION_SHOP_NAME_MAX = 200;
@@ -91,10 +102,16 @@ export function readCompensationOrderInput(
     typeof dto.order_partner === 'string'
       ? dto.order_partner.trim().toLowerCase()
       : '';
+  if ((PARTNERS_WITHOUT_ORDER_NUMBER as readonly string[]).includes(partner)) {
+    throw refuse(
+      'COMPENSATION_PARTNER_UNSUPPORTED',
+      'Compensation is open for Involve orders only: AccessTrade and Optimise rows do not carry the order number yet. Nothing was credited.',
+    );
+  }
   if (!(COMPENSATION_PARTNERS as readonly string[]).includes(partner)) {
     throw refuse(
       'COMPENSATION_PARTNER_INVALID',
-      'The partner must be involve, accesstrade or optimise. Nothing was credited.',
+      'The partner must be involve. Nothing was credited.',
     );
   }
   const shopOfferId = dto.order_shop_offer_id;
@@ -132,13 +149,10 @@ export async function resolveCompensationShop(
   offerModel: Model<Offer>,
   input: CompensationOrderInput,
 ): Promise<CompensationOrderRecord> {
-  const lookups: Record<string, unknown>[] =
-    input.partner === 'involve'
-      ? [
-          { offer_id: input.shop_offer_id, source: 'involve' },
-          { offer_id: input.shop_offer_id, source: { $exists: false } },
-        ]
-      : [{ offer_id: input.shop_offer_id, source: input.partner }];
+  const lookups: Record<string, unknown>[] = [
+    { offer_id: input.shop_offer_id, source: 'involve' },
+    { offer_id: input.shop_offer_id, source: { $exists: false } },
+  ];
   let offer: { merchant_id?: unknown; offer_name?: unknown } | null = null;
   for (const filter of lookups) {
     offer = (await offerModel
@@ -183,13 +197,14 @@ export async function resolveCompensationShop(
 
 /**
  * The match key of a partner row: the order number the reader finds on it,
- * upper case, or null when the row names no order.
+ * upper case, or null when the row names no order. Merchant-blind, so a row
+ * whose merchant id is 0 or missing still keys (see readMerchantOrder).
  */
 export function conversionOrderNumberKey(
   row: Record<string, unknown>,
 ): string | null {
-  const identity = resolveMerchantOrderIdentity(row);
-  return identity ? identity.normalizedOrderId.toUpperCase() : null;
+  const reading = readMerchantOrder(row);
+  return reading ? reading.normalizedOrderId.toUpperCase() : null;
 }
 
 /**
@@ -257,9 +272,11 @@ export async function assertCompensationAllowed(
     )
     .session(session ?? null)
     .lean()) as unknown as Record<string, unknown>[];
+  // The Mongo filter only narrows the read. The row's own key decides, whatever
+  // its merchant id (a merchant-0 row still names the order).
   const open = rows.find(
     (row) =>
-      trackedOrderIdentity(row, target.orderNumberKey) !== null &&
+      conversionOrderNumberKey(row) === target.orderNumberKey &&
       !isRejectedConversionStatus(row.conversion_status),
   );
   if (open) {
