@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ADMIN_DESKTOP_NAV_MIN_PX } from "@/context/SidebarContext";
 import type { Offer } from "@/types/api";
 import OffersTable from "./OffersTable";
 
@@ -155,6 +156,28 @@ function brandActionLabels() {
     .map((option) => option.textContent?.trim());
 }
 
+const VIEWPORT_WIDTHS = [800, 1280] as const;
+
+function setViewport(widthPx: number) {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: widthPx,
+  });
+}
+
+// Below the overlay-nav cutoff each brand is a card with its own row menu, so
+// the menu tests run at a phone width (cards) and at a desktop width (table).
+async function renderAtViewport(widthPx: number) {
+  setViewport(widthPx);
+  renderTable();
+  if (widthPx < ADMIN_DESKTOP_NAV_MIN_PX) {
+    await screen.findByRole("article");
+  } else {
+    await screen.findByRole("columnheader", { name: "Offer" });
+  }
+}
+
 // #2890: the row menu, the brand actions and the inline editor follow the API
 // floor of each control, so an admin never sees a button the API would refuse.
 describe("OffersTable role gates (#2890)", () => {
@@ -174,45 +197,56 @@ describe("OffersTable role gates (#2890)", () => {
 
   afterEach(() => {
     cleanup();
+    setViewport(ADMIN_DESKTOP_NAV_MIN_PX);
   });
 
-  it("given a superadmin > then the row menu has Edit and Delete, and the brand actions offer Sync and Import", async () => {
-    const user = userEvent.setup();
-    renderTable();
+  it.each(VIEWPORT_WIDTHS)(
+    "given a superadmin at %dpx > then the row menu has Edit and Delete, and the brand actions offer Sync and Import",
+    async (widthPx) => {
+      const user = userEvent.setup();
+      await renderAtViewport(widthPx);
 
-    const actions = brandActionLabels();
-    expect(actions).toContain("Sync brand list");
-    expect(actions).toContain("Import one brand from Involve");
+      const actions = brandActionLabels();
+      expect(actions).toContain("Sync brand list");
+      expect(actions).toContain("Import one brand from Involve");
 
-    const labels = menuLabels(await openActions(user));
-    expect(labels).toContain("Edit");
-    expect(labels).toContain("Delete");
-  });
+      const labels = menuLabels(await openActions(user));
+      expect(labels).toContain("Edit");
+      expect(labels).toContain("Delete");
+    },
+  );
 
-  it("given an approver > then the row menu offers View instead of Edit and keeps Delete, and the brand actions drop Sync and Import", async () => {
-    mocks.permissions.apiRole = "approver";
-    const user = userEvent.setup();
-    renderTable();
+  it.each(VIEWPORT_WIDTHS)(
+    "given an approver at %dpx > then the row menu offers View instead of Edit and keeps Delete, and the brand actions drop Sync and Import",
+    async (widthPx) => {
+      mocks.permissions.apiRole = "approver";
+      const user = userEvent.setup();
+      await renderAtViewport(widthPx);
 
-    const actions = brandActionLabels();
-    expect(actions).not.toContain("Sync brand list");
-    expect(actions).not.toContain("Import one brand from Involve");
+      const actions = brandActionLabels();
+      expect(actions).not.toContain("Sync brand list");
+      expect(actions).not.toContain("Import one brand from Involve");
 
-    const labels = menuLabels(await openActions(user));
-    expect(labels).toContain("View");
-    expect(labels).not.toContain("Edit");
-    expect(labels).toContain("Delete");
-  });
+      const labels = menuLabels(await openActions(user));
+      expect(labels).toContain("View");
+      expect(labels).not.toContain("Edit");
+      expect(labels).toContain("Delete");
+    },
+  );
 
-  it("given support with brands:manage > then the row menu offers View and no Delete", async () => {
-    mocks.permissions.apiRole = "support";
-    const user = userEvent.setup();
-    renderTable();
+  it.each(VIEWPORT_WIDTHS)(
+    "given support with brands:manage at %dpx > then the row menu offers View, and neither Edit nor Delete",
+    async (widthPx) => {
+      mocks.permissions.apiRole = "support";
+      const user = userEvent.setup();
+      await renderAtViewport(widthPx);
 
-    const labels = menuLabels(await openActions(user));
-    expect(labels).toContain("View");
-    expect(labels).not.toContain("Delete");
-  });
+      const labels = menuLabels(await openActions(user));
+      expect(labels).toContain("View");
+      expect(labels).not.toContain("Edit");
+      expect(labels).not.toContain("Delete");
+    },
+  );
 
   it("given a custom role > then Delete follows brands:manage", async () => {
     mocks.permissions.apiRole = "ops_lead";
