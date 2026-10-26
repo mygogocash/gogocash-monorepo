@@ -25,6 +25,19 @@ export function memberTagUnavailable(): UnprocessableEntityException {
 }
 
 /**
+ * #3808: a manual integration (admin paste or manual offer) cannot wrap an
+ * AccessTrade link: AccessTrade ignores the member tag on it, so an order made
+ * through it could never be credited. Refused before any write.
+ */
+export function manualAccesstradeLinkRefused(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    code: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+    message:
+      'A manual integration cannot use an AccessTrade link, because it cannot carry the member tag and orders through it could never be credited. Attach the AccessTrade programme instead.',
+  });
+}
+
+/**
  * #3111 — whether a stored deeplink row holds an AccessTrade link WITHOUT the
  * member tag. A custom creative (the only AccessTrade link carrying the
  * member's uid) always stores the page it lands on; a row with no landing page

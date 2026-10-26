@@ -77,6 +77,30 @@ export function isTrustedInvolveTrackingLink(
 }
 
 /**
+ * AccessTrade redirect hosts AccessTrade documents: the short `atth.me` and the
+ * regional `accesstrade.in.th`, `accesstrade.co.id` and `asean-accesstrade.net`.
+ * Do not add a host AccessTrade does not document.
+ */
+export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS = [
+  'atth.me',
+  'accesstrade.in.th',
+  'accesstrade.co.id',
+  'asean-accesstrade.net',
+] as const;
+
+/**
+ * Whether a link is an AccessTrade redirect (a documented host, or one listed in
+ * the ops `ACCESSTRADE_TRACKING_HOSTS`). A non-string is never one (#3808).
+ */
+export function isAccesstradeTrackingLink(link: unknown): boolean {
+  if (typeof link !== 'string') return false;
+  return belongsToTrustedTrackingAuthority(link, [
+    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
+  ]);
+}
+
+/**
  * Impact-owned redirect authorities used by tracking links and deeplinks.
  */
 export const IMPACT_TRUSTED_TRACKING_HOSTS = [

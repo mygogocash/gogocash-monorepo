@@ -3504,7 +3504,10 @@ describe('InvolveService', () => {
 
     // A manual link with no answer of its own, wrapping Involve offer
     // `providerOfferId`. Returns the activation evidence collection.
-    function wrappingManualLink(providerOfferId: number) {
+    function wrappingManualLink(
+      providerOfferId: number,
+      trackingLink = 'https://invl.me/manual-link',
+    ) {
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),
         insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
@@ -3523,7 +3526,7 @@ describe('InvolveService', () => {
         max_cap: 250,
         currency: 'THB',
         updatedAt: new Date('2026-07-30T12:00:00.000Z'),
-        tracking_link: 'https://invl.me/manual-link',
+        tracking_link: trackingLink,
         status: 'approved',
         disabled: false,
       };
@@ -3569,6 +3572,66 @@ describe('InvolveService', () => {
         expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
       },
     );
+
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'given a manual link on %s (#3808) > then refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        const activationCollection = wrappingManualLink(4635, trackingLink);
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(activationCollection.insertOne).not.toHaveBeenCalled();
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a manual link on a host listed only in ACCESSTRADE_TRACKING_HOSTS (#3808) > then refuses it', async () => {
+      const previous = process.env.ACCESSTRADE_TRACKING_HOSTS;
+      process.env.ACCESSTRADE_TRACKING_HOSTS = 'ops-accesstrade.global';
+      try {
+        const activationCollection = wrappingManualLink(
+          4635,
+          'https://ops-accesstrade.global/x',
+        );
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      } finally {
+        if (previous === undefined) {
+          delete process.env.ACCESSTRADE_TRACKING_HOSTS;
+        } else {
+          process.env.ACCESSTRADE_TRACKING_HOSTS = previous;
+        }
+      }
+    });
+
+    it('given a manual link on an Involve host (#3808) > then it still activates', async () => {
+      const activationCollection = wrappingManualLink(
+        5030,
+        'https://invl.me/xyz',
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).resolves.toMatchObject({ deeplink: expect.any(String) });
+      expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
+    });
 
     it('rejects an unknown/non-approved manual offer without writing evidence', async () => {
       const activationCollection = {

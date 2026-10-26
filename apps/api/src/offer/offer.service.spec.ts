@@ -2946,6 +2946,29 @@ describe('OfferService', () => {
       expect(offerModel.create).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'createAdminOffer > given %s (#3808) > then refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        await expect(
+          service.createAdminOffer({
+            brand_name: 'Untaggable Brand',
+            affiliate_tracking_link: trackingLink,
+            policy_category_id: '507f1f77bcf86cd799439011',
+          }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
+
     it('createAdminOffer > given custom-writing mode > then persists the sentinel for mode inference', async () => {
       await service.createAdminOffer({
         brand_name: 'Custom Policy Brand',

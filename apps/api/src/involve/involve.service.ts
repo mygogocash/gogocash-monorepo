@@ -65,7 +65,11 @@ import {
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
-import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
+  isAccesstradeTrackingLink,
+  isTrustedInvolveTrackingLink,
+} from 'src/affiliate/tracking-link-authority';
+import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import type {
   CatalogueSyncOptions,
   OfferLookupOptions,
@@ -1338,6 +1342,11 @@ export class InvolveService implements OnModuleInit {
       throw new ServiceUnavailableException(
         'Manual offer provider attribution is not configured',
       );
+    }
+    // #3808: an AccessTrade link ignores the member tag, so an order through it
+    // could never be credited. Refused before any write.
+    if (isAccesstradeTrackingLink(offer.tracking_link)) {
+      throw memberTagUnavailable();
     }
 
     // #3118: the manual link earns on the Involve programme it wraps, so that

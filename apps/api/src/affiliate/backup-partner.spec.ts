@@ -13,6 +13,7 @@ import {
   isBackupPartnerEnabled,
   qualifiesForBackup,
 } from './backup-partner';
+import { memberTagUnavailable } from './member-tag';
 
 /**
  * #2880 — the same-tap backup partner: which failures qualify, the flag, and
@@ -67,6 +68,10 @@ describe('qualifiesForBackup (#2880)', () => {
     [
       'partner returned an unusable link',
       new ServiceUnavailableException({ code: 'PROVIDER_INVALID_LINK' }),
+    ],
+    [
+      'partner cannot tag the link with the member (#3111, #3719)',
+      memberTagUnavailable(),
     ],
     [
       'raw transport timeout',

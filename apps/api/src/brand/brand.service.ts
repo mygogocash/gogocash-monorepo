@@ -75,6 +75,8 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import { manualAccesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import {
   isValidImpactTrackingLink,
   parseImpactClickPath,
@@ -1345,6 +1347,10 @@ export class BrandService {
         );
       }
       const trackingLink = assertSafeTrackingLink(dto.tracking_link);
+      // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
+      if (isAccesstradeTrackingLink(trackingLink)) {
+        throw manualAccesstradeLinkRefused();
+      }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
       const created = await this.offerModel.create(

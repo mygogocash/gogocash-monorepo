@@ -68,6 +68,8 @@ const BACKUP_QUALIFYING_CODES = new Set([
   'AFFILIATE_PROVIDER_DISABLED',
   // The partner answered with a link we cannot trust.
   'PROVIDER_INVALID_LINK',
+  // The partner cannot tag the member (#3111); a same-brand backup that can is the fix (#3719).
+  'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
 ]);
 
 /** Transport errors a provider can surface unwrapped. */
