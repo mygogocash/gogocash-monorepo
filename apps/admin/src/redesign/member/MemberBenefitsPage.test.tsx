@@ -178,16 +178,24 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("billing history > the rows, narrowed by the Status filter", async () => {
+  it("billing history > no invented rows: the empty line, no filters, the cards still show", async () => {
     renderPage();
-    const table = await screen.findByRole("table", { name: "Billing history" });
-    await waitFor(() =>
-      expect(within(table).getAllByRole("row")).toHaveLength(5),
-    );
-    fireEvent.change(screen.getByLabelText("Status"), {
-      target: { value: "Paid" },
-    });
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(
+      await screen.findByText("GoGoPass Plus", {
+        selector: "[data-benefit-card] *",
+      }),
+    ).toBeTruthy();
+    await screen.findByText("Monthly", { selector: "[data-benefit-card] *" });
+    expect(
+      screen.getByText(
+        "No billing records yet. Billing history needs a billing source (#4069).",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(screen.queryByLabelText("Status")).toBeNull();
+    expect(screen.queryByText("Credit card")).toBeNull();
+    expect(screen.queryByText("Cash")).toBeNull();
+    expect(screen.queryByText("Paid")).toBeNull();
   });
 
   it("credit score > last updated, the score, the tier's band and the chart", async () => {
