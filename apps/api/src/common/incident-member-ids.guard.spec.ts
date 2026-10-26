@@ -21,7 +21,15 @@ const BANNED_DIGESTS: ReadonlySet<string> = new Set([
 const API_ROOT = join(__dirname, '..', '..');
 const SCANNED_DIRS = ['src', 'test', 'scripts'];
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'coverage']);
-const SCANNED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.md']);
+const SCANNED_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.md',
+]);
 // A whole 24-character hex token or a whole 16-digit number.
 const CANDIDATE = /(?<![0-9a-f])[0-9a-f]{24}(?![0-9a-f])|(?<!\d)\d{16}(?!\d)/gi;
 
@@ -62,10 +70,25 @@ describe('#3516 incident member identifiers', () => {
   });
 
   it('finds a banned token by digest, whole tokens only, any case', () => {
-    const digests = new Set([sha256('aaaaaaaaaaaaaaaaaaaa3516'), sha256('9000000000003516')]);
-    expect(bannedTokenCount("user: 'AAAAAAAAAAAAAAAAAAAA3516'", digests)).toBe(1);
-    expect(bannedTokenCount('order 9000000000003516, again 9000000000003516', digests)).toBe(2);
+    const digests = new Set([
+      sha256('aaaaaaaaaaaaaaaaaaaa3516'),
+      sha256('9000000000003516'),
+    ]);
+    expect(bannedTokenCount("user: 'AAAAAAAAAAAAAAAAAAAA3516'", digests)).toBe(
+      1,
+    );
+    expect(
+      bannedTokenCount(
+        'order 9000000000003516, again 9000000000003516',
+        digests,
+      ),
+    ).toBe(2);
     // a longer number or hex run that merely contains the value is not a match
-    expect(bannedTokenCount('19000000000003516 and aaaaaaaaaaaaaaaaaaaa35160', digests)).toBe(0);
+    expect(
+      bannedTokenCount(
+        '19000000000003516 and aaaaaaaaaaaaaaaaaaaa35160',
+        digests,
+      ),
+    ).toBe(0);
   });
 });
