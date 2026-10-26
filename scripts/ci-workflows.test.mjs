@@ -2571,3 +2571,79 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
     );
   }
 });
+
+// Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
+// inherited from an outer hook, and a fixed identity for commits.
+const gitTestEnv = (extra = {}) => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
+  return {
+    ...env,
+    GIT_AUTHOR_NAME: 'pre-push test',
+    GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
+    GIT_COMMITTER_NAME: 'pre-push test',
+    GIT_COMMITTER_EMAIL: 'pre-push-test@example.invalid',
+    ...extra,
+  };
+};
+
+test('pre-push diffs against the main of the remote it pushes to', () => {
+  // Git passes the destination remote as $1. The hook used to ignore it and
+  // always diffed against origin/main, so a push to a fork was gated against the
+  // wrong base. PRE_PUSH_PRINT_BASE makes the hook print the base it chose and
+  // exit before any gate runs, so the choice is asserted without pushing.
+  const root = mkdtempSync(join(tmpdir(), 'pre-push-base-'));
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: gitTestEnv() });
+    assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const printBase = (remote) => {
+    const result = spawnSync('sh', [resolve(repoRoot, PRE_PUSH), remote, 'https://example.invalid'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: gitTestEnv({ PRE_PUSH_PRINT_BASE: '1' }),
+      timeout: 30000,
+    });
+    assert.ifError(result.error);
+    assert.equal(
+      result.status,
+      0,
+      `hook exited ${result.status} when pushing to ${remote}:\n${result.stdout}${result.stderr}`,
+    );
+    return result.stdout.trim();
+  };
+
+  try {
+    git('init', '-q');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'A');
+    const a = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'change.txt'), 'B\n');
+    git('add', 'change.txt');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'B');
+    const b = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', a);
+    git('update-ref', 'refs/remotes/fork/main', b);
+
+    assert.equal(
+      printBase('fork'),
+      git('merge-base', 'HEAD', 'refs/remotes/fork/main'),
+      'a push to fork must diff against fork/main',
+    );
+    assert.equal(
+      printBase('origin'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a push to origin must diff against origin/main',
+    );
+    assert.equal(
+      printBase('other'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a remote with no main of its own must fall back to origin/main',
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
