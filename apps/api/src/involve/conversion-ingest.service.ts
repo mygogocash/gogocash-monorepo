@@ -1210,11 +1210,17 @@ export class ConversionIngestService {
     // #3108: a reviewed release is a receipt too, as the claim-attach is: a
     // held order the operator released stays attributed on later re-reads, so
     // the partner's status lands under the forward-only rules and a re-read
-    // never holds it again. Only the stored row's own receipt counts.
+    // never holds it again. Only the authoritative pull counts it. A postback
+    // can name the member and the offer, so a postback that counted the receipt
+    // could rewrite a released order's amounts and date. Only the stored row's
+    // own receipt counts.
     const stored = matched
       ? null
       : await this.findPostbackPredecessor(providerConversion, source);
-    const releaseReceipt = releaseReceiptFor(stored, claimedUserId);
+    const releaseReceipt =
+      lifecycleOptions.adapter === 'authoritative_pull'
+        ? releaseReceiptFor(stored, claimedUserId)
+        : null;
     if (releaseReceipt) {
       matched = true;
     }
@@ -1425,15 +1431,13 @@ export class ConversionIngestService {
     if (claimAttachment) {
       matched = true;
     }
-    // #3108: a reviewed release stands for a postback that names the same
-    // member, as a claim-attach does on the pull path above.
+    // #3108: the stored row is read for the rejection rule below. A release
+    // receipt does not make a postback attributed (see the pull path): a postback
+    // could rewrite a released order's amounts and date, so only the authoritative
+    // pull applies a released order's status.
     const stored = matched
       ? null
       : await this.findPostbackPredecessor(payload, 'involve');
-    const releaseReceipt = releaseReceiptFor(stored, claimedUserId);
-    if (releaseReceipt) {
-      matched = true;
-    }
     // #3108: a rejection that lands on a released order is not held for
     // attribution (see the pull path). A row still held is not moved.
     const rejectionAfterRelease =

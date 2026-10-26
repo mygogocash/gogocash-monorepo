@@ -13,10 +13,15 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * leaves a receipt on a top-level field that partner payloads cannot set, so a
  * later rejection lands on the released order and a re-read never holds it
  * again. A release made before the receipt existed lets a rejection through and
- * nothing more. An open hold is not moved by a rejection.
+ * nothing more. An open hold is not moved by a rejection. Only the authoritative
+ * pull counts the receipt as attribution: a postback can name the member and the
+ * offer, so it cannot rewrite a released order or approve a released pending one.
  *
- * The conversions collection is a small in-memory stand-in that understands
- * exactly the filters these paths send and throws on anything else.
+ * The conversions collection is a small in-memory stand-in. Its `.select()`
+ * applies the projection the way Mongo does for the top-level and `raw.*` paths
+ * these reads name, so a read that drops a field the decision needs gets nothing
+ * back: the receipt, the member, or the raw release copy. It understands only the
+ * filter operators these paths send and throws on anything else.
  */
 const USER_ID = '69633368bff67c7fc8e5c7c2';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -69,6 +74,45 @@ function copy(doc: Doc): Doc {
     : { ...doc };
 }
 
+/**
+ * Mongo's `.select()` for the paths these specs name: the listed top-level
+ * fields and `raw.*` keys, with `_id` always. A field left out of the list is
+ * not on the result, so the decision cannot read it.
+ */
+function project(doc: Doc, fields: string[]): Doc {
+  const out: Doc = { _id: doc._id };
+  for (const field of fields) {
+    if (field.startsWith('raw.')) {
+      const raw = doc.raw as Doc | undefined;
+      if (raw && typeof raw === 'object') {
+        const projected = (out.raw ?? {}) as Doc;
+        out.raw = projected;
+        const key = field.slice('raw.'.length);
+        if (key in raw) projected[key] = raw[key];
+      }
+    } else if (field in doc) {
+      out[field] = doc[field];
+    }
+  }
+  return out;
+}
+
+/**
+ * A query over one stored row. `.select()` projects it; a read with no
+ * `.select()` gets the whole document, as the lifecycle's own reads expect.
+ */
+function projectingQuery(found: Doc | null) {
+  return {
+    ...queryReturning(found),
+    select: (projection: string) =>
+      queryReturning(
+        found === null
+          ? null
+          : project(found, projection.split(/\s+/).filter(Boolean)),
+      ),
+  };
+}
+
 function memoryConversions(initial: Doc[]) {
   const docs = initial.map((doc) => copy(doc));
   const find = (filter: Doc) => docs.find((doc) => matches(doc, filter));
@@ -77,7 +121,7 @@ function memoryConversions(initial: Doc[]) {
     model: {
       findOne: jest.fn((filter: Doc) => {
         const found = find(filter);
-        return queryReturning(found ? copy(found) : null);
+        return projectingQuery(found ? copy(found) : null);
       }),
       countDocuments: jest.fn((filter: Doc) =>
         queryReturning(docs.filter((doc) => matches(doc, filter)).length),
@@ -192,7 +236,11 @@ function pullWith(service: ConversionIngestService, overrides: Doc = {}) {
 }
 
 /** An Involve postback for the order, tagged with the member. */
-function postback(service: ConversionIngestService, status: string) {
+function postback(
+  service: ConversionIngestService,
+  status: string,
+  overrides: Record<string, string> = {},
+) {
   return service.upsertFromPostback({
     conversion_id: '787184300',
     offer_id: '4648',
@@ -202,6 +250,7 @@ function postback(service: ConversionIngestService, status: string) {
     sale_amount: '1000',
     payout: '30',
     datetime_conversion: '2026-07-31 12:00:00',
+    ...overrides,
   });
 }
 
@@ -263,6 +312,26 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
 
     expect(row().hold_release).toEqual(RECEIPT);
     expect(row().raw).toMatchObject({ released_by: 'ops@gogocash.co' });
+  });
+
+  it('R4b: a pending release keeps its receipt and stays pending through three pulls', async () => {
+    // A pending order re-held on a re-read is visible in its status, so this
+    // case fails if a re-read stops reading the receipt.
+    const { service, row } = build({
+      ...HELD_ROW,
+      raw: { original_conversion_status: 'pending' },
+    });
+    await release(service);
+
+    await pullWith(service, { conversion_status: 'pending' });
+    await pullWith(service, { conversion_status: 'pending' });
+    await pullWith(service, { conversion_status: 'pending' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      hold_release: RECEIPT,
+      raw: expect.objectContaining({ released_by: 'ops@gogocash.co' }),
+    });
   });
 
   it('R5: a release made before the receipt existed lets a pull rejection land', async () => {
@@ -331,5 +400,35 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
       conversion_status: 'quarantined',
       raw: expect.objectContaining({ original_conversion_status: 'rejected' }),
     });
+  });
+
+  it('R8: a postback cannot rewrite the amounts or the date of a released order', async () => {
+    const { service, row } = build();
+    await release(service);
+
+    await postback(service, 'approved', {
+      payout: '9000000',
+      datetime_conversion: '2026-07-01 00:00:00',
+    });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      payout: 30,
+      datetime_conversion: HELD_ROW.datetime_conversion,
+    });
+  });
+
+  it('R9: a postback approval of a released pending order waits for the pull', async () => {
+    const { service, row } = build({
+      ...HELD_ROW,
+      raw: { original_conversion_status: 'pending' },
+    });
+    await release(service);
+
+    await postback(service, 'approved');
+    expect(row().conversion_status).not.toBe('approved');
+
+    await pullWith(service, { conversion_status: 'approved' });
+    expect(row().conversion_status).toBe('approved');
   });
 });

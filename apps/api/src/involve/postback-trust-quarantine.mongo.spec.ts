@@ -27,6 +27,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import {
   PREDATES_MINT_REASON,
   UNCONFIRMED_FIRST_APPROVAL_REASON,
+  UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
@@ -226,6 +227,49 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     await postback(7003, { status: 'approved' });
     expect((await stored(7003))?.conversion_status).toBe('approved');
     expect(await withdrawable()).toBe(before + 1);
+  });
+
+  it('given an operator releases a held pending order > then a pull keeps it pending, and a postback does not approve it', async () => {
+    // A member with no mint: the postback is held as unmatched_attribution.
+    const member = new Types.ObjectId().toHexString();
+    await postback(7005, { status: 'pending', aff_sub: `user_id:${member}` });
+    expect(await stored(7005)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: UNMATCHED_ATTRIBUTION_REASON,
+      raw: expect.objectContaining({ original_conversion_status: 'pending' }),
+    });
+
+    await expect(
+      ingest.releaseQuarantinedAttribution('7005', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toMatchObject({ released: true, restored_status: 'pending' });
+
+    // A postback names the member but cannot approve a released pending order.
+    await postback(7005, { status: 'approved', aff_sub: `user_id:${member}` });
+    expect((await stored(7005))?.conversion_status).not.toBe('approved');
+
+    // The pull's re-read finds the receipt through the real projection: without
+    // hold_release in the select, this pull holds the row again.
+    await ingest.upsertFromAuthoritativePull(
+      {
+        conversion_id: 7005,
+        conversion_status: 'pending',
+        offer_id: 10,
+        merchant_id: 77,
+        offer_name: 'Shop',
+        datetime_conversion: (await stored(7005))?.datetime_conversion,
+        currency: 'THB',
+        sale_amount: 1000,
+        payout: 50,
+        aff_sub1: `user_id:${member}`,
+      },
+      'involve',
+    );
+    expect(await stored(7005)).toMatchObject({
+      conversion_status: 'pending',
+      hold_release: expect.objectContaining({ by: 'ops@gogocash.co' }),
+    });
   });
 
   it('looks up the stored row on the conversion_id index, never a collection scan', async () => {
