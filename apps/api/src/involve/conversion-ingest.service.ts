@@ -658,9 +658,12 @@ function memberClaimUserOf(row: Record<string, unknown>): string | null {
 }
 
 /**
- * The release receipt on a stored held row, when the partner names no other
- * member (#3108). Mirrors `findMemberClaimAttachment`: a receipt for one member
- * is no receipt for another. Trusts `hold_release` alone, never `raw`.
+ * The release receipt on a stored released row (#3108). A partner row that
+ * names a member gets the receipt only when the stored row carries that same
+ * member: a receipt for one member is no receipt for another, and a row with no
+ * member is no receipt for a named one (as in `findMemberClaimAttachment`). A
+ * partner row that names no member is not checked against the stored one.
+ * Trusts `hold_release` alone, never `raw`.
  */
 function releaseReceiptFor(
   stored: StoredTrustState | null,
@@ -671,8 +674,8 @@ function releaseReceiptFor(
   const storedUserId = storedUserIdOf(stored);
   if (
     claimedUserId !== null &&
-    storedUserId !== null &&
-    claimedUserId.toLowerCase() !== storedUserId.toLowerCase()
+    (storedUserId === null ||
+      claimedUserId.toLowerCase() !== storedUserId.toLowerCase())
   ) {
     return null;
   }
@@ -991,12 +994,13 @@ export class ConversionIngestService {
    *     authoritative pull wired to confirm one, so holding theirs would freeze
    *     real money with no automatic way out.
    *
-   * A row an operator already released is not judged again. Its receipt
-   * (`hold_release`, #3108) is what counts, never `raw`, which a postback can
-   * write. After the #3108 1b skip, a non-rejection never reaches this step for
-   * such a row, so the receipt exemption in the predates-mint check serves only
-   * rejections of released orders: a rejection pays nobody and must not be held
-   * for a backdated date. The release record in `raw` is still carried onto this
+   * A row already released, by an operator's release or by the pull's SEC-9
+   * confirmation, is not judged again. Its receipt (`hold_release`, #3108) is
+   * what counts, never `raw`, which a postback can write. After the #3108 1b
+   * skip, a non-rejection never reaches this step for such a row, so the
+   * receipt exemption in the predates-mint check serves only rejections of
+   * released orders: a rejection pays nobody and must not be held for a
+   * backdated date. The release record in `raw` is still carried onto this
    * write as the forensic copy: the writer replaces `raw` wholesale, and a
    * dropped copy would lose the record of the release.
    */
@@ -1007,12 +1011,14 @@ export class ConversionIngestService {
       claimedUserId: string | null;
       matched: boolean;
       merchantId: number;
+      /** The stored row if the caller read it; undefined reads it here. */
+      predecessor?: StoredTrustState | null;
     },
   ): Promise<Record<string, unknown>> {
-    const existing = await this.findPostbackPredecessor(
-      payload,
-      context.source,
-    );
+    const existing =
+      context.predecessor !== undefined
+        ? context.predecessor
+        : await this.findPostbackPredecessor(payload, context.source);
     const release = rawReleaseCopyOf(existing);
 
     let reason: string | null = null;
@@ -1066,11 +1072,16 @@ export class ConversionIngestService {
   private async applyPullTrust(
     payload: Record<string, unknown>,
     source: NetworkSource,
+    /** The stored row if the caller read it; undefined reads it here. */
+    predecessor?: StoredTrustState | null,
   ): Promise<{
     payload: Record<string, unknown>;
     holdRelease: HoldReleaseReceipt | null;
   }> {
-    const existing = await this.findPostbackPredecessor(payload, source);
+    const existing =
+      predecessor !== undefined
+        ? predecessor
+        : await this.findPostbackPredecessor(payload, source);
     const release = rawReleaseCopyOf(existing);
     const heldReason = existing?.flag_reason;
     const confirmsHold =
@@ -1381,10 +1392,14 @@ export class ConversionIngestService {
     // the member and the offer, so counting the receipt there could rewrite a
     // released order's amounts and date. The stored row is read for that skip
     // even when the notice matched. The pull reads it only when nothing matched.
-    const stored =
+    // Read once for the receipt decision; the trust step below judges this same
+    // read (#3108). A matched pull reads nothing here (`undefined`), and its
+    // trust step reads the row itself.
+    const predecessorRead =
       matched && lifecycleOptions.adapter === 'authoritative_pull'
-        ? null
+        ? undefined
         : await this.findPostbackPredecessor(providerConversion, source);
+    const stored = predecessorRead ?? null;
     const releaseReceipt =
       lifecycleOptions.adapter === 'authoritative_pull'
         ? releaseReceiptFor(stored, claimedUserId)
@@ -1444,7 +1459,7 @@ export class ConversionIngestService {
     // SEC-9 — postbacks only; the authoritative pull is the network's own API.
     const pullTrust =
       lifecycleOptions.adapter === 'authoritative_pull'
-        ? await this.applyPullTrust(integrityGuarded, source)
+        ? await this.applyPullTrust(integrityGuarded, source, predecessorRead)
         : null;
     const guarded =
       lifecycleOptions.adapter === 'postback'
@@ -1453,6 +1468,7 @@ export class ConversionIngestService {
             claimedUserId,
             matched,
             merchantId: Number(providerConversion.merchant_id),
+            predecessor: stored,
           })
         : (pullTrust?.payload ?? integrityGuarded);
     const carried = withMemberClaimRecord(guarded, claimAttachment);
@@ -1687,7 +1703,13 @@ export class ConversionIngestService {
       const guarded = withMemberClaimRecord(
         await this.applyPostbackTrust(
           applyPostbackIntegrityQuarantine(attributed),
-          { source: 'involve', claimedUserId, matched, merchantId },
+          {
+            source: 'involve',
+            claimedUserId,
+            matched,
+            merchantId,
+            predecessor: stored,
+          },
         ),
         claimAttachment,
       );
@@ -2017,9 +2039,9 @@ export class ConversionIngestService {
   }
 
   /**
-   * The write behind {@link upsertConversion}. A release receipt the reviewed
-   * pull confirmed is passed beside the payload and never inside it, because the
-   * payload is stripped of every internal field first (#3108).
+   * The write behind {@link upsertConversion}. A release receipt the
+   * authoritative pull confirmed is passed beside the payload and never inside
+   * it, because the payload is stripped of every internal field first (#3108).
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
@@ -3002,8 +3024,11 @@ export class ConversionIngestService {
    * (it holds `original_conversion_status` and the release record) and never
    * touch `conversion_status` / `flag_reason`. Conditional on the row still
    * being an unreleased reviewable hold (no release receipt, #3108), so a keep
-   * can never land on a row that was released in the meantime. Returns whether
-   * it matched.
+   * can never land on a row that was released in the meantime. The condition
+   * reads only an absent receipt (`$exists: false`). A null or malformed
+   * `hold_release` passes the preview's open-hold check (`holdReleaseOf`) and
+   * matches nothing here, so the Keep is refused as not an open hold. No writer
+   * produces such a value today. Returns whether it matched.
    */
   async recordQuarantineKeep(
     conversionId: string,

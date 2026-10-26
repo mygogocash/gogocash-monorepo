@@ -631,6 +631,55 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     );
   });
 
+  it('keeps a hold open when its raw carries a released_at a partner wrote, so Keep is offered and completes (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        raw: { original_conversion_status: 'approved', released_at: 'x' },
+      }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: true,
+      release: { possible: true },
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      open_hold: true,
+      keep: { possible: true },
+    });
+    await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+      kept: true,
+      operation_status: 'completed',
+    });
+  });
+
+  it('offers no open hold and no Keep on a quarantined row that carries a valid release receipt (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: false,
+      release: { possible: false, refusal: 'already_released' },
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({ keep: { possible: false } });
+  });
+
   it('refuses to release without a preview, and never calls the release path', async () => {
     const { service, adminService } = build();
     await expect(
