@@ -1731,3 +1731,18 @@ describe("held conversions (money operations)", () => {
     expect(Object.keys(body.payout_by_currency)).toEqual(["THB"]);
   });
 });
+
+describe("admin create programme (#3825)", () => {
+  it("POST /offer > given a request that asks for a live programme with extra store > then the mock creates it switched off, as the API does", async () => {
+    const res = await call("POST", ["offer"], {
+      body: {
+        brand_name: "Create Probe Brand",
+        affiliate_tracking_link: "https://example.com/create-probe",
+        disabled: "false",
+        extra_store: "true",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ disabled: true, extra_store: false });
+  });
+});
