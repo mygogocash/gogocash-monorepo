@@ -542,7 +542,7 @@ describe('recordQuarantineKeep', () => {
  * main and after the change.
  */
 describe('Involve re-reads and a reviewed release (#3108)', () => {
-  const MEMBER = '69633368bff67c7fc8e5c7c2';
+  const MEMBER = 'aaaaaaaaaaaaaaaaaaaa3516';
   const OTHER_MEMBER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
   const RECEIPT = {
     at: new Date('2026-10-22T03:00:00.000Z'),
@@ -591,7 +591,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
 
   function pull(overrides: Record<string, unknown> = {}) {
     return {
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       conversion_status: 'approved',
       offer_id: 4648,
       merchant_id: 1,
@@ -613,7 +613,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
 
   it('a receipt for one member is no receipt for another, so a pull tagged for them is still held', async () => {
     const { service, lifecycle } = buildReRead({
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       source: 'involve',
       conversion_status: 'approved',
       flag_reason: 'unmatched_attribution',
@@ -639,7 +639,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
 
   it('a release that exists only in raw is not a receipt, so an approved pull is held', async () => {
     const { service, lifecycle } = buildReRead({
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       source: 'involve',
       conversion_status: 'quarantined',
       flag_reason: 'unmatched_attribution',
@@ -667,7 +667,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
 
   it('the predecessor read projects the receipt, the member and the raw release copy it decides on', async () => {
     const { service, projections } = buildReRead({
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       source: 'involve',
       conversion_status: 'approved',
       flag_reason: 'unmatched_attribution',
@@ -703,7 +703,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
   /** A row a reviewed release left: approved again, with its receipt. */
   function releasedRow(): Record<string, unknown> {
     return {
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       source: 'involve',
       conversion_status: 'approved',
       flag_reason: 'unmatched_attribution',
@@ -722,7 +722,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
 
     await expect(
       service.upsertFromPostback({
-        conversion_id: '787184292',
+        conversion_id: '900003516',
         offer_id: '4648',
         status: 'approved',
         aff_sub: `user_id:${MEMBER}`,

@@ -12,13 +12,13 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * rejected, a row still waiting for an FX rate, a member who cannot be paid,
  * or a state that changed after the operator's preview.
  */
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const KEY = 'claim-attach-3103-key-0001';
 
 const HELD_ROW = {
   _id: new Types.ObjectId(),
-  conversion_id: 787184292,
+  conversion_id: 900003516,
   source: 'involve',
   conversion_status: 'quarantined',
   flag_reason: 'unattributed_manual_link',
@@ -102,8 +102,8 @@ function attachInput(overrides: Record<string, unknown> = {}) {
   return {
     userId: USER_ID,
     reviewedBy: 'ops@gogocash.co',
-    reason: 'Member missing-order claim for order 1118418530280252 (#3103)',
-    orderId: '1118418530280252',
+    reason: 'Member missing-order claim for order 9000000000003516 (#3103)',
+    orderId: '9000000000003516',
     idempotencyKey: KEY,
     verifyStateHash: jest.fn(() => true),
     audit: jest.fn(async () => undefined),
@@ -132,13 +132,13 @@ describe('previewClaimAttach (#3103)', () => {
     const { service, conversionModel, lifecycle } = build(HELD_ROW);
 
     const preview = await claimAttach(service).previewClaimAttach(
-      '787184292',
+      '900003516',
       USER_ID,
     );
 
     expect(preview).toMatchObject({
       attachable: true,
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       user_id: USER_ID,
       restored_status: 'approved',
       before: {
@@ -165,22 +165,22 @@ describe('previewClaimAttach (#3103)', () => {
   it('reads only the Involve row for that conversion id', async () => {
     const { service, conversionModel } = build(HELD_ROW);
 
-    await claimAttach(service).previewClaimAttach('787184292', USER_ID);
+    await claimAttach(service).previewClaimAttach('900003516', USER_ID);
 
     expect(conversionModel.findOne).toHaveBeenCalledWith({
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       source: { $in: ['involve', null] },
     });
   });
 
   it('changes the state hash when the held row changes', async () => {
     const first = await claimAttach(build(HELD_ROW).service).previewClaimAttach(
-      '787184292',
+      '900003516',
       USER_ID,
     );
     const second = await claimAttach(
       build({ ...HELD_ROW, payout: 31 }).service,
-    ).previewClaimAttach('787184292', USER_ID);
+    ).previewClaimAttach('900003516', USER_ID);
 
     expect(first.state_hash).not.toBe(second.state_hash);
   });
@@ -193,13 +193,13 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     const result = await claimAttach(
       service,
-    ).attachClaimMemberToUnattributedConversion('787184292', input);
+    ).attachClaimMemberToUnattributedConversion('900003516', input);
 
     expect(result).toEqual(
       expect.objectContaining({
         attached: true,
         replayed: false,
-        conversion_id: '787184292',
+        conversion_id: '900003516',
         user_id: USER_ID,
         restored_status: 'approved',
       }),
@@ -210,7 +210,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
       Row,
     ];
     expect(payload).toMatchObject({
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       conversion_status: 'approved',
       flagged: false,
       // The hold's reason stays for the forensic record.
@@ -227,9 +227,9 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
       claim_attached_at: '2026-10-21T03:00:00.000Z',
       claim_attached_by: 'ops@gogocash.co',
       claim_attached_user_id: USER_ID,
-      claim_attach_order_id: '1118418530280252',
+      claim_attach_order_id: '9000000000003516',
       claim_attach_reason:
-        'Member missing-order claim for order 1118418530280252 (#3103)',
+        'Member missing-order claim for order 9000000000003516 (#3103)',
       claim_attach_idempotency_key: KEY,
     });
     expect(options).toMatchObject({
@@ -244,7 +244,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
     const input = attachInput();
 
     await claimAttach(service).attachClaimMemberToUnattributedConversion(
-      '787184292',
+      '900003516',
       input,
     );
 
@@ -268,12 +268,12 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
   it('checks the preview against the same state it is about to change', async () => {
     const preview = await claimAttach(
       build(HELD_ROW).service,
-    ).previewClaimAttach('787184292', USER_ID);
+    ).previewClaimAttach('900003516', USER_ID);
     const { service } = build(HELD_ROW);
     const input = attachInput();
 
     await claimAttach(service).attachClaimMemberToUnattributedConversion(
-      '787184292',
+      '900003516',
       input,
     );
 
@@ -286,7 +286,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         input,
       ),
     ).resolves.toEqual({ attached: false, reason: 'preview_stale' });
@@ -311,13 +311,13 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         input,
       ),
     ).resolves.toEqual({
       attached: true,
       replayed: true,
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       user_id: USER_ID,
       restored_status: 'approved',
     });
@@ -337,7 +337,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
     const same = build(attached);
     await expect(
       claimAttach(same.service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toEqual({
@@ -349,7 +349,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
     const other = build(attached);
     await expect(
       claimAttach(other.service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput({ userId: OTHER_USER_ID }),
       ),
     ).resolves.toEqual({
@@ -372,7 +372,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
       await expect(
         claimAttach(service).attachClaimMemberToUnattributedConversion(
-          '787184292',
+          '900003516',
           attachInput(),
         ),
       ).resolves.toMatchObject({
@@ -393,7 +393,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toMatchObject({ attached: false, reason: 'already_paid' });
@@ -436,7 +436,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toMatchObject({ attached: false, reason });
@@ -448,7 +448,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toMatchObject({
@@ -473,7 +473,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
       await expect(
         claimAttach(service).attachClaimMemberToUnattributedConversion(
-          '787184292',
+          '900003516',
           attachInput(),
         ),
       ).resolves.toMatchObject({ attached: false, reason });
@@ -491,7 +491,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(overrides),
       ),
     ).resolves.toEqual({ attached: false, reason });
@@ -503,7 +503,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toEqual({ attached: false, reason: 'lifecycle_unavailable' });
@@ -524,7 +524,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
       await expect(
         claimAttach(service).attachClaimMemberToUnattributedConversion(
-          '787184292',
+          '900003516',
           input,
         ),
       ).resolves.toEqual({ attached: false, reason });
@@ -537,7 +537,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
 
     await expect(
       claimAttach(service).attachClaimMemberToUnattributedConversion(
-        '787184292',
+        '900003516',
         attachInput(),
       ),
     ).resolves.toEqual({ attached: false, reason: 'not_found' });
@@ -551,7 +551,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
  */
 describe('Involve re-reads keep a claim-attach (#3103)', () => {
   const ATTACHED = {
-    conversion_id: 787184292,
+    conversion_id: 900003516,
     source: 'involve',
     conversion_status: 'approved',
     flag_reason: 'unattributed_manual_link',
@@ -561,7 +561,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
       claim_attached_at: '2026-10-21T03:00:00.000Z',
       claim_attached_by: 'ops@gogocash.co',
       claim_attached_user_id: USER_ID,
-      claim_attach_order_id: '1118418530280252',
+      claim_attach_order_id: '9000000000003516',
       claim_attach_reason: 'Member missing-order claim (#3103)',
       claim_attach_idempotency_key: KEY,
     },
@@ -599,7 +599,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
 
   function involvePull(overrides: Row = {}): Row {
     return {
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       conversion_status: 'approved',
       offer_id: 4648,
       merchant_id: 1,
@@ -637,7 +637,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     const { service, lifecycle } = buildReRead(ATTACHED);
 
     await service.upsertFromPostback({
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       offer_id: '4648',
       status: 'approved',
       currency: 'THB',
@@ -681,7 +681,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     // from outside. Only attribution_source + user_id, which no partner
     // payload can set, count.
     const { service, lifecycle } = buildReRead({
-      conversion_id: 787184292,
+      conversion_id: 900003516,
       source: 'involve',
       conversion_status: 'quarantined',
       flag_reason: 'unattributed_manual_link',
@@ -689,7 +689,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     });
 
     await service.upsertFromPostback({
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       offer_id: '4648',
       status: 'approved',
       claim_attached_user_id: USER_ID,

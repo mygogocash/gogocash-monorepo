@@ -23,7 +23,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * back: the receipt, the member, or the raw release copy. It understands only the
  * filter operators these paths send and throws on anything else.
  */
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const RELEASE_AT = new Date('2026-10-22T03:00:00.000Z');
 

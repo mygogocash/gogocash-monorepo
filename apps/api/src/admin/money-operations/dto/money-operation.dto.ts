@@ -138,7 +138,7 @@ const ORDER_ID = /^[A-Za-z0-9_.:-]+$/;
 export class ClaimAttachPreviewDto {
   @ApiProperty({
     description: 'The Involve conversion_id of the held row.',
-    example: '787184292',
+    example: '900003516',
   })
   @Transform(trim)
   @IsString()
@@ -153,7 +153,7 @@ export class ClaimAttachPreviewDto {
 
   @ApiProperty({
     description: 'The merchant order number from the member’s claim.',
-    example: '1118418530280252',
+    example: '9000000000003516',
   })
   @Transform(trim)
   @IsString()

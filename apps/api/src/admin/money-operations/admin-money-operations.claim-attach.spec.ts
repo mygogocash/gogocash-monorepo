@@ -27,10 +27,10 @@ const COUNTRY_ACCESS = {
   ...HQ_ACCESS,
   countrySet: ['TH'],
 } as unknown as AdminGeoAccess;
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const REASON =
-  'Owner decision 2 Oct 2026 (#3103): the member claim for order 1118418530280252';
+  'Owner decision 2 Oct 2026 (#3103): the member claim for order 9000000000003516';
 const STATE_HASH = 'a'.repeat(64);
 const CHANGE = {
   before: {
@@ -151,7 +151,7 @@ function build(
       async () =>
         options.preview ?? {
           attachable: true,
-          conversion_id: '787184292',
+          conversion_id: '900003516',
           user_id: USER_ID,
           restored_status: 'approved',
           evidence: { offer_id: 4648, currency: 'THB', payout: 30.5 },
@@ -169,7 +169,7 @@ function build(
         const result = options.attachResult ?? {
           attached: true,
           replayed: false,
-          conversion_id: '787184292',
+          conversion_id: '900003516',
           user_id: USER_ID,
           restored_status: 'approved',
         };
@@ -202,9 +202,9 @@ function build(
 }
 
 const PARAMS = {
-  conversion_id: '787184292',
+  conversion_id: '900003516',
   user_id: USER_ID,
-  order_id: '1118418530280252',
+  order_id: '9000000000003516',
 };
 
 let keySeq = 0;
@@ -254,13 +254,13 @@ describe('claim-attach money operation (#3103)', () => {
     )) as Record<string, unknown>;
 
     expect(ctx.conversionIngest.previewClaimAttach).toHaveBeenCalledWith(
-      '787184292',
+      '900003516',
       USER_ID,
     );
     expect(preview.preview_token).toEqual(expect.any(String));
     expect(preview.summary).toMatchObject({
       attachable: true,
-      order_id: '1118418530280252',
+      order_id: '9000000000003516',
       payout: '30.5',
       before: { conversion_status: 'quarantined', user_id: null },
       after: { conversion_status: 'approved', user_id: USER_ID },
@@ -280,7 +280,7 @@ describe('claim-attach money operation (#3103)', () => {
     const ctx = build({
       preview: {
         attachable: false,
-        conversion_id: '787184292',
+        conversion_id: '900003516',
         reason: 'already_attached_other_user',
         user_id: OTHER_USER_ID,
       },
@@ -303,7 +303,7 @@ describe('claim-attach money operation (#3103)', () => {
     'answers 404 for %s',
     async (reason) => {
       const ctx = build({
-        preview: { attachable: false, conversion_id: '787184292', reason },
+        preview: { attachable: false, conversion_id: '900003516', reason },
       });
       await expect(
         ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
@@ -314,7 +314,7 @@ describe('claim-attach money operation (#3103)', () => {
   it('rejects a malformed request before reading anything', async () => {
     const ctx = build();
     for (const bad of [
-      { ...PARAMS, conversion_id: '787184292; drop' },
+      { ...PARAMS, conversion_id: '900003516; drop' },
       { ...PARAMS, user_id: 'user_id:guest' },
       { ...PARAMS, order_id: ' ' },
     ]) {
@@ -338,7 +338,7 @@ describe('claim-attach money operation (#3103)', () => {
 
     expect(result).toEqual({
       attached: true,
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       user_id: USER_ID,
       restored_status: 'approved',
       operation_status: 'completed',
@@ -347,12 +347,12 @@ describe('claim-attach money operation (#3103)', () => {
     });
     const call = ctx.conversionIngest.attachClaimMemberToUnattributedConversion
       .mock.calls[0] as unknown as [string, AttachInput];
-    expect(call[0]).toBe('787184292');
+    expect(call[0]).toBe('900003516');
     expect(call[1]).toMatchObject({
       userId: USER_ID,
       reviewedBy: ADMIN.label,
       reason: REASON,
-      orderId: '1118418530280252',
+      orderId: '9000000000003516',
       idempotencyKey,
     });
     // The attach checks the state against exactly the previewed one.
@@ -367,12 +367,12 @@ describe('claim-attach money operation (#3103)', () => {
         actor_label: ADMIN.label,
         action: 'conversion.claim_attach',
         entity_type: 'conversion',
-        entity_id: '787184292',
+        entity_id: '900003516',
         summary: expect.stringContaining(USER_ID),
         metadata: {
           idempotency_key: idempotencyKey,
           reason: REASON,
-          order_id: '1118418530280252',
+          order_id: '9000000000003516',
           subject_ids: [USER_ID],
           before: CHANGE.before,
           after: CHANGE.after,
@@ -382,7 +382,7 @@ describe('claim-attach money operation (#3103)', () => {
     );
     expect(ctx.operations.docs[0]).toMatchObject({
       operation: 'conversion.claim_attach',
-      lock_key: 'claim_attach:787184292',
+      lock_key: 'claim_attach:900003516',
       status: 'completed',
       actor_id: ADMIN.id,
       reason: REASON,
@@ -506,7 +506,7 @@ describe('claim-attach money operation (#3103)', () => {
     expect(ctx.adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'conversion.claim_attach_refused',
-        entity_id: '787184292',
+        entity_id: '900003516',
         metadata: expect.objectContaining({
           refusal: 'already_has_member',
           reason: REASON,
