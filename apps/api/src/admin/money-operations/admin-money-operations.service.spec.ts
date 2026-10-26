@@ -595,7 +595,12 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       'it was already released',
       {
         conversion_status: 'approved',
-        raw: { original_conversion_status: 'approved', released_at: 'x' },
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+        raw: { original_conversion_status: 'approved' },
       },
       'already_released',
     ],
@@ -609,6 +614,21 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(
       ctx.adminService.releaseQuarantinedConversion,
     ).not.toHaveBeenCalled();
+  });
+
+  it('releases a row whose raw carries a released_at a partner wrote, because only the receipt counts (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        raw: { original_conversion_status: 'approved', released_at: 'x' },
+      }),
+    });
+    await expect(releaseHeld(ctx)).resolves.toMatchObject({
+      released: true,
+      operation_status: 'completed',
+    });
+    expect(ctx.adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(
+      1,
+    );
   });
 
   it('refuses to release without a preview, and never calls the release path', async () => {
@@ -909,7 +929,14 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       HQ_ACCESS,
     );
     setConversion(
-      heldRow({ conversion_status: 'approved', raw: { released_at: 'x' } }),
+      heldRow({
+        conversion_status: 'approved',
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      }),
     );
     await expect(
       service.decideHeldConversion(

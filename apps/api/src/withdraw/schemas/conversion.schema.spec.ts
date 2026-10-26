@@ -157,6 +157,17 @@ describe('Conversion schema source default', () => {
     });
   });
 
+  it('Conversion > keeps the release receipt a reviewed release writes (#3108)', () => {
+    const at = new Date('2026-10-22T03:00:00.000Z');
+    const receipt = {
+      at,
+      by: 'ops@gogocash.co',
+      reason: 'unmatched_attribution',
+    };
+
+    expect(makeDoc({ hold_release: receipt }).hold_release).toEqual(receipt);
+  });
+
   it('preserves the write-once manual conversion effect hash', () => {
     const effectHash = 'a'.repeat(64);
     expect(

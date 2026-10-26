@@ -487,6 +487,53 @@ describe('ConversionIngestService', () => {
     expect(persisted.catalog_max_cap).toBeUndefined();
   });
 
+  it('upsertConversion > a feed cannot set the release receipt (#3108)', async () => {
+    await service.upsertConversion({
+      conversion_id: 124,
+      offer_id: 1,
+      merchant_id: 77,
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${HEX24}`,
+      hold_release: {
+        at: new Date(),
+        by: 'ops@gogocash.co',
+        reason: 'unmatched_attribution',
+      },
+    });
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
+      expect(update).not.toHaveProperty('hold_release');
+    }
+  });
+
+  it('upsertFromAuthoritativePull > a feed cannot set the release receipt (#3108)', async () => {
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 125,
+        offer_id: 1,
+        merchant_id: 77,
+        conversion_status: 'approved',
+        aff_sub1: `user_id:${HEX24}`,
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        datetime_conversion: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        hold_release: {
+          at: new Date(),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      },
+      'involve',
+    );
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
+      expect(update).not.toHaveProperty('hold_release');
+    }
+  });
+
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 

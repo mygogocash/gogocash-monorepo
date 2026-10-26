@@ -21,6 +21,7 @@ import {
   ConversionIngestService,
   type ClaimAttachChange,
 } from 'src/involve/conversion-ingest.service';
+import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   buildCohortAggregationPipeline,
@@ -282,6 +283,7 @@ export class AdminMoneyOperationsService {
         ingest_fx_pending: 1,
         createdAt: 1,
         datetime_conversion: 1,
+        hold_release: 1,
         raw: 1,
       })
       .sort({ createdAt: 1 })
@@ -1176,7 +1178,7 @@ export class AdminMoneyOperationsService {
       conversion_status: row.conversion_status ?? null,
       flag_reason: row.flag_reason ?? null,
       ingest_fx_pending: row.ingest_fx_pending === true,
-      released_at: raw.released_at ?? null,
+      hold_released_at: holdReleaseOf(row)?.at.toISOString() ?? null,
       release_refused_reason: raw.release_refused_reason ?? null,
       original_conversion_status: raw.original_conversion_status ?? null,
       payout: decimalText(row.payout),
@@ -1194,7 +1196,8 @@ export class AdminMoneyOperationsService {
   ): HeldReleaseRefusal | null {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
-    if (raw.released_at !== undefined) return 'already_released';
+    // The release receipt, not `raw.released_at`: a postback can write `raw`.
+    if (holdReleaseOf(row) !== null) return 'already_released';
     if (row.conversion_status !== QUARANTINED) return 'not_quarantined';
     if (row.ingest_fx_pending === true) return 'fx_pending';
     if (!isReleasableQuarantineReason(row.flag_reason)) {
@@ -1221,7 +1224,7 @@ export class AdminMoneyOperationsService {
     const openHold =
       row.conversion_status === QUARANTINED &&
       isReleasableQuarantineReason(row.flag_reason) &&
-      raw.released_at === undefined;
+      holdReleaseOf(row) === null;
     const refusal = this.heldReleaseRefusal(row);
     const releasable = refusal === null;
     return {

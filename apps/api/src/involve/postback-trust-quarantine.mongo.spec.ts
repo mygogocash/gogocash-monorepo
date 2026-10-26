@@ -167,6 +167,10 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     expect(await stored(7001)).toMatchObject({
       flagged: false,
       flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      hold_release: expect.objectContaining({
+        by: 'authoritative_pull',
+        reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      }),
       raw: expect.objectContaining({ released_by: 'authoritative_pull' }),
     });
   });
@@ -205,6 +209,10 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
       });
       expect(await stored(7002)).toMatchObject({
         conversion_status: 'approved',
+        hold_release: expect.objectContaining({
+          by: 'ops@gogocash.co',
+          reason: PREDATES_MINT_REASON,
+        }),
         raw: expect.objectContaining({ released_by: 'ops@gogocash.co' }),
       });
     }
@@ -230,7 +238,13 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
         projection: {
           conversion_status: 1,
           flag_reason: 1,
+          user_id: 1,
+          aff_sub1: 1,
+          hold_release: 1,
           'raw.released_at': 1,
+          'raw.released_by': 1,
+          'raw.released_from_status': 1,
+          'raw.release_note': 1,
         },
         limit: 1,
       },

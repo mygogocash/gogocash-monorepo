@@ -298,6 +298,18 @@ export class Conversion {
   @Prop({ type: String, required: false })
   admin_flag_reason: string;
 
+  /**
+   * #3108: the reviewed release receipt for a held conversion: when it was
+   * released, by whom (the reviewer, or `authoritative_pull` for a SEC-9
+   * confirmation) and the reason released. Written only by the release and by
+   * the authoritative pull's confirmation. Partner payloads never carry it,
+   * because ingest strips it first, and every decision reads this top-level
+   * field, never `raw`. Declared because the schema is strict: without a @Prop
+   * the write is dropped silently. No index.
+   */
+  @Prop({ type: Object, required: false })
+  hold_release?: { at: Date; by: string; reason: string };
+
   /** Current immutable lifecycle high-water projection. */
   @Prop({ type: Number, required: false, min: 0, default: 0 })
   lifecycle_transition_version?: number;

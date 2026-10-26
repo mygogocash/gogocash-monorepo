@@ -301,7 +301,51 @@ describe('postback trust quarantine (SEC-9)', () => {
       existingRow = {
         conversion_status: 'pending',
         flag_reason: PREDATES_MINT_REASON,
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: PREDATES_MINT_REASON,
+        },
         raw: { released_at: '2026-10-17T00:00:00.000Z' },
+      };
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('approved');
+    });
+
+    it('given a row released before the receipt existed, which carries only a raw copy > then a backdated approval is held again (#3108)', async () => {
+      // A postback writes `raw`, so a released_at there proves no release. The
+      // date judgement stands until a receipt is written.
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        raw: { released_at: '2026-10-17T00:00:00.000Z' },
+      };
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a row whose hold the receipt released > then a backdated approval is not held again (#3108)', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'authoritative_pull',
+          reason: PREDATES_MINT_REASON,
+        },
       };
 
       await involvePostback({
@@ -344,6 +388,11 @@ describe('postback trust quarantine (SEC-9)', () => {
       existingRow = {
         conversion_status: 'approved',
         flag_reason: PREDATES_MINT_REASON,
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: PREDATES_MINT_REASON,
+        },
         raw: {
           released_at: '2026-10-17T00:00:00.000Z',
           released_by: 'ops@gogocash.co',
@@ -404,6 +453,11 @@ describe('postback trust quarantine (SEC-9)', () => {
           released_at: expect.any(String),
         }),
       );
+      expect(persisted().hold_release).toEqual({
+        by: 'authoritative_pull',
+        reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+        at: expect.any(Date),
+      });
     });
 
     it('given the pull for a conversion that was never held > then it does not touch the flag', async () => {
@@ -413,6 +467,7 @@ describe('postback trust quarantine (SEC-9)', () => {
 
       expect(persisted()).not.toHaveProperty('flagged');
       expect(persisted().raw).not.toHaveProperty('released_by');
+      expect(persisted()).not.toHaveProperty('hold_release');
     });
 
     it('given an Optimise postback whose 31-bit conversion_id collides with a held row of another conversion > then it is judged on its own', async () => {

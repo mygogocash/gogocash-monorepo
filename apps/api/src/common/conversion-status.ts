@@ -154,6 +154,22 @@ export function isFinalConversionStatus(value: unknown): boolean {
 }
 
 /**
+ * The partner statuses that turn a sale down: the same four the lifecycle treats
+ * as rejected (`REJECTED_STATUSES` in conversion-lifecycle.service.ts). A
+ * rejection that lands on a released order is judged with this set (#3108).
+ */
+const REJECTED_CONVERSION_STATUSES: ReadonlySet<string> = new Set([
+  'rejected',
+  'reversed',
+  'cancelled',
+  'declined',
+]);
+
+export function isRejectedConversionStatus(value: unknown): boolean {
+  return REJECTED_CONVERSION_STATUSES.has(trimmedLowerStatus(value));
+}
+
+/**
  * #3107 — statuses only move forward (owner rule, 2 Oct 2026). A partner
  * notice or re-read may create a conversion or keep it open, but may never
  * move a final row back to an open status. The Involve re-read (#3098) and

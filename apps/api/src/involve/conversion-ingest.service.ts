@@ -73,6 +73,7 @@ import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
+  isRejectedConversionStatus,
   RELEASABLE_QUARANTINE_REASONS,
   type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
@@ -83,6 +84,13 @@ import {
   MEMBER_CLAIM_ATTRIBUTION_SOURCE,
   type ClaimAttachRecord,
 } from './claim-attach-unattributed';
+import {
+  AUTHORITATIVE_PULL_RELEASER,
+  HOLD_RELEASE_FIELD,
+  holdReleaseOf,
+  leftReviewableHold,
+  type HoldReleaseReceipt,
+} from './hold-release-receipt';
 import {
   PartnerOrderNoticeService,
   type RecordPartnerNoticeInput,
@@ -131,11 +139,19 @@ type ReleaseRecord = Partial<
 type StoredTrustState = {
   conversion_status?: unknown;
   flag_reason?: unknown;
+  user_id?: unknown;
+  aff_sub1?: unknown;
+  hold_release?: unknown;
   raw?: unknown;
 };
 
-/** The stored row's reviewed-release record, or null when it was never released. */
-function reviewedReleaseOf(
+/**
+ * The forensic copy of a stored row's release, read from `raw`, or null when
+ * there is none. It is carried forward exactly as before, so a revert still sees
+ * the release. It never decides anything: a partner payload can write `raw`, and
+ * the decision is the receipt (`holdReleaseOf`, hold-release-receipt.ts, #3108).
+ */
+function rawReleaseCopyOf(
   existing: StoredTrustState | null,
 ): ReleaseRecord | null {
   const raw =
@@ -325,6 +341,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // partner's note. The note stays in `affiliate_remarks`; a feed must never
   // choose the type itself.
   'rejection_reason_type',
+  // #3108: the release receipt is ours, written by the reviewed release and by
+  // the authoritative pull's SEC-9 confirmation. A feed that could set it could
+  // release its own hold.
+  HOLD_RELEASE_FIELD,
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -573,6 +593,28 @@ function memberClaimUserOf(row: Record<string, unknown>): string | null {
       ? ''
       : String(row.user_id).trim().toLowerCase();
   return OBJECT_ID_HEX_24.test(userId) ? userId : null;
+}
+
+/**
+ * The release receipt on a stored held row, when the partner names no other
+ * member (#3108). Mirrors `findMemberClaimAttachment`: a receipt for one member
+ * is no receipt for another. Trusts `hold_release` alone, never `raw`.
+ */
+function releaseReceiptFor(
+  stored: StoredTrustState | null,
+  claimedUserId: string | null,
+): HoldReleaseReceipt | null {
+  const receipt = holdReleaseOf(stored);
+  if (!receipt || !stored) return null;
+  const storedUserId = storedUserIdOf(stored);
+  if (
+    claimedUserId !== null &&
+    storedUserId !== null &&
+    claimedUserId.toLowerCase() !== storedUserId.toLowerCase()
+  ) {
+    return null;
+  }
+  return receipt;
 }
 
 @Injectable()
@@ -880,10 +922,11 @@ export class ConversionIngestService {
    *     authoritative pull wired to confirm one, so holding theirs would freeze
    *     real money with no automatic way out.
    *
-   * A row an operator already reviewed and released (`raw.released_at`) is not
-   * judged again, and its release record is carried onto this write: the
-   * writer replaces `raw` wholesale, so without that the next postback would
-   * re-judge it and hold the member's money again.
+   * A row an operator already released is not judged again. Its receipt
+   * (`hold_release`, #3108) is what counts, never `raw`, which a postback can
+   * write. The release record in `raw` is still carried onto this write as the
+   * forensic copy: the writer replaces `raw` wholesale, and a dropped copy would
+   * lose the record of the release.
    */
   private async applyPostbackTrust(
     payload: Record<string, unknown>,
@@ -898,7 +941,7 @@ export class ConversionIngestService {
       payload,
       context.source,
     );
-    const release = reviewedReleaseOf(existing);
+    const release = rawReleaseCopyOf(existing);
 
     let reason: string | null = null;
     if (
@@ -910,7 +953,7 @@ export class ConversionIngestService {
     } else if (payload.conversion_status === QUARANTINE_STATUS) {
       // Already held by attribution or integrity; that reason stands.
     } else if (
-      !release &&
+      holdReleaseOf(existing) === null &&
       context.matched &&
       context.claimedUserId &&
       (await this.postbackPredatesMint(payload, context))
@@ -943,28 +986,52 @@ export class ConversionIngestService {
    * release, as the admin Release does: `flagged` returns to false (the quest
    * scorer refuses any flagged row) and the release is stamped on `raw`. The
    * hold's `flag_reason` stays for the forensic record. An earlier reviewed
-   * release is carried forward the same way the postback path does.
+   * release is carried forward the same way the postback path does. A confirmed
+   * hold also gets its receipt (`hold_release`, #3108), returned beside the
+   * payload so the writer can store it: the payload itself is stripped of every
+   * internal field first.
    */
   private async applyPullTrust(
     payload: Record<string, unknown>,
     source: NetworkSource,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<{
+    payload: Record<string, unknown>;
+    holdRelease: HoldReleaseReceipt | null;
+  }> {
     const existing = await this.findPostbackPredecessor(payload, source);
-    const release = reviewedReleaseOf(existing);
+    const release = rawReleaseCopyOf(existing);
+    const heldReason = existing?.flag_reason;
     const confirmsHold =
       payload.conversion_status !== QUARANTINE_STATUS &&
       existing?.conversion_status === QUARANTINE_STATUS &&
-      typeof existing.flag_reason === 'string' &&
-      POSTBACK_TRUST_QUARANTINE_REASONS.has(existing.flag_reason);
-    if (!confirmsHold) return withReviewedRelease(payload, release);
-    return withReviewedRelease(
-      { ...payload, flagged: false },
-      {
-        released_at: new Date().toISOString(),
-        released_by: 'authoritative_pull',
-        released_from_status: QUARANTINE_STATUS,
-      },
-    );
+      typeof heldReason === 'string' &&
+      POSTBACK_TRUST_QUARANTINE_REASONS.has(heldReason);
+    if (!confirmsHold) {
+      return {
+        payload: withReviewedRelease(payload, release),
+        holdRelease: null,
+      };
+    }
+    const now = new Date();
+    return {
+      payload: withReviewedRelease(
+        { ...payload, flagged: false },
+        {
+          released_at: now.toISOString(),
+          released_by: AUTHORITATIVE_PULL_RELEASER,
+          released_from_status: QUARANTINE_STATUS,
+        },
+      ),
+      // A receipt that already stands is never replaced.
+      holdRelease:
+        holdReleaseOf(existing) === null
+          ? {
+              at: now,
+              by: AUTHORITATIVE_PULL_RELEASER,
+              reason: String(heldReason),
+            }
+          : null,
+    };
   }
 
   private async postbackPredatesMint(
@@ -1039,7 +1106,7 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
       )
       .lean<StoredTrustState | null>();
   }
@@ -1140,10 +1207,28 @@ export class ConversionIngestService {
     if (claimAttachment) {
       matched = true;
     }
+    // #3108: a reviewed release is a receipt too, as the claim-attach is: a
+    // held order the operator released stays attributed on later re-reads, so
+    // the partner's status lands under the forward-only rules and a re-read
+    // never holds it again. Only the stored row's own receipt counts.
+    const stored = matched
+      ? null
+      : await this.findPostbackPredecessor(providerConversion, source);
+    const releaseReceipt = releaseReceiptFor(stored, claimedUserId);
+    if (releaseReceipt) {
+      matched = true;
+    }
+    // #3108: a rejection that lands on a released order is not held for
+    // attribution, since a rejection pays nobody. A row still held is not moved:
+    // `leftReviewableHold` is false for it.
+    const rejectionAfterRelease =
+      !matched &&
+      isRejectedConversionStatus(linked.conversion_status) &&
+      leftReviewableHold(stored);
 
     const attributed = applyAttributionQuarantine(
       linked,
-      matched,
+      matched || rejectionAfterRelease,
       claimedUserId === null
         ? isGuestAffSub(affSub)
           ? UNATTRIBUTED_GUEST_REASON
@@ -1152,6 +1237,10 @@ export class ConversionIngestService {
     );
     const integrityGuarded = applyPostbackIntegrityQuarantine(attributed);
     // SEC-9 — postbacks only; the authoritative pull is the network's own API.
+    const pullTrust =
+      lifecycleOptions.adapter === 'authoritative_pull'
+        ? await this.applyPullTrust(integrityGuarded, source)
+        : null;
     const guarded =
       lifecycleOptions.adapter === 'postback'
         ? await this.applyPostbackTrust(integrityGuarded, {
@@ -1160,9 +1249,7 @@ export class ConversionIngestService {
             matched,
             merchantId: Number(providerConversion.merchant_id),
           })
-        : lifecycleOptions.adapter === 'authoritative_pull'
-          ? await this.applyPullTrust(integrityGuarded, source)
-          : integrityGuarded;
+        : (pullTrust?.payload ?? integrityGuarded);
     const carried = withMemberClaimRecord(guarded, claimAttachment);
     const rawBase =
       carried.raw &&
@@ -1178,12 +1265,18 @@ export class ConversionIngestService {
               ...rawBase,
               attribution_receipt_source: claimAttachment
                 ? MEMBER_CLAIM_ATTRIBUTION_SOURCE
-                : source,
+                : releaseReceipt
+                  ? HOLD_RELEASE_FIELD
+                  : source,
             },
           }
         : carried;
 
-    return this.upsertConversion(receipted, lifecycleOptions);
+    return this.storeConversion(
+      receipted,
+      lifecycleOptions,
+      pullTrust?.holdRelease ?? null,
+    );
   }
 
   /**
@@ -1332,13 +1425,28 @@ export class ConversionIngestService {
     if (claimAttachment) {
       matched = true;
     }
+    // #3108: a reviewed release stands for a postback that names the same
+    // member, as a claim-attach does on the pull path above.
+    const stored = matched
+      ? null
+      : await this.findPostbackPredecessor(payload, 'involve');
+    const releaseReceipt = releaseReceiptFor(stored, claimedUserId);
+    if (releaseReceipt) {
+      matched = true;
+    }
+    // #3108: a rejection that lands on a released order is not held for
+    // attribution (see the pull path). A row still held is not moved.
+    const rejectionAfterRelease =
+      !matched &&
+      isRejectedConversionStatus(attributionCandidate.conversion_status) &&
+      leftReviewableHold(stored);
     // Three distinct triage buckets, all unattributable but not equally
     // interesting: an explicit guest sentinel is expected anonymous traffic; no
     // parsable user is the hand-pasted-link signature; a parsable user with no
     // mint is the forgery/mismatch signature.
     const attributed = applyAttributionQuarantine(
       attributionCandidate,
-      matched,
+      matched || rejectionAfterRelease,
       claimedUserId === null
         ? isGuestAffSub(affSub)
           ? UNATTRIBUTED_GUEST_REASON
@@ -1680,9 +1788,25 @@ export class ConversionIngestService {
       authoritative: true,
     },
   ): Promise<Record<string, unknown> | null> {
+    return this.storeConversion(conversion, lifecycleOptions, null);
+  }
+
+  /**
+   * The write behind {@link upsertConversion}. A release receipt the reviewed
+   * pull confirmed is passed beside the payload and never inside it, because the
+   * payload is stripped of every internal field first (#3108).
+   */
+  private async storeConversion(
+    conversion: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    holdRelease: HoldReleaseReceipt | null,
+  ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
     for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
       delete providerConversion[field];
+    }
+    if (holdRelease) {
+      providerConversion[HOLD_RELEASE_FIELD] = holdRelease;
     }
     const conversionId = providerConversion.conversion_id;
     if (conversionId === undefined || conversionId === null) {
@@ -2514,10 +2638,11 @@ export class ConversionIngestService {
         : {};
 
     // Idempotency: a second call is a no-op, not a second transition. Keyed on
-    // the release stamp rather than the status, so a row later moved on by
+    // the release receipt rather than the status, so a row later moved on by
     // normal validation still reports as released rather than as a fresh
-    // candidate.
-    if (raw.released_at !== undefined) {
+    // candidate. The receipt is the decision (#3108): `raw.released_at` is a copy
+    // a postback can write, so it never blocks a release.
+    if (holdReleaseOf(stored) !== null) {
       return {
         released: false,
         reason: 'already_released',
@@ -2569,6 +2694,13 @@ export class ConversionIngestService {
       // `flagged` returns to false because the machine verdict has been
       // reviewed and overturned; `flag_reason` stays for the forensic record.
       flagged: false,
+      // The receipt every later decision reads (#3108). The reason was checked
+      // releasable above, so it is one of the reviewed quarantine reasons.
+      [HOLD_RELEASE_FIELD]: {
+        at: now,
+        by: reviewedBy,
+        reason: stored.flag_reason,
+      },
       raw: {
         ...raw,
         released_at: now.toISOString(),
@@ -2640,8 +2772,9 @@ export class ConversionIngestService {
    * Dotted `$set` only, like `persistReleaseRefusal` — never replace `raw`
    * (it holds `original_conversion_status` and the release record) and never
    * touch `conversion_status` / `flag_reason`. Conditional on the row still
-   * being an unreleased reviewable hold, so a keep can never land on a row
-   * that was released in the meantime. Returns whether it matched.
+   * being an unreleased reviewable hold (no release receipt, #3108), so a keep
+   * can never land on a row that was released in the meantime. Returns whether
+   * it matched.
    */
   async recordQuarantineKeep(
     conversionId: string,
@@ -2653,7 +2786,7 @@ export class ConversionIngestService {
         conversion_id: conversionId,
         conversion_status: QUARANTINE_STATUS,
         flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-        'raw.released_at': { $exists: false },
+        [HOLD_RELEASE_FIELD]: { $exists: false },
       } as never,
       {
         $set: {
