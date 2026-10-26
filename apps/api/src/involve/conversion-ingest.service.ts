@@ -924,9 +924,12 @@ export class ConversionIngestService {
    *
    * A row an operator already released is not judged again. Its receipt
    * (`hold_release`, #3108) is what counts, never `raw`, which a postback can
-   * write. The release record in `raw` is still carried onto this write as the
-   * forensic copy: the writer replaces `raw` wholesale, and a dropped copy would
-   * lose the record of the release.
+   * write. After the #3108 1b skip, a non-rejection never reaches this step for
+   * such a row, so the receipt exemption in the predates-mint check serves only
+   * rejections of released orders: a rejection pays nobody and must not be held
+   * for a backdated date. The release record in `raw` is still carried onto this
+   * write as the forensic copy: the writer replaces `raw` wholesale, and a
+   * dropped copy would lose the record of the release.
    */
   private async applyPostbackTrust(
     payload: Record<string, unknown>,
@@ -1258,12 +1261,14 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
-    // #3108 (1b): when the pull's receipt lifts a released row that is still
-    // held for a releasable reason, clear the hold's flag, as the release and
-    // the SEC-9 confirm do. A hold for any other reason (an out-of-range amount,
-    // a forged quest-reward name) is not lifted by a receipt, since the release
-    // refuses those reasons too. The integrity guard below may still flag the
-    // payload for its own reasons.
+    // #3108 (1b): when the pull's receipt lifts a quarantined row held for a
+    // releasable reason, clear the hold's flag, as the release and the SEC-9
+    // confirm do. A hold for any other reason (an out-of-range amount, a forged
+    // quest-reward name) keeps its flag after the pull, since the release refuses
+    // those reasons too. The flag matters to flag-aware readers (quest provisional
+    // scoring, missing-order settlement). Balances match conversion_status, so the
+    // pull's status still applies there. The integrity guard below may still flag
+    // the payload for its own reasons.
     const liftedRelease =
       releaseReceipt !== null &&
       String(stored?.conversion_status ?? '')

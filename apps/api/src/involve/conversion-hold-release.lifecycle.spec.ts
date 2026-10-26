@@ -438,7 +438,10 @@ describe('a reviewed release leaves a receipt the partner cannot forge (#3108)',
     expect(row().conversion_status).not.toBe('approved');
 
     await pullWith(service, { conversion_status: 'approved' });
-    expect(row().conversion_status).toBe('approved');
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+    });
   });
 });
 
@@ -630,7 +633,9 @@ describe('a postback never changes a released order except to reject it (#3108, 
 
   it('S9: a clean pull does not clear the flag of a receipt row held for another reason', async () => {
     // An out-of-range hold is not a releasable reason, so the receipt does not
-    // lift it, and a later clean pull must not make the order payable.
+    // clear its flag. Flag-aware readers (quest scoring, missing-order
+    // settlement) keep the row flagged. The pull still sets conversion_status to
+    // approved, and balances match that status.
     const { service, row } = build({
       ...HELD_ROW,
       hold_release: RECEIPT,
@@ -641,7 +646,12 @@ describe('a postback never changes a released order except to reject it (#3108, 
 
     await pullWith(service, { conversion_status: 'approved' });
 
-    expect(row()).toMatchObject({ flagged: true, hold_release: RECEIPT });
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: true,
+      flag_reason: 'amount_out_of_range',
+      hold_release: RECEIPT,
+    });
   });
 
   it('S10: a postback naming another member makes no lifecycle or quarantine-model write at all', async () => {
@@ -665,4 +675,95 @@ describe('a postback never changes a released order except to reject it (#3108, 
     expect(quarantineModel.updateOne).not.toHaveBeenCalled();
     expect(row()).toMatchObject({ conversion_status: 'pending', ...KEPT });
   });
+
+  /** A network postback for the order with the given status, from the member. */
+  function networkStatus(
+    service: ConversionIngestService,
+    source: 'accesstrade' | 'optimise',
+    status: string,
+  ) {
+    return service.upsertFromNetworkPostback(
+      pull({ conversion_status: status }),
+      source,
+    );
+  }
+
+  /** A stored order that carries a receipt, on the network source. */
+  function receiptNetworkRow(
+    source: 'accesstrade' | 'optimise',
+    status: 'pending' | 'approved',
+  ): Doc {
+    return {
+      ...releasedNetworkPending(source),
+      hold_release: RECEIPT,
+      conversion_status: status,
+      flagged: false,
+      raw: { original_conversion_status: status },
+    };
+  }
+
+  // The rejection pin: a rejection lands on a receipt row whatever the stored
+  // status and the mint, and it is not skipped with the other notices.
+  const NETWORK_REJECTION_MATRIX = (
+    ['accesstrade', 'optimise'] as const
+  ).flatMap((source) =>
+    (['pending', 'approved'] as const).flatMap((stored) =>
+      (['none', 'issued'] as const).map((mint) => ({ source, stored, mint })),
+    ),
+  );
+
+  it.each(NETWORK_REJECTION_MATRIX)(
+    'S6-network: a $source rejection of a receipt row stored as $stored, with mint $mint, ends rejected',
+    async ({ source, stored, mint }) => {
+      const { service, row, deeplinks } = build(
+        receiptNetworkRow(source, stored),
+      );
+      if (mint === 'issued') {
+        deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+      }
+
+      await networkStatus(service, source, 'rejected');
+
+      expect(row()).toMatchObject({ conversion_status: 'rejected' });
+    },
+  );
+
+  it.each(['accesstrade', 'optimise'] as const)(
+    'S6-network: a %s reversal of a receipt row ends reversed',
+    async (source) => {
+      const { service, row } = build(receiptNetworkRow(source, 'pending'));
+
+      await networkStatus(service, source, 'reversed');
+
+      expect(row()).toMatchObject({ conversion_status: 'reversed' });
+    },
+  );
+
+  it.each(['accesstrade', 'optimise'] as const)(
+    'S10-network: a %s postback naming another member makes no lifecycle or quarantine-model write',
+    async (source) => {
+      const { service, row, quarantineModel, conversions } = build(
+        releasedNetworkPending(source),
+      );
+      await release(service);
+      conversions.findOneAndUpdate.mockClear();
+      conversions.updateOne.mockClear();
+      quarantineModel.updateOne.mockClear();
+
+      await service.upsertFromNetworkPostback(
+        pull({
+          conversion_status: 'approved',
+          payout: 9000000,
+          datetime_conversion: new Date('2026-07-01T00:00:00.000Z'),
+          aff_sub1: `user_id:${OTHER_USER_ID}`,
+        }),
+        source,
+      );
+
+      expect(conversions.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(conversions.updateOne).not.toHaveBeenCalled();
+      expect(quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(row()).toMatchObject({ conversion_status: 'pending', ...KEPT });
+    },
+  );
 });
