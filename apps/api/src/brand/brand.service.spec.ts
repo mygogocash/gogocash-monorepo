@@ -3398,6 +3398,162 @@ describe('BrandService', () => {
       // Only the answer leaves the API, not the rows it was read from.
       expect(result[0]).not.toHaveProperty('product_type');
     });
+
+    // #3825: a PATCH that shows a hidden link puts it live when the row is on
+    // and approved. That is a go-live, so it needs the same member rate and
+    // rules as a switch-on. A PATCH that leaves the row off is never blocked.
+    it('updateIntegration > showing a hidden, enabled, approved link with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const current = makeLeanQuery({
+        _id: integrationId,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        partner_availability: 'unavailable',
+        cashback_allowed: true,
+      });
+      offerModel.findOne.mockReturnValue(current);
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'available' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      // The gate can only see a hidden row if the read asks for its availability.
+      const fields = String(current.select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toContain('partner_availability');
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: "unknown" is not "unavailable", so showing a hidden link as unknown
+    // makes it live too. The gate must see it, not only "available".
+    it('updateIntegration > showing a hidden, enabled, approved link as unknown with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'unknown' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > showing a hidden, enabled, approved link with a member rate and rules that allow cashback > saves', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        integrationId,
+      );
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { partner_availability: 'available' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // Guard: a link that stays off (disabled) is not a go-live, so showing it
+    // saves with no member rate and no rules check.
+    it('updateIntegration > showing a link that stays off with no member rate > saves with no check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { partner_availability: 'available' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
   });
 
   describe('listIntegrationCandidates', () => {

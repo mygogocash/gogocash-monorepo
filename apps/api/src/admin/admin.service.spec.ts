@@ -6466,89 +6466,139 @@ describe('AdminService', () => {
         programmeRulesConflict(
           programmeRulesGoLiveBlock({ operator: null, partnerTerms: null })!,
         );
-
-      it('given an approved, enabled row the partner made unavailable and no member rate > then keeping it on is refused with 409 MEMBER_RATE_MISSING and nothing is saved', async () => {
-        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
-          legacy(),
+      /** The two write paths a save can take, as `CategoryIntegrity.withNormalWrite` picks them. */
+      const writePaths = ['legacy', 'category-integrity'];
+      /** Routes the save through the write path the test names. */
+      const takePath = (path: string) =>
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
         );
-        offerModel.findById.mockReturnValue(makeQuery(hiddenByPartner));
+      /**
+       * A row read through `.select(fields)` keeps only the fields it names, as
+       * Mongoose does. `makeQuery` ignores the projection, so a test that depends
+       * on one must apply it.
+       */
+      const projectedRead = (row: Record<string, unknown>) => {
+        const read = makeQuery(row);
+        read.select = jest.fn((fields: string) => {
+          const named = new Set(['_id', ...fields.split(' ')]);
+          return makeQuery(
+            Object.fromEntries(
+              Object.entries(row).filter(([key]) => named.has(key)),
+            ),
+          );
+        });
+        return read;
+      };
+
+      it.each(writePaths)(
+        'given an approved, enabled row the partner made unavailable and no member rate on the %s path > then keeping it on is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(makeQuery(hiddenByPartner));
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          const failure = await service
+            .updateOffer(
+              offerId,
+              { disabled: false, lookup_value: 'brand_th' },
+              undefined,
+              actor,
+            )
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'MEMBER_RATE_MISSING',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(writePaths)(
+        'given the same row with a member rate but no programme rules record on the %s path > then keeping it on is refused with 409 PROGRAMME_RULES_MISSING and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...hiddenByPartner, commission_store: 2.8 }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+          programmeRules.assertGoLiveAllowed.mockRejectedValue(missingRules());
+
+          const failure = await service
+            .updateOffer(
+              offerId,
+              { disabled: false, lookup_value: 'brand_th' },
+              undefined,
+              actor,
+            )
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'PROGRAMME_RULES_MISSING',
+          });
+          expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+            offerId,
+          );
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(writePaths)(
+        'given an approved, enabled row stored No on cashback and no member rate on the %s path > then saving Yes is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              partner_availability: 'available',
+              cashback_allowed: false,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, { cashback_allowed: true }, undefined, actor)
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'MEMBER_RATE_MISSING',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      // A save that only ticks Top Brands on a hidden row would turn it live. The
+      // go-live read asks for the partner's availability, so the row is seen as
+      // hidden and refused before Top Brands is synced. Without that field the row
+      // would look live and the curated list would change before the refusal.
+      it('given a hidden, enabled, approved row with no member rate > when it is saved with only extra_store true > then it is refused with 409 MEMBER_RATE_MISSING before Top Brands is synced', async () => {
+        offerModel.findById.mockReturnValue(projectedRead(hiddenByPartner));
         offerModel.findByIdAndUpdate.mockReturnValue(
           makeQuery({ _id: offerId }),
         );
 
         const failure = await service
-          .updateOffer(
-            offerId,
-            { disabled: false, lookup_value: 'brand_th' },
-            undefined,
-            actor,
-          )
+          .updateOffer(offerId, { extra_store: true }, undefined, actor)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
         expect((failure as ConflictException).getResponse()).toMatchObject({
           code: 'MEMBER_RATE_MISSING',
         });
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
         expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
-        expect(adminActivity.append).not.toHaveBeenCalled();
-      });
-
-      it('given the same row with a member rate but no programme rules record > then keeping it on is refused with 409 PROGRAMME_RULES_MISSING and nothing is saved', async () => {
-        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
-          legacy(),
-        );
-        offerModel.findById.mockReturnValue(
-          makeQuery({ ...hiddenByPartner, commission_store: 2.8 }),
-        );
-        offerModel.findByIdAndUpdate.mockReturnValue(
-          makeQuery({ _id: offerId }),
-        );
-        programmeRules.assertGoLiveAllowed.mockRejectedValue(missingRules());
-
-        const failure = await service
-          .updateOffer(
-            offerId,
-            { disabled: false, lookup_value: 'brand_th' },
-            undefined,
-            actor,
-          )
-          .catch((error: unknown) => error);
-
-        expect(failure).toBeInstanceOf(ConflictException);
-        expect((failure as ConflictException).getResponse()).toMatchObject({
-          code: 'PROGRAMME_RULES_MISSING',
-        });
-        expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
-          offerId,
-        );
-        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
-      });
-
-      it('given an approved, enabled row stored No on cashback and no member rate > then saving Yes is refused with 409 MEMBER_RATE_MISSING and nothing is saved', async () => {
-        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
-          legacy(),
-        );
-        offerModel.findById.mockReturnValue(
-          makeQuery({
-            ...hiddenByPartner,
-            partner_availability: 'available',
-            cashback_allowed: false,
-          }),
-        );
-        offerModel.findByIdAndUpdate.mockReturnValue(
-          makeQuery({ _id: offerId }),
-        );
-
-        const failure = await service
-          .updateOffer(offerId, { cashback_allowed: true }, undefined, actor)
-          .catch((error: unknown) => error);
-
-        expect(failure).toBeInstanceOf(ConflictException);
-        expect((failure as ConflictException).getResponse()).toMatchObject({
-          code: 'MEMBER_RATE_MISSING',
-        });
-        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
-        expect(adminActivity.append).not.toHaveBeenCalled();
       });
 
       // Guard: a row that is already live is never blocked, so it can still be

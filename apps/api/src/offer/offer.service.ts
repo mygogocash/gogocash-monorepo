@@ -137,7 +137,6 @@ import {
   normalizeLandingRailMeta,
   sortLandingRails,
 } from './landing-rail.contract';
-import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
@@ -1714,7 +1713,6 @@ export class OfferService implements OnApplicationBootstrap {
       MAX_NOTE_TO_USER_LENGTH,
     );
     const trackingPeriodFields = parseTrackingPeriodCreateFields(body);
-    const wantsTopBrand = parseBoolean(body.extra_store, false);
     const fallbackCountry = defaultCountryLabelForAccess(access);
     const countries =
       String(body.countries ?? fallbackCountry).trim() || fallbackCountry;
@@ -1800,7 +1798,8 @@ export class OfferService implements OnApplicationBootstrap {
           disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -1899,7 +1898,8 @@ export class OfferService implements OnApplicationBootstrap {
           disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -2048,25 +2048,6 @@ export class OfferService implements OnApplicationBootstrap {
       },
     });
 
-    // #475 — create with Top Brand on also upserts the curated list.
-    const createdId = String(
-      (created as { _id?: unknown } | null | undefined)?._id ?? '',
-    );
-    if (createdId && wantsTopBrand) {
-      try {
-        await syncOfferTopBrandMembership(
-          this.topBrandConfigModel,
-          createdId,
-          true,
-        );
-      } catch (error) {
-        // Keep Brand Info toggle aligned when the curated list is full.
-        await this.offerModel
-          .findByIdAndUpdate(createdId, { $set: { extra_store: false } })
-          .exec();
-        throw error;
-      }
-    }
     return created;
   }
 

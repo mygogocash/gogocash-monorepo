@@ -503,5 +503,156 @@ describe('InvolveTrackingLivenessService', () => {
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       },
     );
+
+    // Guard: a row that stays off (disabled) is not a go-live, so it unhides with
+    // no member rate and no rules check.
+    it.each(branches)(
+      'given the %s branch on a row that stays off (disabled) with no member rate > then the unhide is not blocked',
+      async (branch) => {
+        const offer = offerDoc({ disabled: true });
+        const { service, offerModel, programmeRules } = arrange(offer);
+
+        await unhide(service, offer, branch);
+
+        expect(availabilityWrites(offerModel)).toHaveLength(1);
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  // #3825: a relink that puts a hidden programme live is a go-live, the same as
+  // an unhide. It takes the same member rate and programme rules, and a refused
+  // relink writes nothing.
+  describe('relink go-live gates (#3825)', () => {
+    /** A hidden row whose Involve campaign is gone; the feed holds its one replacement. */
+    function arrange(
+      offer: Record<string, unknown>,
+      over: { programmeRules?: Record<string, unknown> } = {},
+    ) {
+      const made = makeService(over);
+      made.offerModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(offer),
+      });
+      made.involve.loadOfferIndex.mockResolvedValue(
+        new Map([
+          [
+            5103,
+            {
+              offer_id: 5103,
+              merchant_id: 103949,
+              offer_name: 'Trip.com',
+              preview_url: 'https://www.trip.com/',
+              tracking_link: 'https://invl.app/new',
+            },
+          ],
+        ]),
+      );
+      probeInvolveTrackingHop.mockResolvedValue({
+        class: 'merchant',
+        status: 302,
+        host: 'invl.app',
+        error: null,
+        remap_previous_offer_id: null,
+        remap_next_offer_id: null,
+      });
+      return made;
+    }
+
+    const hiddenEnabledApproved = {
+      partner_availability: 'unavailable',
+      disabled: false,
+      status: 'approved',
+    };
+
+    it('given a hidden, enabled, approved row with no member rate > then the relink is refused with 409 MEMBER_RATE_MISSING and nothing is written', async () => {
+      const offer = offerDoc(hiddenEnabledApproved);
+      const { service, offerModel, adminActivity, programmeRules } =
+        arrange(offer);
+
+      await expect(
+        service.relinkOne(String(offer._id), hq, adminReq),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'MEMBER_RATE_MISSING' }),
+      });
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    });
+
+    it('given a hidden, enabled, approved row with a member rate but no programme rules record > then the relink is refused with 409 PROGRAMME_RULES_MISSING and nothing is written', async () => {
+      const offer = offerDoc({
+        ...hiddenEnabledApproved,
+        commission_store: 2.8,
+      });
+      const { service, offerModel, adminActivity, programmeRules } = arrange(
+        offer,
+        {
+          programmeRules: {
+            assertGoLiveAllowed: jest.fn().mockRejectedValue(
+              new ConflictException({
+                statusCode: 409,
+                code: 'PROGRAMME_RULES_MISSING',
+                message: 'Record the programme rules first.',
+              }),
+            ),
+          },
+        },
+      );
+
+      await expect(
+        service.relinkOne(String(offer._id), hq, adminReq),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PROGRAMME_RULES_MISSING' }),
+      });
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        offer._id,
+      );
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a hidden, enabled, approved row with a member rate and rules that allow cashback > then it relinks onto the replacement', async () => {
+      const offer = offerDoc({
+        ...hiddenEnabledApproved,
+        commission_store: 2.8,
+      });
+      const { service, offerModel, adminActivity, programmeRules } =
+        arrange(offer);
+
+      await service.relinkOne(String(offer._id), hq, adminReq);
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        offer._id,
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: offer._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            provider_offer_id: 5103,
+          }),
+        }),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'tracking_liveness.relink' }),
+      );
+    });
+
+    // Guard: a row that stays off (disabled) is not a go-live, so it relinks with
+    // no member rate and no rules check.
+    it('given a row that stays off (disabled) with no member rate > then the relink is not blocked', async () => {
+      const offer = offerDoc({ disabled: true });
+      const { service, offerModel, programmeRules } = arrange(offer);
+
+      await service.relinkOne(String(offer._id), hq, adminReq);
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: offer._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({ partner_availability: 'available' }),
+        }),
+      );
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    });
   });
 });

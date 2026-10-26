@@ -2912,7 +2912,8 @@ describe('OfferService', () => {
           directory_page: 'https://track.example/orbit',
           // #3830: created off even though the form said `disabled: false`.
           disabled: true,
-          extra_store: true,
+          // #3830: a new programme is not on Top Brands until it is switched on.
+          extra_store: false,
           commission_store: 7.5,
           max_cap: 500,
           status: 'approved',
@@ -2966,6 +2967,35 @@ describe('OfferService', () => {
         expect.objectContaining({ disabled: true, status: 'approved' }),
       );
     });
+
+    // #3830: a new programme is created off, and Top Brands lists only live
+    // programmes. So the create never stores `extra_store` from the body and
+    // never adds the programme to the curated list, on either create path.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given extra_store true on the %s path > then stores extra_store false and never touches the Top Brands config (#3830)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Top Brand Request',
+          affiliate_tracking_link: 'https://track.example/top-brand-request',
+          extra_store: true,
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(
+          expect.objectContaining({ disabled: true, extra_store: false }),
+        );
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
 
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
       await expect(
