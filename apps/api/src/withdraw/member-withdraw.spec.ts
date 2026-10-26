@@ -113,15 +113,120 @@ describe('toMemberCheckWithdraw', () => {
     },
   });
 
-  it('given approved rows joined to an offer > then the rows come back without offer', () => {
+  // A stored conversion row as `checkWithdraw` returns it: the purchase's
+  // identity plus every field the member must not see (#3130). The postback,
+  // the staff stamps and the partner link are written so that a leak shows up
+  // in the JSON.
+  const storedCheckRow = () => ({
+    conversion_id: 'c1',
+    offer_id: 1,
+    offer_name: 'Oppo',
+    currency: 'THB',
+    conversion_status: 'approved',
+    datetime_conversion: '2026-10-01T03:04:05.000Z',
+    raw: {
+      claim_attached_by: 'staff-1',
+      release_note: 'note',
+      url: 'https://invl.us/raw-1',
+    },
+    flag_reason: 'unmatched_attribution',
+    admin_flag_reason: 'x',
+    affiliate_remarks: 'y',
+    payout: 10,
+    terms_fee_percent: 30,
+    terms_max_cap: 50,
+    catalog_max_cap: 70,
+    aff_sub1: 'u1',
+    adv_sub1: 'o1',
+    offer: { tracking_link: 'https://invl.us/raw-2' },
+    future_field: 1,
+  });
+
+  it('given approved rows joined to an offer > then the rows come back with the purchase identity only', () => {
     const member = toMemberCheckWithdraw({
       totalPayoutTHB: 100,
       data: [joinedRow()],
     });
 
-    expect(member.data).toEqual([
-      { conversion_id: 'c1', payout: 10, max_cap: 5 },
+    expect(member.data).toEqual([{ conversion_id: 'c1' }]);
+  });
+
+  it('given a stored row with private fields > then only the six purchase fields remain', () => {
+    const member = toMemberCheckWithdraw({
+      totalPayoutTHB: 100,
+      data: [storedCheckRow()],
+    });
+    const rows = member.data as Record<string, unknown>[];
+
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      'conversion_id',
+      'conversion_status',
+      'currency',
+      'datetime_conversion',
+      'offer_id',
+      'offer_name',
     ]);
+    expect(rows[0]).toEqual({
+      conversion_id: 'c1',
+      offer_id: 1,
+      offer_name: 'Oppo',
+      currency: 'THB',
+      conversion_status: 'approved',
+      datetime_conversion: '2026-10-01T03:04:05.000Z',
+    });
+  });
+
+  it('given a stored row with private fields > then no postback, staff note, flag or partner link reaches the JSON', () => {
+    const json = JSON.stringify(
+      toMemberCheckWithdraw({ totalPayoutTHB: 100, data: [storedCheckRow()] }),
+    );
+
+    expect(json).not.toContain('invl.us');
+    expect(json).not.toContain('staff-1');
+    expect(json).not.toContain('release_note');
+    expect(json).not.toContain('unmatched_attribution');
+  });
+
+  it('given the top-level totals and fee > then they come back unchanged', () => {
+    const fee = { system: 30 };
+    const member = toMemberCheckWithdraw({
+      netAmountTHB: 100,
+      totalPayoutTHB: 120,
+      fee,
+      data: [storedCheckRow()],
+    });
+
+    expect(member).toMatchObject({ netAmountTHB: 100, totalPayoutTHB: 120 });
+    expect(member.fee).toBe(fee);
+  });
+
+  it('given a field that is undefined on the row > then that key stays absent', () => {
+    const member = toMemberCheckWithdraw({
+      data: [{ conversion_id: 'c1', offer_name: undefined }],
+    });
+    const rows = member.data as Record<string, unknown>[];
+
+    expect(Object.keys(rows[0])).toEqual(['conversion_id']);
+  });
+
+  it('given the input rows > then the input is never mutated', () => {
+    const input = {
+      totalPayoutTHB: 100,
+      data: [storedCheckRow(), joinedRow()],
+    };
+    const before = structuredClone(input);
+
+    toMemberCheckWithdraw(input);
+
+    expect(input).toEqual(before);
+  });
+
+  it('given a result without data > then it comes back as given', () => {
+    const result: { totalPayoutTHB: number; data?: unknown } = {
+      totalPayoutTHB: 100,
+    };
+
+    expect(toMemberCheckWithdraw(result)).toBe(result);
   });
 
   it('given approved rows joined to an offer > then no partner link reaches the JSON', () => {
@@ -133,7 +238,7 @@ describe('toMemberCheckWithdraw', () => {
     expect(json).not.toContain('"offer"');
   });
 
-  it('given approved rows > then conversion_id, payout, max_cap and totalPayoutTHB are unchanged', () => {
+  it('given approved rows > then the row count, conversion_id and totalPayoutTHB are unchanged', () => {
     const member = toMemberCheckWithdraw({
       totalPayoutTHB: 100,
       data: [joinedRow()],
@@ -142,11 +247,7 @@ describe('toMemberCheckWithdraw', () => {
 
     expect(member.totalPayoutTHB).toBe(100);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      conversion_id: 'c1',
-      payout: 10,
-      max_cap: 5,
-    });
+    expect(rows[0]).toMatchObject({ conversion_id: 'c1' });
   });
 
   it('given data that is not an array > then it passes through untouched', () => {
@@ -161,6 +262,16 @@ describe('toMemberCheckWithdraw', () => {
     const member = toMemberCheckWithdraw({ data: [null, 'c1', 7] });
 
     expect(member.data).toEqual([null, 'c1', 7]);
+  });
+
+  it('given a null row between two rows > then the row count is unchanged and the null passes through', () => {
+    const member = toMemberCheckWithdraw({
+      data: [storedCheckRow(), null, storedCheckRow()],
+    });
+    const rows = member.data as unknown[];
+
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toBeNull();
   });
 });
 

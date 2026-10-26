@@ -376,16 +376,28 @@ describe('WithdrawController', () => {
       expect(result).toEqual({ balance: 100 });
     });
 
-    // #3130: the joined offer document (raw partner links, commission fields)
-    // is admin-only, so the member's balance answer must not carry it.
-    it('checkWithdraw > given approved rows joined to an offer > then the response has no offer and no partner link', async () => {
+    // #3130: the member's balance answer carries only each purchase's identity.
+    // The stored postback, the staff stamps, the flag, the partner payout and
+    // the joined offer document are admin-only.
+    it('checkWithdraw > given approved rows with a postback, staff stamps and a joined offer > then the response keeps only the purchase identity', async () => {
       service.checkWithdraw.mockResolvedValueOnce({
         totalPayoutTHB: 100,
         data: [
           {
             conversion_id: 'c1',
+            offer_id: 1,
+            offer_name: 'Oppo',
+            currency: 'THB',
+            conversion_status: 'approved',
+            datetime_conversion: '2026-10-01T03:04:05.000Z',
             payout: 10,
             max_cap: 5,
+            raw: {
+              claim_attached_by: 'staff-1',
+              release_note: 'note',
+              url: 'https://invl.us/raw-1',
+            },
+            flag_reason: 'unmatched_attribution',
             offer: {
               offer_id: 1,
               product_type: [
@@ -404,9 +416,19 @@ describe('WithdrawController', () => {
       const result = await controller.checkWithdraw(reqWithUser('user-self'));
 
       expect(JSON.stringify(result)).not.toContain('invl.us');
+      expect(JSON.stringify(result)).not.toContain('staff-1');
       expect(result).toEqual({
         totalPayoutTHB: 100,
-        data: [{ conversion_id: 'c1', payout: 10, max_cap: 5 }],
+        data: [
+          {
+            conversion_id: 'c1',
+            offer_id: 1,
+            offer_name: 'Oppo',
+            currency: 'THB',
+            conversion_status: 'approved',
+            datetime_conversion: '2026-10-01T03:04:05.000Z',
+          },
+        ],
       });
     });
 

@@ -203,25 +203,51 @@ export function toMemberListCheck<T extends { withdrawList?: unknown }>(
 }
 
 /**
- * The joined offer document of each approved conversion row (`$lookup` of
- * `offers`) is admin-only: it carries the raw partner links of `product_type`
- * and `upsize_product_types` (#3130). An object row loses that one key; a row
- * that is not an object, and a `data` that is not an array, pass through.
+ * The only fields of one approved purchase row that `POST /withdraw/check`
+ * returns to the member (#3130). No client reads them today: the app reads the
+ * totals and whether `data` is empty. So the list is the purchase's identity
+ * only.
+ *
+ * Everything else stays server-side: the stored postback (`raw`), staff stamps
+ * and notes, flag reasons, partner remarks, the partner payout (GoGoCash's
+ * commission, not the member's amount), the stamped terms, the catalog
+ * snapshots, the click ids and the joined offer document. A field added to the
+ * conversion schema later stays private until someone adds it here on purpose.
  */
-function withoutOfferDocument(data: unknown): unknown {
+const MEMBER_CHECK_CONVERSION_FIELDS = [
+  'conversion_id',
+  'offer_id',
+  'offer_name',
+  'currency',
+  'conversion_status',
+  'datetime_conversion',
+] as const;
+
+/**
+ * Allowlist projection for the conversion rows of `POST /withdraw/check`. Each
+ * object row becomes a new object holding only the allowlisted fields whose
+ * value is not `undefined`, copied as stored. A row that is not an object
+ * (`null` included) passes through, and so does a `data` that is not an array.
+ * The array length never changes, and the input is never mutated.
+ */
+function toMemberCheckConversionRows(data: unknown): unknown {
   if (!Array.isArray(data)) return data;
   return data.map((row: unknown) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
-    if (!('offer' in row)) return row;
-    return Object.fromEntries(
-      Object.entries(row).filter(([key]) => key !== 'offer'),
-    );
+    const stored = row as Record<string, unknown>;
+    const projected: Record<string, unknown> = {};
+    for (const field of MEMBER_CHECK_CONVERSION_FIELDS) {
+      const value = stored[field];
+      if (value !== undefined) projected[field] = value;
+    }
+    return projected;
   });
 }
 
 /**
- * `POST /withdraw/check` for the member: the joined offer document is
- * admin-only (#3130); amounts and every other key pass through.
+ * `POST /withdraw/check` for the member: each conversion row keeps only the
+ * purchase identity (#3130). The totals, the fee and every other top-level key
+ * pass through untouched.
  */
 export function toMemberCheckWithdraw<T extends { data?: unknown }>(
   result: T,
@@ -229,7 +255,7 @@ export function toMemberCheckWithdraw<T extends { data?: unknown }>(
   if (!result || typeof result !== 'object' || !('data' in result)) {
     return result;
   }
-  return { ...result, data: withoutOfferDocument(result.data) };
+  return { ...result, data: toMemberCheckConversionRows(result.data) };
 }
 
 /** `GET /withdraw` for the member: counters untouched, rows projected. */
