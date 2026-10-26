@@ -5,6 +5,7 @@ import { validate } from 'class-validator';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../../common/validation-pipe.options';
 import {
   CreateAffiliateIntegrationDto,
+  UpdateAffiliateIntegrationDto,
   UpsertBrandRouteDto,
 } from './affiliate-integration.dto';
 import {
@@ -158,6 +159,32 @@ describe('CreateAffiliateIntegrationDto', () => {
         metadata,
       ),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('UpdateAffiliateIntegrationDto (#3825)', () => {
+  // `null` is not "left out": @IsOptional skipped it, so null reached the
+  // service as a value and passed for both fields. Each must reject null.
+  it.each([
+    ['partner_availability', { partner_availability: null }],
+    ['commission_store', { commission_store: null }],
+  ])('rejects null %s', async (property, body) => {
+    const dto = plainToInstance(UpdateAffiliateIntegrationDto, body);
+    const errors = await validate(dto);
+    expect(errors.map((error) => error.property)).toEqual([property]);
+  });
+
+  it('accepts both fields left out', async () => {
+    const dto = plainToInstance(UpdateAffiliateIntegrationDto, {});
+    await expect(validate(dto)).resolves.toHaveLength(0);
+  });
+
+  it('accepts a real partner_availability and commission_store', async () => {
+    const dto = plainToInstance(UpdateAffiliateIntegrationDto, {
+      partner_availability: 'available',
+      commission_store: 2.8,
+    });
+    await expect(validate(dto)).resolves.toHaveLength(0);
   });
 });
 

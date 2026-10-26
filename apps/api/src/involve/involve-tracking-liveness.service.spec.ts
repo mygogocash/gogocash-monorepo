@@ -655,4 +655,138 @@ describe('InvolveTrackingLivenessService', () => {
       expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
     });
   });
+
+  // #3825: "Scan unique relinks" uses the same go-live gates as a one-row relink.
+  // A hidden row the gates refuse gets its link repaired and stays hidden; a
+  // refusal that is not a 409 fails the run.
+  describe('relink scan go-live gates (#3825)', () => {
+    const scanRun = {
+      _id: 'run-scan-1',
+      kind: 'relink_scan',
+      country_set: 'all',
+      actor_type: 'admin',
+      actor_id: 'ops',
+      actor_label: 'ops',
+    };
+
+    function arrangeScan(
+      row: Record<string, unknown>,
+      over: { programmeRules?: Record<string, unknown> } = {},
+    ) {
+      const made = makeService(over);
+      made.runModel.findOneAndUpdate.mockResolvedValue(scanRun);
+      const select = jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([row]),
+      });
+      made.offerModel.find.mockReturnValue({ select });
+      made.involve.loadOfferIndex.mockResolvedValue(
+        new Map([
+          [
+            5103,
+            {
+              offer_id: 5103,
+              merchant_id: 103949,
+              offer_name: 'Trip.com',
+              preview_url: 'https://www.trip.com/',
+              tracking_link: 'https://invl.app/new',
+            },
+          ],
+        ]),
+      );
+      return { ...made, select };
+    }
+
+    it('given a hidden, enabled, approved row with no member rate > then the scan repairs its link, keeps it hidden and counts it', async () => {
+      const row = offerDoc({ disabled: false, status: 'approved' });
+      const { service, offerModel, runModel, programmeRules, select } =
+        arrangeScan(row);
+
+      await service.drainNextRun();
+
+      const fields = String(select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toEqual(
+        expect.arrayContaining([
+          'disabled',
+          'status',
+          'cashback_allowed',
+          'commission_store',
+          'product_type',
+          'partner_availability',
+        ]),
+      );
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+      const set = offerModel.updateOne.mock.calls[0][1].$set;
+      expect(set).toMatchObject({
+        provider_offer_id: 5103,
+        tracking_link: 'https://invl.app/new',
+      });
+      expect(set).not.toHaveProperty('partner_availability');
+      expect(runModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'run-scan-1' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: 'succeeded',
+            counts: { relinked: 1, kept_hidden: 1 },
+          }),
+        }),
+      );
+    });
+
+    it('given a hidden, enabled, approved row with a member rate and rules that allow cashback > then the scan revives it', async () => {
+      const row = offerDoc({
+        disabled: false,
+        status: 'approved',
+        commission_store: 2.8,
+      });
+      const { service, offerModel, runModel, programmeRules } =
+        arrangeScan(row);
+
+      await service.drainNextRun();
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(row._id);
+      expect(offerModel.updateOne.mock.calls[0][0]).toEqual({ _id: row._id });
+      expect(offerModel.updateOne.mock.calls[0][1].$set).toMatchObject({
+        partner_availability: 'available',
+        provider_offer_id: 5103,
+      });
+      expect(runModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'run-scan-1' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: 'succeeded',
+            counts: { relinked: 1, kept_hidden: 0 },
+          }),
+        }),
+      );
+    });
+
+    it('given the rules check fails with something other than a 409 > then the scan run fails and the row is not written', async () => {
+      const row = offerDoc({
+        disabled: false,
+        status: 'approved',
+        commission_store: 2.8,
+      });
+      const { service, offerModel, runModel } = arrangeScan(row, {
+        programmeRules: {
+          assertGoLiveAllowed: jest
+            .fn()
+            .mockRejectedValue(new Error('rules store unavailable')),
+        },
+      });
+
+      await service.drainNextRun();
+
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(runModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'run-scan-1' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: 'failed',
+            error_code: 'rules store unavailable',
+          }),
+        }),
+      );
+    });
+  });
 });

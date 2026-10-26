@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -57,8 +58,12 @@ import {
   findUniqueInvolveTrackingReplacement,
   type InvolveTrackingCatalogRow,
   type InvolveTrackingFeedRow,
+  type InvolveTrackingRelinkPatch,
 } from './involve-tracking-identity-relink';
-import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
+import {
+  relinkMissingInvolveTrackingIdentities,
+  type RelinkCatalogRow,
+} from './involve-tracking-relink-apply';
 import {
   InvolveTrackingLivenessRun,
   type InvolveTrackingLivenessRunDocument,
@@ -424,6 +429,24 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       product_type: offer.product_type,
     });
     await this.programmeRules.assertGoLiveAllowed(offer._id);
+  }
+
+  /**
+   * #3825: may a bulk relink also show the row? Yes when the write does not put
+   * it live, or when the go-live gates pass. A gate refusal (409) keeps the row
+   * hidden; any other failure is thrown, so the scan run fails.
+   */
+  private async mayReviveOnRelink(
+    row: RelinkCatalogRow,
+    patch: InvolveTrackingRelinkPatch,
+  ): Promise<boolean> {
+    try {
+      await this.assertGoLiveTransition(row as LivenessOfferDoc, patch);
+      return true;
+    } catch (error) {
+      if (error instanceof ConflictException) return false;
+      throw error;
+    }
   }
 
   async unhide(
@@ -807,14 +830,23 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const rows = await this.offerModel
       .find(this.relinkScanFilter(run.country_set))
       .select(
-        '_id offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability',
+        '_id offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability disabled status cashback_allowed commission_store product_type',
       )
       .lean();
+    // #3825: a hidden row the go-live gates refuse keeps its availability; its
+    // link is still repaired and counted as kept hidden.
+    let keptHidden = 0;
     const claimed = await relinkMissingInvolveTrackingIdentities(
       this.offerModel,
       rows,
       feed,
       now,
+      undefined,
+      async (row, patch) => {
+        const mayRevive = await this.mayReviveOnRelink(row, patch);
+        if (!mayRevive) keptHidden += 1;
+        return mayRevive;
+      },
     );
     const finished = new Date();
     await this.runModel.updateOne(
@@ -824,7 +856,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
           status: 'succeeded',
           total: rows.length,
           completed: rows.length,
-          counts: { relinked: claimed.size },
+          counts: { relinked: claimed.size, kept_hidden: keptHidden },
           finished_at: finished,
           progressed_at: finished,
           error_code: null,

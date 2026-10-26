@@ -3476,6 +3476,84 @@ describe('BrandService', () => {
       expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
+    // #3825: null is a value, not "left out". A null availability is not
+    // "unavailable", so it shows the link; the gate must refuse it.
+    it('updateIntegration > showing a hidden, enabled, approved link as null with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: null } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: a null member rate sent with the show is no member rate, even when
+    // the stored rate is set. The check must read the sent null, not the stored rate.
+    it('updateIntegration > showing a hidden, enabled, approved link while clearing its member rate (null) > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          {
+            partner_availability: 'available',
+            commission_store: null,
+          } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('updateIntegration > showing a hidden, enabled, approved link with a member rate and rules that allow cashback > saves', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();

@@ -1597,16 +1597,23 @@ export class BrandService {
           ? 'approved'
           : 'pending_review'
         : current.status;
+    // A sent null is the value null (#3825), not "left out": `??` would read
+    // it as the stored value.
     const after = {
       ...before,
       disabled: nextDisabled,
       status: nextStatus,
       partner_availability:
-        dto.partner_availability ?? current.partner_availability,
+        dto.partner_availability !== undefined
+          ? dto.partner_availability
+          : current.partner_availability,
     };
     if (isActiveOffer(after) && !isActiveOffer(before)) {
       assertMemberRateForGoLive({
-        commission_store: dto.commission_store ?? current.commission_store,
+        commission_store:
+          dto.commission_store !== undefined
+            ? dto.commission_store
+            : current.commission_store,
         product_type: current.product_type,
       });
       // #3130 slice D: and a rules record that allows cashback.
