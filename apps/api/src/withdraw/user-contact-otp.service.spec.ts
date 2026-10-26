@@ -8,6 +8,15 @@ import { hashOtp } from 'src/common/otp-hash';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 
+/** The `find().select().lean().exec()` chain the identity read uses. */
+const identityQuery = (rows: unknown[]) => ({
+  select: jest.fn().mockReturnValue({
+    lean: jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue(rows),
+    }),
+  }),
+});
+
 describe('UserContactOtpService (#424)', () => {
   const userId = new Types.ObjectId().toHexString();
   let otpModel: {
@@ -22,6 +31,7 @@ describe('UserContactOtpService (#424)', () => {
   };
   let emailService: { sendOtp: jest.Mock };
   let notifications: { dispatch: jest.Mock };
+  let identityModel: { find: jest.Mock };
   let service: UserContactOtpService;
 
   beforeEach(() => {
@@ -40,6 +50,7 @@ describe('UserContactOtpService (#424)', () => {
           _id: userId,
           email: 'old@example.com',
           mobile: '0811111111',
+          id_firebase: 'uid-old',
         }),
       }),
       findByIdAndUpdate: jest.fn().mockReturnValue({
@@ -57,11 +68,13 @@ describe('UserContactOtpService (#424)', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    identityModel = { find: jest.fn().mockReturnValue(identityQuery([])) };
     service = new UserContactOtpService(
       otpModel as never,
       userModel as never,
       emailService as never,
       notifications as never,
+      identityModel as never,
     );
   });
 
@@ -360,6 +373,7 @@ describe('UserContactOtpService (#424)', () => {
           _id: userId,
           email: '',
           mobile: '',
+          id_firebase: 'uid-old',
         }),
       });
 
@@ -374,6 +388,7 @@ describe('UserContactOtpService (#424)', () => {
           _id: userId,
           email: '   ',
           mobile: '  ',
+          id_firebase: 'uid-old',
         }),
       });
 
@@ -388,6 +403,7 @@ describe('UserContactOtpService (#424)', () => {
           _id: userId,
           email: null,
           mobile: null,
+          id_firebase: 'uid-old',
         }),
       });
 
@@ -420,6 +436,129 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, fullName: 'Ada' }),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  // The contact editor may not clear a member's last way to sign in. The rule
+  // lives in sign-in-methods.ts; these tests pin how this service applies it.
+  describe('last sign-in method guard', () => {
+    const savedReadPrimary = process.env.USER_IDENTITIES_READ_PRIMARY;
+    const refusal = {
+      status: 422,
+      response: { code: 'LAST_SIGN_IN_METHOD' },
+    };
+    const storedMember = (fields: Record<string, unknown>) => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: userId, ...fields }),
+      });
+    };
+
+    beforeEach(() => {
+      delete process.env.USER_IDENTITIES_READ_PRIMARY;
+    });
+
+    afterEach(() => {
+      if (savedReadPrimary === undefined) {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      } else {
+        process.env.USER_IDENTITIES_READ_PRIMARY = savedReadPrimary;
+      }
+    });
+
+    it('given the last email of an email-only account > then 422 and nothing is written', async () => {
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the mobile of an account with only a stand-in id_firebase > then 422 and nothing is written', async () => {
+      storedMember({ id_firebase: 'line_U9f', mobile: '0811111111' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, mobiles: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the last email of an account with id_google > then the email is unset', async () => {
+      storedMember({
+        email: 'old@example.com',
+        id_firebase: 'email_6f2c',
+        id_google: 'google-uid',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { email: '' } }),
+        expect.anything(),
+      );
+    });
+
+    it('given the mobile of an account with verified_phone_e164 > then the mobile is unset', async () => {
+      storedMember({
+        email: 'old@example.com',
+        mobile: '0811111111',
+        id_firebase: 'line_U9f',
+        verified_phone_e164: '+66811111111',
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, mobiles: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ $unset: { mobile: '' } }),
+        expect.anything(),
+      );
+    });
+
+    it('given USER_IDENTITIES_READ_PRIMARY is true and a live MiniPay row > then the last email is unset', async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      identityModel.find.mockReturnValue(
+        identityQuery([{ provider: 'minipay' }]),
+      );
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).resolves.toMatchObject({ success: true });
+      expect(identityModel.find).toHaveBeenCalledWith({
+        user_id: new Types.ObjectId(userId),
+        released: false,
+      });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given USER_IDENTITIES_READ_PRIMARY is unset and a MiniPay row exists > then the last email is still refused and no identity is read', async () => {
+      identityModel.find.mockReturnValue(
+        identityQuery([{ provider: 'minipay' }]),
+      );
+      storedMember({ email: 'old@example.com', id_firebase: 'email_6f2c' });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: [] }),
+      ).rejects.toMatchObject(refusal);
+      expect(identityModel.find).not.toHaveBeenCalled();
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a save that clears nothing > then no identity is loaded', async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['old@example.com'],
+        mobiles: ['0811111111'],
+        fullName: 'Ada Lovelace',
+      });
+
+      expect(identityModel.find).not.toHaveBeenCalled();
     });
   });
 

@@ -43,6 +43,7 @@ function makeService(market: string | null) {
     userModel as never,
     { sendOtp: jest.fn() } as never,
     { dispatch: jest.fn() } as never,
+    { find: jest.fn() } as never,
   );
   return { service, otpModel, userModel };
 }

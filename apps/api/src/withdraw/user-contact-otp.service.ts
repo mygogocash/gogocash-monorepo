@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
@@ -12,6 +13,11 @@ import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
+import { UserIdentity } from 'src/user/schemas/user-identity.schema';
+import {
+  hasAnySignInMethod,
+  type SignInFields,
+} from 'src/user/sign-in-methods';
 import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
 import { requireObjectId } from 'src/common/mongo-query';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -64,6 +70,33 @@ function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   return trimmed;
 }
 
+/**
+ * The member as this save leaves it: the stored sign-in fields, the save's
+ * `$set` applied, and the cleared fields removed. Each field is read by name
+ * because spreading a Mongoose document copies none of its schema paths.
+ */
+function signInFieldsAfterSave(
+  user: SignInFields,
+  patch: Record<string, unknown>,
+  unset: Partial<Record<'email' | 'mobile', ''>>,
+): SignInFields {
+  const after: Record<string, unknown> = {
+    id_firebase: user.id_firebase,
+    id_google: user.id_google,
+    id_facebook: user.id_facebook,
+    id_password: user.id_password,
+    verified_phone_e164: user.verified_phone_e164,
+    id_line: user.id_line,
+    id_telegram: user.id_telegram,
+    mobile: user.mobile,
+    ...patch,
+  };
+  for (const field of Object.keys(unset)) {
+    delete after[field];
+  }
+  return after;
+}
+
 @Injectable()
 export class UserContactOtpService {
   constructor(
@@ -72,6 +105,8 @@ export class UserContactOtpService {
     @InjectModel(User.name) private readonly userModel: Model<User>,
     private readonly emailService: EmailService,
     private readonly notifications: NotificationService,
+    @InjectModel(UserIdentity.name)
+    private readonly identityModel: Model<UserIdentity>,
   ) {}
 
   async sendOtp(
@@ -253,6 +288,12 @@ export class UserContactOtpService {
 
     const hasSet = Object.keys(patch).length > 0;
     const hasUnset = Object.keys(unset).length > 0;
+    if (hasUnset) {
+      await this.assertSignInMethodRemains(
+        userId,
+        signInFieldsAfterSave(user, patch, unset),
+      );
+    }
     if (hasSet || hasUnset) {
       try {
         await this.userModel
@@ -302,6 +343,33 @@ export class UserContactOtpService {
       message: 'User profile updated',
       userId: userId.toHexString(),
     };
+  }
+
+  /**
+   * Refuses a save that would leave the member with no way to sign in. The
+   * identity rows are read only while the read-primary canary is on, the one
+   * setting under which a MiniPay row is a sign-in.
+   */
+  private async assertSignInMethodRemains(
+    userId: Types.ObjectId,
+    after: SignInFields,
+  ): Promise<void> {
+    const identities =
+      process.env.USER_IDENTITIES_READ_PRIMARY === 'true'
+        ? await this.identityModel
+            .find({ user_id: userId, released: false })
+            .select('provider')
+            .lean()
+            .exec()
+        : [];
+    if (hasAnySignInMethod(after, identities)) {
+      return;
+    }
+    throw new UnprocessableEntityException({
+      code: 'LAST_SIGN_IN_METHOD',
+      message:
+        'This member would have no way to sign in. Keep this email or phone, or ask the member to link another sign-in method first.',
+    });
   }
 
   private async notifySecurityEmailChange(
