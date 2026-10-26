@@ -5183,6 +5183,49 @@ describe('AdminService', () => {
       expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['impact', 'legacy'],
+      ['impact', 'enforced'],
+      ['involve', 'legacy'],
+      ['involve', 'enforced'],
+    ])(
+      'updateOffer > %s row on the %s write path > refuses an AccessTrade link with 422 and writes nothing',
+      async (source, writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            source,
+            tracking_link: 'https://invl.me/old',
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, source }),
+        );
+
+        await expect(
+          service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateOffer > no row for the id > keeps the not-found answer, not the member-tag refusal', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   describe('updateOffer', () => {

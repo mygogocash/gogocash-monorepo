@@ -1982,6 +1982,64 @@ describe('BrandService', () => {
       expect(adminActivity.append).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['impact', 'https://atth.me/x'],
+      ['involve', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'updateIntegration > %s integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing',
+      async (source, trackingLink) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({ _id: integrationId, brand_id: brandId, source }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: integrationId,
+          brand_id: brandId,
+          source,
+          tracking_link: trackingLink,
+        });
+
+        await expect(
+          service.updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { tracking_link: trackingLink } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > no integration row > keeps the not-found answer, not the member-tag refusal', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(makeLeanQuery(null));
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
     it('updateIntegration > AccessTrade integration given an AccessTrade link (#3808) > still saves it', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();

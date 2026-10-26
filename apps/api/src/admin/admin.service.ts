@@ -215,7 +215,7 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
-import { manualAccesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
 import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
@@ -2677,9 +2677,10 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
-    // #3808: a manual row cannot take an AccessTrade link. Refused here, before
-    // checkCashbackAnswerForSave and the Top Brands sync in writeOfferUpdate
-    // (extra_store), so a refused save leaves the curated list as it was.
+    // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
+    // before checkCashbackAnswerForSave and the Top Brands sync in
+    // writeOfferUpdate (extra_store), so a refused save leaves the curated list
+    // as it was. A missing row is left to the not-found answer.
     if (
       typeof updateData.tracking_link === 'string' &&
       isAccesstradeTrackingLink(updateData.tracking_link.trim())
@@ -2689,8 +2690,8 @@ export class AdminService {
         .select('source')
         .lean()
         .exec();
-      if (row?.source === 'manual') {
-        throw manualAccesstradeLinkRefused();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
       }
     }
     // #3112: switch-on needs "Partner allows cashback" answered, and a
@@ -3037,14 +3038,6 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
-    // #3808: a manual row cannot take an AccessTrade link (no member tag).
-    if (
-      offer.source === 'manual' &&
-      typeof updateData.tracking_link === 'string' &&
-      isAccesstradeTrackingLink(updateData.tracking_link.trim())
-    ) {
-      throw manualAccesstradeLinkRefused();
-    }
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -3190,14 +3183,6 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
-    // #3808: a manual row cannot take an AccessTrade link (no member tag).
-    if (
-      offer.source === 'manual' &&
-      typeof updateData.tracking_link === 'string' &&
-      isAccesstradeTrackingLink(updateData.tracking_link.trim())
-    ) {
-      throw manualAccesstradeLinkRefused();
-    }
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
         updateData.policy_category_id,

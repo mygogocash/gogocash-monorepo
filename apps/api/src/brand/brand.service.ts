@@ -75,7 +75,7 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
-import { manualAccesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
 import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import {
   isValidImpactTrackingLink,
@@ -1349,7 +1349,7 @@ export class BrandService {
       const trackingLink = assertSafeTrackingLink(dto.tracking_link);
       // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
       if (isAccesstradeTrackingLink(trackingLink)) {
-        throw manualAccesstradeLinkRefused();
+        throw accesstradeLinkRefused();
       }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
@@ -2364,16 +2364,16 @@ export class BrandService {
         'No editable integration fields were supplied.',
       );
     }
-    // #3808: a manual integration cannot take an AccessTrade link (it cannot
-    // carry the member tag). The row is read only for an AccessTrade link, and
-    // before any write.
+    // #3808: only an AccessTrade integration can take an AccessTrade link (any
+    // other cannot carry the member tag). The row is read only for an AccessTrade
+    // link, and before any write. A missing row is left to the not-found answer.
     if (isAccesstradeTrackingLink(patch.tracking_link)) {
       const row = await this.offerModel
         .findOne({ _id: integrationId, brand_id: brandId })
         .select('source')
         .lean();
-      if (row?.source === 'manual') {
-        throw manualAccesstradeLinkRefused();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
       }
     }
     if (dto.approved === true || dto.enabled === true) {

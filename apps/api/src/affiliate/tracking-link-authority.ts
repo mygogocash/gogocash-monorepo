@@ -1,12 +1,23 @@
 import { getDomain } from 'tldts';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
+/**
+ * The host in the one form both sides of the authority check compare: lower
+ * case, no `www.`, and no trailing dot (`atth.me.` names `atth.me`).
+ */
+function comparableHost(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .replace(/\.$/, '');
+}
+
 function trustedAuthorityHost(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const candidate = value.includes('://') ? value.trim() : `https://${value}`;
   const safe = safeTrackingUrlOrNull(candidate);
   if (!safe) return null;
-  const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, '');
+  const host = comparableHost(new URL(safe).hostname);
   return getDomain(host, { allowPrivateDomains: true }) ? host : null;
 }
 
@@ -21,9 +32,7 @@ export function belongsToTrustedTrackingAuthority(
 ): boolean {
   const safe = safeTrackingUrlOrNull(deeplink);
   if (!safe) return false;
-  const candidateHost = new URL(safe).hostname
-    .toLowerCase()
-    .replace(/^www\./, '');
+  const candidateHost = comparableHost(new URL(safe).hostname);
   return authorities.some((value) => {
     const authorityHost = trustedAuthorityHost(value);
     return Boolean(

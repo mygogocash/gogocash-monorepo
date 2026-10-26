@@ -25,15 +25,15 @@ export function memberTagUnavailable(): UnprocessableEntityException {
 }
 
 /**
- * #3808: a manual integration (admin paste or manual offer) cannot wrap an
- * AccessTrade link: AccessTrade ignores the member tag on it, so an order made
- * through it could never be credited. Refused before any write.
+ * #3808: only an AccessTrade programme may hold an AccessTrade link. Any other
+ * programme cannot put the member tag on it (AccessTrade ignores the tag), so an
+ * order made through it could never be credited. Refused before any write.
  */
-export function manualAccesstradeLinkRefused(): UnprocessableEntityException {
+export function accesstradeLinkRefused(): UnprocessableEntityException {
   return new UnprocessableEntityException({
     code: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
     message:
-      'A manual integration cannot use an AccessTrade link, because it cannot carry the member tag and orders through it could never be credited. Attach the AccessTrade programme instead.',
+      'Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.',
   });
 }
 

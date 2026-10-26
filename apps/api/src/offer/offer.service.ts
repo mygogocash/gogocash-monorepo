@@ -171,8 +171,8 @@ import {
 } from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
 import {
+  accesstradeLinkRefused,
   isUntaggedAccesstradeRow,
-  manualAccesstradeLinkRefused,
 } from '../affiliate/member-tag';
 import { isAccesstradeTrackingLink } from '../affiliate/tracking-link-authority';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
@@ -1708,7 +1708,7 @@ export class OfferService implements OnApplicationBootstrap {
     );
     // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
     if (isAccesstradeTrackingLink(trackingLink)) {
-      throw manualAccesstradeLinkRefused();
+      throw accesstradeLinkRefused();
     }
     const policyCategoryId = String(body.policy_category_id ?? '').trim();
     const customTerms = parseBoundedOptionalText(

@@ -3,6 +3,7 @@ import { isInvolveTrackingUrl } from 'src/involve/involve-tracking-hop';
 import {
   IMPACT_TRUSTED_TRACKING_HOSTS,
   INVOLVE_TRUSTED_TRACKING_HOSTS,
+  isAccesstradeTrackingLink,
   isTrustedImpactTrackingLink,
   isTrustedInvolveTrackingLink,
 } from './tracking-link-authority';
@@ -51,6 +52,11 @@ describe('INVOLVE_TRUSTED_TRACKING_HOSTS (#2155)', () => {
       isTrustedInvolveTrackingLink('https://miniurl.app.attacker.example/x'),
     ).toBe(false);
   });
+
+  it('trusts a host written with a trailing dot, which names the same host', () => {
+    delete process.env.INVOLVE_TRACKING_HOSTS;
+    expect(isTrustedInvolveTrackingLink('https://invl.me./x')).toBe(true);
+  });
 });
 
 describe('IMPACT_TRUSTED_TRACKING_HOSTS', () => {
@@ -84,5 +90,50 @@ describe('IMPACT_TRUSTED_TRACKING_HOSTS', () => {
     expect(
       isTrustedImpactTrackingLink('https://impact.com.attacker.example/x'),
     ).toBe(false);
+  });
+});
+
+describe('isAccesstradeTrackingLink (#3808)', () => {
+  const originalEnv = process.env.ACCESSTRADE_TRACKING_HOSTS;
+
+  beforeEach(() => {
+    delete process.env.ACCESSTRADE_TRACKING_HOSTS;
+  });
+
+  afterEach(() => {
+    if (originalEnv === undefined)
+      delete process.env.ACCESSTRADE_TRACKING_HOSTS;
+    else process.env.ACCESSTRADE_TRACKING_HOSTS = originalEnv;
+  });
+
+  it.each([
+    'https://atth.me/x',
+    'https://ATTH.ME/x',
+    'https://atth.me./x',
+    'https://click.accesstrade.in.th/x',
+    'https://www.asean-accesstrade.net/x',
+  ])('is true for %s', (link) => {
+    expect(isAccesstradeTrackingLink(link)).toBe(true);
+  });
+
+  it.each([
+    'https://atth.me.evil.com/x',
+    'https://evilatth.me/x',
+    'https://invl.me/x',
+    // Only one trailing dot names the same host; a second one does not.
+    'https://atth.me../x',
+  ])('is false for %s', (link) => {
+    expect(isAccesstradeTrackingLink(link)).toBe(false);
+  });
+
+  it.each([42, null, undefined, ''])('is false for %p', (value) => {
+    expect(isAccesstradeTrackingLink(value)).toBe(false);
+  });
+
+  it('reads an ops-configured host written with a trailing dot as the bare host', () => {
+    process.env.ACCESSTRADE_TRACKING_HOSTS = 'track.partner.example.';
+    expect(isAccesstradeTrackingLink('https://track.partner.example/x')).toBe(
+      true,
+    );
   });
 });
