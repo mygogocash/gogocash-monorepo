@@ -57,6 +57,8 @@ import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
+import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 import {
   PartnerOrderNotice,
   PartnerOrderNoticeSchema,
@@ -155,6 +157,11 @@ import {
     // service also backs the admin page, so it is exported below.
     UntaggedOrdersWeeklyService,
     UntaggedOrdersWeeklyCron,
+    // #3096: last week's recorded taps vs tracked conversions. Taps are read
+    // by collection name through the Offer model's connection, like the
+    // daily report, so TrackingTapModule is not imported.
+    TapsVsConversionsWeeklyService,
+    TapsVsConversionsWeeklyCron,
   ],
   exports: [
     OpsAlertService,

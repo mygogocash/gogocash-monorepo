@@ -36,6 +36,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.overdue_confirmation',
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
+  'ops.tracking.taps_vs_conversions',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -175,6 +176,13 @@ export interface OpsAlertVars {
    */
   readonly threshold?: string;
   readonly week?: string;
+  /**
+   * #3096: last week's successful Shop Now taps we recorded (or
+   * `DAILY_REPORT_NOT_AVAILABLE` while tap recording did not cover the
+   * week), and the conversions we received in the same week. Counts only.
+   */
+  readonly recordedTaps?: string;
+  readonly trackedConversions?: string;
   /**
    * #3130 slice D: what a programme's rules say about cashback after the
    * change, already worded (`Prohibited`, `Allowed`, `Not clear from the
@@ -1035,6 +1043,65 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({
       label: 'Open untagged orders',
       href: adminUrl('/conversion/untagged'),
+    }),
+  },
+  /**
+   * #3096. The Monday report of the last completed Bangkok ISO week: the Shop
+   * Now taps we recorded next to the conversions we received, per partner
+   * programme, until Involve offers a click report. Raised by
+   * `TapsVsConversionsWeeklyService`, one email per week (occurrence
+   * `taps-vs-conversions:<week>`). OPT-IN via
+   * `TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=1`. Counts and shop names only: no
+   * member, link or order number.
+   */
+  'ops.tracking.taps_vs_conversions': {
+    key: 'ops.tracking.taps_vs_conversions',
+    label: 'Recorded taps vs tracked conversions (weekly, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const taps = vars.recordedTaps?.trim();
+      const conversions = vars.trackedConversions?.trim();
+      if (conversions && taps && taps !== DAILY_REPORT_NOT_AVAILABLE) {
+        return `Last week: ${taps} recorded tap(s), ${conversions} tracked conversion(s)`;
+      }
+      if (conversions) {
+        return `Last week: ${conversions} tracked conversion(s), recorded taps not available yet`;
+      }
+      return 'Last week: recorded taps vs tracked conversions';
+    },
+    lines: () => [
+      'These are GoGoCash numbers only: the Shop Now taps we recorded, next to the conversions we received for the same partner programmes.',
+      'Involve click counts are not included until Involve offers a click report. A shop with conversions and few or no recorded taps usually means taps we never recorded.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Week (Bangkok)', vars.week),
+      ...optionalRow('Recorded taps', vars.recordedTaps),
+      ...optionalRow('Tracked conversions', vars.trackedConversions),
+      ...optionalRow('Shops listed', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Recorded taps',
+      'Tracked conversions',
+      'Conversions per tap',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 60 busiest shops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      ...(vars.recordedTaps?.trim() === DAILY_REPORT_NOT_AVAILABLE
+        ? [
+            'Recorded taps are left out this week because tap recording did not cover the whole week.',
+          ]
+        : []),
+      "Conversions per tap is the shop's tracked conversions divided by its recorded taps. It is not Involve's click-to-order rate. If it stays low on a large shop for two weeks, run a real Shop Now test order on Android and iOS.",
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
     }),
   },
   /**

@@ -83,6 +83,9 @@ describe('audienceForOpsAlert', () => {
       // #3130 — untagged orders over the weekly level: the same conversion
       // operators until the email alert plan (#3127) names its own audience.
       'ops.conversion.untagged_orders',
+      // #3096: the weekly taps report, the same morning queue as the daily
+      // report.
+      'ops.tracking.taps_vs_conversions',
       // #3130 slice D: a programme's rules changed; the people who approve
       // and switch programmes on.
       'ops.affiliate.programme_rules_changed',

@@ -28,6 +28,8 @@ import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
+import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -86,6 +88,13 @@ describe('OpsAlertModule wiring', () => {
     );
     expect(moduleRef.get(UntaggedOrdersWeeklyCron)).toBeInstanceOf(
       UntaggedOrdersWeeklyCron,
+    );
+    // #3096: the weekly taps report and its cron resolve too.
+    expect(moduleRef.get(TapsVsConversionsWeeklyService)).toBeInstanceOf(
+      TapsVsConversionsWeeklyService,
+    );
+    expect(moduleRef.get(TapsVsConversionsWeeklyCron)).toBeInstanceOf(
+      TapsVsConversionsWeeklyCron,
     );
   });
 

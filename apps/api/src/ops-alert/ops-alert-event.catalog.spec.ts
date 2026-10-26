@@ -1772,4 +1772,106 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.items).toEqual(['Double A']);
     expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
   });
+
+  describe('ops.tracking.taps_vs_conversions (#3096)', () => {
+    const table = [
+      ['Involve Asia', 'Shopee TH - CPS', '100', '62', '62%'],
+      ['Manual link', 'Shopee manual link', '50', '33', '66%'],
+    ];
+
+    it('shows the totals and each shop', () => {
+      expect(OPS_ALERT_EVENT_KEYS).toContain(
+        'ops.tracking.taps_vs_conversions',
+      );
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {
+          week: '05-10-2026 to 11-10-2026',
+          count: '2',
+          recordedTaps: '150',
+          trackedConversions: '95',
+        },
+        table,
+      );
+      expect(rendered.subject).toBe(
+        'Last week: 150 recorded tap(s), 95 tracked conversion(s)',
+      );
+      expect(rendered.rows).toEqual([
+        { label: 'Week (Bangkok)', value: '05-10-2026 to 11-10-2026' },
+        { label: 'Recorded taps', value: '150' },
+        { label: 'Tracked conversions', value: '95' },
+        { label: 'Shops listed', value: '2' },
+      ]);
+      expect(rendered.tableHeader).toEqual([
+        'Partner',
+        'Shop',
+        'Recorded taps',
+        'Tracked conversions',
+        'Conversions per tap',
+      ]);
+      expect(rendered.table).toEqual(table);
+      expect(rendered.text).toContain('Shopee manual link');
+      expect(rendered.text).toMatch(/Involve click counts are not included/);
+      expect(rendered.closingLines).toHaveLength(1);
+      expect(rendered.closingLines?.[0]).toMatch(
+        /not Involve's click-to-order rate/,
+      );
+      expect(rendered.cta).toEqual({
+        label: 'Open conversion management',
+        href: expect.stringMatching(/\/conversion$/),
+      });
+    });
+
+    it('says the taps are not available yet instead of printing a count', () => {
+      const rendered = renderOpsAlertEvent('ops.tracking.taps_vs_conversions', {
+        recordedTaps: 'Not available yet',
+        trackedConversions: '4',
+      });
+      expect(rendered.subject).toBe(
+        'Last week: 4 tracked conversion(s), recorded taps not available yet',
+      );
+      expect(rendered.subject).not.toMatch(/Not available yet recorded/);
+      expect(rendered.closingLines).toContain(
+        'Recorded taps are left out this week because tap recording did not cover the whole week.',
+      );
+    });
+
+    it('says how many shops the table leaves out', () => {
+      const rendered = renderOpsAlertEvent('ops.tracking.taps_vs_conversions', {
+        overflowCount: '3',
+      });
+      expect(rendered.closingLines?.[0]).toBe(
+        'Showing the 60 busiest shops. 3 more are not listed.',
+      );
+    });
+
+    it('names no numbers when it has none', () => {
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {},
+      );
+      expect(rendered.subject).toBe(
+        'Last week: recorded taps vs tracked conversions',
+      );
+    });
+
+    it('carries no member data and no internal words', () => {
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {
+          week: '05-10-2026 to 11-10-2026',
+          count: '2',
+          recordedTaps: '150',
+          trackedConversions: '95',
+        },
+        table,
+      );
+      expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+        /aff_sub|user_id|deeplink|click_date|tracking_taps|#3096/i,
+      );
+      expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+        /[^\s@]+@[^\s@]+\.[^\s@]+/,
+      );
+    });
+  });
 });
