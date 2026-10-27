@@ -770,9 +770,9 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'The members have been sent the expiry notice where a channel is available. No transfer is needed.',
     ],
   },
-  // #3473: deadline notices that did not go out on this Bangkok day, one digest a
-  // tick. Their requests stay open: a request ends only after its deadline notice
-  // has gone out, and the notice is tried again at the next daily run.
+  // #3473: the requests listed on this Bangkok day, one digest a tick: a deadline
+  // notice that did not go out, or a request held because its member has no
+  // verified email or no account (founder option B).
   'ops.withdrawal.payout_details_notice_undelivered': {
     key: 'ops.withdrawal.payout_details_notice_undelivered',
     label: 'Payout-details deadline notice not delivered (ops)',
@@ -791,7 +791,8 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     itemsLabel: 'Withdrawal ids:',
     closingLines: (vars) => [
       ...digestOverflow(vars),
-      'These requests stay open. A request ends only after its deadline notice has gone out, and the notice is tried again at the next daily run.',
+      'A request whose notice did not send stays open, and the notice is tried again at the next daily run.',
+      'A request whose member has no verified email or no account never ends automatically and gets no deadline notice. Ops contacts the member or rejects the request by hand.',
     ],
   },
   // #3473: the expiry could not run for this request (a release failed, or a

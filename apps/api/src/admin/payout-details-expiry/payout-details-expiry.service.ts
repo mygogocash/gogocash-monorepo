@@ -6,6 +6,7 @@ import {
   NotificationService,
   type NotificationDispatchStatus,
 } from 'src/notification/notification.service';
+import { verifiedEmailRecipient } from 'src/notification/verified-email-recipient';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { User } from 'src/user/schemas/user.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
@@ -63,8 +64,9 @@ export interface PayoutDetailsExpirySweepResult {
    */
   readonly notice_failed: number;
   /**
-   * Deadline notices skipped because the member has no verified email or no
-   * account. Dry run: every awaiting request whose member has no verified email.
+   * Requests held because the member has no verified email or no account: not
+   * stamped, not noticed, not ended, and listed in the digest. Dry run: every
+   * awaiting request whose member has no email channel.
    */
   readonly notice_no_channel: number;
   /** Requests ended this tick (dry run: how many would be). */
@@ -82,26 +84,47 @@ type Counts = { -readonly [K in keyof PayoutDetailsExpirySweepResult]: number };
 /** How a deadline notice ended. `error`: the row could not be saved (#3473). */
 type NoticeOutcome = NotificationDispatchStatus | 'error';
 
-type UndeliveredOutcome = Exclude<NoticeOutcome, 'sent'>;
+/** Why a member has no email channel (#3473, founder option B). */
+type NoChannelOutcome = 'no_verified_email' | 'no_account';
+
+/** Why a request is in the digest: held for want of a channel, or not sent. */
+type UndeliveredOutcome =
+  | NoChannelOutcome
+  | 'failed'
+  | 'skipped_opted_out'
+  | 'skipped_duplicate'
+  | 'error';
 
 /**
- * The plain words an ops digest uses for each notice that did not go out. The
+ * The plain words an ops digest uses for each reason a request is listed. The
  * key order is the order the digest lists them in.
  */
 const UNDELIVERED_TEXT: Readonly<Record<UndeliveredOutcome, string>> = {
   failed: 'send failed',
-  skipped_no_verified_email: 'no verified email',
-  skipped_unknown_user: 'member not found',
+  no_verified_email: 'no verified email',
+  no_account: 'no account',
   skipped_opted_out: 'opted out of email',
   skipped_duplicate: 'already claimed',
   error: 'database error',
+};
+
+/** The digest outcome for each dispatch outcome that did not send. */
+const UNDELIVERED_OF: Readonly<
+  Record<Exclude<NoticeOutcome, 'sent'>, UndeliveredOutcome>
+> = {
+  failed: 'failed',
+  skipped_no_verified_email: 'no_verified_email',
+  skipped_unknown_user: 'no_account',
+  skipped_opted_out: 'skipped_opted_out',
+  skipped_duplicate: 'skipped_duplicate',
+  error: 'error',
 };
 
 /** What one tick found that ops should hear about: one digest of each kind. */
 interface TickFindings {
   /** Requests that ended this tick. */
   readonly ended: string[];
-  /** Deadline notices that did not go out this tick, and why. */
+  /** Requests listed this tick, held or not sent, and why. */
   readonly undelivered: Array<{
     readonly id: string;
     readonly outcome: UndeliveredOutcome;
@@ -122,6 +145,13 @@ interface PayoutRow {
   payout_correction_requested_at?: Date | null;
   payout_correction_expires_at?: Date | null;
   payout_correction_noticed_at?: Date | null;
+}
+
+/** The account fields the email channel rule reads (#3473, option B). */
+interface AccountFields {
+  _id: Types.ObjectId;
+  email?: string;
+  email_verified?: boolean;
 }
 
 type BlockedReason =
@@ -253,8 +283,16 @@ function noticeRecord(
  *     admin acted on, or a re-ask moved is skipped. A request that cannot be
  *     ended is left reserved, and ops is alerted once per request per day.
  *
+ * A request whose member has no verified email, or no account, is held (#3473,
+ * founder option B). It is never stamped, noticed or ended while the member has
+ * no email channel. The check runs before any stamp, restamp or send, so no dated
+ * notice or in-app row is written for it. It is counted and listed in the daily
+ * digest, and the first run after the member verifies an email stamps and
+ * notifies it.
+ *
  * Ops hears about a tick once per kind, not once per request: one digest of the
- * deadline notices that did not go out, and one digest of the requests ended.
+ * requests listed (held, or a notice that did not go out), and one digest of the
+ * requests ended.
  *
  * MONEY. Every write is a compare-and-set on the state the row was read in,
  * and each ending is one transaction. The job never moves money itself: a
@@ -302,13 +340,16 @@ export class PayoutDetailsExpiryService {
       skipped: 0,
     };
     const findings: TickFindings = { ended: [], undelivered: [] };
+    // Requests the retry pass held for want of a channel. The expiry pass must
+    // not count them a second time.
+    const held = new Set<string>();
     try {
       const attempted = await this.stampPass(now, counts, findings);
-      await this.retryNoticePass(now, counts, findings, attempted);
-      await this.expirePass(now, counts, findings);
+      await this.retryNoticePass(now, counts, findings, attempted, held);
+      await this.expirePass(now, counts, findings, held);
     } finally {
-      // Sent even when a later read fails: a notice that did not go out is news
-      // to ops whatever happened after it. Neither digest can throw.
+      // Sent even when a later read fails: a request listed this tick is news to
+      // ops whatever happened after it. Neither digest can throw.
       await this.alertUndelivered(findings.undelivered, now);
       await this.alertEnded(findings.ended, now);
     }
@@ -327,9 +368,17 @@ export class PayoutDetailsExpiryService {
       { createdAt: 1 },
     );
     if (rows.length === 0) return attempted;
+    // Checked before any stamp or send: a member with no email channel keeps the
+    // request exactly as it is (#3473, option B).
+    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
       const id = String(row._id);
+      const reason = reasons.get(id);
+      if (reason) {
+        this.recordNoChannel(reason, id, counts, findings);
+        continue;
+      }
       try {
         const expiresAt = deadlineFor(now);
         const stamp = await this.withdrawModel
@@ -372,6 +421,7 @@ export class PayoutDetailsExpiryService {
     counts: Counts,
     findings: TickFindings,
     attempted: ReadonlySet<string>,
+    held: Set<string>,
   ): Promise<void> {
     const rows = await this.findRows(
       {
@@ -382,12 +432,21 @@ export class PayoutDetailsExpiryService {
       { payout_correction_expires_at: 1 },
     );
     if (rows.length === 0) return;
+    // Checked before any restamp or send: a request whose member has no email
+    // channel is left as it is until the member has one (#3473, option B).
+    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
       const id = String(row._id);
       // Stamped and attempted this tick already: the same notice would be a
       // duplicate of the one just sent or claimed.
       if (attempted.has(id)) continue;
+      const reason = reasons.get(id);
+      if (reason) {
+        held.add(id);
+        this.recordNoChannel(reason, id, counts, findings);
+        continue;
+      }
       try {
         let expiresAt = row.payout_correction_expires_at as Date;
         if (isNoticeLate(expiresAt, now)) {
@@ -433,6 +492,7 @@ export class PayoutDetailsExpiryService {
     now: Date,
     counts: Counts,
     findings: TickFindings,
+    held: ReadonlySet<string>,
   ): Promise<void> {
     const rows = await this.findRows(
       {
@@ -442,12 +502,22 @@ export class PayoutDetailsExpiryService {
       { payout_correction_expires_at: 1 },
     );
     if (rows.length === 0) return;
+    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
+      const id = String(row._id);
+      // Held, and counted, by the retry pass this tick.
+      if (held.has(id)) continue;
+      // Never ended while its member has no email channel (#3473, option B).
+      const reason = reasons.get(id);
+      if (reason) {
+        this.recordNoChannel(reason, id, counts, findings);
+        continue;
+      }
       if (!canExpireOnDeadline(row)) {
         counts.refused += 1;
         this.logger.warn(
-          `Payout-details expiry refused request ${String(row._id)}: its notice is not 15 days before its deadline.`,
+          `Payout-details expiry refused request ${id}: its notice is not 15 days before its deadline.`,
         );
         await this.alertBlocked(
           row,
@@ -754,10 +824,12 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
-   * One digest a tick of the deadline notices that did not go out. The requests
-   * stay open: a request ends only after a deadline notice has gone out, and the
-   * notice is tried again at the next daily run. The occurrence is the Bangkok
-   * day, so a second run the same day does not send it again.
+   * One digest a tick of the requests listed: held for want of an email channel,
+   * or a deadline notice that did not go out. A request whose notice failed stays
+   * open and the notice is tried again at the next daily run. A request whose
+   * member has no channel never ends by itself; ops acts on it by hand. The
+   * occurrence is the Bangkok day, so a second run the same day does not send it
+   * again.
    */
   private async alertUndelivered(
     undelivered: TickFindings['undelivered'],
@@ -815,7 +887,22 @@ export class PayoutDetailsExpiryService {
     } else {
       counts.notice_failed += 1;
     }
-    findings.undelivered.push({ id, outcome });
+    findings.undelivered.push({ id, outcome: UNDELIVERED_OF[outcome] });
+  }
+
+  /**
+   * Counts a request held because its member has no email channel. It is not
+   * stamped, noticed or ended, and it is listed for the tick's digest (#3473,
+   * option B).
+   */
+  private recordNoChannel(
+    reason: NoChannelOutcome,
+    id: string,
+    counts: Counts,
+    findings: TickFindings,
+  ): void {
+    counts.notice_no_channel += 1;
+    findings.undelivered.push({ id, outcome: reason });
   }
 
   /**
@@ -878,74 +965,123 @@ export class PayoutDetailsExpiryService {
 
   /**
    * Dry run: the same selections, counted over the whole backlog, with nothing
-   * written or sent. `expired` counts only requests the guard would let end.
+   * written or sent. A request whose member has no email channel is held, so it
+   * is left out of stamped, noticed and expired, and it is never refused.
+   * `notice_no_channel` is every awaiting request whose member has no channel.
    */
   private async countOnly(now: Date): Promise<PayoutDetailsExpirySweepResult> {
-    const stamp = await this.count({
-      ...STAMP_FILTER,
-      payout_correction_expires_at: null,
-    });
-    const retry = await this.count({
+    const stampFilter = { ...STAMP_FILTER, payout_correction_expires_at: null };
+    const retryFilter = {
       ...STAMP_FILTER,
       payout_correction_expires_at: { $ne: null },
       payout_correction_noticed_at: null,
-    });
-    const due = await this.count({
+    };
+    const dueFilter = {
       ...STAMP_FILTER,
       payout_correction_expires_at: { $lte: now },
-    });
-    const expired = await this.count({
-      ...STAMP_FILTER,
-      payout_correction_expires_at: { $lte: now },
-      ...GUARD_PASSES,
-    });
+    };
+    const expireFilter = { ...dueFilter, ...GUARD_PASSES };
+    const stamp = await this.count(stampFilter);
+    const stampHeld = await this.countNoChannel(stampFilter);
+    const retry = await this.count(retryFilter);
+    const retryHeld = await this.countNoChannel(retryFilter);
+    const due = await this.count(dueFilter);
+    const dueHeld = await this.countNoChannel(dueFilter);
+    const expire = await this.count(expireFilter);
+    const expireHeld = await this.countNoChannel(expireFilter);
+    const stamped = stamp - stampHeld;
     return {
-      stamped: stamp,
-      noticed: stamp + retry,
+      stamped,
+      noticed: stamped + (retry - retryHeld),
       notice_failed: 0,
-      notice_no_channel: await this.countAwaitingWithoutVerifiedEmail(),
-      expired,
-      refused: due - expired,
+      notice_no_channel: await this.countNoChannel(STAMP_FILTER),
+      expired: expire - expireHeld,
+      // Due requests that are neither expired nor held are the ones the guard
+      // refuses.
+      refused: due - expire - (dueHeld - expireHeld),
       blocked: 0,
       skipped: 0,
     };
   }
 
   /**
-   * Awaiting requests whose member has no verified email, decided the way the
-   * notice dispatch decides it: a verified account with a non-blank address. A
-   * request with no account on file counts too.
+   * Requests matching `filter` whose member has no email channel, counted per
+   * member in one aggregate and one account read (#3473, option B).
    */
-  private async countAwaitingWithoutVerifiedEmail(): Promise<number> {
-    const byMember = (await this.withdrawModel
+  private async countNoChannel(
+    filter: Record<string, unknown>,
+  ): Promise<number> {
+    const groups = (await this.withdrawModel
       .aggregate([
-        { $match: STAMP_FILTER },
+        { $match: filter },
         { $group: { _id: '$user_id', requests: { $sum: 1 } } },
       ])
       .exec()) as Array<{ _id: Types.ObjectId | null; requests: number }>;
-    const members = byMember
-      .map((group) => group._id)
-      .filter((id): id is Types.ObjectId => id !== null);
-    const verified = new Set<string>();
-    if (members.length > 0) {
-      const accounts = (await this.userModel
-        .find({ _id: { $in: members }, email_verified: true })
-        .select({ email: 1 })
-        .lean()
-        .exec()) as unknown as Array<{ _id: Types.ObjectId; email?: string }>;
-      for (const account of accounts) {
-        if (String(account.email ?? '').trim() !== '') {
-          verified.add(String(account._id));
-        }
+    const byMember = await this.noChannelByMember(
+      groups.map((group) => group._id),
+    );
+    return groups.reduce((total, group) => {
+      // A request with no member on file has no account.
+      const held = !group._id || byMember.has(String(group._id));
+      return held ? total + group.requests : total;
+    }, 0);
+  }
+
+  /**
+   * Why each request's member has no email channel, keyed by request id. A
+   * request with no member on file has no account. One batched lean read
+   * (#3473, option B).
+   */
+  private async noChannelByRequest(
+    rows: readonly PayoutRow[],
+  ): Promise<Map<string, NoChannelOutcome>> {
+    const byMember = await this.noChannelByMember(
+      rows.map((row) => row.user_id),
+    );
+    const reasons = new Map<string, NoChannelOutcome>();
+    for (const row of rows) {
+      const reason = row.user_id
+        ? byMember.get(String(row.user_id))
+        : 'no_account';
+      if (reason) reasons.set(String(row._id), reason);
+    }
+    return reasons;
+  }
+
+  /**
+   * Why each member has no email channel, keyed by member id. A member with a
+   * verified address is absent. One batched lean read of the accounts, decided by
+   * the rule the notice dispatch uses (#3473, option B).
+   */
+  private async noChannelByMember(
+    userIds: ReadonlyArray<Types.ObjectId | null | undefined>,
+  ): Promise<Map<string, NoChannelOutcome>> {
+    const members = new Map<string, Types.ObjectId>();
+    for (const userId of userIds) {
+      if (userId) members.set(String(userId), userId);
+    }
+    const reasons = new Map<string, NoChannelOutcome>();
+    if (members.size === 0) return reasons;
+    const accounts = (await this.userModel
+      .find({ _id: { $in: [...members.values()] } })
+      .select({ email: 1, email_verified: 1 })
+      .lean()
+      .exec()) as unknown as AccountFields[];
+    const found = new Map<string, AccountFields>(
+      accounts.map((account): [string, AccountFields] => [
+        String(account._id),
+        account,
+      ]),
+    );
+    for (const key of members.keys()) {
+      const account = found.get(key);
+      if (!account) {
+        reasons.set(key, 'no_account');
+      } else if (verifiedEmailRecipient(account) === null) {
+        reasons.set(key, 'no_verified_email');
       }
     }
-    return byMember.reduce(
-      (total, group) =>
-        group._id !== null && verified.has(String(group._id))
-          ? total
-          : total + group.requests,
-      0,
-    );
+    return reasons;
   }
 
   private count(filter: Record<string, unknown>): Promise<number> {

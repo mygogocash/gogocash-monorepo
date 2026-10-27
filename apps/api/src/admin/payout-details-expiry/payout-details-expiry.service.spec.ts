@@ -90,25 +90,58 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
   let casResultById: Map<string, unknown>;
   let redemptionByWithdraw: Map<string, unknown>;
   let rereadById: Map<string, unknown>;
-  let awaitingByMember: unknown[];
-  let verifiedMembers: unknown[];
+  /**
+   * The member accounts the lookups answer from. A member is verified unless a
+   * test says otherwise; null means no account on file.
+   */
+  let accounts: Map<
+    string,
+    { email?: string; email_verified?: boolean } | null
+  >;
 
-  /** What the dry run's countDocuments answers, from the rows a find would return. */
-  function countFor(filter: Record<string, any>): number {
+  /** The rows a query's filter selects, as the database would for the job's selections. */
+  function rowsFor(filter: Record<string, any>): unknown[] {
     if ('$expr' in filter) {
       return expireRows.filter((row) =>
         canExpireOnDeadline(row as Parameters<typeof canExpireOnDeadline>[0]),
-      ).length;
+      );
     }
     const expires = filter.payout_correction_expires_at;
-    if (expires === null) return stampRows.length;
+    if (expires === null) return stampRows;
     if (expires && typeof expires === 'object' && '$lte' in expires) {
-      return expireRows.length;
+      return expireRows;
     }
     if (expires && typeof expires === 'object' && '$ne' in expires) {
-      return retryRows.length;
+      return retryRows;
     }
-    throw new Error(`unrouted count: ${JSON.stringify(Object.keys(filter))}`);
+    if (expires === undefined) {
+      // Every awaiting request, whatever its deadline state.
+      return [...stampRows, ...retryRows, ...expireRows];
+    }
+    throw new Error(`unrouted rows: ${JSON.stringify(Object.keys(filter))}`);
+  }
+
+  /** The rows grouped by member, as the aggregate's $group returns them. */
+  function groupsOf(rows: unknown[]) {
+    const groups = new Map<
+      string,
+      { _id: Types.ObjectId | null; requests: number }
+    >();
+    for (const row of rows as Array<{ user_id?: Types.ObjectId }>) {
+      const key = row.user_id ? String(row.user_id) : 'none';
+      const group = groups.get(key) ?? {
+        _id: row.user_id ?? null,
+        requests: 0,
+      };
+      group.requests += 1;
+      groups.set(key, group);
+    }
+    return [...groups.values()];
+  }
+
+  /** What countDocuments answers: how many rows its filter selects. */
+  function countFor(filter: Record<string, any>): number {
+    return rowsFor(filter).length;
   }
 
   beforeEach(async () => {
@@ -119,8 +152,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     casResultById = new Map();
     redemptionByWithdraw = new Map();
     rereadById = new Map();
-    awaitingByMember = [];
-    verifiedMembers = [];
+    accounts = new Map();
 
     withdrawModel = {
       find: jest.fn((filter: Record<string, any>) => {
@@ -162,9 +194,26 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       countDocuments: jest.fn((filter: Record<string, any>) => ({
         exec: jest.fn().mockResolvedValue(countFor(filter)),
       })),
-      aggregate: jest.fn(() => query(awaitingByMember)),
+      aggregate: jest.fn((pipeline: Array<Record<string, any>>) =>
+        query(groupsOf(rowsFor(pipeline[0].$match))),
+      ),
     };
-    userModel = { find: jest.fn(() => query(verifiedMembers)) };
+    userModel = {
+      find: jest.fn((filter: { _id: { $in: Types.ObjectId[] } }) =>
+        query(
+          filter._id.$in.flatMap((id) => {
+            const key = String(id);
+            if (!accounts.has(key)) {
+              return [
+                { _id: id, email: 'member@example.com', email_verified: true },
+              ];
+            }
+            const account = accounts.get(key);
+            return account ? [{ _id: id, ...account }] : [];
+          }),
+        ),
+      ),
+    };
     goGoPassModel = {
       findOneAndDelete: jest.fn(() => query(null)),
     };
@@ -1300,16 +1349,19 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
   });
 
   describe('dry run totals (L4)', () => {
-    it('given more than 500 awaiting requests > then the dry run reports the true totals and the requests whose member has no verified email', async () => {
-      stampRows = Array.from({ length: 600 }, () => awaitingRow());
-      const unverified = new Types.ObjectId();
-      const verified = new Types.ObjectId();
-      awaitingByMember = [
-        { _id: unverified, requests: 4 },
-        { _id: verified, requests: 2 },
-        { _id: null, requests: 1 },
+    it('given more than 500 awaiting requests > then the dry run reports the true totals, leaving out the requests whose member has no channel', async () => {
+      const unverifiedMember = new Types.ObjectId();
+      accounts.set(String(unverifiedMember), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      stampRows = [
+        ...Array.from({ length: 600 }, () => awaitingRow()),
+        ...Array.from({ length: 4 }, () =>
+          awaitingRow({ user_id: unverifiedMember }),
+        ),
+        awaitingRow({ user_id: undefined }),
       ];
-      verifiedMembers = [{ _id: verified, email: 'member@example.com' }];
 
       const result = await service.sweep({ apply: false, now: NOW });
 
@@ -1321,6 +1373,245 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       });
       expect(withdrawModel.updateOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('no verified email or no account (option B, #3473)', () => {
+    const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+    const noticedAt = new Date(dueAt.getTime() - WINDOW_MS);
+    const NEXT_DAY = new Date(NOW.getTime() + DAY_MS);
+
+    it('given a member with no verified email > then the request is not stamped or sent a notice, and it is counted and listed', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        stamped: 0,
+        noticed: 0,
+        notice_failed: 0,
+        notice_no_channel: 1,
+      });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.withdrawal.payout_details_notice_undelivered',
+        occurrenceId: '2026-11-09',
+        batchSize: 1,
+        vars: {
+          count: '1',
+          outcomes: 'no verified email: 1',
+          items: String(row._id),
+        },
+      });
+    });
+
+    it('given a member with no account > then the request is not stamped or sent a notice, and it is counted and listed', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      accounts.set(String(row.user_id), null);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        stamped: 0,
+        noticed: 0,
+        notice_no_channel: 1,
+      });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({
+            outcomes: 'no account: 1',
+            items: String(row._id),
+          }),
+        }),
+      );
+    });
+
+    it('given a member who verifies an email later > then the next run stamps the request and notifies the member', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      await service.sweep({ apply: true, now: NOW });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+
+      // The member verifies. An account that is not in the map is verified.
+      accounts.delete(String(row.user_id));
+      const result = await service.sweep({ apply: true, now: NEXT_DAY });
+
+      expect(result).toMatchObject({
+        stamped: 1,
+        noticed: 1,
+        notice_no_channel: 0,
+      });
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_requested',
+        }),
+      );
+    });
+
+    it('given the send reports no verified email after the check > then no noticed_at is written, and the next run holds the request without a send', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      notifications.dispatch.mockResolvedValueOnce({
+        status: 'skipped_no_verified_email',
+      });
+
+      const first = await service.sweep({ apply: true, now: NOW });
+
+      expect(first).toMatchObject({
+        stamped: 1,
+        noticed: 0,
+        notice_no_channel: 1,
+      });
+      // Only the stamp was written: the notice that did not go out is not recorded.
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+
+      // The next run finds the member still without a verified email. The
+      // pre-check holds the request: no restamp, no send.
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      stampRows = [];
+      retryRows = [
+        {
+          ...row,
+          payout_correction_expires_at: DEADLINE,
+          payout_correction_noticed_at: null,
+        },
+      ];
+      withdrawModel.updateOne.mockClear();
+      notifications.dispatch.mockClear();
+
+      const next = await service.sweep({ apply: true, now: NEXT_DAY });
+
+      expect(next).toMatchObject({ noticed: 0, notice_no_channel: 1 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a request stamped earlier whose member has no verified email now > then it is not restamped, sent a notice, or ended', async () => {
+      const row = awaitingRow();
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      retryRows = [
+        {
+          ...row,
+          payout_correction_expires_at: DEADLINE,
+          payout_correction_noticed_at: null,
+        },
+      ];
+
+      const result = await service.sweep({ apply: true, now: NEXT_DAY });
+
+      expect(result).toMatchObject({
+        noticed: 0,
+        notice_no_channel: 1,
+        expired: 0,
+      });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ outcomes: 'no verified email: 1' }),
+        }),
+      );
+    });
+
+    it('given a due request whose member has no verified email > then it is held: not ended, not refused, and listed', async () => {
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      expireRows = [row];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        expired: 0,
+        refused: 0,
+        notice_no_channel: 1,
+      });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ outcomes: 'no verified email: 1' }),
+        }),
+      );
+    });
+
+    it('given a due request whose member has no account > then it is held: not ended, not refused, and listed', async () => {
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      accounts.set(String(row.user_id), null);
+      expireRows = [row];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        expired: 0,
+        refused: 0,
+        notice_no_channel: 1,
+      });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ outcomes: 'no account: 1' }),
+        }),
+      );
+    });
+
+    it('given a late request with no verified email in both the retry and the expiry selections > then it is counted once', async () => {
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: null,
+      });
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      retryRows = [row];
+      expireRows = [row];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        notice_no_channel: 1,
+        refused: 0,
+        expired: 0,
+      });
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ count: '1' }),
+        }),
+      );
     });
   });
 });

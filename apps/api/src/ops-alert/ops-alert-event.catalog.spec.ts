@@ -2168,7 +2168,7 @@ describe('ops.withdrawal.payout_details_expired (#3473)', () => {
 });
 
 describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
-  it('given deadline notices that were not sent > then it says how many, why, lists the ids, and that the requests stay open', () => {
+  it('given deadline notices that were not sent > then it says how many, why, lists the ids, and that requests with no channel never end automatically', () => {
     const rendered = renderOpsAlertEvent(
       'ops.withdrawal.payout_details_notice_undelivered',
       {
@@ -2183,7 +2183,10 @@ describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
       'send failed: 1, no verified email: 1',
     );
     expect(rendered.items).toEqual(['aaa111', 'bbb222']);
-    expect(rendered.text).toContain('stay open');
+    // Option B: a request whose member has no channel never ends by itself, and
+    // ops acts on it by hand.
+    expect(rendered.text).toContain('never ends automatically');
+    expect(rendered.text).toContain('by hand');
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });

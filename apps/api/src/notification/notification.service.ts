@@ -16,6 +16,7 @@ import {
   type NotificationEventVars,
 } from './notification-event.catalog';
 import { renderNotificationCopy } from './notification-copy.catalog';
+import { verifiedEmailRecipient } from './verified-email-recipient';
 import { isLineNotifyAvailable } from './line-notify-enabled';
 import { LineNotifyTransport } from './line-notify.transport';
 import { PushDispatcherService } from './push-dispatcher.service';
@@ -453,8 +454,9 @@ export class NotificationService {
       return { status: 'skipped_unknown_user' };
     }
 
-    const recipient = String(user.email ?? '').trim();
-    if (!recipient || user.email_verified !== true) {
+    // The channel rule is shared with the payout-details expiry job (#3473).
+    const recipient = verifiedEmailRecipient(user);
+    if (recipient === null) {
       return { status: 'skipped_no_verified_email' };
     }
 
