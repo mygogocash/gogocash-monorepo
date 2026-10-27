@@ -1859,11 +1859,13 @@ export class ConversionIngestService {
    * email every member with a historical pending row, all at once, about
    * purchases they made months ago. A postback IS the live tracking moment.
    *
-   * Gated on `pending` because `cashback.confirmed` owns the approved
-   * transition: telling a member "it becomes withdrawable once the store
-   * confirms" about a row that is already confirmed misstates where their money
-   * is. Repeat postbacks for the same pending conversion are harmless — the
-   * conversion id is the occurrence identity, so the delivery ledger fences them.
+   * Gated on `pending` because the approved transition has no member notice
+   * until a correct "confirmed" notice is built (#3100 follow-up). Telling a
+   * member "it becomes withdrawable once the store confirms" about a row that is
+   * already confirmed misstates where their money is, so this tracked notice stays
+   * gated on `pending` and must not be reused for approvals. Repeat postbacks for
+   * the same pending conversion are harmless: the conversion id is the occurrence
+   * identity, so the delivery ledger fences them.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,

@@ -216,8 +216,11 @@ export class TasksService {
         'Purchase payout repair failed.',
         error instanceof Error ? error.stack : String(error),
       );
+      // A repair that failed as a whole fails the run, like a row that threw.
+      refused.error = (refused.error ?? 0) + 1;
     }
-    // The count the run fails on: candidates whose own planning threw.
+    // The count the run fails on: candidates whose own planning threw, plus one
+    // if the pass itself failed.
     return refused.error ?? 0;
   }
 

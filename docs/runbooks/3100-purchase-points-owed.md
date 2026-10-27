@@ -94,11 +94,12 @@ selected by the nightly award scan, so it is not a payment risk today.
    next midnight log line `Purchase payout repair (dry): made payable=<n>
    skipped=...`. `<n>` should be close to the audit's inside "payable" count. The
    window moves one day each night, so purchases approved more than 90 days ago
-   drop out. Also read `error=` in the repair line and `points=` in the award line.
-   `error=` above 0 needs a developer.
+   drop out. Also read `error=` in the repair line and `points=` in the award line
+   (points on the purchases completed that night, including a replay of an earlier
+   credit). `error=` above 0 needs a developer.
 3. **Apply.** The founder sets `PURCHASE_PAYOUT_REPAIR=apply`. At the next midnight
    the repair stamps the rows `ready`, and the award loop pays them. It logs
-   `Purchase payout award: paid=<n> skipped=<reasons> failed=<n>`.
+   `Purchase payout award: paid=<n> points=<n> skipped=<reasons> failed=<n>`.
 4. **What paying does besides points.** Three effects, measured on 27 Oct 2026
    (counts only):
    - **Inviter bonuses:** they follow each friend's sign-up stamp
@@ -106,7 +107,9 @@ selected by the nightly award scan, so it is not a payment risk today.
      for the inviter, and `referral_bonus_paused=true` only defers it. On 27 Oct, 0
      owed in-window purchases qualified. Re-check on the dry night by counting owed
      purchases whose member is a referred friend with `referral_bonus_eligible: true`,
-     approved on or after `inviter_bonus_started_at`.
+     approved on or after `inviter_bonus_started_at`. Also count referred friends with
+     NO `referral_bonus_eligible` stamp. Their bonuses wait as `awaiting_stamp` and pay
+     if a later backfill stamps them `true`.
    - **Notices:** this slice stops the payout from sending `cashback.confirmed`,
      because it showed points as withdrawable cash and would have sent about 2,552
      notices (up to 277 to one member). Members see the points in their history. A
@@ -120,16 +123,29 @@ selected by the nightly award scan, so it is not a payment risk today.
 5. **Verify:** re-run the audit. The inside "payable" count should be near 0, and
    "stamped ready but still unpaid" should be 0. A `failed=` count above 0 needs a
    developer. Each failing purchase is named in the log by its conversion `_id`.
-   Also read `points=` in the award line and `error=` in the repair line; `error=`
-   above 0 needs a developer.
+   Also read `points=` in the award line (points on the purchases completed that
+   night, including a replay of an earlier credit) and `error=` in the repair line;
+   `error=` above 0 needs a developer.
 6. **Roll back.** Unsetting `PURCHASE_PAYOUT_REPAIR`, or setting it to `dry`, does NOT
    stop payment: the award loop pays every row already stamped `ready` in every
    mode. To stop mid-way, either:
    - set `CRON_ENABLED=false` on `gogocash-worker` (founder approval; it stops every
      legacy cron on the worker, including the nightly partner re-read); or
-   - with founder approval, un-stamp the unpaid rows:
-     `legacy_point_reconciliation_status: 'ready'` with `add_point != true` and no
-     `legacy_point_amount`.
+   - **Un-stamp the unpaid rows (founder approval).**
+     1. FIRST set `PURCHASE_PAYOUT_REPAIR` to `dry`, or unset it. Otherwise the next
+        midnight repair stamps the rows again and pays them in the same run.
+     2. Then `$unset` the four stamp fields `legacy_point_reconciliation_status`,
+        `legacy_point_reconciliation_version`, `legacy_point_payout_key` and
+        `legacy_point_reconciled_at` on the rows that match
+        `legacy_point_reconciliation_status: 'ready'`, `add_point: { $ne: true }` and
+        `legacy_point_amount: { $exists: false }`.
+
+     Rows that already have a frozen `legacy_point_amount` stay `ready` on purpose:
+     the next run completes them without a second credit, because the payout key
+     replays.
+
+     While payouts are stopped, do not call `GET /point/save-points`. That route runs
+     the award loop and pays `ready` rows shopped in the last 10 days.
 
    Credits already made stay; the ledger has no reversal for them.
 
@@ -142,7 +158,8 @@ founder decision:
 - Option A: credit them as normal purchases. This changes the closed monthly
   leaderboards that are computed live from purchase points.
 - Option B: credit the balance only, so the closed leaderboards stay frozen. The
-  legacy reward reconciliation then needs to learn the new row shape.
+  legacy reward reconciliation then needs to learn the new row shape. Option B is not
+  built yet: it needs its own slice before it can replace apply.
 
 The audit's purchase-month table gives the figures for that decision.
 

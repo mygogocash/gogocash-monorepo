@@ -2090,9 +2090,10 @@ describe('ConversionIngestService', () => {
     });
 
     it('given an already-approved postback > then no tracked notification is dispatched', async () => {
-      // cashback.confirmed owns the approved transition. Sending "we tracked it,
-      // it becomes withdrawable once the store confirms" for a row that is
-      // ALREADY confirmed would be a lie about the state of the member's money.
+      // The approved transition has no member notice until a correct "confirmed"
+      // notice is built (#3100 follow-up). Sending "we tracked it, it becomes
+      // withdrawable once the store confirms" for a row that is ALREADY confirmed
+      // would be a lie about the state of the member's money.
       await service.upsertFromPostback(
         trackedPostback({ status: 'approved', conversion_id: '9101' }),
       );

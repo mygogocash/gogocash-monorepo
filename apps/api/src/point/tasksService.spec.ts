@@ -1620,5 +1620,53 @@ describe('Point TasksService purchase payout repair', () => {
       });
       expect(logged).toHaveBeenCalledWith(expect.stringContaining('error=1'));
     });
+
+    it('given apply and the whole candidate query fails > then the award still pays the ready purchase, the sweep still runs, and the pass fails at the end', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      const logged = silenceLogger('log');
+      silenceLogger('error');
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockRejectedValue(new Error('candidate query failed')),
+        })
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: 'ready-row',
+              conversion_id: 1301,
+              source: 'involve',
+              provider_account: 'default',
+              user_id: MEMBER,
+              currency: 'THB',
+              sale_amount: 250,
+              payout: 100,
+              legacy_point_reconciliation_status: 'ready',
+              legacy_point_reconciliation_version: 1,
+              legacy_point_payout_key:
+                'legacy:purchase:conversion:involve:default:1301',
+              legacy_point_amount: 250,
+            },
+          ]),
+        });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'could not be planned',
+      );
+
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        MEMBER,
+        250,
+        1301,
+        undefined,
+        'legacy:purchase:conversion:involve:default:1301',
+      );
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout award: paid=1 points=250 skipped=none failed=0',
+      );
+      // The repair query, the award scan, and the unsettled-bonus sweep.
+      expect(conversionModel.find).toHaveBeenCalledTimes(3);
+    });
   });
 });
