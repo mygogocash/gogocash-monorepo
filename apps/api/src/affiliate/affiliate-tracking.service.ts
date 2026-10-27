@@ -114,9 +114,9 @@ export type MintAttemptOutcome =
 /**
  * #3054: a 4xx from a Shop now page mint that the backup partner does not handle,
  * such as Involve's quota rationing. The cached default link can avoid it, so the
- * page mint is retried once with the default destination. A page refusal can
- * therefore decide whether the backup runs, which is why the backup decision only
- * sees the error the default produced.
+ * page mint is retried once with the default destination. On a definitive refusal,
+ * the backup decision sees the default's error when the default was tried, and the
+ * page's error otherwise (a non-definitive failure, or a retry that was held back).
  */
 function isShopNowPageRetryable(error: unknown): boolean {
   if (!(error instanceof HttpException)) return false;
@@ -135,67 +135,105 @@ function refusalBody(error: HttpException): {
     : {};
 }
 
-/** Codes that mean the partner refused the destination itself, not a transient fault. */
+/**
+ * Codes that mean the partner refused the destination itself. They skip the page for
+ * the rest of the Bangkok day. PROVIDER_PROGRAM_UNAVAILABLE is not here: GoGoCash
+ * raises it too, while the brand circuit is open, so it only earns the retry.
+ */
 const PARTNER_PAGE_REFUSAL_CODES: ReadonlySet<string> = new Set([
-  // Involve: a permanent refusal of the destination, or the programme refused (422).
+  // Involve: a permanent refusal of the destination.
   'PROVIDER_REJECTED',
-  'PROVIDER_PROGRAM_UNAVAILABLE',
   // Involve: the cooldown that follows a permanent refusal of this destination.
   'GOGOSENSE_DEEPLINK_UNAVAILABLE',
 ]);
 
 /**
- * #3054: the partner refused the page itself: one of the codes above, or AccessTrade's
- * and Optimise's 502 that carries a 4xx upstream status. A partner refusal skips the
- * page for the rest of the Bangkok day. Quota or other GoGoCash-side refusals do not.
+ * Upstream statuses that say nothing about the destination: credentials (401, 403)
+ * and the partner's rate limit (429). They never count as a page refusal.
+ */
+const NON_PAGE_UPSTREAM_STATUSES: ReadonlySet<number> = new Set([
+  401, 403, 429,
+]);
+
+/**
+ * AccessTrade's and Optimise's 502 that carries a 4xx upstream status: the partner
+ * refused the request, and the status is not one of the non-page statuses.
+ */
+function isUpstreamPageRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpException) || error.getStatus() !== 502) {
+    return false;
+  }
+  const upstream = refusalBody(error).upstreamStatusCode;
+  return (
+    typeof upstream === 'number' &&
+    upstream >= 400 &&
+    upstream < 500 &&
+    !NON_PAGE_UPSTREAM_STATUSES.has(upstream)
+  );
+}
+
+/**
+ * #3054: the partner refused the page itself: one of the codes above, or an upstream
+ * refusal. A partner refusal skips the page for the rest of the Bangkok day. Quota
+ * and other GoGoCash-side refusals do not.
  */
 function isPartnerPageRefusal(error: unknown): boolean {
   if (!(error instanceof HttpException)) return false;
-  const body = refusalBody(error);
-  if (
-    typeof body.code === 'string' &&
-    PARTNER_PAGE_REFUSAL_CODES.has(body.code)
-  ) {
-    return true;
-  }
-  const upstream = body.upstreamStatusCode;
+  const code = refusalBody(error).code;
   return (
-    error.getStatus() === 502 &&
-    typeof upstream === 'number' &&
-    upstream >= 400 &&
-    upstream < 500
+    (typeof code === 'string' && PARTNER_PAGE_REFUSAL_CODES.has(code)) ||
+    isUpstreamPageRefusal(error)
   );
 }
 
 /** A page mint refusal that a full default mint may fix. */
 function isDefinitivePageRefusal(error: unknown): boolean {
-  return isPartnerPageRefusal(error) || isShopNowPageRetryable(error);
+  if (!(error instanceof HttpException)) return false;
+  return (
+    isPartnerPageRefusal(error) ||
+    refusalBody(error).code === 'PROVIDER_PROGRAM_UNAVAILABLE' ||
+    isShopNowPageRetryable(error)
+  );
 }
 
-/** The stable code of an HTTP refusal, or its status when it carries none. */
+/**
+ * The stable code of an HTTP refusal, or its status when it carries none. An upstream
+ * status is named too, so an operator can tell a 400 from a 403 behind one code.
+ */
 function refusalReason(error: unknown): string {
   if (!(error instanceof HttpException)) return 'an unexpected error';
-  const code = refusalBody(error).code;
-  return typeof code === 'string' ? code : `HTTP ${error.getStatus()}`;
+  const body = refusalBody(error);
+  const code =
+    typeof body.code === 'string' ? body.code : `HTTP ${error.getStatus()}`;
+  return typeof body.upstreamStatusCode === 'number'
+    ? `${code} (upstream ${body.upstreamStatusCode})`
+    : code;
 }
 
 /**
  * #3054: the response budget a mint still answers within. `deadline` is cleared once
- * the request has answered `pending`. Nobody is waiting after that, so a late retry
- * is no longer held to the budget.
+ * the request has answered `pending`: nobody is waiting after that, so a late retry is
+ * no longer held to it. `pollable` is true for a provider the request answers 202 for,
+ * which never holds a retry back before that 202.
  */
-type MintBudget = { deadline?: number };
+type MintBudget = { deadline?: number; pollable: boolean };
 
 /**
- * #3054 (L4): a full default retry starts only when the budget left covers the page
- * attempt's own duration (at least BACKUP_MIN_REMAINING_MS), so it cannot starve the
- * backup's window.
+ * #3054 (R2-L1): a full default retry is held back only when a backup can actually run
+ * for this error and the request still waits on a blocking mint. Then it starts only
+ * if the budget left covers the page attempt's own duration plus the backup's minimum
+ * window, so the backup keeps that window.
  */
-function fitsDefaultRetry(budget: MintBudget, pageAttemptMs: number): boolean {
-  if (budget.deadline === undefined) return true;
+function fitsDefaultRetry(
+  budget: MintBudget,
+  pageAttemptMs: number,
+  backupCanRun: boolean,
+): boolean {
+  if (!backupCanRun || budget.pollable || budget.deadline === undefined) {
+    return true;
+  }
   return (
-    budget.deadline - Date.now() >=
-    Math.max(BACKUP_MIN_REMAINING_MS, pageAttemptMs)
+    budget.deadline - Date.now() >= pageAttemptMs + BACKUP_MIN_REMAINING_MS
   );
 }
 
@@ -342,10 +380,14 @@ export class AffiliateTrackingService {
       this.recordTapFailure(tap, error);
       return this.backupOrThrow(request, userId, error, backupDeadline, client);
     }
-    const budget: MintBudget = { deadline: backupDeadline };
+    // Whether the provider can be polled decides whether the request waits on the mint
+    // or answers 202 at the budget (R2-L1).
+    const pollable =
+      typeof target.provider.readCachedTrackingLink === 'function';
+    const budget: MintBudget = { deadline: backupDeadline, pollable };
     const mint = this.mintPrimary(request, userId, target, budget);
     this.observeTap(tap, mint);
-    if (typeof target.provider.readCachedTrackingLink !== 'function') {
+    if (!pollable) {
       try {
         return { status: 'ready', deeplink: this.stampTap(tap, await mint) };
       } catch (error) {
@@ -444,9 +486,15 @@ export class AffiliateTrackingService {
       flow: 'affiliate_tracking_link',
       partner: request.source,
     });
-    if (primary.status === 'ready' || !target.shopNowPage) return primary;
-    // #3054 (M2): the page's read is pending. A page mint that failed after the
-    // response budget leaves no row for the page, so the cached default answers.
+    if (primary.status === 'ready') return primary;
+    // #3054 (M2, R2-M1): while the page is in use, or was refused today (the day skip
+    // makes the target the default), a pending read falls back to the member's cached
+    // default, through the destination read. A page mint that failed after the budget
+    // leaves no row for the page. Switch off: never.
+    if (!isShopNowPageMintEnabled()) return primary;
+    if (!target.shopNowPage && !this.isShopNowPageRefusedToday(request)) {
+      return primary;
+    }
     return (await this.readCachedDefaultStatus(request, userId)) ?? primary;
   }
 
@@ -649,19 +697,19 @@ export class AffiliateTrackingService {
   }
 
   /**
-   * #3054: the primary's mint for a target that may be the Shop now page. The page
-   * is tried first. If it fails for any reason, the member's cached default link is
-   * read (observe only) and served when there is one. Otherwise a definitive refusal
-   * gets one full mint of the default destination, provided the budget covers it.
-   * The default's own failure is thrown as an ordinary default mint's failure is, so
-   * the backup decision sees that error. A partner refusal of the page also skips
-   * the page for the rest of the Bangkok day.
+   * #3054: the primary's mint for a target that may be the Shop now page. The page is
+   * tried first. If it fails for any reason, the member's cached default link is read
+   * (observe only) and served when there is one, and its tap time is recorded on the
+   * served row. Otherwise a definitive refusal gets one full mint of the default
+   * destination, held back only as fitsDefaultRetry allows. The default's own failure
+   * is thrown as an ordinary default mint's failure is. A partner refusal of the page
+   * also skips the page for the rest of the Bangkok day.
    */
   private async mintPrimary(
     request: CreateTrackingLinkDto,
     userId: string,
     target: ResolvedMintTarget,
-    budget: MintBudget = {},
+    budget: MintBudget = { pollable: false },
   ): Promise<string> {
     if (!target.shopNowPage) return this.mintWithResolvedTarget(target, userId);
     const pageStartedAt = Date.now();
@@ -677,8 +725,10 @@ export class AffiliateTrackingService {
     if (partnerRefused) this.markShopNowPageRefused(request, reason);
     const cached = await this.readCachedDefault(request, userId);
     if (cached) {
-      // A partner refusal is already logged as the refusal line, which says the
-      // default link is used, so it is not logged twice.
+      // The member's tap is served from this row, so the tap time goes on it (R2-L3).
+      cached.recordTap?.();
+      // A partner refusal is already logged as the refusal line, which says the page
+      // is skipped for the day, so the fallback line is not written for it too.
       if (!partnerRefused) {
         this.warnShopNowPageFallbackOncePerDay(
           request.source,
@@ -688,9 +738,15 @@ export class AffiliateTrackingService {
       }
       return cached.deeplink;
     }
+    // The gate protects a backup window only when a backup can actually run for this
+    // error (R2-L1).
+    const backupCanRun =
+      isBackupPartnerEnabled() &&
+      this.backupPartners !== undefined &&
+      qualifiesForBackup(pageError);
     if (
       !isDefinitivePageRefusal(pageError) ||
-      !fitsDefaultRetry(budget, pageAttemptMs)
+      !fitsDefaultRetry(budget, pageAttemptMs, backupCanRun)
     ) {
       throw pageError;
     }
@@ -1019,7 +1075,11 @@ export class AffiliateTrackingService {
   private async readCachedDefault(
     request: CreateTrackingLinkDto,
     userId: string,
-  ): Promise<{ target: ResolvedMintTarget; deeplink: string } | null> {
+  ): Promise<{
+    target: ResolvedMintTarget;
+    deeplink: string;
+    recordTap?: () => void;
+  } | null> {
     try {
       const target = await this.resolveMintTarget(request, {
         openShopNowPage: false,
@@ -1038,6 +1098,7 @@ export class AffiliateTrackingService {
       return {
         target,
         deeplink: this.assertTrustedMintedLink(target, cached.deeplink),
+        recordTap: cached.recordTap,
       };
     } catch {
       return null;

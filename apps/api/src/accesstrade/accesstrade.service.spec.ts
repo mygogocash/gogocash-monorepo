@@ -251,9 +251,9 @@ describe('AccesstradeService', () => {
       );
       const creative = spyPrivate(service, 'createCustomCreative');
 
-      await expect(service.readCachedDestinationLink(req)).resolves.toEqual({
-        deeplink: 'http://click.at/adv.php?rk=home',
-      });
+      await expect(
+        service.readCachedDestinationLink(req),
+      ).resolves.toMatchObject({ deeplink: 'http://click.at/adv.php?rk=home' });
       expect(creative).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
@@ -278,6 +278,35 @@ describe('AccesstradeService', () => {
       );
 
       await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+    });
+  });
+
+  describe('readCachedDestinationLink tap recorder (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given the creative exists > then the recorder appends the tap time once, and the read writes nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          _id: 'dl-1',
+          deeplink: 'http://click.at/adv.php?rk=home',
+          destination_url: 'https://shop.example/',
+        }),
+      );
+
+      const served = await service.readCachedDestinationLink({
+        userId: '5f9d5510aaaaaaaaaaaaaaaa',
+        offerId: 42,
+        merchantId: 42,
+        targetUrl: 'https://shop.example/',
+      });
+      expect(served).not.toBeNull();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+
+      served?.recordTap?.();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-1' },
+        { $push: { click_date: expect.any(Date) } },
+      );
     });
   });
 

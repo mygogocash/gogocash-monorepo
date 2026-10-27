@@ -9,6 +9,7 @@ import {
 import type { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
+import { InvolveAffiliateProvider } from './involve.provider';
 
 /**
  * #3054: the Shop now page as the destination of a general mint.
@@ -778,10 +779,10 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
       expect(shopNowLogs()).toHaveLength(0);
     });
 
-    it('given a page refusal that took longer than the time left, then no default retry runs and the backup keeps its window', async () => {
+    it('given a page refusal on a blocking provider that took longer than the time left, then no default retry runs and the backup keeps its window', async () => {
       process.env[BACKUP_PARTNER_ENABLED_ENV] = '1';
+      // Blocking: the provider cannot be polled, so the gate is what protects the backup.
       const primary = providerStub({
-        readCachedTrackingLink: jest.fn().mockResolvedValue(null),
         mintTrackingLink: jest.fn(({ targetUrl }: { targetUrl?: string }) =>
           targetUrl
             ? new Promise((_resolve, reject) => {
@@ -822,6 +823,333 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
       ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
 
       expect(mintedDestinations(primary)).toEqual([PAGE]);
+    });
+  });
+
+  describe('legacy default row (#3054 review round 2)', () => {
+    const LEGACY_LINK = 'https://go.invol.co/legacy-member-link';
+    const DEFAULT_LINK = 'https://tracking.example/default-link';
+    const involveRequest: CreateTrackingLinkDto = {
+      ...mintRequest,
+      source: 'involve',
+    };
+    const involveOffer = () =>
+      optimiseOffer({
+        source: 'involve',
+        tracking_link: 'https://invol.co/campaign',
+      });
+    // The real shapes: involve.service.ts maps a permanent refusal to a 502
+    // PROVIDER_REJECTED, an uncertain failure to a 502 PROVIDER_UNAVAILABLE, and
+    // the quota to a 422 INVOLVE_MINT_QUOTA_RATIONED.
+    const pageRefusal = () =>
+      new BadGatewayException({
+        message:
+          "We couldn't start cashback tracking for this shop. Please try again later.",
+        code: 'PROVIDER_REJECTED',
+        upstreamStatusCode: 500,
+      });
+    const pageTimeout = () =>
+      new BadGatewayException({
+        message:
+          'Cashback tracking is temporarily unavailable for this shop. Please try again shortly.',
+        code: 'PROVIDER_UNAVAILABLE',
+      });
+    const pageRationed = () =>
+      new UnprocessableEntityException({
+        message: "This month's cashback-link budget for new shops is used up.",
+        code: 'INVOLVE_MINT_QUOTA_RATIONED',
+      });
+
+    let savedSecret: string | undefined;
+    beforeEach(() => {
+      savedSecret = process.env.INVOLVE_SECRET;
+      process.env.INVOLVE_SECRET = 'test-secret';
+    });
+    afterEach(() => {
+      restoreEnv('INVOLVE_SECRET', savedSecret);
+    });
+
+    /**
+     * The real Involve provider over a stub service. The member's only default row
+     * is a hashless legacy row: the exact read finds nothing, the legacy-aware read
+     * finds it. A default mint reuses that row, as createAffiliateForUser does.
+     */
+    function legacyProvider(createAffiliate: jest.Mock) {
+      const recordTap = jest.fn();
+      const service = {
+        createAffiliate,
+        readCachedAffiliateForUser: jest.fn().mockResolvedValue(null),
+        readCachedDestinationForUser: jest
+          .fn()
+          .mockResolvedValue({ deeplink: LEGACY_LINK, recordTap }),
+      };
+      const provider = new InvolveAffiliateProvider(
+        service as never,
+        {} as never,
+      );
+      return { provider, service, recordTap };
+    }
+
+    function serviceFor(
+      provider: unknown,
+      rows: Record<number, Record<string, unknown>>,
+    ) {
+      const findOne = jest.fn((query: { offer_id: number }) => ({
+        select: () => ({
+          lean: () => Promise.resolve(rows[query.offer_id] ?? null),
+        }),
+      }));
+      const registry = { providerFor: jest.fn(() => provider) };
+      return new AffiliateTrackingService(
+        { findOne } as never,
+        registry as never,
+        undefined,
+        undefined,
+      );
+    }
+
+    it('given the page times out and the only default row is legacy, then the legacy link is served with no new mint', async () => {
+      const createAffiliate = jest.fn(async (input: { deeplink: string }) => {
+        if (input.deeplink) throw pageTimeout();
+        return { deeplink: LEGACY_LINK };
+      });
+      const { provider, service } = legacyProvider(createAffiliate);
+      const affiliate = serviceFor(provider, { 5031: involveOffer() });
+
+      await expect(
+        affiliate.mintForUserWithinBudget(involveRequest, userId, 1500),
+      ).resolves.toEqual({ status: 'ready', deeplink: LEGACY_LINK });
+
+      expect(createAffiliate).toHaveBeenCalledTimes(1);
+      expect(service.readCachedDestinationForUser).toHaveBeenCalledWith(
+        { offer_id: 5031, merchant_id: 103877, deeplink: '' },
+        userId,
+      );
+    });
+
+    it('given the page refusal settles after the budget and the only default row is legacy, then the poll reads the legacy link', async () => {
+      let refusePage: (error: unknown) => void = () => undefined;
+      const pageMint = new Promise<never>((_resolve, reject) => {
+        refusePage = reject;
+      });
+      const createAffiliate = jest.fn((input: { deeplink: string }) =>
+        input.deeplink ? pageMint : Promise.resolve({ deeplink: LEGACY_LINK }),
+      );
+      const { provider, recordTap } = legacyProvider(createAffiliate);
+      const affiliate = serviceFor(provider, { 5031: involveOffer() });
+
+      await expect(
+        affiliate.mintForUserWithinBudget(involveRequest, userId, 20),
+      ).resolves.toEqual({ status: 'pending' });
+      refusePage(pageRefusal());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      await expect(
+        affiliate.readMintStatus(involveRequest, userId),
+      ).resolves.toEqual({ status: 'ready', deeplink: LEGACY_LINK });
+      // The background fallback recorded the tap once; the poll records none.
+      expect(recordTap).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the page attempt is rationed and the only default row is legacy, then the legacy link is served without a second mint', async () => {
+      const createAffiliate = jest.fn(async (input: { deeplink: string }) => {
+        if (input.deeplink) throw pageRationed();
+        return { deeplink: LEGACY_LINK };
+      });
+      const { provider } = legacyProvider(createAffiliate);
+      const affiliate = serviceFor(provider, { 5031: involveOffer() });
+
+      await expect(
+        affiliate.mintForUser(involveRequest, userId),
+      ).resolves.toEqual({ deeplink: LEGACY_LINK });
+
+      // The cache-only read serves the legacy row before any full default mint.
+      expect(createAffiliate).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the page times out and the cached default is served, then the served row records the tap once', async () => {
+      const recordTap = jest.fn();
+      const provider = providerStub({
+        readCachedDestinationLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) =>
+            targetUrl ? null : { deeplink: DEFAULT_LINK, recordTap },
+        ),
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) {
+              throw new BadGatewayException({
+                code: 'OPTIMISE_UPSTREAM_ERROR',
+                upstreamStatusCode: 0,
+              });
+            }
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer() },
+        { optimise: provider },
+      );
+
+      await expect(service.mintForUser(mintRequest, userId)).resolves.toEqual({
+        deeplink: DEFAULT_LINK,
+      });
+      expect(recordTap).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('backup off and the budget gate (#3054 review round 2)', () => {
+    const DEFAULT_LINK = 'https://tracking.example/default-link';
+    const involveRequest: CreateTrackingLinkDto = {
+      ...mintRequest,
+      source: 'involve',
+    };
+    const partnerRefusal = () =>
+      new BadGatewayException({
+        message:
+          "We couldn't start cashback tracking for this shop. Please try again later.",
+        code: 'PROVIDER_REJECTED',
+        upstreamStatusCode: 500,
+      });
+    const optimiseFailure = (upstreamStatusCode: number) =>
+      new BadGatewayException({
+        code: 'OPTIMISE_UPSTREAM_ERROR',
+        upstreamStatusCode,
+      });
+
+    it('given the partner refuses the page late in the budget and the backup is off, then the default link is still tried on a pollable provider', async () => {
+      const provider = providerStub({
+        readCachedTrackingLink: jest.fn().mockResolvedValue(null),
+        mintTrackingLink: jest.fn(({ targetUrl }: { targetUrl?: string }) =>
+          targetUrl
+            ? new Promise((_resolve, reject) => {
+                setTimeout(() => reject(partnerRefusal()), 400);
+              })
+            : Promise.resolve({ deeplink: DEFAULT_LINK }),
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(involveRequest, userId, 600),
+      ).resolves.toEqual({ status: 'ready', deeplink: DEFAULT_LINK });
+      expect(mintedDestinations(provider)).toEqual([PAGE, DEFAULT]);
+    });
+
+    it('given the partner refuses the page late in the budget and the backup is off, then the default link is still tried on a blocking provider', async () => {
+      const provider = providerStub({
+        mintTrackingLink: jest.fn(({ targetUrl }: { targetUrl?: string }) =>
+          targetUrl
+            ? new Promise((_resolve, reject) => {
+                setTimeout(() => reject(optimiseFailure(400)), 400);
+              })
+            : Promise.resolve({ deeplink: DEFAULT_LINK }),
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer() },
+        { optimise: provider },
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(mintRequest, userId, 600),
+      ).resolves.toEqual({ status: 'ready', deeplink: DEFAULT_LINK });
+      expect(mintedDestinations(provider)).toEqual([PAGE, DEFAULT]);
+    });
+  });
+
+  describe('classification and log (#3054 review round 2)', () => {
+    const DEFAULT_LINK = 'https://tracking.example/default-link';
+    const involveRequest: CreateTrackingLinkDto = {
+      ...mintRequest,
+      source: 'involve',
+    };
+    const optimiseFailure = (upstreamStatusCode: number) =>
+      new BadGatewayException({
+        code: 'OPTIMISE_UPSTREAM_ERROR',
+        upstreamStatusCode,
+      });
+
+    it('given the partner answers PROVIDER_PROGRAM_UNAVAILABLE for the page, then the default is served and the page is not skipped for the day', async () => {
+      const provider = providerStub({
+        readCachedTrackingLink: jest.fn().mockResolvedValue(null),
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) {
+              throw new UnprocessableEntityException({
+                message:
+                  'This cashback program is not available right now. Please try another shop.',
+                code: 'PROVIDER_PROGRAM_UNAVAILABLE',
+              });
+            }
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+
+      expect(mintedDestinations(provider)).toEqual([
+        PAGE,
+        DEFAULT,
+        PAGE,
+        DEFAULT,
+      ]);
+    });
+
+    it.each([401, 403, 429])(
+      'given AccessTrade or Optimise refuses the page with upstream %i, then the page error is the answer and the page is not retried with the default',
+      async (upstreamStatusCode) => {
+        const provider = providerStub({
+          mintTrackingLink: jest.fn(
+            async ({ targetUrl }: { targetUrl?: string }) => {
+              if (targetUrl) throw optimiseFailure(upstreamStatusCode);
+              return { deeplink: DEFAULT_LINK };
+            },
+          ),
+        });
+        const { service } = build(
+          { 5031: optimiseOffer() },
+          { optimise: provider },
+        );
+
+        await expect(
+          service.mintForUser(mintRequest, userId),
+        ).rejects.toMatchObject({ status: 502 });
+        expect(mintedDestinations(provider)).toEqual([PAGE]);
+      },
+    );
+
+    it('given the partner refuses the page with upstream 400, then the refusal line names the upstream status', async () => {
+      const provider = providerStub({
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) throw optimiseFailure(400);
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer() },
+        { optimise: provider },
+      );
+
+      await expect(
+        service.mintForUser(mintRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+      expect(shopNowLogs()[0]).toContain('upstream 400');
     });
   });
 });

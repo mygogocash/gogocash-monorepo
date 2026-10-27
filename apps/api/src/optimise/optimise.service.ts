@@ -488,7 +488,7 @@ export class OptimiseService {
     offerId: number;
     merchantId: number;
     targetUrl: string;
-  }): Promise<{ deeplink: string } | null> {
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
     const existing = await this.deeplinkModel
       .findOne({
         source: 'optimise',
@@ -499,7 +499,12 @@ export class OptimiseService {
       })
       .lean()
       .exec();
-    return existing?.deeplink ? { deeplink: existing.deeplink } : null;
+    if (!existing?.deeplink) return null;
+    return {
+      deeplink: existing.deeplink,
+      // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
+      recordTap: () => this.appendTapTime(existing._id),
+    };
   }
 
   /**

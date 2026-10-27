@@ -362,7 +362,7 @@ export class AccesstradeService {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
-  }): Promise<{ deeplink: string } | null> {
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
     const landingUrl = safeTrackingUrlOrNull(req.targetUrl ?? '');
     if (!landingUrl || !MEMBER_ID.test(String(req.userId ?? ''))) return null;
     const existing = await this.deeplinkModel
@@ -378,7 +378,11 @@ export class AccesstradeService {
     if (!existing?.deeplink || existing.destination_url !== landingUrl) {
       return null;
     }
-    return { deeplink: existing.deeplink };
+    return {
+      deeplink: existing.deeplink,
+      // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
+      recordTap: () => this.appendTapTime(existing._id),
+    };
   }
 
   /** POST a custom creative carrying the userId in subIds; returns affiliateLink. */

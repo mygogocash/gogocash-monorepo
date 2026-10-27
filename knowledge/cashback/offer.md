@@ -116,18 +116,28 @@ picked, or the offer's stored tracking link picked) opens the page:
 
 When a page mint fails, the steps run in this order:
 
-1. The member's cached default link is read, observe only: no mint and no tap
-   written. If there is one, it is served and the fallback is logged. This holds
-   for any failure: a timeout, a 5xx, a ledger 503 or a refusal.
-2. Only a definitive refusal goes on, and only while the budget covers it: the
-   time left must be at least the page attempt's own duration and at least
-   300 ms. A definitive refusal is Involve's `PROVIDER_REJECTED`,
-   `PROVIDER_PROGRAM_UNAVAILABLE` or `GOGOSENSE_DEEPLINK_UNAVAILABLE`; AccessTrade's
-   or Optimise's 502 that carries a 4xx upstream status; or a 4xx the backup path
-   does not handle, such as Involve's `INVOLVE_MINT_QUOTA_RATIONED` on a cache
-   miss. The default destination is minted once. If that fails, its error is the
-   answer and goes to the backup decision, as for any default mint.
-3. Otherwise the page mint's error goes to the backup decision, as before.
+1. The member's cached default link is read, observe only: the read records no
+   click. If there is one, it is served. On this mint path its tap time is appended
+   to the served row, best effort, as the reuse paths do; the `tracking_taps` row
+   is written as for any tap. This holds for any failure: a timeout, a 5xx, a
+   ledger 503 or a refusal. The read finds the member's exact row and, for the
+   general destination, a legacy general row from before the identity change, so a
+   member whose only default link is legacy still gets it.
+2. Only a definitive refusal goes on. A definitive refusal is Involve's
+   `PROVIDER_REJECTED`, `PROVIDER_PROGRAM_UNAVAILABLE` or
+   `GOGOSENSE_DEEPLINK_UNAVAILABLE`; AccessTrade's or Optimise's 502 that carries a
+   4xx upstream status other than 401, 403 or 429; or a 4xx the backup path does not
+   handle, such as Involve's `INVOLVE_MINT_QUOTA_RATIONED` on a cache miss. The
+   default destination is minted once, unless the budget gate holds it back. The
+   gate applies only when a backup can actually run for the error and the request
+   still waits on a blocking provider: then the time left must cover the page
+   attempt's own duration plus 300 ms, so the backup keeps its window. A pollable
+   provider is never held back: its request answers 202 at the budget, and the poll
+   serves the default once it is written. If the default mint fails, its error is
+   the answer and goes to the backup decision, as for any default mint.
+3. Otherwise the page mint's error goes to the backup decision, as before. The
+   backup decision sees the default's error when the default was tried, and the
+   page's error otherwise.
 
 A partner refusal of the page skips the page for that programme for the rest of
 the Bangkok day, in that API process, and logs the refusal once, with its code.
@@ -143,14 +153,19 @@ cached default goes to the backup, as before.
 
 Timeouts: a page mint that times out or fails with a 5xx serves the member's
 cached default link when there is one. A member without one is answered as
-before, by the backup or with the error. A page change turns each member's next
-tap into a cold mint, so the cached default is what keeps existing members
-answered.
+before, by the backup or with the error. That holds for a server-side failure
+only. On a blocking provider a slow page mint is not a failure, and nothing serves
+the cached default first. Optimise spaces its calls 12 seconds apart per process,
+so in a switch-on wave the first page taps of existing members can queue past the
+app's 2.5 second cap. Serving the cached default first and warming the page in the
+background is a founder decision, not built here.
 
-Status poll: when the page's own read is still pending, the poll answers with the
-member's cached default link if there is one. So a page mint that is still
-running can be answered with the default link, and a page refusal that settles
-after the response budget still reaches the member's next poll.
+Status poll: when the page's own read is still pending, or the page was refused
+today, the poll answers with the member's cached default link if there is one,
+read through the same observe-only read. So a page mint that is still running can
+be answered with the default link, and a page refusal that settles after the
+response budget still reaches the member's next poll. The poll never records a
+tap.
 
 Changed pages: a page is a new destination, so no member gets a link minted for
 the old one. The reuse keys include the destination on Involve
@@ -181,6 +196,12 @@ Before turning it on, all of these must hold:
 3. Involve quota headroom covers the members who hold cached default links on
    page programmes, checked against `InvolveMintQuotaService.snapshot()`. The
    switch moves all of them onto new destinations at once.
+4. A read-only count of hashless Involve general rows on programmes with a stored
+   page. The count is over the `Deeplink` model (`deeplinks` collection): rows with
+   no `destination_hash`, an empty or missing `destination_url`, and a `source` of
+   `involve` or none, on those programmes' `offer_id` and `merchant_id`. Each such
+   member's only default link is legacy, and the fallback reaches it only through
+   the legacy read. Use the count to size check 3.
 
 Turning it off stops page mints on the next request, and links already minted
 stay valid.

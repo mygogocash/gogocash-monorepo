@@ -71,7 +71,7 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
-  }): Promise<{ deeplink: string } | null> {
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
     return this.optimiseService.readCachedDestinationLink({
       userId: req.userId,
       offerId: req.offerId,

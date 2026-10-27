@@ -112,13 +112,16 @@ export interface AffiliateNetworkProvider {
    * page mint fails. It is deliberately NOT the poll contract. A provider that
    * has only this method never answers 202, so its mint keeps the blocking
    * contract it has today. Returns `null` when nothing is cached.
+   *
+   * `recordTap`, when present, appends the member's tap time to the served row
+   * (best effort). Only a mint-path fallback calls it. The poll never does.
    */
   readCachedDestinationLink?(req: {
     userId: string;
     offerId: number;
     merchantId: number;
     targetUrl?: string;
-  }): Promise<{ deeplink: string } | null>;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null>;
 
   /**
    * Live-refresh a single offer's commercial fields from the network and return

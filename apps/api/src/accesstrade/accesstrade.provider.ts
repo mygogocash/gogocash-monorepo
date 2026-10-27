@@ -75,7 +75,7 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
-  }): Promise<{ deeplink: string } | null> {
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
     return this.accesstradeService.readCachedDestinationLink(req);
   }
 

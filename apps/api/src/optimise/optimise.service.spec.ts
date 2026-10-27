@@ -767,9 +767,9 @@ describe('OptimiseService', () => {
         'generateDeeplink' as never,
       );
 
-      await expect(service.readCachedDestinationLink(req)).resolves.toEqual({
-        deeplink: 'https://track/opt/page?uid=x',
-      });
+      await expect(
+        service.readCachedDestinationLink(req),
+      ).resolves.toMatchObject({ deeplink: 'https://track/opt/page?uid=x' });
       expect(gen).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
@@ -786,6 +786,31 @@ describe('OptimiseService', () => {
       await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
       expect(gen).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readCachedDestinationLink tap recorder (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given the link exists > then the recorder appends the tap time once, and the read writes nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'dl-2', deeplink: 'https://track/opt/page?uid=x' }),
+      );
+
+      const served = await service.readCachedDestinationLink({
+        userId: '5f9d5510aaaaaaaaaaaaaaaa',
+        offerId: 1001,
+        merchantId: 778,
+        targetUrl: 'https://acme.example/page',
+      });
+      expect(served).not.toBeNull();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+
+      served?.recordTap?.();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-2' },
+        { $push: { click_date: expect.any(Date) } },
+      );
     });
   });
 
