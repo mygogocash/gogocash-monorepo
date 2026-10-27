@@ -46,11 +46,14 @@ describe("UniversalSearchResults (#3132)", () => {
           claims: [{ _id: claimId, order_id: "LZD-555", status: "pending" }],
           taps: [{ _id: "652a3ed1d92d82000b8b5038", partner: "involve" }],
           payouts: [{ _id: payoutId, amount_net: 80, currency: "THB" }],
+          compensations: [],
         },
       ],
       truncated: false,
       taps_unavailable: false,
       claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
     });
 
     render(<UniversalSearchResults query=" LZD-555 " />);
@@ -89,6 +92,8 @@ describe("UniversalSearchResults (#3132)", () => {
       truncated: false,
       taps_unavailable: false,
       claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
     });
 
     render(<UniversalSearchResults query="shopper" />);
@@ -115,5 +120,122 @@ describe("UniversalSearchResults (#3132)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "You don't have permission for this action.",
     );
+  });
+
+  it("lists each compensation as a plain row with its amount and its order (#3132)", async () => {
+    searchMock.mockResolvedValue({
+      query: "LZD-999",
+      searched_as: ["order_number"],
+      chains: [
+        {
+          member: {
+            _id: memberId,
+            username: "shopper",
+            email: "s***@example.com",
+            market: "TH",
+          },
+          member_missing: false,
+          matched_by: ["order_number"],
+          conversions: [],
+          claims: [],
+          taps: [],
+          payouts: [],
+          compensations: [
+            {
+              _id: "652a3ed1d92d82000b8b5039",
+              amount: 50,
+              currency: "THB",
+              order_partner: "involve",
+              shop_name: "Lazada TH",
+              order_number: "LZD-999",
+            },
+          ],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
+    });
+
+    render(<UniversalSearchResults query="LZD-999" />);
+
+    expect(await screen.findByText("Compensations")).toBeInTheDocument();
+    expect(screen.getByText("50 THB")).toBeInTheDocument();
+    expect(
+      screen.getByText(/order LZD-999 · Lazada TH · involve/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "50 THB" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says compensations are not shown when the caller's role cannot open the Rewards history (#3132)", async () => {
+    searchMock.mockResolvedValue({
+      query: "763322654",
+      searched_as: ["partner_record"],
+      chains: [
+        {
+          member: { _id: memberId, username: "shopper", market: "TH" },
+          member_missing: false,
+          matched_by: ["partner_record"],
+          conversions: [
+            { conversion_id: "763322654", offer_name: "Lazada TH" },
+          ],
+          claims: [],
+          taps: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: true,
+    });
+
+    render(<UniversalSearchResults query="763322654" />);
+
+    expect(
+      await screen.findByText(
+        "Compensations are not shown: your role cannot open the Rewards and compensation history.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says compensations could not be read, not that there are none (#3132)", async () => {
+    searchMock.mockResolvedValue({
+      query: "763322654",
+      searched_as: ["partner_record"],
+      chains: [
+        {
+          member: { _id: memberId, username: "shopper", market: "TH" },
+          member_missing: false,
+          matched_by: ["partner_record"],
+          conversions: [
+            { conversion_id: "763322654", offer_name: "Lazada TH" },
+          ],
+          claims: [],
+          taps: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      compensations_unavailable: true,
+      compensations_hidden: false,
+    });
+
+    render(<UniversalSearchResults query="763322654" />);
+
+    expect(
+      await screen.findByText(
+        "Compensations could not be read just now; they are not shown. Try again in a moment.",
+      ),
+    ).toBeInTheDocument();
   });
 });

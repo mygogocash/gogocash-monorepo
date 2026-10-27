@@ -36,7 +36,9 @@ type Props = {
 
 /**
  * #3132 — the linked chain for one query, read-only: member, partner records,
- * claims, taps and payouts. Each row opens the screen that already shows it.
+ * claims, taps, payouts and compensations. Each row but a compensation opens
+ * the screen that already shows it. A compensation has no screen of its own
+ * (the member's wallet lists it), so its row carries no link.
  */
 export default function UniversalSearchResults({ query }: Props) {
   const trimmed = query.trim();
@@ -112,6 +114,16 @@ function UniversalSearchResultsLoaded({ query }: { query: string }) {
   }
   if (result.taps_unavailable) {
     notices.push("Taps could not be read just now; they are not shown.");
+  }
+  if (result.compensations_hidden) {
+    notices.push(
+      "Compensations are not shown: your role cannot open the Rewards and compensation history.",
+    );
+  }
+  if (result.compensations_unavailable) {
+    notices.push(
+      "Compensations could not be read just now; they are not shown. Try again in a moment.",
+    );
   }
   if (result.truncated) {
     notices.push(
@@ -274,6 +286,26 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
                 {payout.amount_net ?? "—"} {payout.currency ?? ""}
               </Link>
               <Detail parts={[payout.status, formatDate(payout.created_at)]} />
+            </li>
+          ))}
+        </HitList>
+      ) : null}
+
+      {chain.compensations.length > 0 ? (
+        <HitList title="Compensations">
+          {chain.compensations.map((c) => (
+            <li key={c._id}>
+              {c.amount === undefined
+                ? "Compensation"
+                : `${c.amount} ${c.currency ?? ""}`.trim()}
+              <Detail
+                parts={[
+                  c.order_number && `order ${c.order_number}`,
+                  c.shop_name,
+                  c.order_partner,
+                  formatDate(c.created_at),
+                ]}
+              />
             </li>
           ))}
         </HitList>

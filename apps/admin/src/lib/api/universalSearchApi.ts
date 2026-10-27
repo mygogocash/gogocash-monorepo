@@ -68,6 +68,18 @@ export type UniversalSearchPayout = {
   created_at?: string;
 };
 
+/** A compensation: the eight fields the API returns, never the reason or admin fields. */
+export type UniversalSearchCompensation = {
+  _id: string;
+  amount?: number;
+  currency?: string;
+  created_at?: string;
+  order_partner?: string;
+  shop_offer_id?: number;
+  shop_name?: string;
+  order_number?: string;
+};
+
 export type UniversalSearchChain = {
   member: UniversalSearchMember | null;
   member_missing: boolean;
@@ -76,6 +88,7 @@ export type UniversalSearchChain = {
   claims: UniversalSearchClaim[];
   taps: UniversalSearchTap[];
   payouts: UniversalSearchPayout[];
+  compensations: UniversalSearchCompensation[];
 };
 
 export type UniversalSearchResult = {
@@ -85,6 +98,8 @@ export type UniversalSearchResult = {
   truncated: boolean;
   taps_unavailable: boolean;
   claims_unavailable: boolean;
+  compensations_unavailable: boolean;
+  compensations_hidden: boolean;
 };
 
 const QUERY_KINDS: readonly UniversalSearchQueryKind[] = [
@@ -115,6 +130,8 @@ export function emptyUniversalSearchResult(query = ""): UniversalSearchResult {
     truncated: false,
     taps_unavailable: false,
     claims_unavailable: false,
+    compensations_unavailable: false,
+    compensations_hidden: false,
   };
 }
 
@@ -207,6 +224,20 @@ function mapPayout(value: unknown): UniversalSearchPayout | null {
   };
 }
 
+function mapCompensation(value: unknown): UniversalSearchCompensation | null {
+  if (!isRecord(value) || typeof value._id !== "string") return null;
+  return {
+    _id: value._id,
+    amount: asNumber(value.amount),
+    currency: asString(value.currency),
+    created_at: asString(value.created_at),
+    order_partner: asString(value.order_partner),
+    shop_offer_id: asNumber(value.shop_offer_id),
+    shop_name: asString(value.shop_name),
+    order_number: asString(value.order_number),
+  };
+}
+
 function mapChain(value: unknown): UniversalSearchChain | null {
   if (!isRecord(value)) return null;
   return {
@@ -217,6 +248,7 @@ function mapChain(value: unknown): UniversalSearchChain | null {
     claims: listOf(value.claims, mapClaim),
     taps: listOf(value.taps, mapTap),
     payouts: listOf(value.payouts, mapPayout),
+    compensations: listOf(value.compensations, mapCompensation),
   };
 }
 
@@ -239,6 +271,8 @@ export async function universalSearch(
     truncated: body.truncated === true,
     taps_unavailable: body.taps_unavailable === true,
     claims_unavailable: body.claims_unavailable === true,
+    compensations_unavailable: body.compensations_unavailable === true,
+    compensations_hidden: body.compensations_hidden === true,
   };
 }
 

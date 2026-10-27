@@ -36,6 +36,7 @@ function linkedChainPreview(chain: UniversalSearchChain): {
     plural(chain.claims.length, "claim", "claims"),
     plural(chain.taps.length, "tap", "taps"),
     plural(chain.payouts.length, "payout", "payouts"),
+    plural(chain.compensations.length, "compensation", "compensations"),
   ]
     .filter(Boolean)
     .join(" · ");

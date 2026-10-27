@@ -241,6 +241,66 @@ function fixtures() {
         market: 'VN',
       },
     ] as Doc[],
+    walletAdjustments: [
+      {
+        // The member's compensation, with the fields that must never leave.
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'secret reason text',
+        reward_kind: 'compensation',
+        reference: 'ref-secret',
+        compensation_order: {
+          partner: 'involve',
+          shop_offer_id: 520,
+          shop_merchant_id: 42,
+          shop_name: 'Lazada TH',
+          order_number: 'LZD-999',
+          order_number_key: 'LZD-999',
+        },
+        admin_id: 'admin-secret-id',
+        admin_name: 'Admin Secret',
+        idempotency_key: 'idem-secret',
+        idempotency_effect_hash: 'hash-secret',
+        createdAt: new Date('2026-10-20T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: 5,
+        currency: 'THB',
+        reward_kind: 'giveaway',
+        createdAt: new Date('2026-10-21T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'debit',
+        amount: 7,
+        currency: 'THB',
+        createdAt: new Date('2026-10-22T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: vnMember,
+        type: 'credit',
+        amount: 3,
+        currency: 'USD',
+        reward_kind: 'compensation',
+        compensation_order: {
+          partner: 'involve',
+          shop_offer_id: 9,
+          shop_merchant_id: 7,
+          shop_name: 'Shopee VN',
+          order_number: 'VN-888',
+          order_number_key: 'VN-888',
+        },
+        createdAt: new Date('2026-10-23T00:00:00.000Z'),
+      },
+    ] as Doc[],
   };
 }
 
@@ -249,16 +309,22 @@ function setup(
     tapIndexMissing?: boolean;
     claimsFail?: boolean;
     extraConversions?: Doc[];
+    compensationsFail?: boolean;
+    extraWalletAdjustments?: Doc[];
   } = {},
 ) {
   const data = fixtures();
   data.conversions.push(...(opts.extraConversions ?? []));
+  data.walletAdjustments.push(...(opts.extraWalletAdjustments ?? []));
   const models = {
     user: fakeModel(data.users),
     conversion: fakeModel(data.conversions),
     claim: fakeModel(data.claims, { failAlways: opts.claimsFail }),
     tap: fakeModel(data.taps, { failOnHint: opts.tapIndexMissing }),
     withdraw: fakeModel(data.withdraws),
+    walletAdjustment: fakeModel(data.walletAdjustments, {
+      failAlways: opts.compensationsFail,
+    }),
   };
   const service = new UniversalSearchService(
     models.user as never,
@@ -266,6 +332,7 @@ function setup(
     models.claim as never,
     models.tap as never,
     models.withdraw as never,
+    models.walletAdjustment as never,
   );
   const allCalls = () => [
     ...models.user.calls,
@@ -273,6 +340,7 @@ function setup(
     ...models.claim.calls,
     ...models.tap.calls,
     ...models.withdraw.calls,
+    ...models.walletAdjustment.calls,
   ];
   return { data, models, service, allCalls };
 }
@@ -740,6 +808,267 @@ describe('UniversalSearchService (#3132)', () => {
       expect(result.chains[0].claims).toHaveLength(1);
       expect(result.chains[0].taps).toHaveLength(1);
       expect(result.chains[0].payouts).toHaveLength(1);
+    });
+  });
+
+  describe('compensations (#3132)', () => {
+    it('shows the compensations of the member, and no other row of the grant', async () => {
+      const { service, models, data } = setup();
+      const compTh = data.walletAdjustments[0];
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.chains[0].compensations).toEqual([
+        {
+          _id: String(compTh._id),
+          amount: 50,
+          currency: 'THB',
+          created_at: '2026-10-20T00:00:00.000Z',
+          order_partner: 'involve',
+          shop_offer_id: 520,
+          shop_name: 'Lazada TH',
+          order_number: 'LZD-999',
+        },
+      ]);
+      expect(models.walletAdjustment.calls).toHaveLength(1);
+      const read = models.walletAdjustment.calls[0];
+      expect(Object.keys(read.filter).sort()).toEqual([
+        'reward_kind',
+        'type',
+        'user_id',
+      ]);
+      expect(read.filter.type).toBe('credit');
+      expect(read.filter.reward_kind).toBe('compensation');
+      expect(
+        (read.filter.user_id as { $in: Types.ObjectId[] }).$in.map(String),
+      ).toEqual([thMember.toHexString()]);
+      expect(Object.keys(read.select as object).sort()).toEqual([
+        '_id',
+        'amount',
+        'compensation_order.order_number',
+        'compensation_order.partner',
+        'compensation_order.shop_name',
+        'compensation_order.shop_offer_id',
+        'createdAt',
+        'currency',
+        'user_id',
+      ]);
+      const body = JSON.stringify(result);
+      for (const secret of [
+        'secret reason text',
+        'ref-secret',
+        'Admin Secret',
+        'admin-secret-id',
+        'idem-secret',
+        'hash-secret',
+        'order_number_key',
+        'shop_merchant_id',
+      ]) {
+        expect(body).not.toContain(secret);
+      }
+    });
+
+    it('shows an older compensation with no order link, and no order', async () => {
+      const oldId = new Types.ObjectId();
+      const { service } = setup({
+        extraWalletAdjustments: [
+          {
+            _id: oldId,
+            user_id: thMember,
+            type: 'credit',
+            amount: 12,
+            currency: 'THB',
+            reward_kind: 'compensation',
+            createdAt: new Date('2026-09-01T00:00:00.000Z'),
+            reason: 'granted before the order link',
+          },
+        ],
+      });
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      const row = result.chains[0].compensations.find(
+        (c) => c._id === String(oldId),
+      );
+      expect(row).toEqual({
+        _id: String(oldId),
+        amount: 12,
+        currency: 'THB',
+        created_at: '2026-09-01T00:00:00.000Z',
+      });
+    });
+
+    it('reaches a compensation through a claimed order number, and never seeds a chain with it', async () => {
+      const { service, models, data } = setup();
+      const compTh = data.walletAdjustments[0];
+
+      const result = await service.search(
+        'LZD-555',
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      const chain = result.chains.find(
+        (c) => c.member?._id === thMember.toHexString(),
+      );
+      expect(chain?.compensations.map((c) => c._id)).toEqual([
+        String(compTh._id),
+      ]);
+      expect(chain?.matched_by).toEqual(['order_number']);
+      expect(
+        JSON.stringify(
+          models.walletAdjustment.calls.map((call) => call.filter),
+        ),
+      ).not.toContain('LZD');
+    });
+
+    it.each<[string, { includeCompensations?: boolean }]>([
+      ['no option given', {}],
+      ['the option switched off', { includeCompensations: false }],
+    ])(
+      'reads no compensation and reports them hidden, with %s',
+      async (_label, options) => {
+        const { service, models } = setup();
+
+        const result = await service.search(
+          thMember.toHexString(),
+          options,
+          HQ_ACCESS,
+        );
+
+        expect(models.walletAdjustment.calls).toHaveLength(0);
+        for (const chain of result.chains) {
+          expect(chain.compensations).toEqual([]);
+        }
+        expect(result.compensations_hidden).toBe(true);
+        expect(result.compensations_unavailable).toBeUndefined();
+      },
+    );
+
+    it('sets no compensation flag when there is no in-scope member to expand', async () => {
+      const { service } = setup();
+
+      const outOfScope = await service.search(
+        vnMember.toHexString(),
+        {},
+        TH_ONLY,
+      );
+      const freeText = await service.search('shopper', {}, HQ_ACCESS);
+
+      expect(outOfScope.compensations_hidden).toBeUndefined();
+      expect(freeText.compensations_hidden).toBeUndefined();
+    });
+
+    it('says compensations are unknown, not none, when the read fails, and still answers', async () => {
+      const { service } = setup({ compensationsFail: true });
+
+      const result = await service.search(
+        '763322654',
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.compensations_unavailable).toBe(true);
+      expect(result.chains[0].conversions[0].conversion_id).toBe('763322654');
+      expect(result.chains[0].compensations).toEqual([]);
+      expect(result.compensations_hidden).toBeUndefined();
+    });
+
+    it('bounds the compensation read with a row limit and a time limit', async () => {
+      const { service, models } = setup();
+
+      await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(models.walletAdjustment.calls).toHaveLength(1);
+      for (const call of models.walletAdjustment.calls) {
+        expect(call.limit).toBeGreaterThan(0);
+        expect(call.limit).toBeLessThanOrEqual(UNIVERSAL_SEARCH_MAX_LIMIT);
+        expect(call.maxTimeMS).toBeGreaterThan(0);
+      }
+    });
+
+    it('says the compensation list was cut when the read comes back full', async () => {
+      const extra = Array.from({ length: 25 }, (_, i) => ({
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: i + 1,
+        currency: 'THB',
+        reward_kind: 'compensation',
+        createdAt: new Date('2026-10-02T00:00:00.000Z'),
+      }));
+      const { service } = setup({ extraWalletAdjustments: extra });
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.chains[0].compensations.length).toBeLessThanOrEqual(10);
+    });
+
+    it('never reads or shows a compensation from another market', async () => {
+      const { service, models, data } = setup();
+
+      for (const q of [
+        vnMember.toHexString(),
+        'vn@example.com',
+        '900000001',
+        'VN-777',
+      ]) {
+        const result = await service.search(
+          q,
+          { includeCompensations: true },
+          TH_ONLY,
+        );
+        const body = JSON.stringify(result.chains);
+        expect(body).not.toContain('VN-888');
+        expect(body).not.toContain(vnMember.toHexString());
+      }
+      for (const call of models.walletAdjustment.calls) {
+        expect(JSON.stringify(call.filter)).not.toContain(
+          vnMember.toHexString(),
+        );
+      }
+
+      const linked = await service.search(
+        'LZD-555',
+        { includeCompensations: true },
+        TH_ONLY,
+      );
+      const chain = linked.chains.find(
+        (c) => c.member?._id === thMember.toHexString(),
+      );
+      expect(chain?.compensations.map((c) => c._id)).toEqual([
+        String(data.walletAdjustments[0]._id),
+      ]);
+    });
+
+    it('reads nothing for an admin with no country, even when compensations are asked for', async () => {
+      const { service, allCalls } = setup();
+
+      const result = await service.search(
+        '763322654',
+        { includeCompensations: true },
+        NO_COUNTRY,
+      );
+
+      expect(result.chains).toEqual([]);
+      expect(allCalls()).toHaveLength(0);
     });
   });
 });
