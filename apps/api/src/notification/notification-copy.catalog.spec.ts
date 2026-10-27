@@ -503,3 +503,73 @@ describe('notification copy catalog > what happened, what it means, what to do',
     },
   );
 });
+
+/**
+ * #3473: the deadline is one instant, shown as a day in each locale's member
+ * date format (the app's `formatDayIn`), on the Bangkok calendar.
+ */
+describe('notification copy catalog > payout-details requests (#3473)', () => {
+  // 2026-11-09 03:10 UTC is 10:10 on the 9th in Bangkok.
+  const DUE_VARS = {
+    amount: '1,250.00',
+    currency: 'THB',
+    method: 'bank_transfer',
+    reference: 'ref-7',
+    dueAt: '2026-11-09T03:10:00.000Z',
+  };
+
+  it('deadline > given the same instant > then each locale shows its own day format', () => {
+    const subject = (locale: 'en' | 'th' | 'vi') =>
+      renderNotificationCopy(
+        'withdrawal.payout_details_requested',
+        DUE_VARS,
+        locale,
+      ).subject;
+
+    expect(subject('en')).toContain('9 Nov 2026');
+    expect(subject('th')).toContain('9 พ.ย. 2569');
+    expect(subject('vi')).toContain('9 thg 11, 2026');
+  });
+
+  it('deadline > given an instant late on the UTC day > then the Bangkok day is the one shown', () => {
+    // 2026-11-09 18:30 UTC is 01:30 on the 10th in Bangkok.
+    const rendered = renderNotificationCopy(
+      'withdrawal.payout_details_requested',
+      { ...DUE_VARS, dueAt: '2026-11-09T18:30:00.000Z' },
+      'en',
+    );
+
+    expect(rendered.text).toContain('10 Nov 2026');
+    expect(rendered.text).not.toContain('9 Nov 2026');
+  });
+
+  it('deadline > given no usable instant > then the copy still reads in full, without a date', () => {
+    for (const locale of USER_LOCALES) {
+      for (const dueAt of [undefined, 'not-a-date']) {
+        const rendered = renderNotificationCopy(
+          'withdrawal.payout_details_requested',
+          { amount: '1.00', currency: 'THB', dueAt },
+          locale,
+        );
+
+        expect(rendered.locale).toBe(locale);
+        expect(rendered.lines.length).toBeGreaterThan(1);
+        expect(rendered.text).not.toMatch(/undefined|NaN|Invalid/);
+      }
+    }
+  });
+
+  it('expiry > given an amount > then every locale names the money and that it is back in the balance', () => {
+    for (const locale of USER_LOCALES) {
+      const rendered = renderNotificationCopy(
+        'withdrawal.payout_details_expired',
+        { amount: '1,250.00', currency: 'THB', reference: 'ref-7' },
+        locale,
+      );
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.text).toContain('1,250.00 THB');
+      expect(rendered.text).toContain('ref-7');
+    }
+  });
+});

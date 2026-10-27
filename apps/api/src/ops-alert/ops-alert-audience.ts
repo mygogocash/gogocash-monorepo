@@ -47,6 +47,18 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.withdrawal.requested': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.paid': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.sla_due': ['superadmin', 'approver', 'accountant'],
+  // #3473: a payout-details request ended at its deadline, and an ending that
+  // could not run. The same people as the other withdrawal alerts.
+  'ops.withdrawal.payout_details_expired': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  'ops.withdrawal.payout_details_expiry_blocked': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],

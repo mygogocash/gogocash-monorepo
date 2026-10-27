@@ -1,0 +1,122 @@
+import {
+  PAYOUT_CORRECTION_WINDOW_MS,
+  canExpireOnDeadline,
+  isNoticeLate,
+  payoutDetailsExpiryMode,
+  payoutDeadlineFrom,
+} from './payout-details-expiry';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+describe('payout-details expiry (#3473) pure rules', () => {
+  describe('payoutDetailsExpiryMode', () => {
+    it('given the literal 1 > then it applies', () => {
+      expect(payoutDetailsExpiryMode('1')).toBe('apply');
+    });
+
+    it('given dry-run > then it only counts', () => {
+      expect(payoutDetailsExpiryMode('dry-run')).toBe('dry-run');
+    });
+
+    it.each([undefined, '', '0', 'true', ' 1', '1 ', 'DRY-RUN', 'yes'])(
+      'given %p > then it is off, so a typo can never write',
+      (raw) => {
+        expect(payoutDetailsExpiryMode(raw)).toBe('off');
+      },
+    );
+  });
+
+  describe('payoutDeadlineFrom', () => {
+    it('given a stamp time > then the deadline is exactly 15 days later', () => {
+      const at = new Date('2026-11-01T03:10:00.000Z');
+      expect(PAYOUT_CORRECTION_WINDOW_MS).toBe(15 * DAY_MS);
+      expect(payoutDeadlineFrom(at).toISOString()).toBe(
+        '2026-11-16T03:10:00.000Z',
+      );
+    });
+  });
+
+  describe('canExpireOnDeadline (the expiry guard)', () => {
+    const noticed = new Date('2026-11-01T03:10:00.000Z');
+    const deadline = new Date(noticed.getTime() + 15 * DAY_MS);
+
+    it('given a notice sent at the stamp > then the row may expire', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: deadline,
+        }),
+      ).toBe(true);
+    });
+
+    it('given a deadline one minute short of the notice plus 15 days > then it still may expire (tolerance)', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: new Date(
+            deadline.getTime() - MINUTE_MS,
+          ),
+        }),
+      ).toBe(true);
+    });
+
+    it('given a deadline set less than 15 days after the notice > then it refuses', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: new Date(
+            deadline.getTime() - MINUTE_MS - 1,
+          ),
+        }),
+      ).toBe(false);
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: new Date(
+            noticed.getTime() + 14 * DAY_MS,
+          ),
+        }),
+      ).toBe(false);
+    });
+
+    it('given no notice has gone out > then it refuses, whatever the deadline', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: null,
+          payout_correction_expires_at: deadline,
+        }),
+      ).toBe(false);
+    });
+
+    it('given no deadline > then it refuses', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: null,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe('isNoticeLate (the stale-stamp check before a notice)', () => {
+    const stampedAt = new Date('2026-11-01T03:10:00.000Z');
+    const expiresAt = new Date(stampedAt.getTime() + 15 * DAY_MS);
+
+    it('given a stamp made this minute > then the notice is on time', () => {
+      expect(isNoticeLate(expiresAt, stampedAt)).toBe(false);
+      expect(
+        isNoticeLate(expiresAt, new Date(stampedAt.getTime() + MINUTE_MS)),
+      ).toBe(false);
+    });
+
+    it('given a stamp more than a minute old > then the notice is late', () => {
+      expect(
+        isNoticeLate(expiresAt, new Date(stampedAt.getTime() + MINUTE_MS + 1)),
+      ).toBe(true);
+      expect(
+        isNoticeLate(expiresAt, new Date(stampedAt.getTime() + 2 * DAY_MS)),
+      ).toBe(true);
+    });
+  });
+});

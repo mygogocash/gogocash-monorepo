@@ -383,6 +383,11 @@ export {
 } from "./conversion-rejection-reason.ts";
 export type { ConversionRejectionReasonType } from "./conversion-rejection-reason.ts";
 export {
+  WITHDRAW_REJECTION_CODES,
+  isWithdrawRejectionCode,
+} from "./withdraw-rejection-code.ts";
+export type { WithdrawRejectionCode } from "./withdraw-rejection-code.ts";
+export {
   assertRankBearingAllowed,
   canonicalizePartnerAction,
   canonicalizePartnerApp,

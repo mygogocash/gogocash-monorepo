@@ -26,11 +26,31 @@ describe('notification event catalog', () => {
         'quest.points_earned',
         'withdrawal.approved',
         'withdrawal.paid',
+        'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.requested',
         'withdrawal.returned',
       ].sort(),
     );
+  });
+
+  // #3473: the member has to act on the deadline notice, and needs the expiry
+  // notice to know their money is back. Both go out whatever the marketing
+  // preference says, on the same channels as a rejection.
+  it('catalog > given the payout-details requests > then both are money events sent regardless of the opt-out, on every transactional channel', () => {
+    for (const key of [
+      'withdrawal.payout_details_requested',
+      'withdrawal.payout_details_expired',
+    ] as const) {
+      expect(NOTIFICATION_EVENT_CATALOG[key]).toEqual({
+        key,
+        category: 'money',
+        channels: ['email', 'push', 'line'],
+        alwaysSend: true,
+        label: expect.any(String),
+      });
+    }
   });
 
   it('catalog > given a security event > then it is always sent (opt-out cannot silence it)', () => {
@@ -64,6 +84,8 @@ describe('notification event catalog', () => {
         'referral.friend_joined',
         'withdrawal.approved',
         'withdrawal.paid',
+        'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.returned',
       ].sort(),

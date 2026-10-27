@@ -57,6 +57,8 @@ import { MissingOrdersService } from './missing-orders/missing-orders.service';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
+import { PayoutDetailsExpiryService } from './payout-details-expiry/payout-details-expiry.service';
+import { PayoutDetailsExpiryCron } from './payout-details-expiry/payout-details-expiry.cron';
 
 // Phase 3B: Referrals
 import { ReferralsController } from './referrals/referrals.controller';
@@ -494,6 +496,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
+    PayoutDetailsExpiryService,
+    PayoutDetailsExpiryCron,
     ReferralsService,
     ReferralAttributionRepairService,
     MembershipService,

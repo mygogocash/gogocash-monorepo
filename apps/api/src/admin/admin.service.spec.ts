@@ -1664,6 +1664,121 @@ describe('AdminService', () => {
         expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
 
+      // #3473: the payout-details expiry clock starts at the ask. An earlier
+      // deadline or notice must not survive a new ask, or the job would expire
+      // the new request on the old clock.
+      it('given pending + flagged fields > then the ask clears any deadline and notice from an earlier ask', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeAskable(id);
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        const [, parentUpdate] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(parentUpdate.$unset).toEqual({
+          payout_correction_expires_at: '',
+          payout_correction_noticed_at: '',
+        });
+        const [, companionUpdate] = withdrawModel.updateMany.mock.calls[0];
+        expect(companionUpdate.$unset).toEqual({
+          payout_correction_expires_at: '',
+          payout_correction_noticed_at: '',
+        });
+      });
+
+      it('given awaiting_payout_details + a fresh ask > then the live companions take the new ask time and drop the old clock', async () => {
+        const id = new Types.ObjectId().toString();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, status: 'awaiting_payout_details' }),
+          ),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, status: 'awaiting_payout_details' }),
+          ),
+        );
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }),
+        );
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['bank_name'],
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        expect(withdrawModel.updateMany).toHaveBeenCalledWith(
+          {
+            parent_withdraw_id: expect.any(Types.ObjectId),
+            mycashback_voided_at: null,
+            status: 'awaiting_payout_details',
+          },
+          {
+            $set: {
+              payout_correction_fields: ['bank_name'],
+              payout_correction_requested_at: expect.any(Date),
+              payout_correction_requested_by: 'admin-1',
+            },
+            $unset: {
+              payout_correction_expires_at: '',
+              payout_correction_noticed_at: '',
+            },
+          },
+          { session },
+        );
+      });
+
+      // #3473: a re-ask keeps the status, so only the parent's own update can
+      // clear the clock. Without this, the job would expire the new ask on the
+      // old deadline.
+      it('given awaiting_payout_details + a fresh ask > then the parent takes the new ask time and drops the old clock', async () => {
+        const id = new Types.ObjectId().toString();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, status: 'awaiting_payout_details' }),
+          ),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, status: 'awaiting_payout_details' }),
+          ),
+        );
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }),
+        );
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['bank_name'],
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        const [, parentUpdate] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(parentUpdate.$unset).toEqual({
+          payout_correction_expires_at: '',
+          payout_correction_noticed_at: '',
+        });
+        expect(parentUpdate.$set.payout_correction_requested_at).toEqual(
+          expect.any(Date),
+        );
+      });
+
       it('given awaiting_payout_details > then it cannot be approved', async () => {
         const id = new Types.ObjectId().toString();
         const ownerId = new Types.ObjectId();
@@ -1989,6 +2104,55 @@ describe('AdminService', () => {
         { $set: { status: 'rejected' } },
         { session },
       );
+    });
+
+    // #3473: the release block moves into a helper the expiry job also calls.
+    // The admin path must keep writing its own actor, not the job's.
+    it('updateRequestWithdraw > given pending coupon withdraw rejected > then the release audits name the admin actor', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, coupon_id: couponId })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      withdrawModel.updateMany.mockReturnValue(
+        makeQuery({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'TESTFEE',
+        }),
+      );
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      for (const action of [
+        'withdraw.fee_coupon.restored',
+        'withdraw.status_changed',
+      ]) {
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action,
+            actor_type: 'admin',
+            actor_id: 'admin-1',
+            actor_label: 'Approver',
+          }),
+          session,
+        );
+      }
     });
 
     it('updateRequestWithdraw > given reject without coupon > then does not touch redemptions', async () => {

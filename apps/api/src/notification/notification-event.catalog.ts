@@ -44,6 +44,9 @@ export const NOTIFICATION_EVENT_KEYS = [
   'withdrawal.paid',
   'withdrawal.rejected',
   'withdrawal.returned',
+  // #3473: the deadline for an open payout-details request, and its expiry.
+  'withdrawal.payout_details_requested',
+  'withdrawal.payout_details_expired',
   'quest.points_earned',
   'referral.friend_joined',
   'referral.bonus_credited',
@@ -79,6 +82,13 @@ export interface NotificationEventVars {
    * friend and promises nothing, so a missing value can never promise money.
    */
   readonly inviterReward?: string;
+  /**
+   * `withdrawal.payout_details_requested` only: the ISO-8601 instant the
+   * payout-details deadline falls on. The one exception to "pre-formatted": each
+   * locale's copy formats it as a day on the Bangkok calendar, in that locale's
+   * member date format, so the stored value is the same for every reader.
+   */
+  readonly dueAt?: string;
 }
 
 export interface RenderedNotification {
@@ -160,6 +170,23 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal returned by the bank',
+  },
+  // #3473: the member has to act on the deadline notice, and the expiry notice
+  // says the money is back. Both are sent whatever the marketing preference is
+  // (`alwaysSend`), and both go out on the channels a rejection uses.
+  'withdrawal.payout_details_requested': {
+    key: 'withdrawal.payout_details_requested',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Payout details needed',
+  },
+  'withdrawal.payout_details_expired': {
+    key: 'withdrawal.payout_details_expired',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Withdrawal ended without payout details',
   },
   'quest.points_earned': {
     key: 'quest.points_earned',

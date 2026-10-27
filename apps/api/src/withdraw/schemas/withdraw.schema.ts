@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import {
+  WITHDRAW_REJECTION_CODES,
+  type WithdrawRejectionCode,
+} from '../withdraw-rejection-code';
+
 export type WithdrawDocument = HydratedDocument<Withdraw>;
 
 // autoIndex stays ON here, deliberately, and so differs from
@@ -237,6 +242,32 @@ export class Withdraw {
 
   @Prop({ type: String, required: false })
   payout_correction_requested_by?: string;
+
+  /**
+   * The deadline for an open payout-details request (#3473). Written only by
+   * the daily expiry job: 15 days after its first tick for the ask, and cleared
+   * by a fresh admin ask so the next tick sets a new one.
+   */
+  @Prop({ type: Date, required: false })
+  payout_correction_expires_at?: Date;
+
+  /**
+   * When the deadline notice was sent. The expiry refuses unless this is set
+   * and at least 15 days before the deadline.
+   */
+  @Prop({ type: Date, required: false })
+  payout_correction_noticed_at?: Date;
+
+  /**
+   * Why the system ended this request, when it did (#3473). Only the expiry job
+   * sets it, always together with `status: 'rejected'`.
+   */
+  @Prop({
+    type: String,
+    enum: WITHDRAW_REJECTION_CODES,
+    required: false,
+  })
+  rejection_code?: WithdrawRejectionCode;
 
   @Prop({ type: Date, required: false })
   payout_correction_corrected_at?: Date;

@@ -26,6 +26,8 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
+  'ops.withdrawal.payout_details_expired',
+  'ops.withdrawal.payout_details_expiry_blocked',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
@@ -124,8 +126,16 @@ export interface OpsAlertVars {
    */
   readonly loginsPending?: string;
   readonly occurredAt?: string;
-  /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
+  /**
+   * Pre-formatted Bangkok due date: the 3-working-day bank SLA, or the
+   * payout-details deadline (#3473).
+   */
   readonly dueAt?: string;
+  /**
+   * #3473: why an automated payout-details expiry stopped on this request, in
+   * plain words. Never a member's name or contact.
+   */
+  readonly blockedReason?: string;
   /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
@@ -715,6 +725,61 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'Transfer today so the member is paid inside the 2–3 working-day promise.',
     ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3473: a request ended at its payout-details deadline. The money is back in
+  // the member's balance, so the team has nothing to transfer.
+  'ops.withdrawal.payout_details_expired': {
+    key: 'ops.withdrawal.payout_details_expired',
+    label: 'Withdrawal ended without payout details (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) =>
+      `Withdrawal ended without updated bank details: ${money(vars)}`,
+    lines: (vars) => [
+      `A withdrawal waiting for updated bank details passed its deadline and has ended. ${money(vars)} is back in the member's balance.`,
+    ],
+    rows: (vars) => [
+      { label: 'Amount returned to balance', value: money(vars), group: 1 },
+      ...optionalRow('Asked at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Deadline', vars.dueAt, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'The member has been sent the expiry notice where a channel is available. No transfer is needed.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3473: the expiry could not run for this request (a release failed, or a
+  // MyCashback half is still reserved elsewhere). It stays reserved and the
+  // expiry is tried again each day, one alert per request per day.
+  'ops.withdrawal.payout_details_expiry_blocked': {
+    key: 'ops.withdrawal.payout_details_expiry_blocked',
+    label: 'Withdrawal expiry blocked (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Withdrawal expiry blocked: ${money(vars)}`,
+    lines: (vars) => [
+      `A withdrawal waiting for updated bank details could not be ended at its deadline. ${money(vars)} is still reserved.`,
+    ],
+    rows: (vars) => [
+      { label: 'Amount still reserved', value: money(vars), group: 1 },
+      ...optionalRow('Why it stopped', vars.blockedReason, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => ['It is tried again each day until it can end.'],
     cta: (vars) => {
       const id = vars.reference?.trim();
       return id

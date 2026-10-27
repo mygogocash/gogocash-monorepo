@@ -51,9 +51,13 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import {
   isAllowedWithdrawStatusTransition,
-  shouldRestoreWithdrawFeeCoupon,
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
+import { releaseWithdrawReservation } from './withdraw-reservation-release';
+import {
+  payoutCorrectionClockUnset,
+  withPayoutCorrectionClockReset,
+} from './payout-details-expiry/payout-details-expiry';
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -1064,7 +1068,6 @@ export class AdminService {
     // A returned -> returned replay commits nothing, so its upload is unused.
     let returnEvidenceUnused = false;
     let payoutMethodsFlagged = 0;
-    let restoredCoupon: { couponId: string; code?: string | null } | undefined;
     try {
       session = await this.connection.startSession();
       await session.withTransaction(async () => {
@@ -1079,7 +1082,6 @@ export class AdminService {
         liveCompanionAmountTotal = 0;
         returnEvidenceUnused = false;
         payoutMethodsFlagged = 0;
-        restoredCoupon = undefined;
 
         const existing = await this.withdrawModel
           .findById(withdrawId)
@@ -1268,62 +1270,19 @@ export class AdminService {
         const nextWithdraw = await this.withdrawModel
           .findOneAndUpdate(
             withdrawCas,
-            mongoSetUpdate({
-              status: nextStatus,
-              ...(slipFile ? { slip_file: slipFile } : {}),
-              ...(statusChanged && nextStatus === 'approved'
-                ? { approved_by: actorId, approved_at: new Date() }
-                : {}),
-              // Written on the rejection itself so the reason and the status it
-              // explains land in the same atomic update — a separate write could
-              // leave a rejected request with no reason on it.
-              ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
-              ...(payoutCorrectionFields
-                ? {
-                    payout_correction_fields: payoutCorrectionFields,
-                    payout_correction_requested_at: new Date(),
-                    payout_correction_requested_by: actorId,
-                    ...(payoutCorrectionNote
-                      ? { payout_correction_note: payoutCorrectionNote }
-                      : {}),
-                  }
-                : {}),
-              // #3113: written in the same atomic update as the status, so a
-              // return never exists without its reason, evidence and ask.
-              ...(statusChanged && nextStatus === WITHDRAW_RETURNED
-                ? {
-                    returned_at: new Date(),
-                    returned_by: actorId,
-                    return_reason: returnReason,
-                    return_evidence_file: returnEvidenceFile,
-                    payout_correction_fields: returnCorrectionFields,
-                    payout_correction_requested_at: new Date(),
-                    payout_correction_requested_by: actorId,
-                    ...(returnCorrectionNote
-                      ? { payout_correction_note: returnCorrectionNote }
-                      : {}),
-                  }
-                : {}),
-            }),
-            { returnDocument: 'after', session },
-          )
-          .exec();
-        if (!nextWithdraw) {
-          throw new ConflictException(
-            'The withdrawal changed while you were editing. Refresh and try again.',
-          );
-        }
-        updated = nextWithdraw;
-
-        if (statusChanged) {
-          const companions = await this.withdrawModel
-            .updateMany(
-              {
-                ...liveCompanionMongoFilter(withdrawId),
-                status: existing.status,
-              },
+            withPayoutCorrectionClockReset(
               mongoSetUpdate({
                 status: nextStatus,
+                ...(slipFile ? { slip_file: slipFile } : {}),
+                ...(statusChanged && nextStatus === 'approved'
+                  ? { approved_by: actorId, approved_at: new Date() }
+                  : {}),
+                // Written on the rejection itself so the reason and the status it
+                // explains land in the same atomic update — a separate write could
+                // leave a rejected request with no reason on it.
+                ...(rejectionReason
+                  ? { rejection_reason: rejectionReason }
+                  : {}),
                 ...(payoutCorrectionFields
                   ? {
                       payout_correction_fields: payoutCorrectionFields,
@@ -1334,7 +1293,86 @@ export class AdminService {
                         : {}),
                     }
                   : {}),
+                // #3113: written in the same atomic update as the status, so a
+                // return never exists without its reason, evidence and ask.
+                ...(statusChanged && nextStatus === WITHDRAW_RETURNED
+                  ? {
+                      returned_at: new Date(),
+                      returned_by: actorId,
+                      return_reason: returnReason,
+                      return_evidence_file: returnEvidenceFile,
+                      payout_correction_fields: returnCorrectionFields,
+                      payout_correction_requested_at: new Date(),
+                      payout_correction_requested_by: actorId,
+                      ...(returnCorrectionNote
+                        ? { payout_correction_note: returnCorrectionNote }
+                        : {}),
+                    }
+                  : {}),
               }),
+              // #3473: an ask starts a new payout-details clock (see the
+              // expiry job). A return is not an ask of this clock.
+              payoutCorrectionFields !== undefined,
+            ),
+            { returnDocument: 'after', session },
+          )
+          .exec();
+        if (!nextWithdraw) {
+          throw new ConflictException(
+            'The withdrawal changed while you were editing. Refresh and try again.',
+          );
+        }
+        updated = nextWithdraw;
+
+        // A re-ask keeps the status, so the block below does not run for it.
+        // Its MyCashback halves still take the new ask time, so the admin view
+        // and the audit read the same clock for the whole request (#3473).
+        if (!statusChanged && payoutCorrectionFields !== undefined) {
+          await this.withdrawModel
+            .updateMany(
+              {
+                ...liveCompanionMongoFilter(withdrawId),
+                status: existing.status,
+              },
+              {
+                $set: {
+                  payout_correction_fields: payoutCorrectionFields,
+                  payout_correction_requested_at: new Date(),
+                  payout_correction_requested_by: actorId,
+                  ...(payoutCorrectionNote
+                    ? { payout_correction_note: payoutCorrectionNote }
+                    : {}),
+                },
+                $unset: payoutCorrectionClockUnset(),
+              },
+              { session },
+            )
+            .exec();
+        }
+
+        if (statusChanged) {
+          const companions = await this.withdrawModel
+            .updateMany(
+              {
+                ...liveCompanionMongoFilter(withdrawId),
+                status: existing.status,
+              },
+              withPayoutCorrectionClockReset(
+                mongoSetUpdate({
+                  status: nextStatus,
+                  ...(payoutCorrectionFields
+                    ? {
+                        payout_correction_fields: payoutCorrectionFields,
+                        payout_correction_requested_at: new Date(),
+                        payout_correction_requested_by: actorId,
+                        ...(payoutCorrectionNote
+                          ? { payout_correction_note: payoutCorrectionNote }
+                          : {}),
+                      }
+                    : {}),
+                }),
+                payoutCorrectionFields !== undefined,
+              ),
               { session },
             )
             .exec();
@@ -1372,90 +1410,33 @@ export class AdminService {
           nextStatus === WITHDRAW_RETURNED
             ? 'a returned transfer'
             : 'withdraw reject';
-        if (statusChanged && isReleasedWithdrawStatus(nextStatus)) {
-          const redemption = await this.goGoPassBenefitRedemptionModel
-            .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-            .exec();
-          if (redemption) {
-            await this.adminActivity.appendRequired(
-              {
+        // The release itself is shared with the payout-details expiry job
+        // (#3473), so both paths give the slot and the coupon back the same way.
+        // A status change is needed: a replay of an already-released row never
+        // reaches this block.
+        if (statusChanged) {
+          await releaseWithdrawReservation(
+            {
+              goGoPassBenefitRedemptionModel:
+                this.goGoPassBenefitRedemptionModel,
+              withdrawFeeCouponRedemptionModel:
+                this.withdrawFeeCouponRedemptionModel,
+              withdrawFeeCouponModel: this.withdrawFeeCouponModel,
+              adminActivity: this.adminActivity,
+            },
+            {
+              withdrawId,
+              couponId: existing.coupon_id,
+              previousStatus,
+              nextStatus,
+              releaseLabel,
+              actor: {
                 actor_type: 'admin',
                 actor_id: actorId,
                 actor_label: actorLabel,
-                action: 'withdraw.gogopass_benefit.released',
-                entity_type: 'withdraw',
-                entity_id: String(withdrawId),
-                summary: `Released GoGoPass benefit slot ${redemption.slot} after ${releaseLabel}`,
-                metadata: {
-                  redemption_id: String(redemption._id),
-                  membership_id: String(redemption.membership_id),
-                  benefit_key: redemption.benefit_key,
-                  period_start: redemption.period_start,
-                  period_end: redemption.period_end,
-                  slot: redemption.slot,
-                  discount_amount: redemption.discount_amount,
-                  previous_status: previousStatus,
-                  next_status: nextStatus,
-                },
               },
-              session!,
-            );
-          }
-        }
-
-        if (
-          shouldRestoreWithdrawFeeCoupon({
-            previousStatus,
-            nextStatus,
-            couponId: existing.coupon_id,
-          })
-        ) {
-          // findOneAndDelete is the idempotency claim: only the transaction that
-          // actually consumes the redemption may restore one inventory unit.
-          const redemption = await this.withdrawFeeCouponRedemptionModel
-            .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-            .exec();
-          if (redemption) {
-            const inventory = await this.withdrawFeeCouponModel
-              .updateOne(
-                {
-                  _id: redemption.coupon_id,
-                  quantity_used: { $gt: 0 },
-                },
-                { $inc: { quantity_used: -1 } },
-                { session },
-              )
-              .exec();
-            if (inventory.modifiedCount !== 1) {
-              throw new ConflictException(
-                'Coupon inventory could not be restored safely.',
-              );
-            }
-            restoredCoupon = {
-              couponId: String(redemption.coupon_id),
-              code: redemption.code_snapshot,
-            };
-          }
-        }
-
-        if (restoredCoupon) {
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actorId,
-              actor_label: actorLabel,
-              action: 'withdraw.fee_coupon.restored',
-              entity_type: 'withdraw',
-              entity_id: String(withdrawId),
-              summary: `Restored fee coupon ${restoredCoupon.code ?? ''} after ${releaseLabel}`,
-              metadata: {
-                coupon_id: restoredCoupon.couponId,
-                code: restoredCoupon.code,
-                previous_status: previousStatus,
-                next_status: nextStatus,
-              },
+              session,
             },
-            session!,
           );
         }
 

@@ -2130,3 +2130,87 @@ describe('#3112 catalogue visibility alerts', () => {
     });
   });
 });
+
+/**
+ * #3473: a request ended at its payout-details deadline, and the expiry that
+ * could not run. Both are internal mail, so no member contact data goes in.
+ */
+describe('ops.withdrawal.payout_details_expired (#3473)', () => {
+  it('given an expired request > then it says the money is back, names the deadline, and links to the withdrawal', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      {
+        amount: '1,250.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        // 07:22 UTC is 14:22 in Bangkok.
+        occurredAt: '2026-10-20T07:22:00.000Z',
+        dueAt: '04-11-2026',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Withdrawal ended without updated bank details: 1,250.00 THB',
+    );
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'Amount returned to balance',
+      'Asked at',
+      'Deadline',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.rows?.find((r) => r.label === 'Asked at')?.value).toBe(
+      '20-10-2026 (14:22)',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given an expired request with no deadline on file > then the rows read without an empty Deadline line', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      { amount: '10.00', currency: 'THB' },
+    );
+
+    expect(rendered.rows?.map((r) => r.label)).not.toContain('Deadline');
+    expect(rendered.text).not.toMatch(/undefined|null|NaN/);
+  });
+});
+
+describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
+  it('given an expiry that could not run > then it says the money is still reserved, why, and what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expiry_blocked',
+      {
+        amount: '900.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        blockedReason: 'The coupon inventory could not be restored.',
+      },
+    );
+
+    expect(rendered.subject).toBe('Withdrawal expiry blocked: 900.00 THB');
+    expect(rendered.lines[0]).toContain('still reserved');
+    expect(
+      rendered.rows?.find((r) => r.label === 'Why it stopped')?.value,
+    ).toBe('The coupon inventory could not be restored.');
+    // A manual reject does not release a blocked request (the same release
+    // fails, or a sibling half stays reserved), so the alert must not tell ops to
+    // try one.
+    expect(rendered.text).toContain('tried again each day until it can end');
+    expect(rendered.text).not.toContain('reject the request');
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});

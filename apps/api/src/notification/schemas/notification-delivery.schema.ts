@@ -80,6 +80,14 @@ export class NotificationDeliveryVars {
    */
   @Prop({ type: String, required: false })
   inviterReward?: string;
+
+  /**
+   * The payout-details deadline as an ISO instant (#3473). Kept as stored so an
+   * Activity row re-renders the date in the reader's own locale, the same way
+   * the email did. The one value here that is not pre-formatted.
+   */
+  @Prop({ type: String, required: false })
+  dueAt?: string;
 }
 
 export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(

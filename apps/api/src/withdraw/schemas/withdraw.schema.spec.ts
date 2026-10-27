@@ -45,6 +45,22 @@ describe('Withdraw schema money-evidence invariants', () => {
     expect(uniqueIndexes).toHaveLength(6);
   });
 
+  // #3473: the rejection code is an enum the expiry job writes. A value outside
+  // it must be refused by the schema, so a typo can never reach the apps.
+  it('given a rejection code outside the enum > then the schema refuses it, and keeps the expiry code', () => {
+    const kept = new WithdrawModel({
+      status: 'rejected',
+      rejection_code: 'payout_details_expired',
+    }).validateSync();
+    expect(kept?.errors?.rejection_code).toBeUndefined();
+
+    const refused = new WithdrawModel({
+      status: 'rejected',
+      rejection_code: 'payout_details_expire',
+    }).validateSync();
+    expect(refused?.errors?.rejection_code).toBeDefined();
+  });
+
   // #1890 — denormalised launch market, stamped at creation so the admin
   // payout list can scope to one market with a single indexed field test
   // instead of a $lookup into users on every page.
