@@ -111,11 +111,14 @@ describe("UniversalSearchResults (#3132)", () => {
               currency: "THB",
             },
           ],
+          compensations: [],
         },
       ],
       truncated: false,
       taps_unavailable: false,
       claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
     });
 
     render(<UniversalSearchResults query=" LZD-555 " />);
