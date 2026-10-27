@@ -79,6 +79,14 @@ describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
     ).toBe("quota_rationed");
   });
 
+  it("classifies a refused Shop now page as offer_unavailable, not a retry (#3054)", () => {
+    // The offer's admin-set Shop now page is invalid or off its merchant
+    // domains: a catalogue fault the member cannot fix by retrying.
+    expect(mintFallbackReasonForHttpError(400, "SHOP_NOW_PAGE_REFUSED")).toBe(
+      "offer_unavailable",
+    );
+  });
+
   it("classifies named catalogue refusals as offer_unavailable (Wave A)", () => {
     expect(
       mintFallbackReasonForHttpError(400, "OFFER_NOT_AVAILABLE"),
