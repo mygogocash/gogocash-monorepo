@@ -1374,6 +1374,8 @@ export interface DataWithdrawsList {
   payout_correction_requested_at?: string | Date;
   /** The admin's reason, on a rejected request. */
   rejection_reason?: string;
+  /** Why the system ended the request, when it did (#3473). */
+  rejection_code?: string;
   /**
    * #3113 — set when the bank sent a confirmed transfer back. Reason and
    * evidence are admin-only: the API returns them on the admin list only.

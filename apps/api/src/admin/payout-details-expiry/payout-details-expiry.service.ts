@@ -79,6 +79,12 @@ export interface PayoutDetailsExpirySweepResult {
   readonly blocked: number;
   /** Requests the compare-and-set found already changed, left alone. */
   readonly skipped: number;
+  /**
+   * Clocks cleared: a held request's deadline and notice, or a refused request's
+   * notice (dry run: how many would be). A clear only unsets clock fields, so it
+   * ends nothing and sends nothing (R3-L2).
+   */
+  readonly clock_cleared: number;
 }
 
 type Counts = { -readonly [K in keyof PayoutDetailsExpirySweepResult]: number };
@@ -208,7 +214,7 @@ const BLOCKED_TEXT: Record<BlockedReason, string> = {
   notice_not_on_time:
     'The deadline notice did not go out 15 days before the deadline, so the request was left open. Its notice is sent again on the next daily run.',
   outcome_unknown:
-    'The ending could not be confirmed. Open the request to check it.',
+    'The ending could not be confirmed. Open the request to check whether it is still reserved.',
 };
 
 /** Thrown inside the expiry transaction, so the whole request rolls back. */
@@ -397,6 +403,7 @@ export class PayoutDetailsExpiryService {
       refused: 0,
       blocked: 0,
       skipped: 0,
+      clock_cleared: 0,
     };
     // Decided before any pass writes or sends anything. If this read fails, the
     // tick fails with nothing stamped, sent or ended.
@@ -561,8 +568,13 @@ export class PayoutDetailsExpiryService {
           `Payout-details expiry refused request ${String(row._id)}: its notice is not 15 days before its deadline.`,
         );
         // The notice is cleared, so the next run restamps the request and sends a
-        // fresh one (R2-L4).
-        await this.clearRefusedNotice(row);
+        // fresh one (R2-L4). A request never noticed has no notice to clear.
+        if (
+          row.payout_correction_noticed_at &&
+          (await this.clearRefusedNotice(row))
+        ) {
+          counts.clock_cleared += 1;
+        }
         await this.alertBlocked(
           row,
           now,
@@ -833,6 +845,9 @@ export class PayoutDetailsExpiryService {
           reference: String(row._id),
           userRef: String(row.user_id ?? '').slice(-6),
           blockedReason: BLOCKED_TEXT[reason],
+          // Only an ending that could not be confirmed may already have ended, so
+          // only its alert drops "still reserved" (R3-L1).
+          ...(reason === 'outcome_unknown' ? { unconfirmed: 'yes' } : {}),
         },
       });
     } catch (error) {
@@ -1111,7 +1126,8 @@ export class PayoutDetailsExpiryService {
             { $unset: payoutCorrectionClockUnset() },
           )
           .exec();
-        if (cleared.matchedCount !== 1) counts.skipped += 1;
+        if (cleared.matchedCount === 1) counts.clock_cleared += 1;
+        else counts.skipped += 1;
       } catch (error) {
         this.logger.error(
           `Payout-details expiry: a held request's clock could not be cleared (${errorName(error)}).`,
@@ -1125,9 +1141,9 @@ export class PayoutDetailsExpiryService {
    * refusal was read in. The next daily run then restamps the request and sends a
    * fresh notice, so a notice that came too late is never left standing (R2-L4).
    */
-  private async clearRefusedNotice(row: PayoutRow): Promise<void> {
+  private async clearRefusedNotice(row: PayoutRow): Promise<boolean> {
     try {
-      await this.withdrawModel
+      const cleared = await this.withdrawModel
         .updateOne(
           {
             _id: row._id,
@@ -1143,10 +1159,12 @@ export class PayoutDetailsExpiryService {
           { $unset: { payout_correction_noticed_at: '' } },
         )
         .exec();
+      return cleared.matchedCount === 1;
     } catch (error) {
       this.logger.error(
         `Payout-details expiry: a refused notice could not be cleared (${errorName(error)}).`,
       );
+      return false;
     }
   }
 
@@ -1156,7 +1174,8 @@ export class PayoutDetailsExpiryService {
    * left out of stamped, noticed and expired, and it is never refused.
    * `notice_no_channel` is every awaiting request whose member has no channel.
    * `refused` counts only overdue requests that were noticed (R2-L5): one that was
-   * never noticed is the retry pass's, not the expiry guard's.
+   * never noticed is the retry pass's, not the expiry guard's. `clock_cleared` is
+   * the held clocks plus the refused notices the real run would clear.
    */
   private async countOnly(now: Date): Promise<PayoutDetailsExpirySweepResult> {
     const stampFilter = { ...STAMP_FILTER, payout_correction_expires_at: null };
@@ -1183,15 +1202,27 @@ export class PayoutDetailsExpiryService {
     const expire = await this.count(expireFilter);
     const expireHeld = await this.countNoChannel(expireFilter);
     const stamped = stamp - stampHeld;
+    // Overdue, noticed requests that are neither expired nor held are the ones
+    // the guard refuses.
+    const refused = due - expire - (dueHeld - expireHeld);
+    // The held members' clocks a real run would clear (R3-L2).
+    const { memberIds } = await this.heldRequests();
+    const heldClocks = await this.count({
+      ...STAMP_FILTER,
+      user_id: { $in: memberIds },
+      $or: [
+        { payout_correction_expires_at: { $ne: null } },
+        { payout_correction_noticed_at: { $ne: null } },
+      ],
+    });
     return {
       stamped,
       noticed: stamped + (retry - retryHeld),
       notice_failed: 0,
       notice_no_channel: await this.countNoChannel(STAMP_FILTER),
       expired: expire - expireHeld,
-      // Overdue, noticed requests that are neither expired nor held are the ones
-      // the guard refuses.
-      refused: due - expire - (dueHeld - expireHeld),
+      refused,
+      clock_cleared: heldClocks + refused,
       blocked: 0,
       skipped: 0,
     };

@@ -546,6 +546,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
         refused: 0,
         blocked: 0,
         skipped: 0,
+        clock_cleared: 0,
       });
       expect(withdrawModel.updateOne).not.toHaveBeenCalled();
       expect(withdrawModel.updateMany).not.toHaveBeenCalled();
@@ -1922,6 +1923,33 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     });
   });
 
+  describe('clock clears are counted and previewed (R3-L2)', () => {
+    it('given a held request with a clock and a refused notice > then the dry run counts both clears, and the real run makes the same count', async () => {
+      const heldRow = awaitingRow({
+        payout_correction_expires_at: DEADLINE,
+        payout_correction_noticed_at: NOW,
+      });
+      accounts.set(String(heldRow.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+      const refusedRow = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: new Date(dueAt.getTime() - 10 * DAY_MS),
+      });
+      stampRows = [heldRow];
+      expireRows = [refusedRow];
+
+      const preview = await service.sweep({ apply: false, now: NOW });
+      expect(preview).toMatchObject({ clock_cleared: 2, refused: 1 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+
+      const result = await service.sweep({ apply: true, now: NOW });
+      expect(result).toMatchObject({ clock_cleared: 2, refused: 1 });
+    });
+  });
+
   describe('an ending that cannot be confirmed (R2-L6)', () => {
     it('given the primary re-read itself fails after a commit attempt > then ops is told the ending could not be confirmed, and the member is not told', async () => {
       const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
@@ -1946,7 +1974,8 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           event: 'ops.withdrawal.payout_details_expiry_blocked',
           vars: expect.objectContaining({
             blockedReason:
-              'The ending could not be confirmed. Open the request to check it.',
+              'The ending could not be confirmed. Open the request to check whether it is still reserved.',
+            unconfirmed: 'yes',
           }),
         }),
       );

@@ -2358,4 +2358,34 @@ describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
     });
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
+
+  it('given an ending that could not be confirmed > then it does not say the money is still reserved, and tells ops to check the request', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expiry_blocked',
+      {
+        amount: '900.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        blockedReason:
+          'The ending could not be confirmed. Open the request to check whether it is still reserved.',
+        unconfirmed: 'yes',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Withdrawal expiry could not be confirmed: 900.00 THB',
+    );
+    expect(rendered.lines.join(' ')).not.toContain('still reserved');
+    expect(rendered.rows?.map((row) => row.label)).not.toContain(
+      'Amount still reserved',
+    );
+    expect(rendered.closingLines?.join(' ')).toContain(
+      'Open the request to check whether it is still reserved.',
+    );
+    expect(rendered.closingLines?.join(' ')).toContain(
+      'If it ended, tell the member.',
+    );
+  });
 });

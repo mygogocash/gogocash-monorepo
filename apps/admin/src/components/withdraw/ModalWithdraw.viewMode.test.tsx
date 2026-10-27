@@ -182,6 +182,42 @@ describe("withdraw modal > version 2: already decided", () => {
     expect(body()).not.toMatch(/No payment slip attached/i);
   });
 
+  it("an expired request reads Expired, with the one-line explanation and not the stored reason", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "rejected",
+          rejection_code: "payout_details_expired",
+          rejection_reason:
+            "Expired: payout details not updated within 15 days (asked 2026-11-01).",
+        })}
+      />,
+    );
+
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    expect(body()).toContain(
+      "Ended automatically: the member did not update their bank details within 15 days. The full amount is back in their balance.",
+    );
+    expect(body()).not.toMatch(/Reason for rejection/);
+    expect(body()).not.toMatch(/asked 2026-11-01/);
+  });
+
+  it("a rejection without the expiry code keeps its reason and never reads Expired", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "rejected",
+          rejection_reason: "Account name does not match.",
+        })}
+      />,
+    );
+
+    expect(body()).toMatch(/Reason for rejection/);
+    expect(body()).toMatch(/Account name does not match\./);
+    expect(screen.queryByText("Expired")).toBeNull();
+    expect(body()).not.toMatch(/Ended automatically/);
+  });
+
   // Paid is a settled payout proven by a transaction hash rather than a slip.
   // It renders like an approval so it reads as "done" without the data being
   // changed — merging the two statuses is a separate, money-path decision.

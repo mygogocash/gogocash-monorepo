@@ -22,6 +22,11 @@ import {
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "./withdrawAmountBreakdown";
+import {
+  PAYOUT_DETAILS_EXPIRED_EXPLANATION,
+  isPayoutDetailsExpired,
+  withdrawStatusLabel,
+} from "@/lib/withdrawRowDisplay";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
 const SETTABLE_STATUS_OPTIONS = [
   { label: "Approve", value: "approved" },
@@ -162,6 +167,13 @@ const ModalWithdraw = ({
     recordStatus !== "pending" &&
     recordStatus !== "awaiting_payout_details";
   const isRejectedRecord = recordStatus === "rejected";
+  // #3473: a rejection the expiry job wrote, not an admin. It reads Expired and
+  // carries the explanation where a reason would be.
+  const recordRejectionCode = (openModal as DataWithdrawsList)?.rejection_code;
+  const isExpiredRecord = isPayoutDetailsExpired(
+    recordStatus,
+    recordRejectionCode,
+  );
   // #3113: the bank sent a confirmed transfer back. A record like a rejection,
   // with the admin-only reason and the bank's evidence.
   const isReturnedRecord = recordStatus === "returned";
@@ -503,15 +515,19 @@ const ModalWithdraw = ({
                       Status
                     </p>
                     <p className="text-sm text-gray-800 capitalize dark:text-white/90">
-                      {recordStatus}
+                      {withdrawStatusLabel(recordStatus, recordRejectionCode)}
                     </p>
                   </div>
                   <div>
                     <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Reason for rejection
+                      {isExpiredRecord
+                        ? "What happened"
+                        : "Reason for rejection"}
                     </p>
                     <p className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-gray-700 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
-                      {recordedRejectionReason || "No reason recorded."}
+                      {isExpiredRecord
+                        ? PAYOUT_DETAILS_EXPIRED_EXPLANATION
+                        : recordedRejectionReason || "No reason recorded."}
                     </p>
                   </div>
                 </>

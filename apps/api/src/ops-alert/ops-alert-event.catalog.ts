@@ -150,6 +150,11 @@ export interface OpsAlertVars {
    */
   readonly blockedReason?: string;
   /**
+   * #3473: `yes` only when the ending could not be confirmed, so the request may
+   * already have ended. The alert then does not say the money is still reserved.
+   */
+  readonly unconfirmed?: string;
+  /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
    */
@@ -343,6 +348,11 @@ function money(vars: OpsAlertVars): string {
   const currency = vars.currency?.trim();
   if (!amount) return 'an unspecified amount';
   return currency ? `${amount} ${currency}` : amount;
+}
+
+/** True when the blocked alert's ending could not be confirmed (#3473). */
+function endingUnconfirmed(vars: OpsAlertVars): boolean {
+  return vars.unconfirmed === 'yes';
 }
 
 /**
@@ -805,26 +815,47 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   },
   // #3473: the expiry could not run for this request (a release failed, or a
   // MyCashback half is still reserved elsewhere). It stays reserved and the
-  // expiry is tried again each day, one alert per request per day.
+  // expiry is tried again each day, one alert per request per day. When the
+  // ending could not be confirmed the request may already have ended, so the
+  // copy says only that, and asks ops to check it (R3-L1).
   'ops.withdrawal.payout_details_expiry_blocked': {
     key: 'ops.withdrawal.payout_details_expiry_blocked',
     label: 'Withdrawal expiry blocked (ops)',
     tag: 'Withdrawals',
-    subject: (vars) => `Withdrawal expiry blocked: ${money(vars)}`,
-    lines: (vars) => [
-      `A withdrawal waiting for updated bank details could not be ended at its deadline. ${money(vars)} is still reserved.`,
-    ],
+    subject: (vars) =>
+      endingUnconfirmed(vars)
+        ? `Withdrawal expiry could not be confirmed: ${money(vars)}`
+        : `Withdrawal expiry blocked: ${money(vars)}`,
+    lines: (vars) =>
+      endingUnconfirmed(vars)
+        ? [
+            `The ending of a withdrawal waiting for updated bank details could not be confirmed at its deadline (${money(vars)}).`,
+          ]
+        : [
+            `A withdrawal waiting for updated bank details could not be ended at its deadline. ${money(vars)} is still reserved.`,
+          ],
     rows: (vars) => [
-      { label: 'Amount still reserved', value: money(vars), group: 1 },
+      {
+        label: endingUnconfirmed(vars) ? 'Amount' : 'Amount still reserved',
+        value: money(vars),
+        group: 1,
+      },
       ...optionalRow('Why it stopped', vars.blockedReason, 1),
       ...optionalRow('Method', vars.method, 1),
       ...optionalRow('Withdrawal id', vars.reference, 2),
       ...optionalRow('Member ref', vars.userRef, 2),
     ],
-    closingLines: () => [
-      'If it is still waiting, the next daily run looks at it again.',
-      'Open the request to see its current state.',
-    ],
+    closingLines: (vars) =>
+      endingUnconfirmed(vars)
+        ? [
+            'If it is still waiting, the next daily run looks at it again.',
+            'Open the request to check whether it is still reserved.',
+            'If it ended, tell the member.',
+          ]
+        : [
+            'If it is still waiting, the next daily run looks at it again.',
+            'Open the request to see its current state.',
+          ],
     cta: (vars) => {
       const id = vars.reference?.trim();
       return id

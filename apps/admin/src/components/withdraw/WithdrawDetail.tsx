@@ -50,6 +50,7 @@ import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
 import { formatCutAmount } from "@/lib/currencyFormat";
 import { sumMoneyLines } from "@gogocash/contracts";
 import {
+  withdrawStatusLabel,
   withdrawStatusTextClass,
   withdrawWalletLabel,
 } from "@/lib/withdrawRowDisplay";
@@ -663,7 +664,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span className={withdrawStatusTextClass(params.value)}>
-              {params.value}
+              {withdrawStatusLabel(params.value, params.row?.rejection_code)}
             </span>
           );
         },

@@ -25,7 +25,10 @@ import {
   parseWithdrawStatusFilter,
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
-import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
+import {
+  withdrawStatusLabel,
+  withdrawWalletLabel,
+} from "@/lib/withdrawRowDisplay";
 import {
   hasInvalidMarketParam,
   marketCellLabel,
@@ -380,7 +383,7 @@ export default function WithdrawTable() {
             <span
               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
             >
-              {list.status || "—"}
+              {withdrawStatusLabel(list.status, list.rejection_code) || "—"}
             </span>
           }
           facts={[
@@ -563,7 +566,7 @@ export default function WithdrawTable() {
                 <span
                   className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
                 >
-                  {list.status || "—"}
+                  {withdrawStatusLabel(list.status, list.rejection_code) || "—"}
                 </span>
               </td>
               <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">

@@ -64,3 +64,42 @@ export function withdrawStatusTextClass(status: unknown): string {
   if (normalized === "returned") return "text-brand-700 dark:text-brand-400";
   return "text-gray-500 dark:text-gray-400";
 }
+
+/** The rejection code the payout-details expiry job writes (#3473). */
+const PAYOUT_DETAILS_EXPIRED_CODE = "payout_details_expired";
+
+/**
+ * The one line an operator reads on a request the expiry job ended (#3473). No
+ * admin refused it, and the full amount is back in the member's balance.
+ */
+export const PAYOUT_DETAILS_EXPIRED_EXPLANATION =
+  "Ended automatically: the member did not update their bank details within 15 days. The full amount is back in their balance.";
+
+/**
+ * True when the expiry job, not an admin, ended this request (#3473). Only a
+ * rejection carries the code, and the status is normalised as the other
+ * predicates in this file normalise it.
+ */
+export function isPayoutDetailsExpired(
+  status: unknown,
+  rejectionCode: unknown,
+): boolean {
+  const normalized = String(status ?? "")
+    .trim()
+    .toLowerCase();
+  return (
+    normalized === "rejected" && rejectionCode === PAYOUT_DETAILS_EXPIRED_CODE
+  );
+}
+
+/**
+ * The status word an operator reads for a request. A request the expiry job ended
+ * reads "Expired"; every other status keeps its stored word (#3473).
+ */
+export function withdrawStatusLabel(
+  status: unknown,
+  rejectionCode?: unknown,
+): string {
+  if (isPayoutDetailsExpired(status, rejectionCode)) return "Expired";
+  return String(status ?? "");
+}

@@ -223,6 +223,22 @@ describe("WithdrawDetail > withdraw grid Status cell", () => {
 
     expect(cellText(status.renderCell?.({ value: "paid" }))).toBe("paid");
   });
+
+  it("prints Expired for a request the expiry job ended, and keeps it red", async () => {
+    const status = columnByField(await withdrawColumns(), "status");
+    const ended = {
+      value: "rejected",
+      row: { status: "rejected", rejection_code: "payout_details_expired" },
+    };
+
+    expect(cellText(status.renderCell?.(ended))).toBe("Expired");
+    expect(cellClass(status.renderCell?.(ended))).toContain("text-red-600");
+    expect(
+      cellText(
+        status.renderCell?.({ value: "rejected", row: { status: "rejected" } }),
+      ),
+    ).toBe("rejected");
+  });
 });
 
 /*

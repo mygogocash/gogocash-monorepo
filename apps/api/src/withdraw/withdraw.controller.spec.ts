@@ -1018,6 +1018,29 @@ describe('WithdrawController', () => {
       expect(JSON.stringify(result)).toContain(STAFF_ONLY_MARKER);
     });
 
+    it('listCheckWithdrawAdmin > given a request the expiry job ended > then the admin still gets its rejection_code', async () => {
+      const full = storedListCheck();
+      const ended = {
+        ...full.withdrawList[0],
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      };
+      service.listCheckWithdrawNew.mockResolvedValue({
+        ...full,
+        withdrawList: [ended],
+      } as never);
+
+      const result = await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+
+      expect(result.withdrawList[0]).toMatchObject({
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      });
+    });
+
     it('findAll > given stored rows with staff-only fields > then rows are projected and counters unchanged', async () => {
       const page = {
         data: [storedWithdraw()],
