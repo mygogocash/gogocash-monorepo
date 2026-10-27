@@ -71,6 +71,27 @@ The job re-checks: preview still at that SHA, production is an ancestor,
 `--strict` release-readiness, green Pre-deploy verify, then
 `git push origin preview:production` (ff-only, no force).
 
+Before dispatching, list what production gains
+(`gh api repos/mygogocash/gogocash-monorepo/compare/<production>...<preview>`)
+and name it to the founder, including other people's merges.
+
+After dispatching, prove each step yourself:
+
+1. Watch `depot ci status <run_id> --org rf185j2sr5 -o json` until it finishes,
+   and confirm `git ls-remote origin refs/heads/production` equals the preview
+   SHA. A finished job is not proof; the branch is.
+2. Wait for the production push's own workflows on that SHA (`images.yml`,
+   `pre-deploy-verify.yml`, `production-smoke.yml`, `devsecops.yml`) to finish
+   with no failures.
+3. Outside in: `https://api.gogocash.co/health` is 200;
+   `https://app.gogocash.co/env-manifest.json` `commit` is the new SHA; public
+   offer lists carry no raw partner links; a direct `POST /admin/login` is
+   refused with `ADMIN_FORWARDER_REQUIRED`. Admin's manifest sits behind
+   Cloudflare Access (302 from outside).
+4. Cron services build from `production` too. Railway MCP `describe-service`
+   (variable names only, never `list-variables`) shows each one's
+   `latestDeployment` after the push; `mongo-backup` runs at 00:00 ICT.
+
 `npm run promote:production` is the local equivalent and also **does not push**.
 
 ## What actually deploys

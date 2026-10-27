@@ -88,4 +88,25 @@ There is no reviewer approval on the Depot lane and none can be configured
 Do not paste the key into issues, commits, PR bodies, or tool arguments.
 Missing key → plan exits `Missing required environment variable(s): POSTHOG_PERSONAL_API_KEY` — expected.
 
+## Verify a server event after a fix (PostHog MCP, read-only)
+
+The claude.ai PostHog connector reads production project 214303. Its order:
+`learn -s "<keywords>"` alone first (keep the returned `conversation_id`), then
+`call project-get {}` (confirm 214303), `call metric-list` (the catalog is
+empty, so a derived count is a one-off), `call read-data-schema` for the event's
+properties, and `execute-sql` with a `WHERE timestamp` bound. `toDate(timestamp)`
+buckets by Bangkok day. Never mutate through MCP.
+
+Before calling a count low, split where the events went:
+
+| Event                                                                             | Means                                           |
+| --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| the event itself (`conversion_recorded` keys on `conversion_id_hash` + `status`)  | sent                                            |
+| `analytics_consent_suppressed` (`suppressed_event`, `destination`, `deny_reason`) | withheld by the consent gate, per destination   |
+| `conversion_orphaned` (`reason`, `offer_id`)                                      | no member could be resolved, so nothing to send |
+
+On 27 Oct, 13 `conversion_recorded` against 5,326 new conversion rows looked
+99.7% broken. The split showed 12 consent-withheld and 5,307 orphaned legacy
+rows: the fix worked, and the orphans were a separate issue (#4157).
+
 Autonomous MCP mutations against PostHog stay disabled.

@@ -15,8 +15,8 @@ Merge and promote rules: `gogocash-promote`. Red CI: `gogocash-depot-ci`.
 
 | Founder says | Do | Do not |
 | --- | --- | --- |
-| `commit+pr` | Commit, push, and open a **ready** PR (not a draft) | Merge |
-| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds. **Do not ask again.** | Merge while the gate is red, queued, or missing |
+| `commit+pr` | Commit, push, and open a **ready** PR (not a draft). Money, security or privacy PR: open it as a **Draft** (see below) | Merge |
+| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds. **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing |
 | `… cleanup worktree and branch` | Also delete the remote and local branch, the worktree, and this session's leftovers | Leave "that one too" for them to point out |
 | a bare "yes" to a multi-option question | Only the reversible option | Push, merge, or restart anything |
 
@@ -85,6 +85,45 @@ Keep polling until it prints `completed success`. No output means the gate has
 not started. If it fails, fix it, push, and poll again. Then merge, bound to the
 SHA you checked:
 `gh pr merge <n> --squash --match-head-commit <head-sha>`.
+
+### Several PRs in one go
+
+`main`'s `ci.yml` cancels a running build when the next push lands
+(`cancel-in-progress`) and path-filters each push against its parent only. Merge
+four PRs within a minute and the tip's green gate tests only the last PR's
+paths. After the tip's gate finishes, re-run the cancelled build whose filter
+covers the rest (a root `package.json` change schedules every area):
+
+```bash
+depot ci workflow list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --sha <prefix> -o json
+depot ci rerun <run_id> --workflow <workflow_id> --org rf185j2sr5
+```
+
+Re-running before the tip finishes cancels the tip. A later push to `main`
+cancels the re-run, but jobs that already finished still count, so read the
+per-job check-runs. The re-run reuses the gate's check-run id; poll on
+`started_at`, not on the id.
+
+## Money, security and privacy PRs
+
+Founder rule (26 Oct 2026): CI turns green long before a review round finishes,
+and a green ready PR gets merged from the GitHub page. #4085 merged with a known
+HIGH bug that way.
+
+1. Open as a Draft: `gh pr create --draft …` (or `gh pr ready <n> --undo`).
+   GitHub disables Merge on drafts; CI still runs.
+2. Run a fresh-context review (a separate agent that has not seen your
+   reasoning). Give it the diff, the facts, and what to attack. It writes its
+   report to a file and returns a short verdict.
+3. Fix its findings, then run round 2 on the fix commit. Fixes can break things
+   too.
+4. Mark ready (`gh pr ready <n>`) only when the review passes **and** the gate is
+   green; update the PR body with both. Then the founder's merge words apply.
+
+Prove the tests are not confirming their own premise: break each piece of the
+fix on purpose and check that a test goes red. Restore from a backup copy, not
+`git checkout`. A broken mutant that does not compile proves nothing; compare
+the total test count with a clean run.
 
 ## 5. Cleanup
 

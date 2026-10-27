@@ -42,6 +42,15 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
 
+### Founder workflows
+
+| Skill | When |
+| --- | --- |
+| `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; money PRs stay Draft until a fresh review passes |
+| `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates |
+| `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
+| `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
+
 ## Do not duplicate
 
 Fee Structure, conversion-net, postback, PDPA, Mongo ops → `knowledge/`.

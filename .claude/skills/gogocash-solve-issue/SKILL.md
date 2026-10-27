@@ -31,7 +31,14 @@ go-ahead.
 git fetch origin main
 git log origin/main --oneline --grep="#<n>\b"
 gh pr list --repo mygogocash/gogocash-monorepo --state all --search "<n>"
+git log origin/main --oneline -S '<key constant, merchant id or function>'
 ```
+
+Parallel sessions ship the same problem under other ticket numbers the same
+day. On 27 Oct, #4156 fixed Lotus's order lines under #3093 while #3708 was
+being worked, and a second, worse fix was approved before anyone looked. So
+also read the file you are about to change on `origin/main`, not in an old
+checkout.
 
 If main already fixes it, verify the fix still holds, then skip to step 5 and
 close the ticket with that evidence.
@@ -83,6 +90,21 @@ Then set the state:
 | Merged, but needs device or founder proof | Leave open, add `awaiting-founder-proof` |
 | PR open, not merged | Leave open; the comment links the PR |
 | Not reproducible or already fixed elsewhere | Comment with evidence, then `gh issue close <n> --reason "not planned"` |
+
+## Batch ticket updates ("post batch N")
+
+GitHub writes based on your own evidence (comments, closes, new issues) go out
+in batches with one founder OK each.
+
+1. One folder of drafts per batch (outside the repo), one file per ticket, plus
+   an index: closes, comments, issues to file, decisions still open.
+2. Show the founder the list and ask once: "post batch N".
+3. Before posting, re-read each draft against everything learned since it was
+   written. A draft that has gone stale gets corrected first, and you say so.
+4. Fill placeholders at post time (`#PR_NUMBER`, a new issue's number), then
+   post with a script: comments first, then closes.
+5. Read back each ticket's last comment and state. A posted correction beats a
+   wrong claim left on the ticket.
 
 ## Sweeps ("solve the tickets one by one")
 
