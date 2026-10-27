@@ -277,10 +277,7 @@ export type InvolveReReadDecision =
   | 'skip_final_outside_lookback'
   /** The partner row would move a final row back to an open status. */
   | 'skip_backwards'
-  /**
-   * #4157: a row we never stored, in a cohort older than the lookback, that
-   * names an activation we do not hold and no stored member (legacy history).
-   */
+  /** #4157: never-stored legacy row in a cohort older than the lookback. */
   | 'skip_unknown_activation_outside_lookback';
 
 /**

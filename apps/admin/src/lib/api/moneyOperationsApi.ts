@@ -152,11 +152,8 @@ export type PartnerRefreshSummary = {
   skipped_backwards: number;
   /** Final rows in a month older than the lookback; left alone. */
   skipped_final: number;
-  /**
-   * Never-stored rows in a month older than the lookback that name an
-   * activation we do not hold and no stored member; left alone (#4157).
-   */
-  skipped_unknown_activation?: number;
+  /** Never-stored legacy rows with no known member, older month (#4157). */
+  skipped_unknown_activation: number;
   transitions: Record<
     string,
     { count: number; payout_by_currency: MoneyAmounts }

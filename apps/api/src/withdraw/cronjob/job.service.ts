@@ -87,10 +87,7 @@ export type InvolveCohortReconciliation = {
   skippedFinal: number;
   /** Partner rows that would have moved a final row back to open. */
   skippedBackwards: number;
-  /**
-   * #4157: never-stored rows in a month older than the lookback that name an
-   * activation we do not hold and no stored member, left alone.
-   */
+  /** #4157: legacy rows left alone; see `involveRowsWithUnknownActivation`. */
   skippedUnknownActivation: number;
   /** Rows the ingest path threw on; retried by the next run. */
   failedRows: number;
@@ -869,10 +866,7 @@ export class JobService {
     return result;
   }
 
-  /**
-   * #4157: in a month older than the lookback, the never-stored rows of one
-   * page that name an activation we do not hold and no stored member.
-   */
+  /** #4157: older months only; see `involveRowsWithUnknownActivation`. */
   private async unknownActivationRows(
     rows: ReadonlyArray<Record<string, unknown>>,
     stored: ReadonlyMap<string, StoredInvolveRow>,

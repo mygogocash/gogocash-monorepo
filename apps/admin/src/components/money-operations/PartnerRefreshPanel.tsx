@@ -127,16 +127,16 @@ export default function PartnerRefreshPanel() {
               {summary.skipped_backwards}
             </li>
             {summary.in_lookback ? null : (
-              <li>
-                Final rows left alone (month older than four months):{" "}
-                {summary.skipped_final}
-              </li>
-            )}
-            {summary.in_lookback ? null : (
-              <li>
-                Legacy rows with no member left alone (not stored):{" "}
-                {summary.skipped_unknown_activation ?? 0}
-              </li>
+              <>
+                <li>
+                  Final rows left alone (month older than four months):{" "}
+                  {summary.skipped_final}
+                </li>
+                <li>
+                  Legacy rows with no member left alone (not stored):{" "}
+                  {summary.skipped_unknown_activation}
+                </li>
+              </>
             )}
             <li>
               Would become approved: {summary.newly_approved.count} ·{" "}

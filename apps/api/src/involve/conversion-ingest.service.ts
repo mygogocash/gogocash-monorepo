@@ -277,6 +277,29 @@ function withMemberClaimRecord(
  */
 const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
 
+/** The activation id an Involve row's `aff_sub2` carries, or null. */
+function activationIdOf(row: Record<string, unknown>): string | null {
+  const affSub2 = typeof row.aff_sub2 === 'string' ? row.aff_sub2.trim() : '';
+  return OBJECT_ID_HEX_24.test(affSub2) ? affSub2 : null;
+}
+
+/** Which of the lowercase hex `_id`s exist in `model`, in one read. */
+async function existingIds<T>(
+  model: Model<T>,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Set();
+  const rows = await model
+    .find(
+      { _id: { $in: unique.map((id) => new Types.ObjectId(id)) } },
+      { _id: 1 },
+    )
+    .lean<Array<{ _id: unknown }>>()
+    .exec();
+  return new Set(rows.map((row) => String(row._id).toLowerCase()));
+}
+
 /**
  * #1912 — why an ingest-time pricing refusal happened. The two cases need
  * OPPOSITE answers on a postback:
@@ -2687,9 +2710,8 @@ export class ConversionIngestService {
       .trim()
       .toLowerCase();
     if (providerSource !== 'involve') return payload;
-    const affSub2 =
-      typeof payload.aff_sub2 === 'string' ? payload.aff_sub2.trim() : '';
-    if (!OBJECT_ID_HEX_24.test(affSub2)) {
+    const affSub2 = activationIdOf(payload);
+    if (affSub2 === null) {
       const providerOfferId = Number(payload.offer_id);
       const providerMerchantId = Number(payload.merchant_id);
       const providerIsBoundToManualPolicy =
@@ -2833,61 +2855,30 @@ export class ConversionIngestService {
   ): Promise<Set<string>> {
     const unknown = new Set<string>();
     if (!this.activationEventModel) return unknown;
-    const activationIdOf = (row: Record<string, unknown>) => {
-      const affSub2 =
-        typeof row.aff_sub2 === 'string' ? row.aff_sub2.trim() : '';
-      return OBJECT_ID_HEX_24.test(affSub2) ? affSub2.toLowerCase() : null;
-    };
-    const memberIdOf = (row: Record<string, unknown>) =>
-      parseUserIdFromAffSub1(
+    const candidates = rows.flatMap((row) => {
+      const activationId = activationIdOf(row)?.toLowerCase();
+      if (!activationId) return [];
+      const memberId = parseUserIdFromAffSub1(
         typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
-      )?.toLowerCase() ?? null;
-    const candidates = rows.filter((row) => activationIdOf(row) !== null);
-    if (candidates.length === 0) return unknown;
-
-    const activationIds = [
-      ...new Set(candidates.map((row) => activationIdOf(row)!)),
-    ];
-    const heldActivations = new Set(
-      (
-        await this.activationEventModel
-          .find(
-            {
-              _id: { $in: activationIds.map((id) => new Types.ObjectId(id)) },
-            },
-            { _id: 1 },
-          )
-          .lean<Array<{ _id: unknown }>>()
-          .exec()
-      ).map((row) => String(row._id).toLowerCase()),
+      )?.toLowerCase();
+      return [
+        { conversionId: String(row.conversion_id), activationId, memberId },
+      ];
+    });
+    const heldActivations = await existingIds(
+      this.activationEventModel,
+      candidates.map((row) => row.activationId),
     );
     const orphans = candidates.filter(
-      (row) => !heldActivations.has(activationIdOf(row)!),
+      (row) => !heldActivations.has(row.activationId),
     );
-    const memberIds = [
-      ...new Set(
-        orphans
-          .map((row) => memberIdOf(row))
-          .filter((id): id is string => id !== null),
-      ),
-    ];
-    const heldMembers = new Set(
-      memberIds.length === 0
-        ? []
-        : (
-            await this.userModel
-              .find(
-                { _id: { $in: memberIds.map((id) => new Types.ObjectId(id)) } },
-                { _id: 1 },
-              )
-              .lean<Array<{ _id: unknown }>>()
-              .exec()
-          ).map((row) => String(row._id).toLowerCase()),
+    const heldMembers = await existingIds(
+      this.userModel,
+      orphans.flatMap((row) => (row.memberId ? [row.memberId] : [])),
     );
     for (const row of orphans) {
-      const memberId = memberIdOf(row);
-      if (memberId === null || !heldMembers.has(memberId)) {
-        unknown.add(String(row.conversion_id));
+      if (!row.memberId || !heldMembers.has(row.memberId)) {
+        unknown.add(row.conversionId);
       }
     }
     return unknown;
