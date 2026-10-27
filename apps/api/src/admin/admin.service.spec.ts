@@ -5376,24 +5376,65 @@ describe('AdminService', () => {
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('updateOffer > given a domain change that drops the saved page host > refuses with 400 SHOP_NOW_PAGE_REFUSED and writes nothing', async () => {
+    it('updateOffer > given a domain change that drops the saved page host > saves the domains and leaves the saved page alone (#3054)', async () => {
       routeWritesThrough('legacy');
       offerModel.findById.mockReturnValue(
         makeQuery({ ...tiktokRow, shop_now_url: productPage }),
       );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await expect(
-        service.updateOffer(offerId, { merchant_domains: ['example.com'] }),
-      ).rejects.toMatchObject({
-        status: 400,
-        response: expect.objectContaining({
-          code: 'SHOP_NOW_PAGE_REFUSED',
-          message: expect.stringContaining(
-            'no longer fits these merchant domains',
-          ),
+      await service.updateOffer(offerId, { merchant_domains: ['example.com'] });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).toMatchObject({ merchant_domains: ['example.com'] });
+      expect(persisted).not.toHaveProperty('shop_now_url');
+    });
+
+    it('updateOffer > given a redesign-style save that re-sends the unchanged domains while a failing page is saved > saves and leaves the page as it is (#3054)', async () => {
+      routeWritesThrough('legacy');
+      // A share link saved before the share-link rule existed: it fails the rules now.
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          ...tiktokRow,
+          shop_now_url: 'https://vt.tiktok.com/ZS123abc/',
         }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      // The partner-link section sends the stored tracking link and domains, never shop_now_url.
+      await service.updateOffer(offerId, {
+        tracking_link: tiktokRow.tracking_link,
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
       });
-      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).toMatchObject({
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      });
+      expect(persisted).not.toHaveProperty('shop_now_url');
+    });
+
+    it('PATCH /admin/offer/:id/tracking (patchOfferTracking) > given merchant_domains and a failing saved page > saves the domains and leaves the page alone (#3054)', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          ...tiktokRow,
+          shop_now_url: 'https://vt.tiktok.com/ZS123abc/',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      // The route forwards exactly tracking_link (optional on it) and merchant_domains.
+      await service.updateOffer(offerId, {
+        tracking_link: undefined,
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).toMatchObject({
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      });
+      expect(persisted).not.toHaveProperty('shop_now_url');
     });
 
     it('updateOffer > given a page and its new domain in one save > checks the page against the new domains', async () => {

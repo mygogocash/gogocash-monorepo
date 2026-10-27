@@ -71,11 +71,15 @@ read-only audit of stored pages is clean.
 | Rule                                                                                                                                                             | Where                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Any page on a reviewed domain, on any path. The host rule is the mint's own: the domain or a subdomain of it, and the merchant-owned short domains listed for it | `belongsToAuthoritativeHost`, `apps/api/src/affiliate/merchant-authorities.ts`                                           |
-| https only, no credentials, no `aff_sub` parameters, no IP address as the host, at most 2048 characters                                                          | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| https only, no credentials, no port other than the default, no `aff_sub` parameters, no IP address as the host, at most 2048 characters once stored              | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
 | Refused on every row, whatever its source, when the link is a partner tracking link (Involve, AccessTrade, Impact, Optimise)                                     | `isPartnerTrackingLink`, which reads the host lists in `apps/api/src/affiliate/tracking-link-authority.ts`               |
-| Refused on the #2254 device-blocked campaign                                                                                                                     | `isUnverifiedProductDeeplinkRequest`                                                                                     |
+| Refused when the link is a share or short link: Shopee `s.shopee.*` and `shp.ee`, TikTok `vt.tiktok.com` and `vm.tiktok.com`, and every merchant-owned alias     | `checkShopNowUrl` (reuses `goLinkHostRequiresResolution`)                                                                |
+| Refused when a query value is another http(s) link, or when the link carries Shopee `utm_source=an_*`, `af_siteid`, `pid=affiliates`, or Impact `irclickid`      | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused when the path is an Impact click path, `/c/<digits>/<digits>/<digits>`, on any account, not only the GoGoCash account                                    | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused on the #2254 device-blocked campaign (Involve 5031, merchant 103877) when the link is a Shopee product page                                              | `isUnverifiedProductDeeplinkRequest`                                                                                     |
 | A refused save returns 400 `SHOP_NOW_PAGE_REFUSED` and writes nothing                                                                                            | `AdminService.updateOffer`                                                                                               |
-| A save that changes only `merchant_domains` re-checks the saved page                                                                                             | `AdminService.updateOffer`                                                                                               |
+| A save that sends `shop_now_url` checks it against the domains that save leaves: its own `merchant_domains`, else the stored ones                                | `AdminService.updateOffer`                                                                                               |
+| A save that does not send `shop_now_url` neither checks nor changes the saved page, including `PATCH /admin/offer/:id/tracking`                                  | `AdminService.updateOffer`                                                                                               |
 | Empty or `null` clears the page; an absent field leaves it alone                                                                                                 | `UpdateOfferAdminDto`, `AdminService.updateOffer`                                                                        |
 | Partner syncs never write it. A provider refresh drops the field, and the managed sync builders pick only the commercial allowlist                               | `AFFILIATE_SYNC_FORBIDDEN_FIELDS` and `fenceAffiliateSyncPatch` in `apps/api/src/affiliate/affiliate-commercial-sync.ts` |
 | Never public: listed in `RAW_PARTNER_LINK_FIELDS` (#3130)                                                                                                        | `apps/api/src/offer/public-offer-fields.ts`                                                                              |
@@ -85,6 +89,8 @@ link.
 
 Pages already stored are not cleared or rewritten by this rule. Stored pages
 that would fail the check are for a read-only audit, not an automatic repair.
+A stored page is re-checked when a link is minted (a later slice), never
+trusted because it was saved.
 
 ## Related
 

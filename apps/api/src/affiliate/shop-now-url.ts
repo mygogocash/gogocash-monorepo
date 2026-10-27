@@ -1,11 +1,13 @@
 import { isIP } from 'node:net';
 
+import { goLinkHostRequiresResolution } from 'src/golink/golink-resolve.util';
 import { isImpactAccountClickUrl } from 'src/impact/impact-tracking-link';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
 import type { NetworkSource } from './affiliate-provider.interface';
 import {
   belongsToAuthoritativeHost,
+  merchantOwnedAliasHosts,
   reviewedMerchantAuthorities,
 } from './merchant-authorities';
 import { isUnverifiedProductDeeplinkRequest } from './product-deeplink-policy';
@@ -20,9 +22,13 @@ import {
  * #3054: the rules an offer's Shop now page must pass before it is saved.
  *
  * The page may be any page on the offer's reviewed merchant domains, on any
- * path. It must be an https link with no credentials, on a domain name rather
- * than an IP address, with no aff_sub parameters, and not a partner tracking
- * link on any network. It is also refused on the #2254 device-blocked campaign.
+ * path. It must be an https link with no credentials and no port other than the
+ * default, on a domain name rather than an IP address, with no aff_sub
+ * parameters, and at most 2048 characters once stored. It must also be a link
+ * that can be judged as written: not a partner tracking link on any network,
+ * not a share or short link, not a link carrying partner click or attribution
+ * parameters, and not a redirect wrapping another web link. It is also refused
+ * on the #2254 device-blocked campaign when the link is a Shopee product page.
  *
  * Nothing here mints. The Shop now page is only saved and checked; no mint path
  * reads it yet.
@@ -83,6 +89,89 @@ function isPartnerTrackingLink(link: string, offer: ShopNowUrlOffer): boolean {
   );
 }
 
+/**
+ * TikTok's two share hosts. Like the Shopee share hosts `goLinkHostRequiresResolution`
+ * names, the path is an opaque token, so the destination cannot be judged until
+ * it is followed (#1410).
+ */
+const TIKTOK_SHARE_HOSTS: ReadonlySet<string> = new Set([
+  'vt.tiktok.com',
+  'vm.tiktok.com',
+]);
+
+/** A share or short-link host: the Shopee and TikTok share hosts, and every merchant-owned alias. */
+function isShareOrShortLinkHost(hostname: string): boolean {
+  const host = hostname.replace(/\.$/, '').toLowerCase();
+  if (goLinkHostRequiresResolution(host) || TIKTOK_SHARE_HOSTS.has(host)) {
+    return true;
+  }
+  return merchantOwnedAliasHosts().some(
+    (alias) => host === alias || host.endsWith(`.${alias}`),
+  );
+}
+
+/**
+ * Click and attribution parameters another publisher's link carries. A page saved
+ * with one would credit that publisher for every member's tap. No list of these
+ * exists elsewhere in the API (#2835 stores no query at all), so the list lives here.
+ */
+function carriesPartnerAttribution(url: URL): boolean {
+  return [...url.searchParams.entries()].some(([key, value]) => {
+    const name = key.toLowerCase();
+    if (name === 'irclickid' || name === 'af_siteid') return true;
+    if (name === 'utm_source') return /^an_/i.test(value);
+    return name === 'pid' && value.toLowerCase() === 'affiliates';
+  });
+}
+
+/** Extra decoding passes a query value gets, so a link encoded more than once is still seen. */
+const NESTED_LINK_DECODE_PASSES = 3;
+
+function isWebLink(value: string): boolean {
+  // A protocol-relative value (`//host/...`) is followed as a full link too.
+  if (value.startsWith('//')) return true;
+  try {
+    const nested = new URL(value);
+    return nested.protocol === 'http:' || nested.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A query value that is itself a web link, even when encoded more than once:
+ * a redirect wrapping another link.
+ */
+function carriesNestedWebLink(url: URL): boolean {
+  return [...url.searchParams.values()].some((value) => {
+    let current = value.trim();
+    for (let pass = 0; pass <= NESTED_LINK_DECODE_PASSES; pass += 1) {
+      if (isWebLink(current)) return true;
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(current).trim();
+      } catch {
+        return false;
+      }
+      if (decoded === current) return false;
+      current = decoded;
+    }
+    return false;
+  });
+}
+
+/** An Impact click path on any account, not only the GoGoCash account: `/c/{accountSid}/{adId}/{programId}`. */
+const IMPACT_CLICK_PATH_ANY_ACCOUNT = /^\/c\/\d+\/\d+\/\d+(?:\/|$)/;
+
+const SHARE_LINK_REFUSAL =
+  'This share or short link cannot be checked as written. Paste the merchant page itself, not a share or short link.';
+const NESTED_LINK_REFUSAL =
+  'This link carries another web link in one of its parameters, so it cannot be checked as written. Paste the merchant page itself, without redirect parameters.';
+const ATTRIBUTION_REFUSAL =
+  'This link carries a partner click or attribution parameter. Paste the merchant page itself, without tracking parameters.';
+const IMPACT_CLICK_PATH_REFUSAL =
+  'This is an Impact click link, a partner tracking link. Paste the merchant page itself.';
+
 /** Checks a pasted Shop now page and returns the stored (canonical) form. */
 export function checkShopNowUrl(
   raw: string,
@@ -111,6 +200,12 @@ export function checkShopNowUrl(
   if (url.protocol !== 'https:' || url.username || url.password) {
     return refuse(NOT_A_LINK);
   }
+  // The default https port is dropped from the canonical form; any other is kept.
+  if (url.port !== '') {
+    return refuse(
+      'The Shop now page must use the standard https port, so remove the port number from the link.',
+    );
+  }
   if (isIpHost(url)) {
     return refuse(
       'The Shop now page must use a domain name, not an IP address.',
@@ -118,6 +213,13 @@ export function checkShopNowUrl(
   }
   const canonical = url.toString();
   if (!safeTrackingUrlOrNull(canonical)) return refuse(NOT_A_LINK);
+  // Checked on the stored form: percent-encoding can grow a pasted Thai slug
+  // about nine times over, so the pasted length alone does not bound it.
+  if (canonical.length > SHOP_NOW_URL_MAX_LENGTH) {
+    return refuse(
+      `The Shop now page link is longer than ${SHOP_NOW_URL_MAX_LENGTH} characters once it is stored.`,
+    );
+  }
 
   // The mint adds the member itself. A stored aff_sub would put one member's
   // id in catalogue data, or attribute every tap to them.
@@ -130,6 +232,12 @@ export function checkShopNowUrl(
     return refuse(
       "This is a partner tracking link. Paste a page on the merchant's own website instead.",
     );
+  }
+  if (isShareOrShortLinkHost(url.hostname)) return refuse(SHARE_LINK_REFUSAL);
+  if (carriesPartnerAttribution(url)) return refuse(ATTRIBUTION_REFUSAL);
+  if (carriesNestedWebLink(url)) return refuse(NESTED_LINK_REFUSAL);
+  if (IMPACT_CLICK_PATH_ANY_ACCOUNT.test(url.pathname)) {
+    return refuse(IMPACT_CLICK_PATH_REFUSAL);
   }
 
   const { authorities } = reviewedMerchantAuthorities(source, {

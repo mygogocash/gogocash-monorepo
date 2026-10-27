@@ -142,6 +142,14 @@ const MERCHANT_OWNED_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   ['shopee.co.th', ['shp.ee']],
 ]);
 
+/**
+ * Every short domain in the alias table, for checks that refuse a share link on
+ * one of them (#3054). The table stays the only list.
+ */
+export function merchantOwnedAliasHosts(): string[] {
+  return [...MERCHANT_OWNED_ALIASES.values()].flat();
+}
+
 function isMerchantOwnedAlias(
   candidateHost: string,
   authorityHost: string,

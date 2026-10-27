@@ -10,6 +10,13 @@ describe('Shop now page check (#3054)', () => {
   };
   const productPage =
     'https://shop.tiktok.com/view/product/1729384756102938475?region=TH';
+  const shopee = {
+    source: 'involve',
+    offer_id: 5006,
+    merchant_id: 103002,
+    tracking_link: 'https://invol.co/c/5006',
+    merchant_domains: ['shopee.co.th'],
+  };
 
   it('accepts a product page on a reviewed merchant domain', () => {
     expect(checkShopNowUrl(productPage, tiktok)).toEqual({
@@ -34,7 +41,6 @@ describe('Shop now page check (#3054)', () => {
     ['a store page', 'https://www.tiktok.com/@gogocash.shop'],
     ['a campaign page', 'https://shop.tiktok.com/campaign/1111-sale'],
     ['a shop page', 'https://shop.tiktok.com/shop/gogocash'],
-    ['a share link on a subdomain', 'https://vt.tiktok.com/ZS123abc/'],
     ['the merchant home page', 'https://www.tiktok.com/'],
   ])(
     'accepts %s on a reviewed domain, because any page of the programme may be the Shop now page',
@@ -182,5 +188,145 @@ describe('Shop now page check (#3054)', () => {
       ok: false,
       reason: expect.stringContaining('#2254'),
     });
+  });
+
+  it.each([
+    [
+      'a TikTok share link on vt.tiktok.com',
+      'https://vt.tiktok.com/ZS123abc/',
+      tiktok,
+    ],
+    [
+      'a TikTok share link on vm.tiktok.com',
+      'https://vm.tiktok.com/ZS123abc/',
+      tiktok,
+    ],
+    [
+      'a Shopee share link on s.shopee.co.th',
+      'https://s.shopee.co.th/3LPkLZg1iP',
+      shopee,
+    ],
+    ['a Shopee short link on shp.ee', 'https://shp.ee/abc123', shopee],
+  ])(
+    'refuses %s, because a share or short link cannot be judged as written',
+    (_label, value, offer) => {
+      expect(checkShopNowUrl(value, offer)).toEqual({
+        ok: false,
+        reason: expect.stringContaining('Paste the merchant page itself'),
+      });
+    },
+  );
+
+  it.each([
+    [
+      'a Shopee universal link that redirects to a partner link',
+      'https://shopee.co.th/universal-link?redir=https%3A%2F%2Finvl.me%2Fclk123',
+      shopee,
+    ],
+    [
+      'a TikTok page that redirects to another web link',
+      `${productPage}&return=https%3A%2F%2Fexample.com%2F`,
+      tiktok,
+    ],
+    [
+      'a Shopee link whose redirect is encoded twice',
+      'https://shopee.co.th/universal-link?redir=https%253A%252F%252Finvl.me%252Fclk123',
+      shopee,
+    ],
+    [
+      'a Shopee link whose redirect is protocol-relative',
+      'https://shopee.co.th/universal-link?redir=%2F%2Finvl.me%2Fclk123',
+      shopee,
+    ],
+  ])(
+    'refuses %s, because a query value is another web link',
+    (_label, value, offer) => {
+      expect(checkShopNowUrl(value, offer)).toEqual({
+        ok: false,
+        reason: expect.stringContaining('Paste the merchant page itself'),
+      });
+    },
+  );
+
+  it.each([
+    [
+      'a Shopee utm_source from an affiliate network',
+      'https://shopee.co.th/gogocash?utm_source=an_15123456789',
+      shopee,
+    ],
+    [
+      'a Shopee af_siteid',
+      'https://shopee.co.th/gogocash?af_siteid=an_15123456789',
+      shopee,
+    ],
+    [
+      'a Shopee pid of affiliates',
+      'https://shopee.co.th/gogocash?pid=affiliates',
+      shopee,
+    ],
+    ['an Impact irclickid', `${productPage}&irclickid=abc123`, tiktok],
+  ])(
+    'refuses %s, which carries another publisher attribution',
+    (_label, value, offer) => {
+      expect(checkShopNowUrl(value, offer)).toEqual({
+        ok: false,
+        reason: expect.stringContaining('Paste the merchant page itself'),
+      });
+    },
+  );
+
+  it.each([
+    [
+      'a Shopee utm_source that is not a network id',
+      'https://shopee.co.th/gogocash?utm_source=line',
+    ],
+    [
+      'a Shopee pid that is not affiliates',
+      'https://shopee.co.th/gogocash?pid=gogocash',
+    ],
+  ])(
+    'accepts %s, because only the affiliate values are refused',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, shopee)).toMatchObject({ ok: true });
+    },
+  );
+
+  it('refuses an Impact click path on any account, not only the GoGoCash account', () => {
+    expect(
+      checkShopNowUrl('https://shop.tiktok.com/c/1234567/111/222', tiktok),
+    ).toEqual({
+      ok: false,
+      reason: expect.stringContaining('Paste the merchant page itself'),
+    });
+  });
+
+  it('refuses a link that is short as pasted but longer than the mint accepts once stored', () => {
+    const pasted = `https://shop.tiktok.com/th/${'ก'.repeat(250)}`;
+    expect(pasted.length).toBeLessThanOrEqual(SHOP_NOW_URL_MAX_LENGTH);
+    expect(checkShopNowUrl(pasted, tiktok)).toEqual({
+      ok: false,
+      reason: expect.stringContaining(`${SHOP_NOW_URL_MAX_LENGTH}`),
+    });
+  });
+
+  it('refuses a non-default port', () => {
+    expect(
+      checkShopNowUrl(
+        'https://shop.tiktok.com:8443/view/product/1729384756102938475',
+        tiktok,
+      ),
+    ).toEqual({
+      ok: false,
+      reason: expect.stringContaining('port'),
+    });
+  });
+
+  it('accepts the default https port and stores the link without it', () => {
+    expect(
+      checkShopNowUrl(
+        'https://shop.tiktok.com:443/view/product/1729384756102938475?region=TH',
+        tiktok,
+      ),
+    ).toEqual({ ok: true, url: productPage });
   });
 });

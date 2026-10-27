@@ -2768,10 +2768,7 @@ export class AdminService {
         ),
       };
     }
-    if (
-      updateData.shop_now_url !== undefined ||
-      updateData.merchant_domains !== undefined
-    ) {
+    if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
     const updated = await this.writeOfferUpdate(id, updateData);
@@ -2808,10 +2805,11 @@ export class AdminService {
   }
 
   /**
-   * #3054: check the Shop now page against the offer as this save leaves it, so
-   * a page that saves is one the mint can use. A save that changes only
-   * merchant_domains re-checks the saved page: dropping its host would leave the
-   * Shop now page off the reviewed domains.
+   * #3054: checks a Shop now page sent in this save against the offer as the
+   * save leaves it (the domains it sends, else the stored ones), so a page that
+   * saves is one the mint can use. A save that does not send the field never
+   * reaches here, so it neither checks nor changes the saved page. The saved
+   * page is checked again when a link is minted from it (a later slice).
    */
   private async withCheckedShopNowUrl(
     id: string,
@@ -2819,16 +2817,13 @@ export class AdminService {
   ): Promise<AdminOfferUpdateData> {
     const offer = await this.offerModel
       .findById(requireObjectId(id))
-      .select(
-        'source offer_id merchant_id tracking_link merchant_domains shop_now_url',
-      )
+      .select('source offer_id merchant_id tracking_link merchant_domains')
       .lean()
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
-    const editing = updateData.shop_now_url !== undefined;
-    const page = editing ? updateData.shop_now_url : offer.shop_now_url;
+    const page = updateData.shop_now_url;
     if (typeof page !== 'string' || !page.trim()) {
-      return editing ? { ...updateData, shop_now_url: null } : updateData;
+      return { ...updateData, shop_now_url: null };
     }
     const checked = checkShopNowUrl(page, {
       source: offer.source,
@@ -2840,12 +2835,10 @@ export class AdminService {
     if (!checked.ok) {
       throw new BadRequestException({
         code: SHOP_NOW_PAGE_REFUSED_CODE,
-        message: editing
-          ? checked.reason
-          : `The saved Shop now page no longer fits these merchant domains: ${checked.reason} Change or clear the Shop now page in the same save.`,
+        message: checked.reason,
       });
     }
-    return editing ? { ...updateData, shop_now_url: checked.url } : updateData;
+    return { ...updateData, shop_now_url: checked.url };
   }
 
   /** The write half of `updateOffer`, after its checks. */
