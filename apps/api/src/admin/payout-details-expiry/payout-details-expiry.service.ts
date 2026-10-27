@@ -34,6 +34,7 @@ import {
   PAYOUT_CORRECTION_WINDOW_MS,
   canExpireOnDeadline,
   isNoticeLate,
+  payoutCorrectionClockUnset,
   payoutDeadlineFrom,
 } from './payout-details-expiry';
 
@@ -41,9 +42,9 @@ import {
 const PAYOUT_DETAILS_EXPIRY_ACTOR_ID = 'system:payout-details-expiry';
 
 /**
- * Rows read per pass per tick. A backlog above this is finished by the next
- * daily tick, oldest first; every row is still stamped from its own tick, so no
- * request is expired early.
+ * Rows read per pass per tick, after the held members are left out (R2-M1). A
+ * backlog above this is finished by the next daily tick, oldest first; every row
+ * is still stamped from its own tick, so no request is expired early.
  */
 const BATCH_LIMIT = 500;
 
@@ -65,8 +66,9 @@ export interface PayoutDetailsExpirySweepResult {
   readonly notice_failed: number;
   /**
    * Requests held because the member has no verified email or no account: not
-   * stamped, not noticed, not ended, and listed in the digest. Dry run: every
-   * awaiting request whose member has no email channel.
+   * stamped, not noticed, not ended, and listed in the digest. Counted over every
+   * awaiting request, so the dry run reports the same figure. A notice refused
+   * for want of a channel at send time is counted here too.
    */
   readonly notice_no_channel: number;
   /** Requests ended this tick (dry run: how many would be). */
@@ -97,7 +99,7 @@ type UndeliveredOutcome =
 
 /**
  * The plain words an ops digest uses for each reason a request is listed. The
- * key order is the order the digest lists them in.
+ * key order is the order the digest's counts are written in.
  */
 const UNDELIVERED_TEXT: Readonly<Record<UndeliveredOutcome, string>> = {
   failed: 'send failed',
@@ -106,6 +108,20 @@ const UNDELIVERED_TEXT: Readonly<Record<UndeliveredOutcome, string>> = {
   skipped_opted_out: 'opted out of email',
   skipped_duplicate: 'already claimed',
   error: 'database error',
+};
+
+/**
+ * The order the digest lists requests in: failed sends, database errors and
+ * already-claimed first, held requests last, so a failing send is always named
+ * (R2-L1).
+ */
+const DIGEST_ORDER: Readonly<Record<UndeliveredOutcome, number>> = {
+  failed: 0,
+  error: 1,
+  skipped_duplicate: 2,
+  skipped_opted_out: 3,
+  no_verified_email: 4,
+  no_account: 4,
 };
 
 /** The digest outcome for each dispatch outcome that did not send. */
@@ -120,15 +136,32 @@ const UNDELIVERED_OF: Readonly<
   error: 'error',
 };
 
-/** What one tick found that ops should hear about: one digest of each kind. */
+/**
+ * What one tick acted on that ops should hear about. Held requests are not in
+ * here: the held total comes from `HeldRequests`.
+ */
 interface TickFindings {
   /** Requests that ended this tick. */
   readonly ended: string[];
-  /** Requests listed this tick, held or not sent, and why. */
+  /** Requests acted on this tick whose notice did not go out, and why. */
   readonly undelivered: Array<{
     readonly id: string;
     readonly outcome: UndeliveredOutcome;
   }>;
+}
+
+/**
+ * The requests held this tick: their member has no verified email, or there is no
+ * account. Decided once, before any stamp, restamp, send or end, from every
+ * awaiting request (#3473, option B; R2-M1).
+ */
+interface HeldRequests {
+  /** Every held request. */
+  readonly total: number;
+  /** The held requests by reason, for the digest's outcome text. */
+  readonly byReason: Readonly<Record<NoChannelOutcome, number>>;
+  /** The held members. Every read that acts on a request leaves them out. */
+  readonly memberIds: readonly Types.ObjectId[];
 }
 
 /** The fields of a withdrawal row this job reads, as Mongo returns them. */
@@ -154,11 +187,18 @@ interface AccountFields {
   email_verified?: boolean;
 }
 
+/** What the primary says about an ending that was attempted (#3473 L2, R2-L6). */
+type CommitCheck =
+  | { readonly state: 'committed'; readonly row: PayoutRow }
+  | { readonly state: 'not_committed' }
+  | { readonly state: 'unknown' };
+
 type BlockedReason =
   | 'companion_reserved'
   | 'companion_mismatch'
   | 'release_failed'
-  | 'notice_not_on_time';
+  | 'notice_not_on_time'
+  | 'outcome_unknown';
 
 /** Member-free wording for the ops alert. */
 const BLOCKED_TEXT: Record<BlockedReason, string> = {
@@ -166,7 +206,9 @@ const BLOCKED_TEXT: Record<BlockedReason, string> = {
   companion_mismatch: 'A MyCashback half could not be moved with the request.',
   release_failed: 'The reservation could not be released; nothing was changed.',
   notice_not_on_time:
-    'The deadline notice did not go out 15 days before the deadline, so the request was left open.',
+    'The deadline notice did not go out 15 days before the deadline, so the request was left open. Its notice is sent again on the next daily run.',
+  outcome_unknown:
+    'The ending could not be confirmed. Open the request to check it.',
 };
 
 /** Thrown inside the expiry transaction, so the whole request rolls back. */
@@ -209,6 +251,15 @@ const GUARD_PASSES: Record<string, unknown> = {
     ],
   },
 };
+
+/**
+ * The member filter of every read that acts on a request. A held member's
+ * requests are left out, and so is a request with no member on file, so held
+ * requests can never fill the window of rows a pass reads (R2-M1).
+ */
+function unheldMembers(held: HeldRequests): Record<string, unknown> {
+  return { user_id: { $nin: held.memberIds, $ne: null } };
+}
 
 /**
  * The deadline a notice sent at `noticeTime` carries: 15 days on, moved to the
@@ -283,12 +334,20 @@ function noticeRecord(
  *     admin acted on, or a re-ask moved is skipped. A request that cannot be
  *     ended is left reserved, and ops is alerted once per request per day.
  *
- * A request whose member has no verified email, or no account, is held (#3473,
- * founder option B). It is never stamped, noticed or ended while the member has
- * no email channel. The check runs before any stamp, restamp or send, so no dated
- * notice or in-app row is written for it. It is counted and listed in the daily
- * digest, and the first run after the member verifies an email stamps and
- * notifies it.
+ * Held requests (#3473, founder option B). A request whose member has no verified
+ * email, or no account, is held. The held members are decided once per tick,
+ * before any write or send, from every awaiting request, and every pass reads its
+ * requests with those members left out, so held requests cannot crowd out the
+ * rest of the backlog (R2-M1). A held request is never stamped, noticed or ended.
+ * A held request that still carries a deadline or a notice loses both, with a
+ * compare-and-set, so that once the member can be emailed again it gets a fresh
+ * 15-day deadline and notice (R2-L2). Refused requests lose their notice in the
+ * same way, so the next run sends a fresh one (R2-L4).
+ *
+ * A send that fails, or a member who loses their email between the decision and
+ * the send, still writes the dated in-app row on that day, and push or LINE where
+ * enabled (R2-L3). The notice is not recorded, so the request cannot end on it,
+ * and the next run decides again.
  *
  * Ops hears about a tick once per kind, not once per request: one digest of the
  * requests listed (held, or a notice that did not go out), and one digest of the
@@ -339,18 +398,20 @@ export class PayoutDetailsExpiryService {
       blocked: 0,
       skipped: 0,
     };
+    // Decided before any pass writes or sends anything. If this read fails, the
+    // tick fails with nothing stamped, sent or ended.
+    const held = await this.heldRequests();
+    counts.notice_no_channel = held.total;
     const findings: TickFindings = { ended: [], undelivered: [] };
-    // Requests the retry pass held for want of a channel. The expiry pass must
-    // not count them a second time.
-    const held = new Set<string>();
     try {
-      const attempted = await this.stampPass(now, counts, findings);
+      const attempted = await this.stampPass(now, counts, findings, held);
       await this.retryNoticePass(now, counts, findings, attempted, held);
       await this.expirePass(now, counts, findings, held);
+      await this.clearHeldClocks(counts, held);
     } finally {
       // Sent even when a later read fails: a request listed this tick is news to
       // ops whatever happened after it. Neither digest can throw.
-      await this.alertUndelivered(findings.undelivered, now);
+      await this.alertUndelivered(findings, held, now);
       await this.alertEnded(findings.ended, now);
     }
     return counts;
@@ -361,24 +422,21 @@ export class PayoutDetailsExpiryService {
     now: Date,
     counts: Counts,
     findings: TickFindings,
+    held: HeldRequests,
   ): Promise<Set<string>> {
     const attempted = new Set<string>();
     const rows = await this.findRows(
-      { ...STAMP_FILTER, payout_correction_expires_at: null },
+      {
+        ...STAMP_FILTER,
+        payout_correction_expires_at: null,
+        ...unheldMembers(held),
+      },
       { createdAt: 1 },
     );
     if (rows.length === 0) return attempted;
-    // Checked before any stamp or send: a member with no email channel keeps the
-    // request exactly as it is (#3473, option B).
-    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
       const id = String(row._id);
-      const reason = reasons.get(id);
-      if (reason) {
-        this.recordNoChannel(reason, id, counts, findings);
-        continue;
-      }
       try {
         const expiresAt = deadlineFor(now);
         const stamp = await this.withdrawModel
@@ -421,32 +479,24 @@ export class PayoutDetailsExpiryService {
     counts: Counts,
     findings: TickFindings,
     attempted: ReadonlySet<string>,
-    held: Set<string>,
+    held: HeldRequests,
   ): Promise<void> {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
         payout_correction_expires_at: { $ne: null },
         payout_correction_noticed_at: null,
+        ...unheldMembers(held),
       },
       { payout_correction_expires_at: 1 },
     );
     if (rows.length === 0) return;
-    // Checked before any restamp or send: a request whose member has no email
-    // channel is left as it is until the member has one (#3473, option B).
-    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
       const id = String(row._id);
       // Stamped and attempted this tick already: the same notice would be a
       // duplicate of the one just sent or claimed.
       if (attempted.has(id)) continue;
-      const reason = reasons.get(id);
-      if (reason) {
-        held.add(id);
-        this.recordNoChannel(reason, id, counts, findings);
-        continue;
-      }
       try {
         let expiresAt = row.payout_correction_expires_at as Date;
         if (isNoticeLate(expiresAt, now)) {
@@ -492,33 +542,27 @@ export class PayoutDetailsExpiryService {
     now: Date,
     counts: Counts,
     findings: TickFindings,
-    held: ReadonlySet<string>,
+    held: HeldRequests,
   ): Promise<void> {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
         payout_correction_expires_at: { $lte: now },
+        ...unheldMembers(held),
       },
       { payout_correction_expires_at: 1 },
     );
     if (rows.length === 0) return;
-    const reasons = await this.noChannelByRequest(rows);
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
-      const id = String(row._id);
-      // Held, and counted, by the retry pass this tick.
-      if (held.has(id)) continue;
-      // Never ended while its member has no email channel (#3473, option B).
-      const reason = reasons.get(id);
-      if (reason) {
-        this.recordNoChannel(reason, id, counts, findings);
-        continue;
-      }
       if (!canExpireOnDeadline(row)) {
         counts.refused += 1;
         this.logger.warn(
-          `Payout-details expiry refused request ${id}: its notice is not 15 days before its deadline.`,
+          `Payout-details expiry refused request ${String(row._id)}: its notice is not 15 days before its deadline.`,
         );
+        // The notice is cleared, so the next run restamps the request and sends a
+        // fresh one (R2-L4).
+        await this.clearRefusedNotice(row);
         await this.alertBlocked(
           row,
           now,
@@ -666,13 +710,15 @@ export class PayoutDetailsExpiryService {
       });
     } catch (error) {
       // The commit may have landed though the driver raised. The primary says
-      // which it was, before the ending is reported as blocked (#3473 L2).
-      const committed = await this.endedInCommit(id, expiresAt);
-      if (!committed) {
+      // which it was, before the ending is reported (#3473 L2, R2-L6).
+      const check = await this.commitCheck(id, expiresAt);
+      if (check.state !== 'committed') {
         const reason: BlockedReason =
-          error instanceof PayoutDetailsExpiryBlockedError
-            ? error.reason
-            : 'release_failed';
+          check.state === 'unknown'
+            ? 'outcome_unknown'
+            : error instanceof PayoutDetailsExpiryBlockedError
+              ? error.reason
+              : 'release_failed';
         this.logger.error(
           `Payout-details expiry: one request could not be ended (${reason}, ${errorName(error)}).`,
         );
@@ -681,7 +727,7 @@ export class PayoutDetailsExpiryService {
       }
       write = {
         kind: 'expired',
-        ended: committed,
+        ended: check.row,
         companionAmountTotal: companionTotals.get(String(id)) ?? 0,
       };
     } finally {
@@ -695,39 +741,40 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
-   * The request as the primary holds it, if the expiry did commit: rejected with
-   * the code, on the deadline that was read. Null otherwise, and when the read
-   * itself fails, so the caller reports the ending as blocked.
+   * What the primary says about an ending that was attempted: committed (rejected
+   * with the code, on the deadline that was read), not committed, or unknown when
+   * the read itself fails (#3473 L2, R2-L6).
    */
-  private async endedInCommit(
+  private async commitCheck(
     id: Types.ObjectId,
     expiresAt: Date,
-  ): Promise<PayoutRow | null> {
+  ): Promise<CommitCheck> {
+    let current: PayoutRow | null;
     try {
-      const current = (await this.withdrawModel
+      current = (await this.withdrawModel
         .findById(id)
         .read('primary')
         .lean()
         .exec()) as unknown as PayoutRow | null;
-      if (
-        !current ||
-        current.status !== 'rejected' ||
-        current.rejection_code !== PAYOUT_DETAILS_EXPIRED_REJECTION_CODE
-      ) {
-        return null;
-      }
-      if (
-        current.payout_correction_expires_at?.getTime() !== expiresAt.getTime()
-      ) {
-        return null;
-      }
-      return current;
     } catch (error) {
       this.logger.error(
         `Payout-details expiry: the primary re-read failed (${errorName(error)}).`,
       );
-      return null;
+      return { state: 'unknown' };
     }
+    if (
+      !current ||
+      current.status !== 'rejected' ||
+      current.rejection_code !== PAYOUT_DETAILS_EXPIRED_REJECTION_CODE
+    ) {
+      return { state: 'not_committed' };
+    }
+    if (
+      current.payout_correction_expires_at?.getTime() !== expiresAt.getTime()
+    ) {
+      return { state: 'not_committed' };
+    }
+    return { state: 'committed', row: current };
   }
 
   /**
@@ -824,36 +871,53 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
-   * One digest a tick of the requests listed: held for want of an email channel,
-   * or a deadline notice that did not go out. A request whose notice failed stays
-   * open and the notice is tried again at the next daily run. A request whose
-   * member has no channel never ends by itself; ops acts on it by hand. The
-   * occurrence is the Bangkok day, so a second run the same day does not send it
-   * again.
+   * One digest a tick of the requests listed: those held for want of an email
+   * channel, and those acted on whose notice did not go out. The count is the true
+   * total, every held request included. The list names failed sends first, and
+   * held requests last (R2-L1), capped at the list limit. A request whose notice
+   * failed stays open and the notice is tried again at the next daily run. A
+   * request whose member has no channel never ends by itself; ops acts on it by
+   * hand. The occurrence is the Bangkok day, so a second run the same day does not
+   * send it again.
    */
   private async alertUndelivered(
-    undelivered: TickFindings['undelivered'],
+    findings: TickFindings,
+    held: HeldRequests,
     now: Date,
   ): Promise<void> {
-    if (undelivered.length === 0) return;
+    const total = findings.undelivered.length + held.total;
+    if (total === 0) return;
+    const acted = [...findings.undelivered]
+      .sort((a, b) => DIGEST_ORDER[a.outcome] - DIGEST_ORDER[b.outcome])
+      .map((entry) => entry.id);
+    const heldIds = held.total > 0 ? await this.heldSample(held) : [];
+    const ids = [...acted, ...heldIds].slice(0, DIGEST_LIST_LIMIT);
+    const overflow = total - ids.length;
     const tally = new Map<UndeliveredOutcome, number>();
-    for (const { outcome } of undelivered) {
+    for (const { outcome } of findings.undelivered) {
       tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
     }
+    tally.set(
+      'no_verified_email',
+      (tally.get('no_verified_email') ?? 0) + held.byReason.no_verified_email,
+    );
+    tally.set(
+      'no_account',
+      (tally.get('no_account') ?? 0) + held.byReason.no_account,
+    );
     const outcomes = (Object.keys(UNDELIVERED_TEXT) as UndeliveredOutcome[])
-      .filter((outcome) => tally.has(outcome))
+      .filter((outcome) => (tally.get(outcome) ?? 0) > 0)
       .map((outcome) => `${UNDELIVERED_TEXT[outcome]}: ${tally.get(outcome)}`)
       .join(', ');
-    const { items, overflow } = listedIds(undelivered.map((entry) => entry.id));
     try {
       await this.opsAlerts.dispatch({
         event: 'ops.withdrawal.payout_details_notice_undelivered',
         occurrenceId: bangkokDayKey(now),
-        batchSize: undelivered.length,
+        batchSize: total,
         vars: {
-          count: String(undelivered.length),
+          count: String(total),
           outcomes,
-          items,
+          items: ids.join(', '),
           ...(overflow > 0 ? { overflowCount: String(overflow) } : {}),
         },
       });
@@ -888,21 +952,6 @@ export class PayoutDetailsExpiryService {
       counts.notice_failed += 1;
     }
     findings.undelivered.push({ id, outcome: UNDELIVERED_OF[outcome] });
-  }
-
-  /**
-   * Counts a request held because its member has no email channel. It is not
-   * stamped, noticed or ended, and it is listed for the tick's digest (#3473,
-   * option B).
-   */
-  private recordNoChannel(
-    reason: NoChannelOutcome,
-    id: string,
-    counts: Counts,
-    findings: TickFindings,
-  ): void {
-    counts.notice_no_channel += 1;
-    findings.undelivered.push({ id, outcome: reason });
   }
 
   /**
@@ -964,10 +1013,150 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
+   * The members with no email channel, decided once for this tick from every
+   * awaiting request: one aggregate over the requests and one account read for
+   * their members (#3473, option B; R2-M1). A request with no member on file has no
+   * account.
+   */
+  private async heldRequests(): Promise<HeldRequests> {
+    const groups = (await this.withdrawModel
+      .aggregate([
+        { $match: STAMP_FILTER },
+        { $group: { _id: '$user_id', requests: { $sum: 1 } } },
+      ])
+      .exec()) as Array<{ _id: Types.ObjectId | null; requests: number }>;
+    const reasons = await this.noChannelByMember(
+      groups.map((group) => group._id),
+    );
+    const byReason: Record<NoChannelOutcome, number> = {
+      no_verified_email: 0,
+      no_account: 0,
+    };
+    const memberIds: Types.ObjectId[] = [];
+    for (const group of groups) {
+      const reason = group._id ? reasons.get(String(group._id)) : 'no_account';
+      if (!reason) continue;
+      byReason[reason] += group.requests;
+      if (group._id) memberIds.push(group._id);
+    }
+    return {
+      total: byReason.no_verified_email + byReason.no_account,
+      byReason,
+      memberIds,
+    };
+  }
+
+  /**
+   * The first held requests, oldest first, for the digest's list. One read,
+   * capped at the list limit (R2-M1). A read that fails leaves the list empty; the
+   * count is still the true total.
+   */
+  private async heldSample(held: HeldRequests): Promise<string[]> {
+    try {
+      const rows = await this.findRows(
+        {
+          ...STAMP_FILTER,
+          $or: [{ user_id: { $in: held.memberIds } }, { user_id: null }],
+        },
+        { createdAt: 1 },
+        DIGEST_LIST_LIMIT,
+      );
+      return rows.map((row) => String(row._id));
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: the held requests could not be listed (${errorName(error)}).`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * A held request that still carries a deadline or a notice loses both, with a
+   * compare-and-set on the state it was read in. Once the member can be emailed
+   * again it is stamped and noticed afresh, with the full 15 days (R2-L2). A
+   * request with no member on file is never read here, so it keeps its clock; it
+   * has no member to notify, and the expiry never reads it either.
+   */
+  private async clearHeldClocks(
+    counts: Counts,
+    held: HeldRequests,
+  ): Promise<void> {
+    if (held.memberIds.length === 0) return;
+    const rows = await this.findRows(
+      {
+        ...STAMP_FILTER,
+        user_id: { $in: held.memberIds },
+        $or: [
+          { payout_correction_expires_at: { $ne: null } },
+          { payout_correction_noticed_at: { $ne: null } },
+        ],
+      },
+      { createdAt: 1 },
+    );
+    for (const row of rows) {
+      try {
+        const cleared = await this.withdrawModel
+          .updateOne(
+            {
+              _id: row._id,
+              status: AWAITING_PAYOUT_DETAILS,
+              method: 'bank_transfer',
+              payout_correction_expires_at:
+                row.payout_correction_expires_at ?? null,
+              payout_correction_noticed_at:
+                row.payout_correction_noticed_at ?? null,
+              payout_correction_requested_at:
+                row.payout_correction_requested_at ?? null,
+            },
+            { $unset: payoutCorrectionClockUnset() },
+          )
+          .exec();
+        if (cleared.matchedCount !== 1) counts.skipped += 1;
+      } catch (error) {
+        this.logger.error(
+          `Payout-details expiry: a held request's clock could not be cleared (${errorName(error)}).`,
+        );
+      }
+    }
+  }
+
+  /**
+   * A refused request's notice is cleared, with a compare-and-set on the state the
+   * refusal was read in. The next daily run then restamps the request and sends a
+   * fresh notice, so a notice that came too late is never left standing (R2-L4).
+   */
+  private async clearRefusedNotice(row: PayoutRow): Promise<void> {
+    try {
+      await this.withdrawModel
+        .updateOne(
+          {
+            _id: row._id,
+            status: AWAITING_PAYOUT_DETAILS,
+            method: 'bank_transfer',
+            payout_correction_expires_at:
+              row.payout_correction_expires_at ?? null,
+            payout_correction_noticed_at:
+              row.payout_correction_noticed_at ?? null,
+            payout_correction_requested_at:
+              row.payout_correction_requested_at ?? null,
+          },
+          { $unset: { payout_correction_noticed_at: '' } },
+        )
+        .exec();
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: a refused notice could not be cleared (${errorName(error)}).`,
+      );
+    }
+  }
+
+  /**
    * Dry run: the same selections, counted over the whole backlog, with nothing
-   * written or sent. A request whose member has no email channel is held, so it
-   * is left out of stamped, noticed and expired, and it is never refused.
+   * written or sent. A request whose member has no email channel is held, so it is
+   * left out of stamped, noticed and expired, and it is never refused.
    * `notice_no_channel` is every awaiting request whose member has no channel.
+   * `refused` counts only overdue requests that were noticed (R2-L5): one that was
+   * never noticed is the retry pass's, not the expiry guard's.
    */
   private async countOnly(now: Date): Promise<PayoutDetailsExpirySweepResult> {
     const stampFilter = { ...STAMP_FILTER, payout_correction_expires_at: null };
@@ -980,13 +1169,17 @@ export class PayoutDetailsExpiryService {
       ...STAMP_FILTER,
       payout_correction_expires_at: { $lte: now },
     };
+    const dueNoticedFilter = {
+      ...dueFilter,
+      payout_correction_noticed_at: { $ne: null },
+    };
     const expireFilter = { ...dueFilter, ...GUARD_PASSES };
     const stamp = await this.count(stampFilter);
     const stampHeld = await this.countNoChannel(stampFilter);
     const retry = await this.count(retryFilter);
     const retryHeld = await this.countNoChannel(retryFilter);
-    const due = await this.count(dueFilter);
-    const dueHeld = await this.countNoChannel(dueFilter);
+    const due = await this.count(dueNoticedFilter);
+    const dueHeld = await this.countNoChannel(dueNoticedFilter);
     const expire = await this.count(expireFilter);
     const expireHeld = await this.countNoChannel(expireFilter);
     const stamped = stamp - stampHeld;
@@ -996,8 +1189,8 @@ export class PayoutDetailsExpiryService {
       notice_failed: 0,
       notice_no_channel: await this.countNoChannel(STAMP_FILTER),
       expired: expire - expireHeld,
-      // Due requests that are neither expired nor held are the ones the guard
-      // refuses.
+      // Overdue, noticed requests that are neither expired nor held are the ones
+      // the guard refuses.
       refused: due - expire - (dueHeld - expireHeld),
       blocked: 0,
       skipped: 0,
@@ -1025,27 +1218,6 @@ export class PayoutDetailsExpiryService {
       const held = !group._id || byMember.has(String(group._id));
       return held ? total + group.requests : total;
     }, 0);
-  }
-
-  /**
-   * Why each request's member has no email channel, keyed by request id. A
-   * request with no member on file has no account. One batched lean read
-   * (#3473, option B).
-   */
-  private async noChannelByRequest(
-    rows: readonly PayoutRow[],
-  ): Promise<Map<string, NoChannelOutcome>> {
-    const byMember = await this.noChannelByMember(
-      rows.map((row) => row.user_id),
-    );
-    const reasons = new Map<string, NoChannelOutcome>();
-    for (const row of rows) {
-      const reason = row.user_id
-        ? byMember.get(String(row.user_id))
-        : 'no_account';
-      if (reason) reasons.set(String(row._id), reason);
-    }
-    return reasons;
   }
 
   /**
@@ -1091,11 +1263,12 @@ export class PayoutDetailsExpiryService {
   private findRows(
     filter: Record<string, unknown>,
     sort: Record<string, 1 | -1>,
+    limit = BATCH_LIMIT,
   ): Promise<PayoutRow[]> {
     return this.withdrawModel
       .find(filter)
       .sort(sort)
-      .limit(BATCH_LIMIT)
+      .limit(limit)
       .lean()
       .exec() as unknown as Promise<PayoutRow[]>;
   }

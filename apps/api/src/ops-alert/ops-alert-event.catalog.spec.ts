@@ -2184,9 +2184,14 @@ describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
     );
     expect(rendered.items).toEqual(['aaa111', 'bbb222']);
     // Option B: a request whose member has no channel never ends by itself, and
-    // ops acts on it by hand.
+    // ops acts on it by hand. R2-L2: its clock is cleared while it is held, so
+    // the copy says it gets a fresh deadline once the member can be emailed.
     expect(rendered.text).toContain('never ends automatically');
+    expect(rendered.text).toContain('gets a fresh deadline and notice');
     expect(rendered.text).toContain('by hand');
+    expect(rendered.lines.join(' ')).toContain(
+      'were not sent their deadline notice today',
+    );
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });
@@ -2213,7 +2218,12 @@ describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
     // A manual reject does not release a blocked request (the same release
     // fails, or a sibling half stays reserved), so the alert must not tell ops to
     // try one.
-    expect(rendered.text).toContain('tried again each day until it can end');
+    // R2-L4 and R2-L6: the closing line must stay true for every reason, so it
+    // only says the next run looks again, or that ops should open the request.
+    expect(rendered.text).toContain('the next daily run looks at it again');
+    expect(rendered.text).toContain(
+      'Open the request to see its current state',
+    );
     expect(rendered.text).not.toContain('reject the request');
     expect(rendered.cta).toEqual({
       label: 'Open withdrawal',

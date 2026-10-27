@@ -784,7 +784,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         : 'Payout-details notices not delivered';
     },
     lines: () => [
-      'Withdrawals waiting for updated bank details did not get their deadline notice today.',
+      'Withdrawals waiting for updated bank details were not sent their deadline notice today.',
     ],
     rows: (vars) => optionalRow('Why not sent', vars.outcomes, 1),
     items: (vars) => bulletItems(vars.items),
@@ -792,7 +792,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: (vars) => [
       ...digestOverflow(vars),
       'A request whose notice did not send stays open, and the notice is tried again at the next daily run.',
-      'A request whose member has no verified email or no account never ends automatically and gets no deadline notice. Ops contacts the member or rejects the request by hand.',
+      'A request whose member has no verified email or no account never ends automatically. Its deadline is cleared while it is held, and once the member can be emailed it gets a fresh deadline and notice. Ops contacts the member or rejects the request by hand.',
     ],
   },
   // #3473: the expiry could not run for this request (a release failed, or a
@@ -813,7 +813,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Withdrawal id', vars.reference, 2),
       ...optionalRow('Member ref', vars.userRef, 2),
     ],
-    closingLines: () => ['It is tried again each day until it can end.'],
+    closingLines: () => [
+      'If it is still waiting, the next daily run looks at it again.',
+      'Open the request to see its current state.',
+    ],
     cta: (vars) => {
       const id = vars.reference?.trim();
       return id
