@@ -101,6 +101,7 @@ import {
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
   auditCatalogueVisibility,
+  catalogueRowName,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
   isFeedRefused,
@@ -108,6 +109,7 @@ import {
   readFeedBaseline,
   recordFeedVerdict,
   shortListVerdict,
+  wasServing,
   type CatalogueVisibilityRow,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
@@ -169,13 +171,6 @@ const MINT_CIRCUIT_ACTOR = {
   id: 'mint-circuit:involve',
   label: 'Involve mint circuit',
 };
-
-function omitAvailabilityRevive(
-  update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
-) {
-  const { partner_availability: _availability, ...restSet } = update.$set;
-  return { $set: restSet, $setOnInsert: update.$setOnInsert };
-}
 
 export class InvolveConversionSyncError extends Error {
   readonly code: string;
@@ -2319,6 +2314,12 @@ export class InvolveService implements OnModuleInit {
     let updated: {
       consecutive_mint_failures?: number;
       tracking_liveness_skip_auto_hide?: boolean;
+      offer_id?: number;
+      offer_name?: string;
+      offer_name_display?: string;
+      status?: string;
+      disabled?: boolean;
+      cashback_allowed?: boolean | null;
     } | null = null;
     try {
       updated = await this.offerModel
@@ -2331,7 +2332,7 @@ export class InvolveService implements OnModuleInit {
           {
             returnDocument: 'after',
             projection:
-              'consecutive_mint_failures tracking_liveness_skip_auto_hide',
+              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display status disabled cashback_allowed',
           },
         )
         .lean();
@@ -2374,6 +2375,21 @@ export class InvolveService implements OnModuleInit {
         rows: [{ _id: offerObjectId, name: String(offerObjectId) }],
         now,
       });
+      // #4108 M1: ops hears of a circuit hide as it hears of a sweep hide. The
+      // write above hid a row that was not unavailable, and the snapshot says
+      // whether it was serving. The helper's own switch decides the send, and it
+      // never throws, so a failed email cannot fail this mint. Not awaited: a
+      // member's mint must not wait on an ops email.
+      if (wasServing(updated)) {
+        void dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+          kind: 'hidden',
+          source: 'involve',
+          programmeIds: [String(offerObjectId)],
+          names: [catalogueRowName(updated)],
+          reason: 'mint_failures',
+          now,
+        });
+      }
       return;
     }
     await this.offerModel
@@ -3680,19 +3696,6 @@ export class InvolveService implements OnModuleInit {
         }>
       >();
 
-    const catalogUnavailableIds = new Set<number>();
-    for (const row of catalog) {
-      if (row.partner_availability !== 'unavailable') continue;
-      const catalogId = Number(row.offer_id);
-      if (Number.isFinite(catalogId) && catalogId > 0) {
-        catalogUnavailableIds.add(catalogId);
-      }
-      const bound = Number(row.provider_offer_id);
-      if (Number.isFinite(bound) && bound > 0) {
-        catalogUnavailableIds.add(bound);
-      }
-    }
-
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
       this.offerModel,
       catalog,
@@ -3719,11 +3722,6 @@ export class InvolveService implements OnModuleInit {
         ? keepStoredPayoutCap(built)
         : built;
       ids.push(offerId);
-      const keepUnavailable =
-        !claimedFeedOfferIds.has(offerId) && catalogUnavailableIds.has(offerId);
-      const nextUpdate = keepUnavailable
-        ? omitAvailabilityRevive(update)
-        : update;
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
         await this.offerModel.updateOne(
@@ -3731,14 +3729,14 @@ export class InvolveService implements OnModuleInit {
             source: { $in: ['involve', null] },
             $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
           },
-          { $set: nextUpdate.$set },
+          { $set: update.$set },
           writeOptions,
         );
         continue;
       }
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        nextUpdate,
+        update,
         { upsert: true, ...writeOptions },
       );
     }

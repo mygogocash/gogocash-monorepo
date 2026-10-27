@@ -2564,7 +2564,7 @@ describe('BrandService', () => {
       );
     });
 
-    it('updateIntegration > given partner_availability unavailable on a link a stale partner_dropped reason still marks > then clears that reason, so the admin hide is not auto-returned (#4108)', async () => {
+    it('updateIntegration > given partner_availability unavailable on a link a stale partner_dropped reason still marks > then clears all five saved-reason fields, so the admin hide is not auto-returned (#4108)', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
       brandModel.findById.mockReturnValue(
@@ -2603,6 +2603,10 @@ describe('BrandService', () => {
           $set: expect.objectContaining({
             partner_availability: 'unavailable',
             partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
           }),
         },
         { returnDocument: 'after', runValidators: true },

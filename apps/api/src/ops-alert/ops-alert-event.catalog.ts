@@ -1475,21 +1475,32 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     key: 'ops.affiliate.catalogue_brands_hidden',
     label: 'Brands hidden because the partner stopped listing them (ops)',
     tag: 'Catalog',
+    // #4108: the mint circuit hides a brand the partner kept refusing to make
+    // a link for. It is still listed, so the "no longer listed" copy is wrong
+    // for it.
     subject: (vars) => {
       const count = vars.count?.trim();
       const partner = vars.partner?.trim() || 'the partner';
+      const why =
+        vars.reason === 'mint_failures'
+          ? `${partner} kept refusing to make shopping links`
+          : `no longer listed by ${partner}`;
       return count
-        ? `${count} brand(s) hidden: no longer listed by ${partner}`
-        : `Brands hidden: no longer listed by ${partner}`;
+        ? `${count} brand(s) hidden: ${why}`
+        : `Brands hidden: ${why}`;
     },
-    lines: () => [
-      "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
+    lines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'The partner refused to make a shopping link for these brands 10 times in a row, so they are hidden from members. Nothing was switched off or deleted.'
+        : "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Brands:',
     footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
-    closingLines: () => [
-      'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+    closingLines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'A brand comes back by itself after a 6-hour wait, at the next catalogue run, once it is still listed, its link opens the shop, and it passes the go-live checks.'
+        : 'A brand comes back by itself when the partner lists it again and its link opens the shop.',
     ],
     cta: () => ({
       label: 'Open tracking health',

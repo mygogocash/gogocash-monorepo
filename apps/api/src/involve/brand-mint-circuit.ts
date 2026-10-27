@@ -4,8 +4,12 @@ import { UnprocessableEntityException } from '@nestjs/common';
  * #2162 — stop walking members into a brand that is already failing every mint.
  *
  * Ten consecutive failures is past a blip (SHEIN sat at 0/31). One success
- * closes the circuit. After the cooldown the circuit is half-open so a later
- * mint can recover without an operator.
+ * closes the circuit. The circuit hides the row as `mint_failures`. Once the
+ * cooldown has passed the circuit is no longer open, and the catalogue
+ * auto-return brings the row back (#4108): daily at 05:00 Asia/Bangkok when
+ * `CATALOGUE_DAILY_RUN_ENABLED=1`, otherwise after the monthly sync or an admin
+ * Sync now. The first mint after that is the half-open trial. A mint never
+ * un-hides a row.
  */
 export const BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD = 10;
 export const BRAND_MINT_CIRCUIT_COOLDOWN_MS = 6 * 60 * 60 * 1000;

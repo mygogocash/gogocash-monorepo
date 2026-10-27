@@ -2392,14 +2392,11 @@ export class BrandService {
     }
     if (dto.partner_availability !== undefined) {
       patch.partner_availability = dto.partner_availability;
-      // #4108: a link shown again (or 'unknown', which is live too) clears its
-      // saved hide reason, as the auto-return does. A hide keeps no automatic
-      // reason, so the auto-return never revives an admin hide.
-      if (dto.partner_availability === 'unavailable') {
-        patch.partner_hidden_reason = null;
-      } else {
-        Object.assign(patch, PARTNER_HIDDEN_CLEARED);
-      }
+      // #4108: every write of availability clears all five saved-reason fields.
+      // A hide then carries no automatic reason, so the auto-return never revives
+      // an admin hide, and a link shown again (or 'unknown', which is live too)
+      // starts with none, as the auto-return leaves it.
+      Object.assign(patch, PARTNER_HIDDEN_CLEARED);
     }
     if (dto.commission_store !== undefined) {
       patch.commission_store = dto.commission_store;

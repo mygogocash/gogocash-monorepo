@@ -37,7 +37,7 @@ const COPY: Record<
   partner_unavailable: {
     label: "Cannot mint — partner unavailable",
     detail:
-      "The partner marked this campaign unavailable. It returns once the partner lists it again and passes the go-live checks, or an admin un-hides it.",
+      "Hidden. An Involve programme hidden for a saved reason may come back after a catalogue sync once its link opens the shop and it passes the go-live checks; otherwise an admin must un-hide it.",
   },
 };
 

@@ -115,7 +115,7 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
   // open: 0 failures (a half-open mint succeeded) and a missing count are closed;
   // 10+ failures are half-open once the last failure is 6 h or more before `now`
   // (the cutoff is inclusive), so a 10+ failure row under 6 h old matches no clause.
-  it('only looks at live, hidden programmes listed in this feed, with a reason the partner can answer or a mint circuit that is not open', async () => {
+  it('only looks at live, hidden programmes listed in this feed, with a saved reason the auto-return can answer and a mint circuit that is not open', async () => {
     const { service, offerModel, query } = setup([]);
 
     await service.returnRelistedInvolve(feed, now);
@@ -135,23 +135,18 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
           ],
         },
         {
+          partner_hidden_reason: {
+            $in: ['partner_dropped', 'link_paused', 'mint_failures'],
+          },
+        },
+        {
           $or: [
+            { consecutive_mint_failures: { $lt: 10 } },
+            { consecutive_mint_failures: null },
             {
-              partner_hidden_reason: {
-                $in: ['partner_dropped', 'link_paused'],
+              mint_circuit_last_failure_at: {
+                $lte: new Date('2026-10-21T16:00:00.000Z'),
               },
-            },
-            {
-              partner_hidden_reason: 'mint_failures',
-              $or: [
-                { consecutive_mint_failures: { $lt: 10 } },
-                { consecutive_mint_failures: null },
-                {
-                  mint_circuit_last_failure_at: {
-                    $lte: new Date('2026-10-21T16:00:00.000Z'),
-                  },
-                },
-              ],
             },
           ],
         },
@@ -230,18 +225,82 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(writes[0][0]).toEqual(
       expect.objectContaining({
         partner_hidden_reason: 'mint_failures',
-        $or: [
-          { consecutive_mint_failures: { $lt: 10 } },
-          { consecutive_mint_failures: null },
+        $and: [
           {
-            mint_circuit_last_failure_at: {
-              $lte: new Date('2026-10-21T16:00:00.000Z'),
-            },
+            $or: [
+              { consecutive_mint_failures: { $lt: 10 } },
+              { consecutive_mint_failures: null },
+              {
+                mint_circuit_last_failure_at: {
+                  $lte: new Date('2026-10-21T16:00:00.000Z'),
+                },
+              },
+            ],
           },
         ],
       }),
     );
   });
+
+  // #4108 L10: every saved reason waits for its mint circuit, at selection and at
+  // write, not only the mint_failures reason.
+  it.each(['partner_dropped', 'link_paused'])(
+    'writes a %s return only while its mint circuit is still not open (#4108)',
+    async (reason) => {
+      process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+      const row = hiddenRow({ partner_hidden_reason: reason });
+      const { service, offerModel } = setup([row]);
+
+      await service.returnRelistedInvolve(feed, now);
+
+      const writes = returnWrites(offerModel);
+      expect(writes).toHaveLength(1);
+      expect(writes[0][0]).toEqual(
+        expect.objectContaining({
+          partner_hidden_reason: reason,
+          $and: [
+            {
+              $or: [
+                { consecutive_mint_failures: { $lt: 10 } },
+                { consecutive_mint_failures: null },
+                {
+                  mint_circuit_last_failure_at: {
+                    $lte: new Date('2026-10-21T16:00:00.000Z'),
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    },
+  );
+
+  // #4108 L6 and L10: the circuit is checked again in memory after selection, so
+  // an open circuit is kept whatever the saved reason. Nothing is probed or written.
+  it.each(['mint_failures', 'partner_dropped', 'link_paused'])(
+    'keeps a %s programme whose mint circuit is open as circuit_open, without probing or writing it (#4108)',
+    async (reason) => {
+      process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+      const row = hiddenRow({
+        partner_hidden_reason: reason,
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date('2026-10-21T21:00:00.000Z'),
+      });
+      const { service, offerModel, adminActivity, opsAlerts } = setup([row]);
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept).toEqual([
+        { offerId: String(row._id), why: 'circuit_open' },
+      ]);
+      expect(report.returned).toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    },
+  );
 
   it('reads nothing when the feed has no usable ids', async () => {
     const { service, offerModel } = setup([hiddenRow()]);
@@ -269,6 +328,20 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(offerModel.updateOne).not.toHaveBeenCalled();
     expect(adminActivity.append).not.toHaveBeenCalled();
     expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  // The runbook says "when off: nothing is written". The go-live stamp is the one
+  // write a kept row gets, so this row must get no write at all while off.
+  it('keeps a row that fails a go-live check without writing anything while the switch is off', async () => {
+    const row = hiddenRow({ cashback_allowed: null });
+    const { service, offerModel } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([
+      { offerId: String(row._id), why: 'CASHBACK_ALLOWED_UNANSWERED' },
+    ]);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
   it('brings a listed programme back when its link opens the shop, clears the reason and audits it', async () => {
@@ -454,6 +527,79 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(report.returned).toEqual([]);
     expect(report.kept[0].why).toBe('changed_meanwhile');
     expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  // #4108 L4: one failed write must not abort the run. The row is kept as
+  // write_failed, and the returns already written are still audited and emailed.
+  it('given one return write fails > then that row is kept as write_failed and the other return is still audited and emailed', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const failing = hiddenRow({ offer_id: 3317, offer_name: 'Failing Shop' });
+    const passing = hiddenRow({ offer_id: 3318, offer_name: 'Passing Shop' });
+    const { service, offerModel, adminActivity, opsAlerts } = setup([
+      failing,
+      passing,
+    ]);
+    offerModel.updateOne.mockImplementation((filter: { _id: unknown }) =>
+      String(filter._id) === String(failing._id)
+        ? Promise.reject(new Error('write timed out'))
+        : Promise.resolve({ matchedCount: 1 }),
+    );
+
+    const report = await service.returnRelistedInvolve(
+      [{ offer_id: 3317 }, { offer_id: 3318 }],
+      now,
+    );
+
+    expect(report.kept).toEqual([
+      { offerId: String(failing._id), why: 'write_failed' },
+    ]);
+    expect(report.returned).toEqual([String(passing._id)]);
+    expect(adminActivity.append).toHaveBeenCalledTimes(1);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'catalogue.brand_returned',
+        entity_id: String(passing._id),
+      }),
+    );
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_brands_returned',
+        batchSize: 1,
+      }),
+    );
+  });
+
+  it('given a link-check save fails > then that row is kept as write_failed, not under its link reason, and the rest of the run goes on', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    probe.mockImplementation(async (url: string) =>
+      url.includes('paused') ? pausedHop : merchantHop,
+    );
+    const paused = hiddenRow({
+      offer_id: 3317,
+      tracking_link: 'https://invl.me/paused',
+      partner_hidden_reason: 'link_paused',
+    });
+    const shop = hiddenRow({
+      offer_id: 3318,
+      tracking_link: 'https://invl.me/shop',
+    });
+    const { service, offerModel } = setup([paused, shop]);
+    offerModel.updateOne.mockImplementation((filter: { _id: unknown }) =>
+      String(filter._id) === String(paused._id)
+        ? Promise.reject(new Error('write timed out'))
+        : Promise.resolve({ matchedCount: 1 }),
+    );
+
+    const report = await service.returnRelistedInvolve(
+      [{ offer_id: 3317 }, { offer_id: 3318 }],
+      now,
+    );
+
+    expect(report.kept).toEqual([
+      { offerId: String(paused._id), why: 'write_failed' },
+    ]);
+    expect(report.returned).toEqual([String(shop._id)]);
   });
 
   // #3808: a row that is not an AccessTrade programme cannot carry the member tag,

@@ -725,6 +725,33 @@ describe('InvolveTrackingLivenessService', () => {
       );
     });
 
+    // #4108 L2: a relink that puts a row live clears its saved hide reason in the
+    // same write, so an available row never carries a stale one.
+    it('given a hidden, enabled, approved row that relinks > then the same write clears its saved hide reason', async () => {
+      const offer = offerDoc({
+        ...hiddenEnabledApproved,
+        commission_store: 2.8,
+        partner_hidden_reason: 'partner_dropped',
+      });
+      const { service, offerModel } = arrange(offer);
+
+      await service.relinkOne(String(offer._id), hq, adminReq);
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: offer._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        }),
+      );
+    });
+
     // Guard: a row that stays off (disabled) is not a go-live, so it relinks with
     // no member rate and no rules check.
     it('given a row that stays off (disabled) with no member rate > then the relink is not blocked', async () => {

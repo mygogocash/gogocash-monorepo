@@ -5144,9 +5144,24 @@ describe('InvolveService', () => {
       expect(commercialRefresh?.[1].$set).not.toHaveProperty(
         'partner_availability',
       );
+      // No update call in the sync makes a hidden row live. The missing-from-feed
+      // sweep may hide a programme ('unavailable'), but no write sets 'available'
+      // or 'unknown' (#4108).
+      const revives = [
+        ...offerModel.updateOne.mock.calls,
+        ...offerModel.updateMany.mock.calls,
+      ].filter((call: unknown[]) => {
+        const set = (call[1] as { $set?: { partner_availability?: unknown } })
+          ?.$set;
+        return (
+          set?.partner_availability !== undefined &&
+          set.partner_availability !== 'unavailable'
+        );
+      });
+      expect(revives).toEqual([]);
     });
 
-    it('findAll > given a hidden programme that is switched off and relisted > then the upsert writes availability on insert only', async () => {
+    it('findAll > given a programme switched off that the catalogue read does not return > then the upsert writes availability on insert only', async () => {
       primeFindAll();
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
         data: {

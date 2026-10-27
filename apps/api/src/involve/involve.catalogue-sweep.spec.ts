@@ -327,14 +327,19 @@ describe('InvolveService.findAll: #3112 S3 keepPayoutCap', () => {
 });
 
 describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
-  afterEach(() => jest.clearAllMocks());
+  afterEach(() => {
+    jest.clearAllMocks();
+    delete process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED;
+  });
 
-  function circuitSetup(firstHideMatched: number) {
-    const { service, offerModel, adminActivity } = setup({});
+  /** `snapshot` is the programme as the circuit's own counter write reads it back. */
+  function circuitSetup(firstHideMatched: number, snapshot: Row = {}) {
+    const { service, offerModel, adminActivity, opsAlerts } = setup({});
     (offerModel as Record<string, unknown>).findOneAndUpdate = jest.fn(() => ({
       lean: () =>
         Promise.resolve({
           consecutive_mint_failures: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+          ...snapshot,
         }),
     }));
     offerModel.updateOne.mockResolvedValueOnce({
@@ -345,7 +350,7 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
         recordBrandMintCircuitFailure(id: Types.ObjectId): Promise<void>;
       }
     ).recordBrandMintCircuitFailure.bind(service);
-    return { record, offerModel, adminActivity };
+    return { record, offerModel, adminActivity, opsAlerts };
   }
 
   it('saves why on the hide that trips the circuit, and audits it', async () => {
@@ -392,6 +397,88 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
     expect(update.$set.partner_availability).toBe('unavailable');
     expect(update.$set).not.toHaveProperty('partner_hidden_reason');
     expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  // #4108 M1: a circuit hide is an ops event as a sweep hide is. The email goes out
+  // only for a programme that was serving before the hide, and it never fails a mint.
+  it('emails ops about a serving programme the circuit hides, when the email switch is on', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { record, opsAlerts } = circuitSetup(1, {
+      offer_name_display: 'Shop X',
+      status: 'approved',
+      disabled: false,
+      cashback_allowed: true,
+    });
+
+    await record(new Types.ObjectId());
+
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_brands_hidden',
+        batchSize: 1,
+        vars: expect.objectContaining({
+          count: '1',
+          items: 'Shop X',
+          partner: 'Involve',
+          reason: 'mint_failures',
+        }),
+      }),
+    );
+  });
+
+  it('does not email ops about a programme that was not serving before the hide', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { record, offerModel, opsAlerts } = circuitSetup(1, {
+      offer_name: 'Switched Off Shop',
+      disabled: true,
+    });
+
+    await record(new Types.ObjectId());
+
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('does not email ops again about a programme that was hidden already', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { record, opsAlerts } = circuitSetup(0, {
+      offer_name: 'Shop X',
+      status: 'approved',
+    });
+
+    await record(new Types.ObjectId());
+
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  // A member's mint must not wait on an ops email: a slow mail provider would
+  // otherwise hold the member's (already failed) request open.
+  it('does not wait for the ops email before the mint path returns', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { record, opsAlerts } = circuitSetup(1, {
+      offer_name: 'Shop X',
+      status: 'approved',
+    });
+    opsAlerts.dispatch.mockImplementationOnce(() => new Promise(() => {}));
+
+    await expect(record(new Types.ObjectId())).resolves.toBeUndefined();
+
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fails the mint path when the ops email cannot be sent', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { record, offerModel, adminActivity, opsAlerts } = circuitSetup(1, {
+      offer_name: 'Shop X',
+      status: 'approved',
+    });
+    opsAlerts.dispatch.mockRejectedValueOnce(new Error('smtp down'));
+
+    await expect(record(new Types.ObjectId())).resolves.toBeUndefined();
+
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(adminActivity.append).toHaveBeenCalledTimes(1);
   });
 });
 

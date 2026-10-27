@@ -10,6 +10,7 @@ import {
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+  brandMintCircuitState,
 } from 'src/involve/brand-mint-circuit';
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
@@ -91,7 +92,13 @@ type Candidate = {
   commission_store?: unknown;
   product_type?: unknown;
   partner_hidden_reason?: PartnerHiddenReason | null;
+  consecutive_mint_failures?: number | null;
+  mint_circuit_last_failure_at?: Date | null;
 };
+
+type TrackingHopObservation = Awaited<
+  ReturnType<typeof probeInvolveTrackingHop>
+>;
 
 const LIVE_ROW = {
   source: { $in: ['involve', null] },
@@ -130,6 +137,10 @@ const RETURNABLE_REASONS: readonly PartnerHiddenReason[] = [
   'mint_failures',
 ];
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
   const ids = new Set<number>();
   for (const row of rows) {
@@ -147,10 +158,11 @@ function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
  * Runs after each Involve catalogue sync with that sync's list. A programme
  * comes back only when ALL of these hold:
  *  - it is on and approved (the admin's Live switch was never turned off),
- *    cashback is allowed, and it is hidden with a saved reason the partner
- *    can answer: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`),
- *    or a mint-circuit hide (`mint_failures`) whose circuit is not open (#4108).
- *    A hide from before #3112 with no saved reason, and anything an admin
+ *    cashback is allowed, and it is hidden with a saved reason the auto-return
+ *    can bring back: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`),
+ *    or a mint-circuit hide (`mint_failures`). Its mint circuit must not be
+ *    open, whatever the reason (#4108). A hide from before #3112 with no saved
+ *    reason, an admin's PATCH hide (which saves none), and anything an admin
  *    switched off, never come back here;
  *  - the partner's list has it again (its catalogue id or its relinked live id);
  *  - its own tracking link, probed now, reaches the shop (`merchant`), the same
@@ -219,18 +231,14 @@ export class CatalogueAutoReturnService {
             { provider_offer_id: { $in: ids } },
           ],
         },
-        {
-          $or: [
-            { partner_hidden_reason: { $in: [...AUTO_RETURN_HIDDEN_REASONS] } },
-            { partner_hidden_reason: 'mint_failures', ...notOpen },
-          ],
-        },
+        { partner_hidden_reason: { $in: [...RETURNABLE_REASONS] } },
+        notOpen,
       ],
     };
-    const candidates = (await this.offerModel
+    const selected = (await this.offerModel
       .find(filter as never)
       .select(
-        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason',
+        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason consecutive_mint_failures mint_circuit_last_failure_at',
       )
       // Oldest hop probe first, missing first, before the limit: a row kept
       // every run cannot starve the rest of the list.
@@ -238,8 +246,16 @@ export class CatalogueAutoReturnService {
       .limit(AUTO_RETURN_MAX_PER_RUN)
       .lean()
       .exec()) as unknown as Candidate[];
-    report.candidates = candidates.length;
-    if (candidates.length === 0) return;
+    report.candidates = selected.length;
+    if (selected.length === 0) return;
+    // The query already leaves out an open circuit. The same rule is applied to
+    // each row again in memory, so a query that drifts from brandMintCircuitState
+    // cannot return a programme whose circuit is open (#4108).
+    const candidates = selected.filter((row) => {
+      if (brandMintCircuitState(row, now) !== 'open') return true;
+      report.kept.push({ offerId: String(row._id), why: 'circuit_open' });
+      return false;
+    });
 
     if (!isTrackingLivenessProbesEnabled()) {
       // No link check, no return: "its link opens the shop" cannot be shown.
@@ -269,26 +285,14 @@ export class CatalogueAutoReturnService {
       }
       const observation = await probeInvolveTrackingHop(url);
       if (observation.class !== 'merchant') {
-        report.kept.push({ offerId, why: 'link_not_shop' });
-        if (report.enabled) {
-          await this.offerModel.updateOne(
-            { _id: row._id },
-            { $set: trackingHopPersistFields(observation, now) },
-          );
-        }
+        await this.keepHidden(report, row, 'link_not_shop', observation, now);
         return;
       }
       const blocked = await this.goLiveBlock(row);
       if (blocked) {
-        report.kept.push({ offerId, why: blocked });
-        if (report.enabled) {
-          // The probe ran: save its result and time, so a row the go-live
-          // checks keep every run moves behind the rest of the sorted list.
-          await this.offerModel.updateOne(
-            { _id: row._id },
-            { $set: trackingHopPersistFields(observation, now) },
-          );
-        }
+        // The probe ran: its result and time are saved, so a row the go-live
+        // checks keep every run moves behind the rest of the sorted list.
+        await this.keepHidden(report, row, blocked, observation, now);
         return;
       }
       if (!report.enabled) {
@@ -302,17 +306,27 @@ export class CatalogueAutoReturnService {
         partner_availability: 'unavailable',
         partner_hidden_reason: reason,
         // A failure during the probe may have re-opened the circuit: the row
-        // then stays hidden, as a definitive failure re-hides it at once.
-        ...(reason === 'mint_failures' ? notOpen : {}),
+        // then stays hidden, as a definitive failure re-hides it at once. Every
+        // reason waits for its circuit (#4108).
+        $and: [notOpen],
       };
-      const result = await this.offerModel.updateOne(unchanged as never, {
-        $set: {
-          partner_availability: 'available',
-          ...PARTNER_HIDDEN_CLEARED,
-          ...trackingHopPersistFields(observation, now),
-          ...appliedByFields(AUTO_RETURN_ACTOR, now),
-        },
-      });
+      let result: { matchedCount?: number } | undefined;
+      try {
+        result = await this.offerModel.updateOne(unchanged as never, {
+          $set: {
+            partner_availability: 'available',
+            ...PARTNER_HIDDEN_CLEARED,
+            ...trackingHopPersistFields(observation, now),
+            ...appliedByFields(AUTO_RETURN_ACTOR, now),
+          },
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Catalogue auto-return could not show ${offerId}: ${errorMessage(error)}`,
+        );
+        report.kept.push({ offerId, why: 'write_failed' });
+        return;
+      }
       if ((result?.matchedCount ?? 0) === 0) {
         report.kept.push({ offerId, why: 'changed_meanwhile' });
         return;
@@ -347,6 +361,37 @@ export class CatalogueAutoReturnService {
       now,
     });
     this.logSummary(report);
+  }
+
+  /**
+   * Keeps a programme hidden for `why`. With the switch on, the probe's result
+   * and time are saved first, so a row kept every run moves behind the rest of
+   * the sorted list (#4108). A failed save is recorded as `write_failed`, and it
+   * never aborts the run.
+   */
+  private async keepHidden(
+    report: AutoReturnReport,
+    row: Candidate,
+    why: string,
+    observation: TrackingHopObservation,
+    now: Date,
+  ): Promise<void> {
+    const offerId = String(row._id);
+    if (report.enabled) {
+      try {
+        await this.offerModel.updateOne(
+          { _id: row._id },
+          { $set: trackingHopPersistFields(observation, now) },
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Catalogue auto-return could not save the link check for ${offerId}: ${errorMessage(error)}`,
+        );
+        report.kept.push({ offerId, why: 'write_failed' });
+        return;
+      }
+    }
+    report.kept.push({ offerId, why });
   }
 
   /**

@@ -5,6 +5,10 @@ import {
   renderOpsAlertEvent,
   type OpsAlertEventKey,
 } from './ops-alert-event.catalog';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
 
 describe('ops alert catalog', () => {
   it('defines every declared key, so a key cannot be referenced without copy', () => {
@@ -1876,6 +1880,37 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.items).toEqual(['Shop A', 'Shop B']);
     expect(rendered.text).toContain('Nothing was switched off or deleted.');
     expect(rendered.text).toContain('comes back by itself');
+  });
+
+  // #4108: the mint circuit hides a brand the partner kept refusing to make a
+  // link for. It is still listed, and it comes back through the daily checks.
+  it('says why a brand the mint circuit hid is hidden, and how it comes back (#4108)', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      {
+        count: '1',
+        partner: 'Involve Asia',
+        items: 'Shop A',
+        reason: 'mint_failures',
+      },
+    );
+    expect(rendered.subject).toBe(
+      '1 brand(s) hidden: Involve Asia kept refusing to make shopping links',
+    );
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).not.toContain(
+      "no longer in the partner's brand list",
+    );
+    expect(rendered.text).not.toContain('when the partner lists it again');
+    expect(rendered.text).toContain('passes the go-live checks');
+    // The copy states the circuit's numbers as text; changing the circuit
+    // without the copy would email the wrong ones.
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD} times in a row`,
+    );
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_COOLDOWN_MS / 3_600_000}-hour wait`,
+    );
   });
 
   it('lists the brands that came back', () => {

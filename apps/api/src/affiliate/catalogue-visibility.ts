@@ -44,13 +44,13 @@ export function catalogueSyncActor(
 }
 
 /**
- * Hides the auto-return may undo, by saved reason. `partner_dropped` and
- * `link_paused` are the partner's state, so the partner listing the programme
- * again with a link that opens the shop answers them. A mint-circuit hide
- * (`mint_failures`, `brand-mint-circuit.ts`) is returned only once its circuit
- * is no longer open (#4108), so it is not in this list. A row hidden before
- * #3112 has no saved reason and is never returned, because nobody knows why it
- * was hidden.
+ * The saved reasons the partner's own listing answers: `partner_dropped` and
+ * `link_paused`. The auto-return brings one of these back once the partner lists
+ * the programme again and its link opens the shop. It also returns a mint-circuit
+ * hide (`mint_failures`, `brand-mint-circuit.ts`), but only once that circuit is
+ * no longer open (#4108), so that reason is not in this list. A hide with no saved
+ * reason is never returned, because nothing says why it was hidden: a row hidden
+ * before #3112 has none, and neither does an admin's PATCH hide.
  */
 export const AUTO_RETURN_HIDDEN_REASONS: readonly PartnerHiddenReason[] = [
   'partner_dropped',
@@ -273,7 +273,10 @@ export function catalogueRowName(row: {
   return String(row.offer_id ?? 'unnamed programme');
 }
 
-function wasServing(row: SweepCandidate): boolean {
+/** It was serving customers before a change: on, approved and cashback allowed. */
+export function wasServing(
+  row: Pick<SweepCandidate, 'disabled' | 'status' | 'cashback_allowed'>,
+): boolean {
   return (
     row.disabled !== true &&
     row.status !== 'pending_review' &&

@@ -361,6 +361,9 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       {
         $set: {
           ...patch,
+          // The relink puts the row live, so its saved hide reason goes in the
+          // same write (#4108).
+          ...PARTNER_HIDDEN_CLEARED,
           tracking_relinked_at: now,
           tracking_relink_from_offer_id: Number.isFinite(fromId)
             ? fromId
