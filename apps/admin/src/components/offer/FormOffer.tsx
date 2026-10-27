@@ -196,6 +196,17 @@ function FieldLabel({
   );
 }
 
+/**
+ * #3054: the API's refusal of a Shop now page, or null for any other failure.
+ * The API client rejects with the response, so the body sits on `data`.
+ */
+function shopNowPageRefusal(err: unknown): string | null {
+  const body = (err as { data?: { code?: unknown } } | null)?.data;
+  return body?.code === "SHOP_NOW_PAGE_REFUSED"
+    ? getApiErrorMessage(err)
+    : null;
+}
+
 const OFFER_FORM_SECTION_SCROLL_CLASS = "scroll-mt-24";
 
 /**
@@ -657,6 +668,16 @@ const FormOffer = ({
     merchantDomainsOverride.offerId === offer._id
       ? merchantDomainsOverride.value
       : (offer?.merchant_domains ?? []).join(", ");
+
+  // #3054: same offerId-scoped override as the merchant domains above.
+  const [shopNowUrlOverride, setShopNowUrlOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const shopNowUrlDraft =
+    shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+      ? shopNowUrlOverride.value
+      : (offer?.shop_now_url ?? "");
 
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
@@ -1310,10 +1331,13 @@ const FormOffer = ({
     deeplink: string | null;
     affiliateUrl: string | null;
     merchantDomains: string | null;
+    shopNowUrl: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
   );
+  // #3054: the API's refusal of the Shop now page, shown beside that field.
+  const [shopNowUrlError, setShopNowUrlError] = useState<string | null>(null);
 
   const beginEditTracking = () => {
     setTrackingSnapshot({
@@ -1335,8 +1359,13 @@ const FormOffer = ({
         merchantDomainsOverride.offerId === offer._id
           ? merchantDomainsOverride.value
           : null,
+      shopNowUrl:
+        shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+          ? shopNowUrlOverride.value
+          : null,
     });
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     setEditingTracking(true);
   };
 
@@ -1362,8 +1391,14 @@ const FormOffer = ({
           ? { offerId: offer._id, value: trackingSnapshot.merchantDomains }
           : null,
       );
+      setShopNowUrlOverride(
+        trackingSnapshot.shopNowUrl !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.shopNowUrl }
+          : null,
+      );
     }
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     setEditingTracking(false);
   };
 
@@ -1371,6 +1406,7 @@ const FormOffer = ({
     if (!form.id) return;
     setSavingTracking(true);
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     try {
       const fd = new FormData();
       fd.append(
@@ -1387,6 +1423,12 @@ const FormOffer = ({
       if (raw) fd.append("tracking_link", raw);
       if (merchantDomainsOverride !== null) {
         fd.append("merchant_domains", merchantDomainsDraft);
+      }
+      // #3054: sent only when edited, so this save never wipes a page it did
+      // not touch. An empty value clears it (the API stores null).
+      const shopNowUrl = shopNowUrlDraft.trim();
+      if (shopNowUrlOverride !== null) {
+        fd.append("shop_now_url", shopNowUrl);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
@@ -1418,12 +1460,23 @@ const FormOffer = ({
           ? { offerId: offer._id, value: merchantDomainsDraft }
           : null,
       );
+      setShopNowUrlOverride(
+        shopNowUrlOverride !== null && offer
+          ? { offerId: offer._id, value: shopNowUrl }
+          : null,
+      );
       setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
     } catch (err) {
       devError("Failed to update partner info:", err);
+      // #3054: a Shop now refusal names that field, so it shows beside it.
+      const shopNowRefusal = shopNowPageRefusal(err);
+      if (shopNowRefusal !== null) {
+        setShopNowUrlError(shopNowRefusal);
+        return;
+      }
       // Surface the API's actual message. The hardcoded string here is exactly
       // why #516 went undiagnosed — a 400 naming the rejected fields
       // (affiliate_network_id / deeplink_store_id) was hidden behind "Please try
@@ -4987,6 +5040,31 @@ const FormOffer = ({
                 </div>
                 <div>
                   <FieldLabel
+                    label="Shop Now page (optional)"
+                    description="Must be a page on the merchant's own website. Partner, share and short links are refused."
+                  />
+                  <Input
+                    type="url"
+                    id="offer-shop-now-url"
+                    name="offer_shop_now_url"
+                    placeholder="https://…"
+                    value={shopNowUrlDraft}
+                    onChange={(e) => {
+                      setShopNowUrlError(null);
+                      setShopNowUrlOverride(
+                        offer
+                          ? { offerId: offer._id, value: e.target.value }
+                          : null,
+                      );
+                    }}
+                    error={Boolean(shopNowUrlError)}
+                    hint={shopNowUrlError ?? undefined}
+                    disabled={isLoading}
+                    autoComplete="off"
+                  />
+                </div>
+                <div>
+                  <FieldLabel
                     label="GoGoCash app tracking link"
                     description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
                   />
@@ -5053,6 +5131,14 @@ const FormOffer = ({
                   </p>
                   <p className="mt-0.5 text-sm break-all text-gray-900 dark:text-gray-100">
                     {merchantDomainsDraft.trim() ? merchantDomainsDraft : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+                    Shop Now page
+                  </p>
+                  <p className="text-head-sm mt-0.5 break-all text-gray-900 dark:text-white">
+                    {shopNowUrlDraft.trim() ? shopNowUrlDraft : "—"}
                   </p>
                 </div>
                 <div>

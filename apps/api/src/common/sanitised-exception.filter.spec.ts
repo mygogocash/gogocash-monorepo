@@ -323,6 +323,25 @@ describe('SanitisedExceptionFilter', () => {
     });
   });
 
+  // #3054: the admin field shows this refusal beside the Shop now page. Only the
+  // code and the message pass.
+  it('given a refused Shop now page > then the admin gets the code and the message', () => {
+    const message =
+      "This page lives after the # in the link, which is not stored. Paste the page's own link.";
+    const { status, body } = invoke(
+      new BadRequestException({ code: 'SHOP_NOW_PAGE_REFUSED', message }),
+      '/admin/update-offer/66f000000000000000000003',
+    );
+    expect(status).toBe(400);
+    expect(body).toEqual({
+      statusCode: 400,
+      code: 'SHOP_NOW_PAGE_REFUSED',
+      message,
+      timestamp: expect.any(String),
+      path: '/admin/update-offer/66f000000000000000000003',
+    });
+  });
+
   // #3112: the admin review page and brand page read this code to say why an
   // approve or switch-on was refused. Only the code and message pass.
   it('given an unanswered cashback question on a go-live write > then surfaces only its code and message', () => {

@@ -175,6 +175,9 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,
+  // Shop now page refused (#3054): the admin field shows the refusal beside the
+  // page, so it needs the code. Only the code and the message pass.
+  'SHOP_NOW_PAGE_REFUSED',
   // Sign-in refuses a staging-project Firebase token it cannot bind to an account (security decision 15). Only the code passes.
   'APP_UPDATE_REQUIRED',
 ]);

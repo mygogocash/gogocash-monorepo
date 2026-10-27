@@ -101,6 +101,37 @@ describe('Shop now page check (#3054)', () => {
     });
   });
 
+  it('accepts a fragment that starts with ! but not /, and drops it', () => {
+    expect(checkShopNowUrl(`${productPage}#!reviews`, tiktok)).toEqual({
+      ok: true,
+      url: productPage,
+    });
+  });
+
+  it.each([
+    [
+      'a hash-routed page',
+      'https://shop.tiktok.com/#/view/product/1729384756102938475',
+    ],
+    [
+      'a bang hash-routed page',
+      'https://shop.tiktok.com/#!/view/product/1729384756102938475',
+    ],
+    [
+      'a hash-routed page whose route is percent-encoded',
+      'https://shop.tiktok.com/#%2Fview%2Fproduct%2F1729384756102938475',
+    ],
+  ])(
+    'refuses %s, because the stored page drops the fragment that holds it',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, tiktok)).toEqual({
+        ok: false,
+        reason:
+          "This page lives after the # in the link, which is not stored. Paste the page's own link.",
+      });
+    },
+  );
+
   it.each([
     [
       'as a bare query key',

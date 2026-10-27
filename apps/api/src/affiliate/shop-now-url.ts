@@ -27,8 +27,10 @@ import {
  * parameters, and at most 2048 characters once stored. It must also be a link
  * that can be judged as written: not a partner tracking link on any network,
  * not a share or short link, not a link carrying partner click or attribution
- * parameters, and not a redirect wrapping another web link. It is also refused
- * on the #2254 device-blocked campaign when the link is a Shopee product page.
+ * parameters, and not a redirect wrapping another web link. It is not a
+ * hash-routed page either, since the stored page has no fragment. It is also
+ * refused on the #2254 device-blocked campaign when the link is a Shopee product
+ * page.
  *
  * Nothing here mints. The Shop now page is only saved and checked; no mint path
  * reads it yet.
@@ -232,6 +234,8 @@ const ATTRIBUTION_REFUSAL =
   'This link carries a partner click or attribution parameter. Paste the merchant page itself, without tracking parameters.';
 const IMPACT_CLICK_PATH_REFUSAL =
   'This is an Impact click link, a partner tracking link. Paste the merchant page itself.';
+const HASH_ROUTE_REFUSAL =
+  "This page lives after the # in the link, which is not stored. Paste the page's own link.";
 
 /** Checks a pasted Shop now page and returns the stored (canonical) form. */
 export function checkShopNowUrl(
@@ -271,6 +275,14 @@ export function checkShopNowUrl(
     return refuse(
       'The Shop now page must use a domain name, not an IP address.',
     );
+  }
+  // A hash-routed page (`#/product/1`, `#!/product/1`) keeps its page in the
+  // fragment, which the stored form drops, so it would save as the site root.
+  // Read after decoding too, so an encoded route (`#%2Fproduct`) is caught.
+  if (
+    matchesWhenDecoded(url.hash.slice(1), (fragment) => /^!?\//.test(fragment))
+  ) {
+    return refuse(HASH_ROUTE_REFUSAL);
   }
   // The stored form has no fragment: only scripts on the page read it, so it can
   // carry nothing the mint needs, and keeping it would keep any link or tag

@@ -63,21 +63,24 @@ Global fallback when offer has no `max_cap`: `FeeRate.max_cap` in
 ## Shop now page (#3054)
 
 `shop_now_url` is an optional, admin-set page on the offer's reviewed
-`merchant_domains`. It is saved through the admin update-offer API; the admin UI
-field is a later slice. It is checked and stored only. Nothing mints from it yet: a later slice will send it
-to the network for a general mint, behind a flag that stays off until the
-read-only audit of stored pages is clean.
+`merchant_domains`. It is saved through the admin update-offer API. The classic
+offer form edits it under Info from partner, after Merchant website domains. The
+form sends it only when the admin changes it, and a refused save shows the reason
+beside the field. It is checked and stored only. Nothing mints from it yet: a
+later slice will send it to the network for a general mint, behind a flag that
+stays off until the read-only audit of stored pages is clean.
 
 | Rule                                                                                                                                                             | Where                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Any page on a reviewed domain, on any path. The host rule is the mint's own: the domain or a subdomain of it, and the merchant-owned short domains listed for it | `belongsToAuthoritativeHost`, `apps/api/src/affiliate/merchant-authorities.ts`                                           |
 | https only, no credentials, no port other than the default, no `aff_sub` parameters, no IP address as the host, at most 2048 characters once stored, and stored without its fragment              | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused when the page is hash-routed: a fragment that starts with `/` or `!/`, such as `#/product/1`, because the stored page drops its fragment and would save as the site root. A plain fragment such as `#reviews` is accepted and dropped | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts` |
 | Refused on every row, whatever its source, when the link is a partner tracking link (Involve, AccessTrade, Impact, Optimise)                                     | `isPartnerTrackingLink`, which reads the host lists in `apps/api/src/affiliate/tracking-link-authority.ts`               |
 | Refused when the link is a share or short link (a leading `www.` ignored): Shopee `s.shopee.*` and `shp.ee`, TikTok `vt.tiktok.com` and `vm.tiktok.com`, Lazada `s.lazada.*` and its affiliate click host `c.lazada.*`, and every merchant-owned alias     | `checkShopNowUrl` (reuses `goLinkHostRequiresResolution`)                                                                |
 | Refused when a query key or value, the fragment or the path carries another http(s) link (also when encoded more than once, written with backslashes or one slash, or next to a malformed escape), or when the link carries Shopee `utm_source=an_*`, `af_siteid`, `pid=affiliates`, Impact `irclickid`, or Lazada `laz_trackid`, `exlaz` or `mkttid`      | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
 | Refused when the path is an Impact click path, `/c/<digits>/<digits>/<digits>`, on any account, not only the GoGoCash account                                    | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
 | Refused on the #2254 device-blocked campaign (Involve 5031, merchant 103877) when the link is a Shopee product page                                              | `isUnverifiedProductDeeplinkRequest`                                                                                     |
-| A refused save returns 400 `SHOP_NOW_PAGE_REFUSED` and writes nothing                                                                                            | `AdminService.updateOffer`                                                                                               |
+| A refused save returns 400 `SHOP_NOW_PAGE_REFUSED` with the reason in `message`, and writes nothing. The global error filter passes the code through, so the admin field can show the reason | `AdminService.updateOffer`, `apps/api/src/common/sanitised-exception.filter.ts` |
 | A save that sends `shop_now_url` checks it against the domains that save leaves: its own `merchant_domains`, else the stored ones                                | `AdminService.updateOffer`                                                                                               |
 | A save that does not send `shop_now_url` neither checks nor changes the saved page, including `PATCH /admin/offer/:id/tracking`                                  | `AdminService.updateOffer`                                                                                               |
 | Empty or `null` clears the page; an absent field leaves it alone                                                                                                 | `UpdateOfferAdminDto`, `AdminService.updateOffer`                                                                        |
