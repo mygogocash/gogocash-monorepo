@@ -68,9 +68,8 @@ offer form edits it under Info from partner, after Merchant website domains. The
 form sends it only when the admin has changed it since the last save, and a
 refused save shows the reason beside the field. On a manual programme the field
 is not offered unless the programme already holds a page, because the rule
-refuses every page there. It is checked and stored only. Nothing mints from it yet: a
-later slice will send it to the network for a general mint, behind a flag that
-stays off until the read-only audit of stored pages is clean.
+refuses every page there. It is checked on save and checked again at every mint.
+The mint reads it only behind `SHOP_NOW_PAGE_MINT_ENABLED`, described below.
 
 | Rule                                                                                                                                                             | Where                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -94,8 +93,59 @@ link.
 
 Pages already stored are not cleared or rewritten by this rule. Stored pages
 that would fail the check are for a read-only audit, not an automatic repair.
-A stored page is re-checked when a link is minted (a later slice), never
-trusted because it was saved.
+A stored page is re-checked when a link is minted, never trusted because it was
+saved.
+
+### The mint (behind `SHOP_NOW_PAGE_MINT_ENABLED`)
+
+The switch is fail-closed. Only the literal `1` turns it on, and it is read at
+each mint. Off, every mint is exactly as before.
+
+With the switch on, a general mint on the primary partner (no product link
+picked, or the offer's stored tracking link picked) opens the page:
+
+- A page that passes `checkShopNowUrl` at that mint is the destination. On
+  AccessTrade it replaces the member-tag home page (#3111).
+- A page that fails at that mint (its domains, tracking link, source or the
+  #2254 list changed since the save) falls back to the default link, the same as
+  no page. It logs one line per programme per Bangkok day in each API process,
+  with the offer id and the reason. The member is never refused, and no mint
+  answers `SHOP_NOW_PAGE_REFUSED`.
+- A page mint refused with a 4xx that the backup path does not handle, such as
+  Involve's `INVOLVE_MINT_QUOTA_RATIONED` on a cache miss, is retried once with
+  the default destination, which can hit the cached default link. The refused
+  attempt spent no quota and wrote no reservation: the Involve quota is checked
+  before any write. If the retry is refused too, that refusal is the answer, as
+  for any default mint. Partner outages and the codes the backup handles are not
+  retried; the backup takes over as before.
+- A product link the member picked is unchanged. It is the destination, and the
+  page is not used.
+- The status poll reads the same destination the mint wrote.
+
+Backup rule: when the primary partner is down and the backup partner is used
+(#2880), the backup always takes its own default link. It never takes either
+page, its own page included.
+
+Changed pages: a page is a new destination, so no member gets a link minted for
+the old one. The reuse keys include the destination on Involve
+(`apps/api/src/involve/involve.service.ts`, `destinationIdentity`), AccessTrade
+(`apps/api/src/accesstrade/accesstrade.service.ts`, `createTrackingLink`) and
+Optimise (`apps/api/src/optimise/optimise.service.ts`, `createTrackingLink`).
+Impact builds its link from the destination on each mint and keeps no cache. On
+Impact the destination is sent only while the offer allows deep linking
+(`allows_deep_linking` is not `false`), so the page is not honoured otherwise.
+
+Re-mint cost: each member who taps a page re-mints once on Involve. A re-mint is
+a cache miss, and it spends Involve's mint quota (`INVOLVE_MINT_QUOTA_CAP`,
+default 1,000, over `INVOLVE_MINT_QUOTA_WINDOW_DAYS`, default 30 days;
+`apps/api/src/involve/involve-mint-quota.policy.ts`). Under rationing a new mint
+can answer 422 `INVOLVE_MINT_QUOTA_RATIONED`. When a default link is cached, the
+retry above serves it; otherwise the member gets that refusal, as for a default
+mint. Expect that load when the switch goes on or a page changes.
+
+Rollout: turn the switch on only after the read-only audit of stored pages is
+clean. Turning it off stops page mints on the next request, and links already
+minted stay valid.
 
 ## Related
 

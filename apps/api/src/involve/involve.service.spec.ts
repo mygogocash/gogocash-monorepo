@@ -4,6 +4,7 @@ import {
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -1185,6 +1186,62 @@ describe('InvolveService', () => {
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rationed page destination (#3054)', () => {
+    it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      // The quota refuses the new destination before any reservation or partner
+      // call, so a rationed page attempt spends no quota and leaves nothing behind.
+      const mintQuota = {
+        assertAllows: jest.fn().mockRejectedValue(
+          new UnprocessableEntityException({
+            message:
+              "This month's cashback-link budget for new shops is used up.",
+            code: 'INVOLVE_MINT_QUOTA_RATIONED',
+          }),
+        ),
+      };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'INVOLVE_MINT_QUOTA_RATIONED',
+        }),
+      });
+
+      expect(mintQuota.assertAllows).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
     });
   });
 

@@ -32,8 +32,9 @@ import {
  * path the fragment is dropped with the rest. It is also refused on the #2254
  * device-blocked campaign when the link is a Shopee product page.
  *
- * Nothing here mints. The Shop now page is only saved and checked; no mint path
- * reads it yet.
+ * Nothing here mints. The Shop now page is saved and checked here; the primary
+ * partner's general mint re-checks it at every mint, behind
+ * SHOP_NOW_PAGE_MINT_ENABLED.
  */
 
 /** The mint request DTO caps a destination at the same length. */
@@ -41,6 +42,19 @@ export const SHOP_NOW_URL_MAX_LENGTH = 2048;
 
 /** Stable API code when a saved Shop now page is refused. */
 export const SHOP_NOW_PAGE_REFUSED_CODE = 'SHOP_NOW_PAGE_REFUSED';
+
+/**
+ * #3054: the switch that lets a general Shop now mint open the offer's Shop now
+ * page. Fail-closed: only the literal `1` turns it on. It is read at each mint,
+ * so turning it off stops new page mints on the next request.
+ */
+const SHOP_NOW_PAGE_MINT_ENABLED_ENV = 'SHOP_NOW_PAGE_MINT_ENABLED';
+
+export function isShopNowPageMintEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env[SHOP_NOW_PAGE_MINT_ENABLED_ENV] === '1';
+}
 
 const MINTING_SOURCES: readonly NetworkSource[] = [
   'involve',

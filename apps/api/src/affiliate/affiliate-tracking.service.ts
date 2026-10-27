@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   Logger,
   Optional,
@@ -16,6 +17,7 @@ import {
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
 import type { TapClient } from 'src/tracking-tap/tap-client';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 
 import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
@@ -28,6 +30,7 @@ import {
   belongsToAuthoritativeHost,
   reviewedMerchantAuthorities,
 } from './merchant-authorities';
+import { checkShopNowUrl, isShopNowPageMintEnabled } from './shop-now-url';
 import { memberTagUnavailable, shopHomeLandingUrl } from './member-tag';
 import {
   BACKUP_MIN_REMAINING_MS,
@@ -84,6 +87,8 @@ type ResolvedMintTarget = {
   > &
     Partial<Pick<Offer, 'merchant_domains'>>;
   providerTargetUrl: string | undefined;
+  /** #3054: true when `providerTargetUrl` is the offer's Shop now page. */
+  shopNowPage?: boolean;
 };
 
 /**
@@ -106,6 +111,29 @@ function hostOrUnparseable(url: string): string {
 export type MintAttemptOutcome =
   { status: 'ready'; deeplink: string } | { status: 'pending' };
 
+/**
+ * #3054: a refusal of a Shop now page mint that the cached default link can
+ * avoid, or that the page itself caused: a 4xx the backup partner does not handle.
+ * Partner outages and every code the backup handles keep today's path, so the
+ * backup partner is never changed by the page.
+ */
+function isShopNowPageRetryable(error: unknown): boolean {
+  if (!(error instanceof HttpException)) return false;
+  const status = error.getStatus();
+  return status >= 400 && status < 500 && !qualifiesForBackup(error);
+}
+
+/** The stable code of an HTTP refusal, or its status when it carries none. */
+function refusalReason(error: unknown): string {
+  if (!(error instanceof HttpException)) return 'an unexpected error';
+  const body = error.getResponse();
+  const code =
+    typeof body === 'object' && body !== null
+      ? (body as { code?: unknown }).code
+      : undefined;
+  return typeof code === 'string' ? code : `HTTP ${error.getStatus()}`;
+}
+
 @Injectable()
 export class AffiliateTrackingService {
   private readonly logger = new Logger(AffiliateTrackingService.name);
@@ -126,6 +154,12 @@ export class AffiliateTrackingService {
    * the spec starts empty and tests stay order-independent.
    */
   private readonly unreviewedAuthorityWarned = new Set<string>();
+
+  /**
+   * #3054: the Bangkok day each programme's Shop now page last failed the mint
+   * check, keyed `source:offer_id`, so its fallback line is written once a day.
+   */
+  private readonly shopNowPageFallbackDay = new Map<string, string>();
 
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
@@ -178,8 +212,10 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
   ): Promise<{ deeplink: string }> {
-    const target = await this.resolveMintTarget(request);
-    return { deeplink: await this.mintWithResolvedTarget(target, userId) };
+    const target = await this.resolveMintTarget(request, {
+      openShopNowPage: true,
+    });
+    return { deeplink: await this.mintPrimary(request, userId, target) };
   }
 
   /**
@@ -228,12 +264,14 @@ export class AffiliateTrackingService {
     };
     let target: ResolvedMintTarget;
     try {
-      target = await this.resolveMintTarget(request);
+      target = await this.resolveMintTarget(request, {
+        openShopNowPage: true,
+      });
     } catch (error) {
       this.recordTapFailure(tap, error);
       return this.backupOrThrow(request, userId, error, backupDeadline, client);
     }
-    const mint = this.mintWithResolvedTarget(target, userId);
+    const mint = this.mintPrimary(request, userId, target);
     this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
       try {
@@ -325,7 +363,9 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
   ): Promise<MintAttemptOutcome> {
-    const target = await this.resolveMintTarget(request);
+    const target = await this.resolveMintTarget(request, {
+      openShopNowPage: true,
+    });
     return this.readCachedStatus(target, userId, {
       flow: 'affiliate_tracking_link',
       partner: request.source,
@@ -392,7 +432,9 @@ export class AffiliateTrackingService {
         BACKUP_STATUS_LOOKUP_MS,
       );
       if (!backup) return null;
-      const target = await this.resolveMintTarget(backup);
+      const target = await this.resolveMintTarget(backup, {
+        openShopNowPage: false,
+      });
       if (typeof target.provider.readCachedTrackingLink !== 'function') {
         return null;
       }
@@ -457,7 +499,9 @@ export class AffiliateTrackingService {
     };
     let pollable = false;
     const attempt = (async () => {
-      const target = await this.resolveMintTarget(backup);
+      const target = await this.resolveMintTarget(backup, {
+        openShopNowPage: false,
+      });
       pollable = typeof target.provider.readCachedTrackingLink === 'function';
       return this.singleFlightBackupMint(backup, userId, target);
     })();
@@ -526,6 +570,36 @@ export class AffiliateTrackingService {
     return mint;
   }
 
+  /**
+   * #3054: the primary's mint for a target that may be the Shop now page. A page
+   * mint refused for a reason the page caused, or that the cached default link
+   * would avoid (see isShopNowPageRetryable), is retried once with the programme's
+   * default destination, and the fallback is logged. If that retry fails, its
+   * error is thrown as an ordinary default mint's error would be, with no further
+   * attempt.
+   */
+  private async mintPrimary(
+    request: CreateTrackingLinkDto,
+    userId: string,
+    target: ResolvedMintTarget,
+  ): Promise<string> {
+    try {
+      return await this.mintWithResolvedTarget(target, userId);
+    } catch (error) {
+      if (!target.shopNowPage || !isShopNowPageRetryable(error)) throw error;
+      const fallback = await this.resolveMintTarget(request, {
+        openShopNowPage: false,
+      });
+      const deeplink = await this.mintWithResolvedTarget(fallback, userId);
+      this.warnShopNowPageFallbackOncePerDay(
+        request.source,
+        request.offer_id,
+        `the mint was refused with ${refusalReason(error)}`,
+      );
+      return deeplink;
+    }
+  }
+
   /** The provider call + trust check, once a target is resolved. */
   private async mintWithResolvedTarget(
     target: ResolvedMintTarget,
@@ -567,6 +641,11 @@ export class AffiliateTrackingService {
    */
   private async resolveMintTarget(
     request: CreateTrackingLinkDto,
+    /**
+     * #3054: only the primary partner's mint and status read may open the offer's
+     * Shop now page. A backup always resolves its own default link.
+     */
+    options: { openShopNowPage: boolean },
   ): Promise<ResolvedMintTarget> {
     if (
       !isFinitePositiveMintId(request.offer_id) ||
@@ -599,7 +678,7 @@ export class AffiliateTrackingService {
         ...ACTIVE_OFFER_FILTER,
       })
       .select(
-        'source offer_id merchant_id preview_url tracking_link merchant_domains',
+        'source offer_id merchant_id preview_url tracking_link merchant_domains shop_now_url',
       )
       .lean();
     if (!offer) {
@@ -754,6 +833,25 @@ export class AffiliateTrackingService {
       });
     }
 
+    // #3054: a general mint opens the offer's Shop now page when the switch is on
+    // and the page passes the check made now. It is resolved before the #3111
+    // landing page below, so a page that passes replaces that landing page.
+    if (
+      !providerTargetUrl &&
+      options.openShopNowPage &&
+      isShopNowPageMintEnabled()
+    ) {
+      const shopNowPage = this.checkedShopNowPage(request, offer);
+      if (shopNowPage) {
+        return {
+          provider,
+          offer,
+          providerTargetUrl: shopNowPage,
+          shopNowPage: true,
+        };
+      }
+    }
+
     if (!providerTargetUrl && provider.memberTagNeedsLandingUrl) {
       // #3111 — this network tags the member only through a landing page, so
       // a general click-out lands on the shop's home page, built from its
@@ -768,5 +866,52 @@ export class AffiliateTrackingService {
     }
 
     return { provider, offer, providerTargetUrl };
+  }
+
+  /**
+   * #3054: the offer's Shop now page, checked again now. A page is never trusted
+   * because it was saved: its domains, the tracking link, the source and the #2254
+   * list can all have changed since. Returns `undefined` when there is no page or
+   * it fails, so the mint takes the default link. It never throws and never
+   * refuses the member's Shop now.
+   */
+  private checkedShopNowPage(
+    request: CreateTrackingLinkDto,
+    offer: Pick<
+      Offer,
+      | 'source'
+      | 'offer_id'
+      | 'merchant_id'
+      | 'tracking_link'
+      | 'merchant_domains'
+      | 'shop_now_url'
+    >,
+  ): string | undefined {
+    const stored =
+      typeof offer.shop_now_url === 'string' ? offer.shop_now_url.trim() : '';
+    if (!stored) return undefined;
+    const checked = checkShopNowUrl(stored, offer);
+    if (checked.ok) return checked.url;
+    this.warnShopNowPageFallbackOncePerDay(
+      request.source,
+      request.offer_id,
+      checked.reason,
+    );
+    return undefined;
+  }
+
+  /** #3054: one fallback line per programme per Bangkok day, per process. */
+  private warnShopNowPageFallbackOncePerDay(
+    source: string,
+    offerId: number,
+    reason: string,
+  ): void {
+    const key = `${source}:${offerId}`;
+    const day = bangkokDayKey(new Date());
+    if (this.shopNowPageFallbackDay.get(key) === day) return;
+    this.shopNowPageFallbackDay.set(key, day);
+    this.logger.warn(
+      `Offer ${offerId} (${source}) Shop now page not used for this mint, so the default link was used: ${reason} #3054`,
+    );
   }
 }
