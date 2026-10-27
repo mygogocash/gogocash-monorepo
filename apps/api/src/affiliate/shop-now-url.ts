@@ -99,16 +99,35 @@ const TIKTOK_SHARE_HOSTS: ReadonlySet<string> = new Set([
   'vm.tiktok.com',
 ]);
 
-/** A share or short-link host: the Shopee and TikTok share hosts, and every merchant-owned alias. */
+/**
+ * A share or short-link host: the Shopee, TikTok and Lazada share hosts, and every
+ * merchant-owned alias. A leading `www.` is ignored, so it cannot hide one.
+ */
 function isShareOrShortLinkHost(hostname: string): boolean {
-  const host = hostname.replace(/\.$/, '').toLowerCase();
-  if (goLinkHostRequiresResolution(host) || TIKTOK_SHARE_HOSTS.has(host)) {
+  const host = hostname
+    .replace(/\.$/, '')
+    .toLowerCase()
+    .replace(/^www\./, '');
+  if (
+    goLinkHostRequiresResolution(host) ||
+    TIKTOK_SHARE_HOSTS.has(host) ||
+    host.startsWith('s.lazada.')
+  ) {
     return true;
   }
   return merchantOwnedAliasHosts().some(
     (alias) => host === alias || host.endsWith(`.${alias}`),
   );
 }
+
+/** Parameters that only a partner's click carries: Impact's click id, Shopee's affiliate site id, Lazada's tracking tags. */
+const PARTNER_ATTRIBUTION_PARAMS: ReadonlySet<string> = new Set([
+  'irclickid',
+  'af_siteid',
+  'laz_trackid',
+  'exlaz',
+  'mkttid',
+]);
 
 /**
  * Click and attribution parameters another publisher's link carries. A page saved
@@ -118,7 +137,7 @@ function isShareOrShortLinkHost(hostname: string): boolean {
 function carriesPartnerAttribution(url: URL): boolean {
   return [...url.searchParams.entries()].some(([key, value]) => {
     const name = key.toLowerCase();
-    if (name === 'irclickid' || name === 'af_siteid') return true;
+    if (PARTNER_ATTRIBUTION_PARAMS.has(name)) return true;
     if (name === 'utm_source') return /^an_/i.test(value);
     return name === 'pid' && value.toLowerCase() === 'affiliates';
   });
@@ -139,25 +158,44 @@ function isWebLink(value: string): boolean {
 }
 
 /**
- * A query value that is itself a web link, even when encoded more than once:
- * a redirect wrapping another link.
+ * Runs `test` on the text and on each further percent-decoding of it, so a link
+ * encoded more than once is still seen.
+ */
+function matchesWhenDecoded(
+  text: string,
+  test: (value: string) => boolean,
+): boolean {
+  let current = text.trim();
+  for (let pass = 0; pass <= NESTED_LINK_DECODE_PASSES; pass += 1) {
+    if (test(current)) return true;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current).trim();
+    } catch {
+      return false;
+    }
+    if (decoded === current) return false;
+    current = decoded;
+  }
+  return false;
+}
+
+/** The fragment as a whole and as parameters, since page scripts can read either. */
+function fragmentValues(url: URL): string[] {
+  const fragment = url.hash.replace(/^#/, '');
+  return fragment ? [fragment, ...new URLSearchParams(fragment).values()] : [];
+}
+
+/**
+ * A query value or fragment that is itself a web link, or a path that carries
+ * one: a redirect wrapping another link, however many times it was encoded.
  */
 function carriesNestedWebLink(url: URL): boolean {
-  return [...url.searchParams.values()].some((value) => {
-    let current = value.trim();
-    for (let pass = 0; pass <= NESTED_LINK_DECODE_PASSES; pass += 1) {
-      if (isWebLink(current)) return true;
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(current).trim();
-      } catch {
-        return false;
-      }
-      if (decoded === current) return false;
-      current = decoded;
-    }
-    return false;
-  });
+  return (
+    [...url.searchParams.values(), ...fragmentValues(url)].some((value) =>
+      matchesWhenDecoded(value, isWebLink),
+    ) || matchesWhenDecoded(url.pathname, (path) => /https?:\/\//i.test(path))
+  );
 }
 
 /** An Impact click path on any account, not only the GoGoCash account: `/c/{accountSid}/{adId}/{programId}`. */

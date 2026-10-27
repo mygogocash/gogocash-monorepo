@@ -18,6 +18,73 @@ describe('Shop now page check (#3054)', () => {
     merchant_domains: ['shopee.co.th'],
   };
 
+  const lazada = {
+    source: 'involve',
+    offer_id: 4648,
+    merchant_id: 101504,
+    tracking_link: 'https://invl.us/c/4648',
+    merchant_domains: ['lazada.co.th'],
+  };
+  const lazadaPage =
+    'https://www.lazada.co.th/products/sample-item-i123456789.html?spm=a2o4m.home';
+
+  it('accepts a Lazada product page with its ordinary page parameters', () => {
+    expect(checkShopNowUrl(lazadaPage, lazada)).toEqual({
+      ok: true,
+      url: lazadaPage,
+    });
+  });
+
+  it.each([
+    ['a Lazada share link', 'https://s.lazada.co.th/s.abcde', lazada],
+    [
+      'a TikTok share link written with www.',
+      'https://www.vt.tiktok.com/ZS123abc/',
+      tiktok,
+    ],
+  ])('refuses %s, which is a share or short link', (_label, value, offer) => {
+    expect(checkShopNowUrl(value, offer)).toEqual({
+      ok: false,
+      reason: expect.stringContaining('share or short link'),
+    });
+  });
+
+  it.each([
+    [
+      'a Lazada tracking id',
+      `${lazadaPage}&laz_trackid=2:mm_150050845_51350205_2010350205`,
+    ],
+    [
+      'a Lazada affiliate click tag',
+      `${lazadaPage}&exlaz=d_1:mm_150050845_51350205_2010350205::12:`,
+    ],
+    [
+      'a Lazada marketing tracking id',
+      `${lazadaPage}&mkttid=clkgg6w5k1fvfo2sn6q3ol`,
+    ],
+  ])('refuses a Lazada page carrying %s', (_label, value) => {
+    expect(checkShopNowUrl(value, lazada)).toEqual({
+      ok: false,
+      reason: expect.stringContaining('tracking parameters'),
+    });
+  });
+
+  it.each([
+    [
+      'in the fragment',
+      'https://shopee.co.th/universal-link#redir=https%3A%2F%2Finvl.me%2Fclk123',
+    ],
+    ['in the path', 'https://shopee.co.th/r/https%3A%2F%2Finvl.me%2Fclk123'],
+  ])(
+    'refuses a Shopee link that wraps another web link %s',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, shopee)).toEqual({
+        ok: false,
+        reason: expect.stringContaining('Paste the merchant page itself'),
+      });
+    },
+  );
+
   it('accepts a product page on a reviewed merchant domain', () => {
     expect(checkShopNowUrl(productPage, tiktok)).toEqual({
       ok: true,
