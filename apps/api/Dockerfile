@@ -45,6 +45,16 @@ RUN npm run build -w gogocash-api \
  && find /app/apps/api/src -name '*.spec.ts' -delete \
  && find /app/apps/api/dist -name '*.spec.*' -delete
 
+# braces leaves the tree HERE too, for the same reason as the spec prune: a
+# runtime-stage delete is lost on Railway, while the runtime's
+# `COPY --from=build /app/node_modules` is purely additive (#3872). braces 3.0.3
+# carries CVE-2026-93687 and has no fixed release. It arrives only through the
+# app workspace's bundler (metro-file-map -> micromatch) and dev tooling
+# (chokidar); nothing under apps/api, including the operational scripts,
+# imports braces, micromatch, metro or chokidar. After the build, so nothing
+# that runs in this stage needs it.
+RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
+
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app

@@ -72,6 +72,9 @@ describe('audienceForOpsAlert', () => {
       // #3093 — an approval held back as a possible repeat order: the same
       // conversion operators.
       'ops.conversion.merchant_order_identity_conflict',
+      // #4157 — a member-tagged row the 2026-01 floor skipped: the same
+      // conversion operators.
+      'ops.conversion.floor_skipped_member_tag',
       // #2878 — the daily report is the same people's morning queue.
       'ops.daily.report',
       // #3133 — notice silence, notices not saved, overdue confirmations.

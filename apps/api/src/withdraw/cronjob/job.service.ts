@@ -11,6 +11,8 @@ import {
   ConversionDocument,
 } from 'src/withdraw/schemas/conversion.schema';
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   MissionOrder,
   type MissionOrderDocument,
@@ -170,6 +172,9 @@ export type InvolveCohortPreview = {
   truncated?: 'page_cap';
 };
 
+/** #4157: the most conversion IDs the floor-skip email lists; the rest are counted. */
+const FLOOR_ALERT_MAX_IDS = 20;
+
 /** Involve rows only; legacy Involve rows have no `source`. */
 const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
 
@@ -221,6 +226,15 @@ export class JobService {
     @Optional()
     @InjectModel(MissionOrder.name)
     private readonly missionOrderModel?: Model<MissionOrderDocument>,
+    /**
+     * #4157: the ops email for a partner row the never-stored floor skipped
+     * while it names a member. Required in Nest: every module that provides
+     * JobService imports OpsAlertModule, and the route inventory's preview boot
+     * checks constructor dependencies, so a missing import fails CI. The `?`
+     * only keeps hand-built test constructions compiling; for those, a tagged
+     * skip logs status=not_wired.
+     */
+    private readonly opsAlerts?: OpsAlertService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -780,105 +794,167 @@ export class JobService {
       `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
     );
     let consecutiveRowFailures = 0;
-    for (let page = 1; ; page += 1) {
-      if (page > limits.maxPages) {
-        result.truncated = 'page_cap';
-        this.logger.error(
-          `involve_reconciliation_page_cap cohort=${cohort} pages=${limits.maxPages}`,
-        );
-        break;
-      }
-      if (limits.deadline !== undefined && Date.now() >= limits.deadline) {
-        result.truncated = 'budget';
-        this.logger.warn(
-          `involve_reconciliation_budget_spent cohort=${cohort} page=${page}`,
-        );
-        break;
-      }
-      const response = await this.involveService.getConversionRange(
-        { page, limit: 100 },
-        { start_date: start, end_date: end },
-        undefined,
-      );
-      const rows: Array<Record<string, unknown>> = Array.isArray(
-        response?.data?.data,
-      )
-        ? response.data.data
-        : [];
-      const stored = await this.storedInvolveRows(
-        rows,
-        limits.cohortInLookback,
-      );
-      for (const row of rows) {
-        const storedRow = stored.get(storedRowKey(row.conversion_id));
-        const statusWindowsAt = limits.statusWindowsAt;
-        const decision = decideInvolveReRead(
-          storedRow?.status,
-          row.conversion_status,
-          limits.cohortInLookback ||
-            (statusWindowsAt !== undefined &&
-              finalStatusWindowOpen(
-                storedRow?.status,
-                storedRow?.changedAt,
-                statusWindowsAt,
-              )),
-          this.neverStoredCohort(storedRow, cohort),
-        );
-        if (decision === 'skip_never_stored_before_floor') {
-          result.skippedNeverStoredBeforeFloor += 1;
-          // Tripwire: the legacy rows the floor is for name no member, so a
-          // member-tagged row here would be a member's order. Expected: never.
-          if (
-            parseUserIdFromAffSub1(
-              typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
-            )
-          ) {
-            this.logger.warn(
-              `involve_reconciliation_floor_skipped_member_tag cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
-            );
-          }
-          continue;
-        }
-        if (decision === 'skip_final_outside_lookback') {
-          result.skippedFinal += 1;
-          continue;
-        }
-        if (decision === 'skip_backwards') {
-          result.skippedBackwards += 1;
-          this.logger.warn(
-            `involve_reconciliation_backwards_ignored cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
-          );
-          continue;
-        }
-        try {
-          await this.conversionIngestService.upsertFromAuthoritativePull(
-            row,
-            'involve',
-          );
-          result.ingested += 1;
-          consecutiveRowFailures = 0;
-        } catch (err) {
-          result.failedRows += 1;
-          consecutiveRowFailures += 1;
+    // #4157: the conversion ids the floor skipped while they name a member, and
+    // whether the month was read to its last page.
+    const floorTagIds: string[] = [];
+    let finished = false;
+    try {
+      for (let page = 1; ; page += 1) {
+        if (page > limits.maxPages) {
+          result.truncated = 'page_cap';
           this.logger.error(
-            `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+            `involve_reconciliation_page_cap cohort=${cohort} pages=${limits.maxPages}`,
           );
-          if (
-            consecutiveRowFailures >=
-            INVOLVE_RECONCILIATION_BOUNDS.maxConsecutiveRowFailures
-          ) {
-            throw new Error(
-              `INVOLVE_RECONCILIATION_ROW_FAILURES: ${consecutiveRowFailures} in a row`,
+          break;
+        }
+        if (limits.deadline !== undefined && Date.now() >= limits.deadline) {
+          result.truncated = 'budget';
+          this.logger.warn(
+            `involve_reconciliation_budget_spent cohort=${cohort} page=${page}`,
+          );
+          break;
+        }
+        const response = await this.involveService.getConversionRange(
+          { page, limit: 100 },
+          { start_date: start, end_date: end },
+          undefined,
+        );
+        const rows: Array<Record<string, unknown>> = Array.isArray(
+          response?.data?.data,
+        )
+          ? response.data.data
+          : [];
+        const stored = await this.storedInvolveRows(
+          rows,
+          limits.cohortInLookback,
+        );
+        for (const row of rows) {
+          const storedRow = stored.get(storedRowKey(row.conversion_id));
+          const statusWindowsAt = limits.statusWindowsAt;
+          const decision = decideInvolveReRead(
+            storedRow?.status,
+            row.conversion_status,
+            limits.cohortInLookback ||
+              (statusWindowsAt !== undefined &&
+                finalStatusWindowOpen(
+                  storedRow?.status,
+                  storedRow?.changedAt,
+                  statusWindowsAt,
+                )),
+            this.neverStoredCohort(storedRow, cohort),
+          );
+          if (decision === 'skip_never_stored_before_floor') {
+            result.skippedNeverStoredBeforeFloor += 1;
+            // Tripwire: the legacy rows the floor is for name no member, so a
+            // member-tagged row here would be a member's order. Expected: never.
+            if (
+              parseUserIdFromAffSub1(
+                typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
+              )
+            ) {
+              floorTagIds.push(
+                String(row.conversion_id ?? '').trim() || '(no id)',
+              );
+              this.logger.warn(
+                `involve_reconciliation_floor_skipped_member_tag cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
+              );
+            }
+            continue;
+          }
+          if (decision === 'skip_final_outside_lookback') {
+            result.skippedFinal += 1;
+            continue;
+          }
+          if (decision === 'skip_backwards') {
+            result.skippedBackwards += 1;
+            this.logger.warn(
+              `involve_reconciliation_backwards_ignored cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
             );
+            continue;
+          }
+          try {
+            await this.conversionIngestService.upsertFromAuthoritativePull(
+              row,
+              'involve',
+            );
+            result.ingested += 1;
+            consecutiveRowFailures = 0;
+          } catch (err) {
+            result.failedRows += 1;
+            consecutiveRowFailures += 1;
+            this.logger.error(
+              `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+            );
+            if (
+              consecutiveRowFailures >=
+              INVOLVE_RECONCILIATION_BOUNDS.maxConsecutiveRowFailures
+            ) {
+              throw new Error(
+                `INVOLVE_RECONCILIATION_ROW_FAILURES: ${consecutiveRowFailures} in a row`,
+              );
+            }
           }
         }
+        if (!response?.data?.nextPage) break;
       }
-      if (!response?.data?.nextPage) break;
+      finished = true;
+    } finally {
+      await this.alertFloorSkippedMemberTags(
+        cohort,
+        floorTagIds,
+        !finished || Boolean(result.truncated),
+      );
     }
     this.logger.log(
       `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_never_stored_before_floor=${result.skippedNeverStoredBeforeFloor} failed_rows=${result.failedRows}`,
     );
     return result;
+  }
+
+  /**
+   * #4157: one ops email per month per Bangkok day, listing up to
+   * FLOOR_ALERT_MAX_IDS of the member-tagged rows the floor skipped. Called from
+   * a finally so a month that fails part-way still reports what it found;
+   * `partial` (the read threw, or stopped at the page cap or time budget) tells
+   * the reader more rows may follow. dispatch() never throws. A duplicate means
+   * an earlier run today already claimed this month's email; if that send
+   * reached the claim and failed, it was logged then, and the next try is the
+   * next Bangkok day the month is read.
+   */
+  private async alertFloorSkippedMemberTags(
+    cohort: string,
+    ids: readonly string[],
+    partial: boolean,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    if (!this.opsAlerts) {
+      this.logger.error(
+        `involve_reconciliation_floor_alert_failed cohort=${cohort} status=not_wired`,
+      );
+      return;
+    }
+    const now = new Date();
+    const listed = ids.slice(0, FLOOR_ALERT_MAX_IDS);
+    const alert = await this.opsAlerts.dispatch({
+      event: 'ops.conversion.floor_skipped_member_tag',
+      occurrenceId: `floor_skipped_member_tag:${bangkokDayKey(now)}:${cohort}`,
+      vars: {
+        cohort,
+        count: String(ids.length),
+        items: listed.join(', '),
+        ...(ids.length > listed.length
+          ? { overflowCount: String(ids.length - listed.length) }
+          : {}),
+        ...(partial ? { partial: 'yes' } : {}),
+        occurredAt: now.toISOString(),
+      },
+      batchSize: ids.length,
+    });
+    if (alert.status !== 'sent' && alert.status !== 'skipped_duplicate') {
+      this.logger.error(
+        `involve_reconciliation_floor_alert_failed cohort=${cohort} status=${alert.status}`,
+      );
+    }
   }
 
   /**

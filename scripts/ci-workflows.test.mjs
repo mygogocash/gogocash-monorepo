@@ -314,6 +314,49 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api image is built without braces (#3872)', () => {
+  /*
+   * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
+   * node_modules only through the app workspace's bundler (metro-file-map ->
+   * micromatch) and dev tooling (chokidar); nothing under apps/api imports
+   * braces, micromatch, metro or chokidar. The delete must happen in the BUILD
+   * stage, after the build: Railway loses a runtime-stage delete's whiteouts,
+   * so the files come back in the deployed container (see the note above
+   * `COPY --from=build /app/apps/api/src`). The runtime copies node_modules
+   * from the build stage, which is purely additive.
+   */
+  // Comments do not run, and a RUN can continue over `\` lines.
+  const instructions = (text) =>
+    text
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+      .replace(/\\\n/g, ' ');
+  const source = read('apps/api/Dockerfile');
+  // The last FROM opens the runtime stage, whatever the Node tag.
+  const runtimeStart = source.lastIndexOf('\nFROM ');
+  assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
+  const build = instructions(source.slice(0, runtimeStart));
+  const runtime = instructions(source.slice(runtimeStart));
+  const buildAt = build.indexOf('npm run build -w gogocash-api');
+  const deleteAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  assert.ok(
+    deleteAt > buildAt,
+    'the build stage must delete /app/node_modules/braces, after the build',
+  );
+  assert.match(
+    build,
+    /RUN rm -rf[^\n]*\/app\/apps\/api\/node_modules\/braces/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*node_modules\/braces/,
+    'a runtime-stage delete is lost on Railway; delete in the build stage only',
+  );
+});
+
 test('the iOS lane lets a new dispatch supersede a stuck one', () => {
   /*
    * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
@@ -864,6 +907,197 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
+test('ci-gate waits on both app jobs and all three admin jobs, with no serial admin job', () => {
+  const gate = jobBlock(read(CI), 'ci-gate');
+  const needs = gateDependencies(gate);
+  const results = gateResultReferences(gate);
+  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+    assert.ok(needs.includes(job), `ci-gate must need ${job}`);
+    assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
+  }
+  assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
+});
+
+test('main pushes are never cancelled: concurrency keys on head_ref, falling back to the SHA', () => {
+  // head_ref is empty on push, so a push run's group is its own commit SHA and no
+  // main commit cancels another. PR runs still key on the branch, so a newer push
+  // to a PR cancels its older run. Depot cancels PR runs only through a concurrency
+  // group with cancel-in-progress (Depot changelog, 2026-08-19).
+  for (const [workflow, prefix] of [
+    [CI, 'ci'],
+  ]) {
+    assert.match(
+      stripComments(read(workflow)),
+      new RegExp(
+        `^concurrency:\\n  group: ${prefix}-\\$\\{\\{ github\\.head_ref \\|\\| github\\.sha \\}\\}\\n  cancel-in-progress: true$`,
+        'm',
+      ),
+      `${workflow} must key concurrency on head_ref || sha and keep cancel-in-progress: true`,
+    );
+  }
+});
+
+test('devsecops runs one run per lane and commit, and PR runs still cancel their older runs', () => {
+  // github.ref separates main, preview, production and the weekly schedule, so a
+  // preview or production push can never cancel the main provenance check.
+  const devsecops = stripComments(read(DEVSECOPS));
+  assert.match(
+    devsecops,
+    /^concurrency:\n  group: devsecops-\$\{\{ github\.ref \}\}-\$\{\{ github\.head_ref \|\| github\.sha \}\}\n  cancel-in-progress: true$/m,
+    'devsecops must key on github.ref and head_ref || sha, with cancel-in-progress: true',
+  );
+  const group = /^concurrency:\n  group: (.+)\n/m.exec(devsecops)?.[1] ?? '';
+  assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
+});
+
+test('promote re-checks main before every readiness attempt and stops when main moved on', () => {
+  // The stall waited about 18 minutes on a superseded commit whose CI had been
+  // cancelled. The loop must notice the newer main before it polls again.
+  const promote = read(PROMOTE);
+  const loop = promote.indexOf('for attempt in $(seq 1 40); do');
+  assert.ok(loop > 0, 'promote must keep its 40-attempt readiness loop');
+  const attempt = promote.indexOf('if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then', loop);
+  assert.ok(attempt > loop, 'the readiness call must stay inside that loop');
+  const check = promote.slice(loop, attempt);
+  assert.match(check, /git fetch --quiet origin main/, 'the loop must re-fetch main before each attempt');
+  assert.match(
+    check,
+    /if ! git fetch --quiet origin main; then[\s\S]*?continue/,
+    'a failed fetch must retry instead of failing the promote',
+  );
+  assert.match(
+    check,
+    /git rev-parse origin\/main\)" != "\$COMMIT_SHA"/,
+    'the loop must compare origin/main with the commit under promotion',
+  );
+  assert.match(check, /exit 0/, 'the loop must stop cleanly once main has moved on');
+});
+
+test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
+  const app = jobBlock(read(CI), 'app');
+  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
+  assert.ok(
+    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
+    'the app job must run tsc before the shards, so a failing tsc fails the gate',
+  );
+  const steps = app.split(/\n(?=      - )/);
+  const shard = steps.find((step) => step.includes('--shard='));
+  const merge = steps.find((step) => step.includes('--merge-reports='));
+  assert.ok(shard, 'app must run the shard processes');
+  assert.ok(merge, 'app must merge the shard reports');
+  assert.match(shard, /VITEST_COVERAGE_SHARD: "1"/, 'the shard step must set VITEST_COVERAGE_SHARD=1');
+  assert.doesNotMatch(merge, /VITEST_COVERAGE_SHARD/, 'the merge step must not carry the shard env');
+  assert.match(
+    merge,
+    /npm run test:coverage -w @gogocash\/mobile/,
+    'the merge must run the coverage script, which loads the thresholds config',
+  );
+  assert.match(
+    JSON.parse(read('apps/app/package.json')).scripts['test:coverage'],
+    /--coverage\b/,
+    'test:coverage must carry --coverage, so the merge step runs with coverage',
+  );
+});
+
+test('the app merge fails closed: exactly three reports, no continue-on-error, no threshold override', () => {
+  const app = jobBlock(read(CI), 'app');
+  assert.doesNotMatch(app, /continue-on-error/, 'no app step may continue on error');
+  const merge = app.split(/\n(?=      - )/).find((step) => step.includes('--merge-reports='));
+  assert.ok(merge, 'app must merge the shard reports');
+  assert.doesNotMatch(merge, /--coverage\.thresholds/, 'the merge command must not override the thresholds');
+  assert.doesNotMatch(merge, /--coverage\.enabled=false/, 'the merge command must not disable coverage');
+  assert.match(merge, /-eq 3 \]/, 'the merge must refuse unless exactly three reports exist');
+  assert.match(merge, /expected 3 shard reports, found/, 'the refusal must report the count it found');
+  assert.ok(merge.indexOf('-eq 3') < merge.indexOf('--merge-reports='), 'the count check must run before the merge');
+});
+
+test('the shard step clears old reports, waits on every shard, and fails if any shard fails', () => {
+  const app = jobBlock(read(CI), 'app');
+  const shard = app.split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.ok(shard, 'app must run the shard processes');
+  const clear = shard.indexOf('rm -rf apps/app/.vitest-reports');
+  assert.ok(
+    clear > 0 && clear < shard.indexOf('npm run test:coverage'),
+    'old reports must be removed before any shard starts',
+  );
+  assert.match(shard, /for pid in "\$\{pids\[@\]\}"; do\s+wait "\$pid" \|\| failed=1/, 'every shard pid must be waited on');
+  assert.match(shard, /if \[ "\$failed" -ne 0 \]; then[\s\S]*?exit 1/, 'any failed shard must exit 1');
+});
+
+test('VITEST_COVERAGE_SHARD appears once, in the shard step env only', () => {
+  const body = stripComments(read(CI));
+  assert.equal((body.match(/VITEST_COVERAGE_SHARD/g) ?? []).length, 1, 'the env flag must appear exactly once in ci.yml');
+  const shard = jobBlock(read(CI), 'app').split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.match(shard, /^        env:\n          VITEST_COVERAGE_SHARD: "1"$/m, 'the flag must be set in the shard step env');
+});
+
+test('the coverage config skips thresholds only when both the env flag and --shard are present', () => {
+  assert.match(
+    read('apps/app/vitest.coverage.config.ts'),
+    /process\.env\.VITEST_COVERAGE_SHARD === "1" &&\s*process\.argv\.some\(\(a\) => a === "--shard" \|\| a\.startsWith\("--shard="\)\)/,
+    'the skip must need the env flag and a --shard argument',
+  );
+});
+
+test('shard reports stay out of git', () => {
+  assert.match(read('.gitignore'), /^apps\/app\/\.vitest-reports\/$/m, 'the shard report folder must be gitignored');
+});
+
+test('coverage thresholds keep their floors and apply unless a shard runs', () => {
+  const config = read('apps/app/vitest.coverage.config.ts');
+  assert.match(config, /process\.env\.VITEST_COVERAGE_SHARD === "1"/, 'only the shard env may skip thresholds');
+  for (const [metric, floor] of [
+    ['statements', 70],
+    ['branches', 62],
+    ['functions', 66],
+    ['lines', 71],
+  ]) {
+    assert.match(config, new RegExp(`${metric}: ${floor},`), `the ${metric} floor must stay at ${floor}`);
+  }
+});
+
+test('api-test runs test:ci with 4 workers, and the local test script keeps 2', () => {
+  const api = jobBlock(read(CI), 'api-test');
+  assert.match(api, /npm run test:ci -w gogocash-api/, 'api-test must run the CI script');
+  const scripts = JSON.parse(read('apps/api/package.json')).scripts;
+  assert.match(scripts['test:ci'], /--maxWorkers=4\b/, 'test:ci must use 4 workers');
+  assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep the coverage flag');
+  assert.match(scripts['test:ci'], /--workerIdleMemoryLimit=1GB/, 'test:ci must keep the memory guard');
+  assert.match(scripts.test, /--maxWorkers=2\b/, 'the local test script must keep 2 workers');
+});
+
+test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
+  const knowledge = jobBlock(read(CI), 'knowledge');
+  assert.doesNotMatch(knowledge, /setup-node-monorepo/, 'knowledge must not install node_modules');
+  assert.doesNotMatch(knowledge, /npm (ci|run|install)\b/, 'knowledge must not run npm');
+  assert.match(knowledge, /node --test scripts\/knowledge\/\*\.test\.mjs/, 'knowledge must run its suite with node --test');
+  for (const file of readdirSync(resolve(repoRoot, 'scripts/knowledge')).filter((name) => name.endsWith('.mjs'))) {
+    for (const [, specifier] of read(`scripts/knowledge/${file}`).matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) {
+      assert.ok(
+        specifier.startsWith('node:') || specifier.startsWith('./'),
+        `scripts/knowledge/${file} imports ${specifier}, which needs node_modules`,
+      );
+    }
+  }
+});
+
+test('the setup-node composite restores the npm store only on a node_modules miss', () => {
+  const s = read(SETUP);
+  assert.doesNotMatch(s, /^\s+cache:\s*npm\s*$/m, 'setup-node must not restore the npm cache on every job');
+  assert.match(s, /package-manager-cache:\s*false/, 'setup-node auto-caching must stay off (package.json pins npm)');
+  const store = s.indexOf('name: Restore npm download store');
+  const install = s.indexOf('name: Install (root, workspace-aware)');
+  assert.ok(store > 0 && store < install, 'the npm store must be restored before npm ci');
+  const storeStep = s.slice(store, install);
+  assert.match(
+    storeStep,
+    /if: steps\.nm-cache\.outputs\.cache-hit != 'true'/,
+    'the store restore must run only on a node_modules miss',
+  );
+  assert.match(storeStep, /path: ~\/\.npm/, 'the store restore must target the npm download cache');
+});
+
 test('ci.yml and pre-push only target workspaces that exist', () => {
   // A gate naming a removed workspace fails with "No workspaces found", and
   // pre-push is the MANDATORY gate — it would block every push for everyone.
@@ -1059,7 +1293,7 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
   // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  for (const job of ['api-test', 'app', 'admin', 'repo-wide']) {
+  for (const job of ['api-test', 'app', 'admin-test', 'repo-wide']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),

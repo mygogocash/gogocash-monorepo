@@ -38,6 +38,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
 
       # Tip commits only: the scan reads each tip's tree, not its history.
       - name: Fetch every branch and tag tip (objects only)

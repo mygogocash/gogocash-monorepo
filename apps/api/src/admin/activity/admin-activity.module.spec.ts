@@ -1,5 +1,6 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { AdminActivityModule } from './admin-activity.module';
@@ -15,7 +16,7 @@ describe('AdminActivityModule', () => {
 
     expect(imports.some((entry) => entry?.module === JwtModule)).toBe(true);
     expect(providers).toEqual(
-      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      expect.arrayContaining([AuthAdminGuard, RolesGuard, RateLimitGuard]),
     );
   });
 });

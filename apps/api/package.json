@@ -163,6 +163,7 @@
     "start:prod": "node -r ./dist/analytics/tracing.bootstrap.js dist/main",
     "test": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --maxWorkers=2 --workerIdleMemoryLimit=1GB",
     "test:cov": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --coverage --maxWorkers=2 --workerIdleMemoryLimit=1GB",
+    "test:ci": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --coverage --maxWorkers=4 --workerIdleMemoryLimit=1GB",
     "test:debug": "node --experimental-vm-modules --inspect-brk -r ./scripts/register-swc-runtime.cjs node_modules/.bin/jest --runInBand",
     "test:e2e": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --config ./test/jest-e2e.json",
     "test:watch": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --watch",

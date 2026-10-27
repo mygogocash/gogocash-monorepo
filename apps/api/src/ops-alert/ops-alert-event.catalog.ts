@@ -30,6 +30,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
   'ops.conversion.merchant_order_identity_conflict',
+  'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
@@ -85,6 +86,13 @@ export interface OpsAlertVars {
   readonly reference?: string;
   /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
   readonly userRef?: string;
+  /** #4157: the Involve month (`YYYY-MM`) a re-read judged. Never a member. */
+  readonly cohort?: string;
+  /**
+   * #4157: set when the re-read stopped before the month's last page, so a list
+   * built from it may be partial.
+   */
+  readonly partial?: string;
   readonly count?: string;
   /**
    * How many distinct BRANDS a batch touches, when that is a different number
@@ -875,6 +883,73 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'If the two are separate purchases, send this email to a developer. Do not pay the member by hand: that is how one order gets paid twice.',
       'Other orders from this shop held back today are logged without another email.',
     ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #4157: partner rows the never-stored floor skipped named a member. An
+   * Involve re-read did not import them, so the reader checks each order on
+   * Involve and imports it by hand. One email per month per Bangkok day, listing
+   * up to 20 Involve conversion IDs and counting the rest. Month, IDs, count and
+   * time only: never the member or the tag.
+   */
+  'ops.conversion.floor_skipped_member_tag': {
+    key: 'ops.conversion.floor_skipped_member_tag',
+    label: 'Legacy row named a member (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = countOf(vars.count);
+      const rows =
+        count === 1
+          ? '1 partner row'
+          : count > 1
+            ? `${count} partner rows`
+            : 'Partner rows';
+      const cohort = vars.cohort?.trim();
+      return cohort
+        ? `${rows} from ${cohort} skipped by the 2026-01 floor named a member`
+        : `${rows} skipped by the 2026-01 floor named a member`;
+    },
+    // The first line names the list, because the HTML email shows the items
+    // without itemsLabel.
+    lines: (vars) =>
+      countOf(vars.count) === 1
+        ? [
+            'An Involve re-read did not import the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before 2026-01.',
+            "It names a member, which was not expected, so it may be a member's order.",
+          ]
+        : [
+            'An Involve re-read did not import the rows with the Involve conversion IDs listed below, because GoGoCash has never stored them and their month is before 2026-01.',
+            "They name a member, which was not expected, so they may be members' orders.",
+          ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort, 1),
+      ...optionalRow('Rows', vars.count, 1),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Involve conversion IDs:',
+    closingLines: (vars) => {
+      const overflow = vars.overflowCount?.trim();
+      const one = countOf(vars.count) === 1;
+      return [
+        ...(overflow
+          ? [
+              `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed; the API log line involve_reconciliation_floor_skipped_member_tag names every row.`,
+            ]
+          : []),
+        ...(vars.partial?.trim()
+          ? [
+              // Not "more may follow later": a page-cap stop repeats every run.
+              "This month's re-read stopped before its last page, so this list may be incomplete.",
+            ]
+          : []),
+        // Partner sync looks up one ID per request; IDs joined with | fail.
+        one
+          ? 'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync, and press Sync now.'
+          : 'Check each order on Involve. To import one, open Conversions, enter one Involve conversion ID at a time under Partner sync, and press Sync now.',
+        'Rows counts the run that sent this email. A later run on the same Bangkok day sends no second email.',
+      ];
+    },
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**

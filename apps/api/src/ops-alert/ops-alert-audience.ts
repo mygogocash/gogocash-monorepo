@@ -56,6 +56,9 @@ const AUDIENCE_BY_EVENT: Record<
   // #3093 — an approval held back as a possible repeat order; the same
   // conversion operators who handle the on-hold digest.
   'ops.conversion.merchant_order_identity_conflict': ['superadmin', 'approver'],
+  // #4157: a member-tagged row the floor skipped, for the same conversion
+  // operators as the other conversion alerts.
+  'ops.conversion.floor_skipped_member_tag': ['superadmin', 'approver'],
   // #3097 — orders waiting for an exchange rate; same audience as the other
   // conversion alerts until a dedicated FX on-call list exists.
   'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],

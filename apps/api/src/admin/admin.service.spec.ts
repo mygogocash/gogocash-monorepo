@@ -8986,6 +8986,186 @@ describe('AdminService', () => {
       );
     });
 
+    // #3960: a Top brands save records the lists it stored and the lists it
+    // replaced, each with the canonical brand id and a display name, for the
+    // Platform activity panel. The lookups run before the write.
+    describe('Platform activity record (#3960)', () => {
+      const offerA = '64b000000000000000000a01';
+      const offerB = '64b000000000000000000a02';
+      const offerC = '64b000000000000000000a03';
+      const brandA = '64b000000000000000000b01';
+      const brandB = '64b000000000000000000b02';
+      const actor = { id: 'admin-1', label: 'ops@gogocash.co' };
+      const offers: Record<string, Record<string, unknown>> = {
+        [offerA]: {
+          _id: offerA,
+          disabled: false,
+          status: 'approved',
+          offer_name: 'Shopee TH offer',
+          brand_id: brandA,
+        },
+        [offerB]: {
+          _id: offerB,
+          disabled: false,
+          status: 'approved',
+          offer_name: 'Lazada TH offer',
+          brand_id: brandB,
+        },
+        [offerC]: {
+          _id: offerC,
+          disabled: false,
+          status: 'approved',
+          offer_name: 'Small Shop',
+        },
+      };
+      const shopee = { offer_id: offerA, brand_id: brandA, name: 'Shopee TH' };
+      const lazada = { offer_id: offerB, brand_id: brandB, name: 'Lazada TH' };
+
+      beforeEach(() => {
+        offerModel.find.mockImplementation(
+          (filter: { _id?: { $in?: unknown[] } }) =>
+            makeQuery(
+              (filter?._id?.$in ?? [])
+                .map(String)
+                .filter((id) => id in offers)
+                .map((id) => offers[id]),
+            ),
+        );
+        brandModel.find.mockReturnValue(
+          makeQuery([
+            { _id: brandA, brand_name: 'Shopee TH' },
+            { _id: brandB, brand_name: 'Lazada TH' },
+          ]),
+        );
+      });
+
+      it('records both device lists and the lists they replaced, with names', async () => {
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({
+            brandsDesktop: [{ offerId: offerA, cashback: '' }],
+            brandsMobile: [{ offerId: offerB, cashback: '' }],
+          }),
+        );
+
+        await service.saveTopBrands(
+          {
+            brandsDesktop: [
+              { offerId: offerB, cashback: '' },
+              { offerId: offerA, cashback: '' },
+            ],
+            brandsMobile: [{ offerId: offerA, cashback: '' }],
+          },
+          undefined,
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'top_brands.saved',
+            metadata: expect.objectContaining({
+              brands_desktop: [lazada, shopee],
+              brands_mobile: [shopee],
+              previous_brands_desktop: [shopee],
+              previous_brands_mobile: [lazada],
+            }),
+          }),
+        );
+        expect(topBrandConfigModel.findOne.mock.calls[0][0]).toBe(
+          topBrandConfigModel.updateOne.mock.calls[0][0],
+        );
+        expect(
+          topBrandConfigModel.findOne.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          topBrandConfigModel.updateOne.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('records a plain list for both devices, against the legacy previous list', async () => {
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({ brands: [{ offerId: offerB, cashback: '' }] }),
+        );
+
+        await service.saveTopBrands(
+          [{ offerId: offerA, cashback: '' }],
+          undefined,
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            metadata: expect.objectContaining({
+              brands_desktop: [shopee],
+              brands_mobile: [shopee],
+              previous_brands_desktop: [lazada],
+              previous_brands_mobile: [lazada],
+            }),
+          }),
+        );
+      });
+
+      it('records an offer with no brand without a brand id', async () => {
+        await service.saveTopBrands(
+          [{ offerId: offerC, cashback: '' }],
+          undefined,
+          HQ_ACCESS,
+          actor,
+        );
+
+        const [event] = adminActivity.append.mock.calls[0];
+        expect(event.metadata.brands_desktop).toEqual([
+          { offer_id: offerC, name: 'Small Shop' },
+        ]);
+        expect(event.metadata.brands_desktop[0]).not.toHaveProperty('brand_id');
+      });
+
+      it('refuses the save when a name lookup fails, before anything is written', async () => {
+        brandModel.find.mockImplementation(() => {
+          throw new Error('brand lookup down');
+        });
+
+        await expect(
+          service.saveTopBrands(
+            {
+              brandsDesktop: [{ offerId: offerA, cashback: '' }],
+              brandsMobile: [{ offerId: offerB, cashback: '' }],
+            },
+            undefined,
+            HQ_ACCESS,
+            actor,
+          ),
+        ).rejects.toThrow('brand lookup down');
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('refuses a plain-list save when a name lookup fails, before anything is written', async () => {
+        brandModel.find.mockImplementation(() => {
+          throw new Error('brand lookup down');
+        });
+
+        await expect(
+          service.saveTopBrands(
+            [{ offerId: offerA, cashback: '' }],
+            undefined,
+            HQ_ACCESS,
+            actor,
+          ),
+        ).rejects.toThrow('brand lookup down');
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('reads no previous config and no brand names when there is no actor', async () => {
+        await service.saveTopBrands([{ offerId: offerA, cashback: '' }]);
+
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(brandModel.find).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+    });
+
     it('saveTopBrands > given curated brand entries > then it upserts identities without editable cashback', async () => {
       topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
       const brands = [

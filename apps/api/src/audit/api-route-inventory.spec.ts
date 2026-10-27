@@ -757,12 +757,16 @@ describe('API route inventory', () => {
       // /admin/login, /admin/accept-invite, /admin/forgot-password and
       // /admin/reset-password carry AdminForwarderGuard, so they classify as
       // internal, not public. Total, paths and controllers do not move.
-      total: 642,
+      // +1 path / +1 total / +1 role_gated 2026-10-27 (#3960): GET
+      // /admin/activity/export, `support` (a bulk export, like the transactions
+      // export), not MCP-allowlisted, rate limited, country scoped like the
+      // list, and access-logged as activity.exported. Read only.
+      total: 643,
       controllers: 107,
-      paths: 555,
+      paths: 556,
       public: 96,
       authenticated: 145,
-      role_gated: 390,
+      role_gated: 391,
       partner_scoped: 1,
       internal: 10,
     });
@@ -938,6 +942,22 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+  });
+
+  // #3960: the Platform activity CSV export. `support` and up (a bulk export,
+  // like the transactions export), not MCP-allowlisted, rate limited.
+  it('classifies the Platform activity export (#3960)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/activity/export')).toMatchObject(
+      {
+        classification: 'role-gated',
+        guards: expect.arrayContaining([
+          'AuthAdminGuard',
+          'RolesGuard',
+          'RateLimitGuard',
+        ]),
+        roles: ['support'],
+      },
+    );
   });
 
   // #2835: the Xtra import preview and apply both write-gate at `superadmin`,

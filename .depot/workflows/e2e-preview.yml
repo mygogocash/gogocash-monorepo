@@ -78,6 +78,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       # Hidden code FIRST (#2785). The e2e job runs npm ci and loads
       # playwright.config.ts, and it needs this job, so a hit stops the run
       # before anything executes repository code.

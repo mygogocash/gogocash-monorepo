@@ -59,6 +59,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       - name: Fast-forward preview once release evidence exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,6 +96,18 @@ jobs:
           # poll release-readiness until the evidence lands or 20m passes.
           ready=0
           for attempt in $(seq 1 40); do
+            # Re-check before every attempt. A newer push owns the promote; waiting on
+            # this superseded commit (its CI may have been cancelled) is the stall.
+            # A failed fetch counts as this attempt and is retried.
+            if ! git fetch --quiet origin main; then
+              echo "fetch failed; retrying"
+              sleep 10
+              continue
+            fi
+            if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
+              echo "main moved past $COMMIT_SHA while waiting; the newer push's run owns the promote."
+              exit 0
+            fi
             if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then
               ready=1
               break
@@ -126,6 +139,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       - name: Verify the exact SHA and fast-forward production
         env:
           GH_TOKEN: ${{ github.token }}

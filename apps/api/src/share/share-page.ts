@@ -11,7 +11,7 @@ import {
 /** One smart link, resolved: what it shows and where it sends the visitor. */
 export type SharePage = {
   card: ShareCard;
-  /** The smart link itself; og:url and the canonical. */
+  /** The smart link itself; og:url. */
   url: string;
   image: string;
   /** The customer app route the visitor is sent on to. */
@@ -146,8 +146,9 @@ export function sharePageHtml(page: SharePage): string {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     `<meta name="description" content="${description}">`,
+    // No rel=canonical: this page is noindex, and a canonical naming another
+    // page (an unknown id's names the app home) contradicts it about that page.
     '<meta name="robots" content="noindex">',
-    `<link rel="canonical" href="${url}">`,
     '<meta property="og:type" content="website">',
     '<meta property="og:site_name" content="GoGoCash">',
     `<meta property="og:title" content="${title}">`,

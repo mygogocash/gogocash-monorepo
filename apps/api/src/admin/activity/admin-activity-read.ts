@@ -27,6 +27,8 @@ export const ADMIN_READ_ACTIONS = [
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.
   'member.activity_viewed',
+  // #3960: who exported Platform activity as CSV, and how many rows.
+  'activity.exported',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

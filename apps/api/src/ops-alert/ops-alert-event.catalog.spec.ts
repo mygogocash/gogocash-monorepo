@@ -9,6 +9,7 @@ import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
 } from 'src/involve/brand-mint-circuit';
+import { INVOLVE_NEVER_STORED_FLOOR_COHORT } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 describe('ops alert catalog', () => {
   it('defines every declared key, so a key cannot be referenced without copy', () => {
@@ -1083,6 +1084,143 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
     expect(rendered.subject).toBe(
       'An order was held back as a possible repeat',
     );
+  });
+});
+
+/**
+ * #4157: partner rows the 2026-01 floor skipped named a member. The reader
+ * needs the month, the Involve conversion IDs (capped), how many rows, the
+ * Bangkok time, and how to import a row. Never the member or the tag.
+ */
+describe('ops.conversion.floor_skipped_member_tag', () => {
+  it('names the month, lists the IDs, the Bangkok time, and how to import a row', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.floor_skipped_member_tag',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '2',
+        items: '322, 323',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      '2 partner rows from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+    // The copy names the floor month as text; moving the floor without
+    // updating it would email the wrong month.
+    expect(rendered.subject).toContain(INVOLVE_NEVER_STORED_FLOOR_COHORT);
+    expect(rendered.text).toContain(
+      `their month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+    );
+    // The HTML email shows the items without itemsLabel, so a line names them.
+    expect(rendered.text).toContain(
+      'the rows with the Involve conversion IDs listed below',
+    );
+    expect(rendered.text).not.toContain('not listed');
+    expect(rendered.text).not.toContain('stopped before its last page');
+    expect(rendered.items).toEqual(['322', '323']);
+    expect(rendered.text).toContain('Involve conversion IDs:');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Month', value: '2025-10' }),
+        expect.objectContaining({ label: 'Rows', value: '2' }),
+        // Bangkok clock: 20:30Z is 03:30 on the 21st in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '21-10-2026 (03:30)',
+        }),
+      ]),
+    );
+    expect(rendered.rows?.map((row) => row.label)).not.toContain(
+      'Conversion ID',
+    );
+    expect(rendered.text).toContain('Partner sync');
+    expect(rendered.text).toContain('Sync now');
+    expect(rendered.text).toContain(
+      'one Involve conversion ID at a time under Partner sync',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/user_id|aff_sub|#\d{4}/);
+  });
+
+  it('says how many IDs it did not list when the job capped the list', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '23',
+        items: '322, 323',
+        overflowCount: '3',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.text).toContain('3 more are not listed');
+  });
+
+  it('given one row > then the subject and lines are singular', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '21',
+        items: '322',
+        overflowCount: '1',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+    expect(rendered.text).toContain('1 more is not listed');
+
+    const one = renderOpsAlertEvent('ops.conversion.floor_skipped_member_tag', {
+      cohort: '2025-10',
+      count: '1',
+      items: '322',
+      occurredAt: '2026-10-20T20:30:00.000Z',
+    });
+    expect(one.subject).toBe(
+      '1 partner row from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+    expect(one.text).toContain(
+      `the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+    );
+    expect(one.text).toContain("it may be a member's order");
+    expect(one.text).toContain(
+      'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync',
+    );
+    expect(one.text).not.toContain('Check each order');
+
+    const noCount = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      { cohort: '2025-10', items: '322' },
+    );
+    expect(noCount.subject).toBe(
+      'Partner rows from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+  });
+
+  it('given a re-read that stopped before the last page > then it says the list may be incomplete', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '2',
+        items: '322, 323',
+        partial: 'yes',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+    expect(rendered.text).toContain(
+      "This month's re-read stopped before its last page, so this list may be incomplete.",
+    );
+    // A page-cap stop repeats every run, so the email promises nothing later.
+    expect(rendered.text).not.toContain('later day');
   });
 });
 
