@@ -436,16 +436,6 @@ export function unavailableAffiliateSyncPatch(now = new Date()) {
   };
 }
 
-/** Inverse of {@link unavailableAffiliateSyncPatch} — used when a mint recovers. */
-export function availableAffiliateSyncPatch(now = new Date()) {
-  return {
-    partner_availability: 'available' as const,
-    partner_last_synced_at: now,
-    partner_last_sync_state: 'succeeded' as const,
-    partner_last_sync_error: null,
-  };
-}
-
 export function missingFromFeedUnavailableFilter(
   feedOfferIds: readonly number[],
 ) {

@@ -85,9 +85,11 @@ export function brandMintCircuitShouldHideCatalog(
 }
 
 /**
- * Mint lookup may still load circuit-hidden rows so half-open recovery can
- * clear `partner_availability: unavailable` after a successful generate.
- * Browse stays on `ACTIVE_OFFER_FILTER` and will not surface them while open.
+ * Mint lookup loads a live row, or a row the circuit hid itself
+ * (`partner_hidden_reason: 'mint_failures'`) once it has reached the threshold,
+ * so a half-open trial can run. A row hidden for any other reason is never
+ * loaded. No mint path writes `partner_availability`. Browse stays on
+ * `ACTIVE_OFFER_FILTER` and will not surface these rows while open.
  */
 export function mintOfferLookupAvailabilityFilter(): {
   $or: Array<Record<string, unknown>>;
@@ -96,6 +98,7 @@ export function mintOfferLookupAvailabilityFilter(): {
     $or: [
       { partner_availability: { $ne: 'unavailable' } },
       {
+        partner_hidden_reason: 'mint_failures',
         consecutive_mint_failures: {
           $gte: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
         },

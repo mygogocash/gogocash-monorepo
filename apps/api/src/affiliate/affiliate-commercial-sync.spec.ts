@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
 import {
   AFFILIATE_SYNC_FORBIDDEN_FIELDS,
-  availableAffiliateSyncPatch,
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
   fenceAffiliateSyncPatch,
@@ -364,15 +363,6 @@ describe('buildManagedAffiliateSyncUpdate', () => {
   it('marks a missing campaign unavailable without changing curation state', () => {
     expect(unavailableAffiliateSyncPatch(syncedAt)).toEqual({
       partner_availability: 'unavailable',
-      partner_last_synced_at: syncedAt,
-      partner_last_sync_state: 'succeeded',
-      partner_last_sync_error: null,
-    });
-  });
-
-  it('availableAffiliateSyncPatch > restores catalog visibility after mint recovery', () => {
-    expect(availableAffiliateSyncPatch(syncedAt)).toEqual({
-      partner_availability: 'available',
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: 'succeeded',
       partner_last_sync_error: null,

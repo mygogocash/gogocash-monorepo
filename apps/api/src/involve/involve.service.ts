@@ -37,7 +37,6 @@ import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
-  brandMintCircuitState,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
   mintOfferLookupAvailabilityFilter,
@@ -98,7 +97,6 @@ import {
   keepStoredPayoutCap,
   missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
-  availableAffiliateSyncPatch,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
@@ -2389,6 +2387,10 @@ export class InvolveService implements OnModuleInit {
       .catch(() => undefined);
   }
 
+  /**
+   * Resets the circuit only. A mint never writes availability, so a row the
+   * circuit hid stays hidden after a success.
+   */
   private async recordBrandMintCircuitSuccess(
     offerObjectId: Types.ObjectId | undefined,
   ): Promise<void> {
@@ -2397,12 +2399,7 @@ export class InvolveService implements OnModuleInit {
     await this.offerModel
       .updateOne(
         { _id: offerObjectId },
-        {
-          $set: {
-            ...brandMintSuccessCircuitSet(now),
-            ...availableAffiliateSyncPatch(now),
-          },
-        },
+        { $set: brandMintSuccessCircuitSet(now) },
       )
       .catch(() => undefined);
   }
@@ -2424,11 +2421,11 @@ export class InvolveService implements OnModuleInit {
           // #2874: a programme the partner forbids cashback on falls through
           // to the "not available" refusal below, like a disabled row.
           ...CASHBACK_ALLOWED_CLAUSE,
-          // Circuit-hidden rows must still load so half-open can recover and
-          // clear partner_availability. Browse stays on ACTIVE_OFFER_FILTER.
+          // A mint_failures hide loads once the circuit has tripped, so a
+          // half-open trial can run. Any other hide stays unloadable.
           ...mintOfferLookupAvailabilityFilter(),
         },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at partner_availability',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
       )
       .lean<{
         _id?: Types.ObjectId;
@@ -2441,7 +2438,6 @@ export class InvolveService implements OnModuleInit {
         provider_merchant_id?: number;
         consecutive_mint_failures?: number;
         mint_circuit_last_failure_at?: Date | null;
-        partner_availability?: string;
       } | null>();
     if (!storedOffer) {
       // #2156 — a delisted/disabled row must not mint under the caller's
@@ -2465,20 +2461,8 @@ export class InvolveService implements OnModuleInit {
       }
     }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
-    // Half-open: put the card back in browse before the recovery mint so a
-    // success (or a later member retry) is not stranded behind unavailable.
-    if (
-      storedOffer?._id &&
-      storedOffer.partner_availability === 'unavailable' &&
-      brandMintCircuitState(storedOffer, new Date()) === 'half_open'
-    ) {
-      await this.offerModel
-        .updateOne(
-          { _id: storedOffer._id },
-          { $set: availableAffiliateSyncPatch(new Date()) },
-        )
-        .catch(() => undefined);
-    }
+    // A half-open trial mints on the row as it stands. Nothing here changes
+    // its availability.
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
       offer_id: liveIds?.offer_id ?? identity.offer_id,
@@ -3278,8 +3262,12 @@ export class InvolveService implements OnModuleInit {
       ...index.values(),
     ]);
     if (!replacement) return null;
-    const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement);
-    if (!patch) return null;
+    const built = buildInPlaceInvolveTrackingRelinkPatch(replacement);
+    if (!built) return null;
+    // The link is repaired and the id claimed, but a mint never revives the
+    // row. The shared builder also sets availability for the gated admin
+    // relink, so it is dropped at this call site only.
+    const { partner_availability: _availability, ...patch } = built;
     await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
     return {
       provider_offer_id: patch.provider_offer_id,
