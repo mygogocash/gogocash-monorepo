@@ -80,8 +80,10 @@ function marketText(metadata: Record<string, unknown>): string {
 }
 
 /**
- * The "before -> after" text. A `changes` array (fee and referral changes) is
- * one clause per entry; a bare `from` and `to` (status changes) is one clause.
+ * The "before -> after" text (#3960). A `changes` array (fee and referral
+ * changes) is one clause per entry; a bare `from` and `to` (status changes) is
+ * one clause; any other before and after pair that an action stores under its
+ * own key names is one clause per pair (see `pairClause`).
  */
 function changesText(metadata: Record<string, unknown>): string {
   const changes = metadata.changes;
@@ -102,7 +104,57 @@ function changesText(metadata: Record<string, unknown>): string {
   if ('from' in metadata || 'to' in metadata) {
     return `${valueText(metadata.from)} -> ${valueText(metadata.to)}`;
   }
-  return '';
+  return Object.keys(metadata)
+    .map((key) => pairClause(key, metadata))
+    .filter((clause): clause is string => clause !== undefined)
+    .join('; ');
+}
+
+/**
+ * One clause for a before and after pair under the action's own keys (#3960):
+ * `before` with `after`, or a `previous_<f>` or `<f>_before` key with the
+ * field's after value (see `afterKey`). A key with no partner gives no clause,
+ * so a one-sided field never reads as a change.
+ */
+function pairClause(
+  key: string,
+  metadata: Record<string, unknown>,
+): string | undefined {
+  if (key === 'before') {
+    return hasKey(metadata, 'after')
+      ? `${valueText(metadata.before)} -> ${valueText(metadata.after)}`
+      : undefined;
+  }
+  const field = beforeField(key);
+  if (field === undefined) return undefined;
+  const after = afterKey(field, metadata);
+  if (after === undefined) return undefined;
+  return `${field}: ${valueText(metadata[key])} -> ${valueText(metadata[after])}`;
+}
+
+/** The field a `previous_<f>` or `<f>_before` key is the before value of. */
+function beforeField(key: string): string | undefined {
+  let field = '';
+  if (key.startsWith('previous_')) field = key.slice('previous_'.length);
+  else if (key.endsWith('_before')) field = key.slice(0, -'_before'.length);
+  return field === '' ? undefined : field;
+}
+
+/**
+ * The key that holds a field's after value (#3960): the first of `next_<f>`,
+ * `new_<f>`, `<f>_after` and `<f>` that the row has.
+ */
+function afterKey(
+  field: string,
+  metadata: Record<string, unknown>,
+): string | undefined {
+  return [`next_${field}`, `new_${field}`, `${field}_after`, field].find(
+    (key) => hasKey(metadata, key),
+  );
+}
+
+function hasKey(metadata: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(metadata, key);
 }
 
 function valueText(value: unknown, unit?: unknown): string {

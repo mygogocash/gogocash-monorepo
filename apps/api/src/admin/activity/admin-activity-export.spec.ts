@@ -130,4 +130,116 @@ describe('renderActivityCsv (#3960)', () => {
     expect(lines[2].startsWith('older,')).toBe(true);
     expect(csv.endsWith('\n')).toBe(true);
   });
+
+  it('pairs a previous_ key with its next_ key into one clause (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e8',
+        action: 'withdraw.gogopass_benefit.released',
+        metadata: {
+          slot: 2,
+          previous_status: 'pending',
+          next_status: 'released',
+        },
+      },
+    ]);
+
+    expect(line).toContain(',status: pending -> released,');
+  });
+
+  it('pairs a previous_ key with the same field name when there is no next_ key (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e9',
+        action: 'admin_role.changed',
+        metadata: {
+          email: 'ops@gogocash.co',
+          previous_role: 'viewer',
+          role: 'support',
+        },
+      },
+    ]);
+
+    expect(line).toContain(',role: viewer -> support,');
+  });
+
+  it('pairs previous_ keys with new_ keys, in row order (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e10',
+        action: 'credit_score.overridden',
+        metadata: {
+          previous_score: 500,
+          new_score: 620,
+          previous_tier: 'silver',
+          new_tier: 'gold',
+          reason: 'fix',
+        },
+      },
+    ]);
+
+    expect(line).toContain(',score: 500 -> 620; tier: silver -> gold,');
+  });
+
+  it('renders a bare before and after pair as one clause (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e11',
+        action: 'conversion.claim_attach',
+        metadata: { before: 'held', after: 'approved' },
+      },
+    ]);
+
+    expect(line).toContain(',held -> approved,');
+  });
+
+  it('pairs an _before and _after key under the shared field name, with a null side (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e12',
+        action: 'brand.grouping.applied',
+        metadata: { brand_before: null, brand_after: 'Shopee TH' },
+      },
+    ]);
+
+    expect(line).toContain(',brand: (none) -> Shopee TH,');
+  });
+
+  it('pairs an _before key with the plain field when there is no _after key (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e13',
+        action: 'offer.cashback_allowed.updated',
+        metadata: { cashback_allowed_before: false, cashback_allowed: true },
+      },
+    ]);
+
+    expect(line).toContain(',cashback_allowed: false -> true,');
+  });
+
+  it('shows an already-redacted slip on both sides as the redaction marker (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e14',
+        action: 'withdraw.slip_updated',
+        metadata: {
+          previous_slip_file: '[redacted]',
+          slip_file: '[redacted]',
+          status: 'pending',
+        },
+      },
+    ]);
+
+    expect(line).toContain(',slip_file: [redacted] -> [redacted],');
+  });
+
+  it('gives no clause for a key with no partner, so the changes cell stays empty (#3960)', () => {
+    expect(
+      firstDataLine([
+        { _id: 'e15', metadata: { previous_note: 'x', cohort_before: 3 } },
+      ]),
+    ).toBe(
+      'e15,,,,,,write,,,,,,"{""previous_note"":""x"",""cohort_before"":3}"',
+    );
+  });
 });
