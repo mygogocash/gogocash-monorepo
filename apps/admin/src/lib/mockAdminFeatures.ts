@@ -357,6 +357,37 @@ function subPageFriends(inviterId: string): ReferralRow[] {
   });
 }
 
+/**
+ * The Referrals tab's search and filters on one mock friend (#4067), read the
+ * way the API reads them: a name or a whole friend id, the paid conversions
+ * against the paying limit, and the Bangkok day the friend joined on or after.
+ * The tiles still describe every friend, as the API's own totals do.
+ */
+function mockFriendMatches(
+  friend: ReferralRow,
+  search: string,
+  params: URLSearchParams,
+): boolean {
+  const needle = search.toLowerCase();
+  if (
+    needle &&
+    !friend.username.toLowerCase().includes(needle) &&
+    friend._id !== search
+  ) {
+    return false;
+  }
+  const band = params.get("conversions") ?? "";
+  const friendBand =
+    friend.conversions <= 0
+      ? "none"
+      : friend.conversions >= MOCK_MAX_CONVERSIONS
+        ? "at_limit"
+        : "under_limit";
+  if (band && band !== friendBand) return false;
+  const since = Date.parse(`${params.get("joined_from") ?? ""}T00:00:00+07:00`);
+  return !Number.isFinite(since) || Date.parse(friend.createdAt) >= since;
+}
+
 /*
  * The payout ledger's rows (#2605). Built from the main table's referrals so a
  * payment always points at a pair that exists on screen elsewhere — a ledger
@@ -788,6 +819,9 @@ type MockRepairRecord = {
   friend_id: string;
   from_inviter: string | null;
   to_inviter: string | null;
+  /** #4067: the inviter's username beside the id, as the API now sends it. */
+  from_inviter_name: string;
+  to_inviter_name: string;
   actor_label: string;
   reason: string;
   occurred_at: string;
@@ -810,6 +844,8 @@ function mockRepairRecord(
     friend_id: friendId,
     from_inviter: null,
     to_inviter: null,
+    from_inviter_name: "",
+    to_inviter_name: "",
     actor_label: "admin@gogocash.co",
     reason: "",
     occurred_at: new Date().toISOString(),
@@ -825,6 +861,7 @@ function mockRepairsFor(friendId: string): MockRepairRecord[] {
   if (known) return known;
   const first = mockRepairRecord(friendId, 1, {
     to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+    to_inviter_name: "Suda Rattana",
     actor_label: "nok.s",
     reason: "Ticket 4410 · wrong code given by support",
     occurred_at: "2026-09-20T09:40:00.000Z",
@@ -834,6 +871,7 @@ function mockRepairsFor(friendId: string): MockRepairRecord[] {
     mockRepairRecord(friendId, 2, {
       action: "undo",
       from_inviter: first.to_inviter,
+      from_inviter_name: first.to_inviter_name,
       actor_label: "nok.s",
       reason: "code belonged to another member",
       occurred_at: "2026-09-21T03:00:00.000Z",
@@ -841,6 +879,7 @@ function mockRepairsFor(friendId: string): MockRepairRecord[] {
     }),
     mockRepairRecord(friendId, 3, {
       to_inviter: "670a8b13c2d94e5f6a7b8c90",
+      to_inviter_name: "Mali Thongdee",
       actor_label: "ploy.k",
       reason: "Ticket 4821 · member showed the invite message",
       occurred_at: "2026-10-02T04:15:00.000Z",
@@ -1213,6 +1252,8 @@ export function tryMockAdminFeaturesRequest(
         mockRepairRecord(friendId, records.length + 1, {
           action: "set",
           to_inviter: inviter,
+          to_inviter_name:
+            mockUsers.find((u) => u._id === inviter)?.username ?? "",
           reason: String(input.reason).trim(),
         }),
       );
@@ -1242,6 +1283,7 @@ export function tryMockAdminFeaturesRequest(
         mockRepairRecord(friendId, records.length + 1, {
           action: "undo",
           from_inviter: original.to_inviter,
+          from_inviter_name: original.to_inviter_name,
           reason,
           reverts: original.id,
         }),
@@ -1383,7 +1425,11 @@ export function tryMockAdminFeaturesRequest(
       // Who invited THEM comes from the main list, which is where that fact
       // lives; this tab adds friends, it does not rewrite the chain.
       const ownRow = referrals.find((r) => r._id === uid);
-      const paged = paginate(friends, page, limit);
+      const paged = paginate(
+        friends.filter((f) => mockFriendMatches(f, search, searchParams)),
+        page,
+        limit,
+      );
       return ok({
         user: {
           _id: uid,

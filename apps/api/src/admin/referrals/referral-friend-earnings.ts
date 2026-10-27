@@ -78,3 +78,33 @@ export function summariseFriendEarnings(
 
   return out;
 }
+
+/**
+ * The Conversions filter on one member's Referrals tab (#4067).
+ *
+ * Each band is a range of the count the table prints in its Conversions
+ * column, read against the limit printed under it ("3 of 10"). It is counted
+ * from the same payout rows as that column, so a friend the filter keeps
+ * always shows a count inside the band it was kept for.
+ */
+export const FRIEND_CONVERSION_BANDS = [
+  'none',
+  'under_limit',
+  'at_limit',
+] as const;
+
+export type FriendConversionBand = (typeof FRIEND_CONVERSION_BANDS)[number];
+
+/**
+ * Which band a friend's paid-conversion count falls in. The same rule the
+ * admin table uses to warn at the limit: reached means at or past a limit
+ * above zero, so with no limit nobody reaches it.
+ */
+export function friendConversionBand(
+  conversions: number,
+  maxConversions: number,
+): FriendConversionBand {
+  if (conversions <= 0) return 'none';
+  if (maxConversions > 0 && conversions >= maxConversions) return 'at_limit';
+  return 'under_limit';
+}

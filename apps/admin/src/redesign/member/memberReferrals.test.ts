@@ -1,10 +1,16 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { AttributionRepairRecord } from "@/lib/api/referralRepairApi";
 import type { Referral } from "@/types/adminModules";
 
 import {
+  FRIEND_CONVERSION_OPTIONS,
+  FRIEND_JOINED_PERIODS,
   friendLines,
+  friendsQuery,
   inviteLink,
   repairHistoryLines,
   repairPreviewLines,
@@ -110,6 +116,24 @@ describe("referrals (board 8A, owner, 25 Oct 2026)", () => {
     });
   });
 
+  it("repair history > each inviter by name when the server gives one (#4067)", () => {
+    const lines = repairHistoryLines([
+      record({ to_inviter_name: "Suda Rattana" }),
+      record({
+        id: "r2",
+        seq: 2,
+        from_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+        from_inviter_name: "Suda Rattana",
+        to_inviter: "670a8b13c2d94e5f6a7b8c90",
+        to_inviter_name: "",
+      }),
+    ]);
+    expect(lines.map((line) => line.change)).toEqual([
+      "Suda Rattana → 670a8b13c2d94e5f6a7b8c90",
+      "Nobody → Suda Rattana",
+    ]);
+  });
+
   it("preview > who is recorded now, who would be, what was paid, what happens", () => {
     expect(
       repairPreviewLines({
@@ -159,5 +183,85 @@ describe("referrals (board 8A, owner, 25 Oct 2026)", () => {
       credited: "40.00 THB",
       blocked: "This member already has an inviter.",
     });
+  });
+});
+
+describe("friends filters (#4067)", () => {
+  // 12:00 on 27/10/2026 in Bangkok.
+  const now = new Date("2026-10-27T05:00:00.000Z");
+  const none = { search: "", conversions: "", joined: "" };
+  const first = { page: 1, limit: 5 };
+
+  it("nothing picked > only the page", () => {
+    expect(friendsQuery(none, { page: 2, limit: 5 }, now)).toEqual({
+      page: 2,
+      limit: 5,
+    });
+  });
+
+  it("each pick > the API's own words", () => {
+    expect(
+      friendsQuery(
+        {
+          search: "  nicha  ",
+          conversions: "Reached the limit",
+          joined: "Last 30 days",
+        },
+        first,
+        now,
+      ),
+    ).toEqual({
+      page: 1,
+      limit: 5,
+      search: "nicha",
+      conversions: "at_limit",
+      joined_from: "2026-09-28",
+    });
+    expect(
+      friendsQuery({ ...none, conversions: "No conversions" }, first, now)
+        .conversions,
+    ).toBe("none");
+    expect(
+      friendsQuery({ ...none, conversions: "Under the limit" }, first, now)
+        .conversions,
+    ).toBe("under_limit");
+  });
+
+  it("joined > a window starts on a Bangkok day; All time sends nothing", () => {
+    // 23:30 UTC on the 26th is already the 27th in Bangkok.
+    const lateNight = new Date("2026-10-26T23:30:00.000Z");
+    expect(
+      friendsQuery({ ...none, joined: "Last 7 days" }, first, lateNight)
+        .joined_from,
+    ).toBe("2026-10-21");
+    expect(friendsQuery(none, first, now)).not.toHaveProperty("joined_from");
+    expect(FRIEND_JOINED_PERIODS).not.toContain("All time");
+  });
+
+  it("conversions > the bands are the API's, so no pick can be refused", () => {
+    const root = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../../..",
+    );
+    const source = readFileSync(
+      resolve(root, "apps/api/src/admin/referrals/referral-friend-earnings.ts"),
+      "utf8",
+    );
+    const declared = source.match(
+      /export const FRIEND_CONVERSION_BANDS = \[([^\]]*)\]/,
+    );
+    if (!declared) {
+      throw new Error(
+        "FRIEND_CONVERSION_BANDS not found in referral-friend-earnings.ts. " +
+          "If it was renamed or moved, update this guard; do not delete it.",
+      );
+    }
+    const apiBands = [...declared[1].matchAll(/'([a-z_]+)'/g)].map(
+      (match) => match[1],
+    );
+    expect(apiBands.length).toBeGreaterThan(0);
+    expect(FRIEND_CONVERSION_OPTIONS.map((option) => option.band)).toEqual(
+      apiBands,
+    );
   });
 });

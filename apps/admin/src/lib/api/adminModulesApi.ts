@@ -18,6 +18,7 @@ import type {
   Paginated,
   Referral,
   ReferralClaim,
+  ReferralFriendsQuery,
   ReferralFunnel,
   ReferralJourney,
   ReferralInsights,
@@ -992,7 +993,7 @@ export async function getReferralFunnel(params: {
  */
 export async function getUserReferralSummary(
   userId: string,
-  params: { page?: number; limit?: number; search?: string } = {},
+  params: ReferralFriendsQuery = {},
 ): Promise<UserReferralSummary> {
   const { data } = await client.get<{
     user?: { _id?: string; username?: string; referral_code?: string };

@@ -22,7 +22,14 @@ import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip } from "./memberModel";
-import { friendLines, inviteLink, type FriendLine } from "./memberReferrals";
+import {
+  FRIEND_CONVERSION_OPTIONS,
+  FRIEND_JOINED_PERIODS,
+  friendLines,
+  friendsQuery,
+  inviteLink,
+  type FriendLine,
+} from "./memberReferrals";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
 import { useDebounced } from "./useDebounced";
@@ -130,7 +137,8 @@ const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
 /**
  * Board 8A, "Referrals" (MemberC, referrals view): the invite and inviter,
  * the three figures, the friends this member invited (the server's own
- * referral rows, #2604) and the inviter repair (#2608).
+ * referral rows, #2604), narrowed by Conversions, Joined and a name or user
+ * id (#4067), and the inviter repair (#2608).
  */
 export default function MemberReferralsPage({
   userId,
@@ -146,9 +154,16 @@ export default function MemberReferralsPage({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
   const [searchInput, setSearchInput] = useState("");
+  const [conversions, setConversions] = useState("");
+  const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
   const search = useDebounced(searchInput.trim());
-  const params = { page, limit: pageSize, ...(search ? { search } : {}) };
+  const params = friendsQuery(
+    { search, conversions, joined },
+    { page, limit: pageSize },
+    new Date(),
+  );
+  const filtered = Boolean(search || conversions || joined);
   const summaryQ = useQuery({
     queryKey: ["admin", "ref", "user", userId, params],
     queryFn: () => getUserReferralSummary(userId, params),
@@ -183,8 +198,8 @@ export default function MemberReferralsPage({
   } else if (friends.length === 0) {
     friendsBody = (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {search
-          ? "No friends match this search."
+        {filtered
+          ? "No friends match the search or filters."
           : "This member has not invited anyone yet."}
       </p>
     );
@@ -339,22 +354,27 @@ export default function MemberReferralsPage({
             }}
             more={false}
             selects={[
-              // Drawn; the friends read cannot narrow by these yet.
               {
                 label: "Conversions",
                 all: "All friends",
-                value: "",
-                options: [],
-                onChange: () => undefined,
-                disabled: true,
+                value: conversions,
+                options: FRIEND_CONVERSION_OPTIONS.map(
+                  (option) => option.label,
+                ),
+                onChange: (value) => {
+                  setConversions(value);
+                  setPage(1);
+                },
               },
               {
                 label: "Joined",
                 all: "All time",
-                value: "",
-                options: [],
-                onChange: () => undefined,
-                disabled: true,
+                value: joined,
+                options: FRIEND_JOINED_PERIODS,
+                onChange: (value) => {
+                  setJoined(value);
+                  setPage(1);
+                },
               },
             ]}
           />

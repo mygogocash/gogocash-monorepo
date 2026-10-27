@@ -1,4 +1,7 @@
-import { summariseFriendEarnings } from './referral-friend-earnings';
+import {
+  friendConversionBand,
+  summariseFriendEarnings,
+} from './referral-friend-earnings';
 
 /**
  * What the admin Referrals table shows for one friend: how many of their
@@ -123,5 +126,19 @@ describe('summariseFriendEarnings', () => {
       conversions: 300,
       earned: 21,
     });
+  });
+});
+
+describe('friendConversionBand (#4067)', () => {
+  it('reads a paid count against the paying limit the way the table prints it', () => {
+    expect(friendConversionBand(0, 10)).toBe('none');
+    expect(friendConversionBand(1, 10)).toBe('under_limit');
+    expect(friendConversionBand(9, 10)).toBe('under_limit');
+    expect(friendConversionBand(10, 10)).toBe('at_limit');
+    expect(friendConversionBand(12, 10)).toBe('at_limit');
+  });
+
+  it('with no limit set, nobody reaches it', () => {
+    expect(friendConversionBand(25, 0)).toBe('under_limit');
   });
 });

@@ -1,5 +1,18 @@
-import { IsOptional, IsString, IsNumberString } from 'class-validator';
+import {
+  IsIn,
+  IsNumberString,
+  IsOptional,
+  IsString,
+  Matches,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  FRIEND_CONVERSION_BANDS,
+  type FriendConversionBand,
+} from '../referral-friend-earnings';
+
+/** A calendar day as typed; the service checks that the day is real (#4067). */
+const CALENDAR_DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class ReferralQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
@@ -12,7 +25,9 @@ export class ReferralQueryDto {
   @IsNumberString()
   limit?: string;
 
-  @ApiPropertyOptional({ description: 'Search by email or username' })
+  @ApiPropertyOptional({
+    description: 'Search by email, username or a whole user id',
+  })
   @IsOptional()
   @IsString()
   search?: string;
@@ -27,6 +42,40 @@ export class ReferralQueryDto {
   @IsOptional()
   @IsString()
   inviter_id?: string;
+}
+
+/**
+ * One member's Referrals tab (#4067): the list's query plus the two filters
+ * board 8A draws above the invited friends.
+ *
+ * Only `GET /admin/referrals/user/:userId` takes them. The main list keeps
+ * `ReferralQueryDto`, so the global pipe still refuses these keys there: a
+ * Conversions band is worked out per friend from the payout ledger, and must
+ * never run over the whole table.
+ */
+export class ReferralUserQueryDto extends ReferralQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'Paid conversions against the paying limit: none (0), under_limit (1 or more, under the limit) or at_limit (the limit or more)',
+    enum: FRIEND_CONVERSION_BANDS,
+  })
+  @IsOptional()
+  @IsIn(FRIEND_CONVERSION_BANDS)
+  conversions?: FriendConversionBand;
+
+  @ApiPropertyOptional({
+    description: 'Joined on or after this Bangkok calendar day, YYYY-MM-DD',
+  })
+  @IsOptional()
+  @Matches(CALENDAR_DAY_SHAPE)
+  joined_from?: string;
+
+  @ApiPropertyOptional({
+    description: 'Joined on or before this Bangkok calendar day, YYYY-MM-DD',
+  })
+  @IsOptional()
+  @Matches(CALENDAR_DAY_SHAPE)
+  joined_to?: string;
 }
 
 /**

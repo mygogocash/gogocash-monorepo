@@ -21,6 +21,7 @@ import {
   ReferralInsightsQueryDto,
   ReferralPayoutQueryDto,
   ReferralQueryDto,
+  ReferralUserQueryDto,
 } from './dto/referral.dto';
 import {
   DecideReferralClaimDto,
@@ -141,13 +142,15 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the list it mirrors. Declared
    * ahead of the `:id` routes below and with a literal second segment, so a
-   * member id can never be read as the word "user".
+   * member id can never be read as the word "user". It also takes the friends
+   * filters board 8A draws (#4067), the Conversions band and the join days,
+   * which the main list above does not.
    */
   @Roles('viewer')
   @Get('referrals/user/:userId')
   async getUserSummary(
     @Param('userId') userId: string,
-    @Query() query: ReferralQueryDto,
+    @Query() query: ReferralUserQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.getUserSummary(

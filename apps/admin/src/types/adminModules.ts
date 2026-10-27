@@ -272,6 +272,19 @@ export type UserReferralSummary = ReferralPage & {
   totals: { friends: number; conversions: number; earned: number };
 };
 
+/** The Conversions filter's bands on a member's Referrals tab (#4067), as the API names them. */
+export type FriendConversionBand = "none" | "under_limit" | "at_limit";
+
+/** What the friends read on a member's Referrals tab takes (#4067). */
+export type ReferralFriendsQuery = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  conversions?: FriendConversionBand;
+  /** The first Bangkok calendar day a friend joined on, YYYY-MM-DD. */
+  joined_from?: string;
+};
+
 // Missing Conversions contract lives in @gogocash/contracts (#19 P4-1);
 // re-exported here so existing "@/types/adminModules" import sites keep working.
 export { MISSING_ORDER_STATUSES } from "@gogocash/contracts";

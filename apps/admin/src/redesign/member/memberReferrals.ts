@@ -5,10 +5,15 @@ import type {
   AttributionRepairPreview,
   AttributionRepairRecord,
 } from "@/lib/api/referralRepairApi";
-import type { Referral } from "@/types/adminModules";
+import type {
+  FriendConversionBand,
+  Referral,
+  ReferralFriendsQuery,
+} from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
 import type { StatusTone } from "../ui/statusTones";
+import { ACTIVITY_PERIODS, periodStartDay } from "./memberActivity";
 
 /**
  * Board 8A, "Referrals" (MemberC, referrals view): the invite, the friends
@@ -59,6 +64,46 @@ export function friendLines(
   }));
 }
 
+/**
+ * The Conversions filter (#4067): each choice names a band of the count the
+ * table prints, against the limit printed under it ("3 of 10").
+ */
+export const FRIEND_CONVERSION_OPTIONS: readonly {
+  label: string;
+  band: FriendConversionBand;
+}[] = [
+  { label: "No conversions", band: "none" },
+  { label: "Under the limit", band: "under_limit" },
+  { label: "Reached the limit", band: "at_limit" },
+];
+
+/** The Joined filter's windows; "All time" is the select's own first option. */
+export const FRIEND_JOINED_PERIODS = ACTIVITY_PERIODS.filter(
+  (period) => period !== "All time",
+);
+
+type FriendsFilter = { search: string; conversions: string; joined: string };
+
+/** The friends read's own query for the filters as picked (#4067). */
+export function friendsQuery(
+  filter: FriendsFilter,
+  paging: { page: number; limit: number },
+  now: Date,
+): ReferralFriendsQuery {
+  const search = filter.search.trim();
+  const band = FRIEND_CONVERSION_OPTIONS.find(
+    (option) => option.label === filter.conversions,
+  )?.band;
+  const joinedFrom = periodStartDay(filter.joined, now);
+  return {
+    page: paging.page,
+    limit: paging.limit,
+    ...(search ? { search } : {}),
+    ...(band ? { conversions: band } : {}),
+    ...(joinedFrom ? { joined_from: joinedFrom } : {}),
+  };
+}
+
 export type RepairLine = {
   id: string;
   date: string;
@@ -71,6 +116,10 @@ export type RepairLine = {
   /** A repair still in place can be taken back (with a reason). */
   canUndo: boolean;
 };
+
+/** A name when the server gave one, else the id, else "Nobody" (#4067). */
+const inviterShown = (id: string | null, name: string | undefined) =>
+  name?.trim() || id || "Nobody";
 
 /**
  * One row per repair, newest first. An undo is not a row of its own: it is
@@ -95,7 +144,7 @@ export function repairHistoryLines(
         id: record.id,
         date: when.date,
         time: when.time,
-        change: `${record.from_inviter || "Nobody"} → ${record.to_inviter || "Nobody"}`,
+        change: `${inviterShown(record.from_inviter, record.from_inviter_name)} → ${inviterShown(record.to_inviter, record.to_inviter_name)}`,
         reason: record.reason.trim() || EMPTY_VALUE,
         status:
           undo || record.undone

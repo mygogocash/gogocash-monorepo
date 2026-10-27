@@ -13,6 +13,7 @@ import {
   HQ_ACCESS,
   assertInScope,
   marketCodesOf,
+  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -29,6 +30,9 @@ import { ReferralAttributionRepair } from './schemas/referral-attribution-repair
 
 /** A concurrent writer took the same chain `seq`; the retry chains after it. */
 const CHAIN_RETRY_LIMIT = 3;
+
+/** A stored inviter that can be looked up by id; anything else stays unnamed. */
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 function toRecord(row: Record<string, unknown> | null): RepairRecord | null {
   if (!row) return null;
@@ -266,20 +270,70 @@ export class ReferralAttributionRepairService {
     });
   }
 
-  /** Every repair and undo for one friend, each with its own hash checked. */
+  /**
+   * Every repair and undo for one friend, each with its own hash checked, and
+   * since #4067 each inviter's username beside their id, so the page can print
+   * "Nobody → Suda Rattana" as board 8A draws it.
+   *
+   * The names are read here, at request time, and never stored: the hash
+   * covers the stored record only, so naming cannot disturb `hash_ok` or the
+   * chain. They are read with the operator's market clause, the one the
+   * friends list applies to an inviter's name, so an inviter outside their
+   * markets keeps an empty name and the page shows the id it already shows.
+   */
   async history(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const id = await this.assertFriendInScope(friendId, access);
     const records = await this.store().listForFriend(id);
     const undone = new Set(
       records.filter((r) => r.reverts).map((r) => r.reverts as string),
     );
+    const nameOf = await this.inviterNames(records, access);
+    const nameFor = (inviter: string | null) =>
+      inviter ? (nameOf.get(inviter.toLowerCase()) ?? '') : '';
     return {
       items: records.map((record) => ({
         ...record,
         occurred_at: record.occurred_at.toISOString(),
         hash_ok: hashRepairRecord(record) === record.hash,
         undone: undone.has(record.id),
+        from_inviter_name: nameFor(record.from_inviter),
+        to_inviter_name: nameFor(record.to_inviter),
       })),
     };
+  }
+
+  /** One read for every inviter in a history, however many rows name them. */
+  private async inviterNames(
+    records: RepairRecord[],
+    access: AdminGeoAccess,
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        records
+          .flatMap((r) => [r.from_inviter, r.to_inviter])
+          .filter(
+            (value): value is string =>
+              typeof value === 'string' && OBJECT_ID_HEX.test(value),
+          )
+          .map((value) => value.toLowerCase()),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const people = (await this.userModel
+      .find(
+        mergeMarketScope(
+          { _id: { $in: ids.map((value) => new Types.ObjectId(value)) } },
+          access.countrySet,
+        ),
+      )
+      .select('username')
+      .lean()
+      .exec()) as unknown as { _id?: unknown; username?: unknown }[];
+    return new Map(
+      people.map((person) => [
+        String(person._id),
+        typeof person.username === 'string' ? person.username : '',
+      ]),
+    );
   }
 }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,7 +10,9 @@ import { Model, Types } from 'mongoose';
 import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
+  requireOneOf,
 } from 'src/common/mongo-query';
+import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
@@ -69,7 +72,12 @@ const REFERRAL_DEAD_LINK_MIN_OPENS = 5;
 
 /** The panel is a worklist, not a report. Beyond this nobody acts on it. */
 const REFERRAL_DEAD_LINK_LIMIT = 20;
-import { summariseFriendEarnings } from './referral-friend-earnings';
+import {
+  FRIEND_CONVERSION_BANDS,
+  friendConversionBand,
+  summariseFriendEarnings,
+  type FriendConversionBand,
+} from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
 import {
   HQ_ACCESS,
@@ -92,6 +100,61 @@ const REFERRAL_LIST_MARKET = 'TH';
  * carries, named separately so widening one without the other is visible.
  */
 const REFERRAL_CURRENCY = 'THB';
+
+/** A whole user id as typed into the search box (#4067). */
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * The Conversions filter as asked (#4067), or null for every friend.
+ *
+ * A band is worked out per friend from the payout ledger, over every
+ * candidate, so it is offered on one member's friends only: the main list's
+ * DTO has no such key, and this refusal stops an internal caller from turning
+ * it into a read of the whole table.
+ */
+function conversionBandOf(query: {
+  conversions?: string;
+  inviter_id?: string;
+}): FriendConversionBand | null {
+  if (query.conversions === undefined || query.conversions === '') return null;
+  const band = requireOneOf(
+    query.conversions,
+    FRIEND_CONVERSION_BANDS,
+    'conversions filter',
+  );
+  if (!query.inviter_id) {
+    throw new BadRequestException(
+      'The conversions filter reads one member at a time.',
+    );
+  }
+  return band;
+}
+
+/**
+ * The Joined window as Bangkok calendar days (#4067), read the way the member
+ * Activity read reads its Date filter: from 00:00 on `from` up to, and not
+ * including, 00:00 on the day after `to`. Either end may be left open.
+ */
+function joinedWindowOf(
+  from: string | undefined,
+  to: string | undefined,
+): { start?: Date; endExclusive?: Date } {
+  for (const day of [from, to]) {
+    if (day && !isCalendarDay(day)) {
+      throw new BadRequestException(
+        'Dates must be real calendar days written YYYY-MM-DD.',
+      );
+    }
+  }
+  if (from && to && from > to) {
+    throw new BadRequestException('The start date is after the end date.');
+  }
+  const bounds = bangkokDayRange(from || '1970-01-01', to || '9999-12-31');
+  return {
+    start: from ? bounds.start : undefined,
+    endExclusive: to ? bounds.endExclusive : undefined,
+  };
+}
 
 /**
  * What counts as the friend having shopped.
@@ -528,12 +591,25 @@ export class ReferralsService {
       limit?: string;
       search?: string;
       inviter_id?: string;
+      conversions?: string;
+      joined_from?: string;
+      joined_to?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    // #4067: a malformed filter is refused the same way for every admin,
+    // before anything is read.
+    const band = conversionBandOf(query);
+    const joined = joinedWindowOf(query.joined_from, query.joined_to);
+    /*
+     * Read once. The Conversions filter bands each friend against this limit,
+     * and the table prints the same number under every count ("3 of 10"), so
+     * a row the filter keeps can never contradict its own column.
+     */
+    const reward = await this.referralProgramme.rewardSettings();
     if (isEmptyCountryAssignment(access.countrySet)) {
       return {
         data: [],
@@ -542,8 +618,7 @@ export class ReferralsService {
           page,
           limit,
           totalPages: 0,
-          max_conversions: (await this.referralProgramme.rewardSettings())
-            .inviter_max_conversions,
+          max_conversions: reward.inviter_max_conversions,
         },
       };
     }
@@ -582,10 +657,49 @@ export class ReferralsService {
 
     if (query.search) {
       const searchRegex = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
+      const clauses: Record<string, unknown>[] = [
+        { email: searchRegex },
+        { username: searchRegex },
+      ];
+      /*
+       * #4067: support is often handed a user id, and the box says it takes
+       * one. A whole id joins the email and username matches rather than
+       * replacing them, and it lives inside `$or`, so the top-level `_id`
+       * stays free for the Conversions filter below.
+       */
+      const typed = query.search.trim();
+      if (OBJECT_ID_HEX.test(typed)) {
+        clauses.push({ _id: new Types.ObjectId(typed) });
+      }
+      filter.$or = clauses;
     }
 
-    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+    if (joined.start || joined.endExclusive) {
+      filter.createdAt = {
+        ...(joined.start ? { $gte: joined.start } : {}),
+        ...(joined.endExclusive ? { $lt: joined.endExclusive } : {}),
+      };
+    }
+
+    /*
+     * A new object, never `filter` changed in place: the candidate read inside
+     * `friendIdsInBand` is handed `filter`, and must keep the question it asked.
+     */
+    const pageFilter: Record<string, any> = band
+      ? {
+          ...filter,
+          _id: {
+            $in: await this.friendIdsInBand(
+              filter,
+              band,
+              reward.inviter_max_conversions,
+              access,
+            ),
+          },
+        }
+      : filter;
+
+    const scopedFilter = mergeMarketScope(pageFilter, access.countrySet);
 
     const [users, total] = await Promise.all([
       this.userModel
@@ -639,18 +753,15 @@ export class ReferralsService {
       .filter((id): id is NonNullable<typeof id> => Boolean(id));
     const friendIds = friendObjectIds.map((id) => id.toString());
 
-    const [payouts, reward] = await Promise.all([
-      friendObjectIds.length
-        ? this.referralPayoutModel
-            .find(
-              { referee_id: { $in: friendObjectIds } },
-              'referee_id bonus_amount',
-            )
-            .lean()
-            .exec()
-        : Promise.resolve([]),
-      this.referralProgramme.rewardSettings(),
-    ]);
+    const payouts = friendObjectIds.length
+      ? await this.referralPayoutModel
+          .find(
+            { referee_id: { $in: friendObjectIds } },
+            'referee_id bonus_amount',
+          )
+          .lean()
+          .exec()
+      : [];
 
     const earnings = summariseFriendEarnings(payouts, friendIds);
 
@@ -692,6 +803,47 @@ export class ReferralsService {
         max_conversions: reward.inviter_max_conversions,
       },
     };
+  }
+
+  /**
+   * The friends, among every one `filter` matches, whose paid-conversion
+   * count falls in `band` (#4067).
+   *
+   * Counted by `summariseFriendEarnings`, the function that fills the table's
+   * Conversions column, from the same payout rows. Read over every candidate,
+   * never a page of them: banding page one alone would hide matches on page
+   * two. Bounded by one member's friends (see `conversionBandOf`).
+   */
+  private async friendIdsInBand(
+    filter: Record<string, any>,
+    band: FriendConversionBand,
+    maxConversions: number,
+    access: AdminGeoAccess,
+  ) {
+    const candidates = await this.userModel
+      .find(mergeMarketScope(filter, access.countrySet))
+      .select('_id')
+      .lean()
+      .exec();
+    const ids = candidates
+      .map((u) => u._id)
+      .filter((id): id is NonNullable<typeof id> => Boolean(id));
+    if (!ids.length) return [];
+    const payouts = await this.referralPayoutModel
+      .find({ referee_id: { $in: ids } }, 'referee_id bonus_amount')
+      .lean()
+      .exec();
+    const earnings = summariseFriendEarnings(
+      payouts,
+      ids.map((id) => id.toString()),
+    );
+    return ids.filter(
+      (id) =>
+        friendConversionBand(
+          earnings.get(id.toString())?.conversions ?? 0,
+          maxConversions,
+        ) === band,
+    );
   }
 
   /**
@@ -960,10 +1112,20 @@ export class ReferralsService {
    * table and this tab read one code path, so they can never print different
    * numbers for the same friend — the failure that made the old referral
    * screens untrustworthy (#2604).
+   *
+   * The friends filters (#4067) narrow the rows only; the totals stay over
+   * every friend, for the reason given on friendTotals.
    */
   async getUserSummary(
     userId: string,
-    query: { page?: string; limit?: string },
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      conversions?: string;
+      joined_from?: string;
+      joined_to?: string;
+    },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userObjectId = requireObjectId(userId, 'user id');

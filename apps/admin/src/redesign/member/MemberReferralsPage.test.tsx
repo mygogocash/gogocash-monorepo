@@ -33,29 +33,31 @@ vi.mock("@/lib/api/referralRepairApi", () => ({
   undoAttributionRepair: h.undoAttributionRepair,
 }));
 
+const SUMMARY = {
+  user: { id: "u1", username: "somchai.p", referralCode: "K7M2QX" },
+  invitedBy: null,
+  totals: { friends: 3, conversions: 5, earned: 120 },
+  data: [
+    {
+      id: "670a8b13c2d94e5f6a7b8c90",
+      inviterId: "u1",
+      inviterName: "somchai.p",
+      friendId: "670a8b13c2d94e5f6a7b8c90",
+      friendName: "Nicha Wongsa",
+      createdAt: "2026-09-12T03:00:00.000Z",
+      conversions: 2,
+      earned: 40,
+    },
+  ],
+  page: 1,
+  limit: 5,
+  total: 1,
+  totalPages: 1,
+  maxConversions: 5,
+};
+
 beforeEach(() => {
-  h.getUserReferralSummary.mockResolvedValue({
-    user: { id: "u1", username: "somchai.p", referralCode: "K7M2QX" },
-    invitedBy: null,
-    totals: { friends: 3, conversions: 5, earned: 120 },
-    data: [
-      {
-        id: "670a8b13c2d94e5f6a7b8c90",
-        inviterId: "u1",
-        inviterName: "somchai.p",
-        friendId: "670a8b13c2d94e5f6a7b8c90",
-        friendName: "Nicha Wongsa",
-        createdAt: "2026-09-12T03:00:00.000Z",
-        conversions: 2,
-        earned: 40,
-      },
-    ],
-    page: 1,
-    limit: 5,
-    total: 1,
-    totalPages: 1,
-    maxConversions: 5,
-  });
+  h.getUserReferralSummary.mockResolvedValue(SUMMARY);
   h.getReferralReceipt.mockReturnValue(new Promise(() => {}));
   h.getAttributionRepairs.mockResolvedValue([
     {
@@ -147,19 +149,70 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     );
   });
 
-  it("friends > the Conversions and Joined filters are drawn but not yet usable", async () => {
+  it("friends > Conversions asks the server for that band (#4067)", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Invited friends" });
     const filters = screen.getByRole("search", {
       name: "Search invited friends",
     });
+    const select = within(filters).getByLabelText(
+      "Conversions",
+    ) as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    fireEvent.change(select, { target: { value: "Reached the limit" } });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 1,
+        limit: 5,
+        conversions: "at_limit",
+      }),
+    );
+  });
+
+  it("friends > Joined asks for friends from that Bangkok day (#4067)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 12:00 on 27/10/2026 in Bangkok.
+    vi.setSystemTime(new Date("2026-10-27T05:00:00.000Z"));
+    try {
+      renderPage();
+      await screen.findByRole("table", { name: "Invited friends" });
+      const filters = screen.getByRole("search", {
+        name: "Search invited friends",
+      });
+      fireEvent.change(within(filters).getByLabelText("Joined"), {
+        target: { value: "Last 30 days" },
+      });
+      await waitFor(() =>
+        expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+          page: 1,
+          limit: 5,
+          joined_from: "2026-09-28",
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("friends > a filter with no match says so, not that nobody was invited (#4067)", async () => {
+    h.getUserReferralSummary.mockImplementation(
+      async (_id: string, params?: { conversions?: string }) =>
+        params?.conversions ? { ...SUMMARY, data: [], total: 0 } : SUMMARY,
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const filters = screen.getByRole("search", {
+      name: "Search invited friends",
+    });
+    fireEvent.change(within(filters).getByLabelText("Conversions"), {
+      target: { value: "No conversions" },
+    });
     expect(
-      (within(filters).getByLabelText("Conversions") as HTMLSelectElement)
-        .disabled,
-    ).toBe(true);
+      await screen.findByText("No friends match the search or filters."),
+    ).toBeTruthy();
     expect(
-      (within(filters).getByLabelText("Joined") as HTMLSelectElement).disabled,
-    ).toBe(true);
+      screen.queryByText("This member has not invited anyone yet."),
+    ).toBeNull();
   });
 
   it("repair > preview first, then a reason, then Apply", async () => {
@@ -195,6 +248,29 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(screen.getByText("1 repair")).toBeTruthy();
     // Already undone: nothing left to take back.
     expect(within(table).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("repair history > names the inviter, as board 8A draws it (#4067)", async () => {
+    h.getAttributionRepairs.mockResolvedValue([
+      {
+        id: "r1",
+        seq: 1,
+        action: "set",
+        friend_id: "u1",
+        from_inviter: null,
+        to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+        to_inviter_name: "Suda Rattana",
+        actor_label: "nok.s",
+        reason: "Ticket 4410 · wrong code given by support",
+        occurred_at: "2026-09-20T09:40:00.000Z",
+        reverts: null,
+        hash_ok: true,
+        undone: true,
+      },
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Repair history" });
+    expect(within(table).getByText("Nobody → Suda Rattana")).toBeTruthy();
   });
 
   it("repair history > Undo a repair in place, with a reason", async () => {

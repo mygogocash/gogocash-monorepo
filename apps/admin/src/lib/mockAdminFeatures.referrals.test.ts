@@ -125,7 +125,13 @@ describe("the Repair history fixture (#2608)", () => {
       body,
     });
   type Repairs = {
-    items: { id: string; action: string; reverts: string | null }[];
+    items: {
+      id: string;
+      action: string;
+      reverts: string | null;
+      from_inviter_name?: string;
+      to_inviter_name?: string;
+    }[];
   };
   const repairs = (friendId: string) => {
     const result = call("GET", [
@@ -168,5 +174,73 @@ describe("the Repair history fixture (#2608)", () => {
       { inviter: "M8XK2P" },
     )?.body as { allowed: boolean };
     expect(result.allowed).toBe(false);
+  });
+
+  it("history > names each inviter beside the id, as the API does (#4067)", () => {
+    const items = repairs("fixture-d");
+    expect(items.map((r) => [r.from_inviter_name, r.to_inviter_name])).toEqual([
+      ["", "Suda Rattana"],
+      ["Suda Rattana", ""],
+      ["", "Mali Thongdee"],
+    ]);
+  });
+});
+
+describe("the Referrals tab filters (#4067)", () => {
+  const withParams = (userId: string, params: Record<string, string>) => {
+    const result = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referrals", "user", userId],
+      searchParams: new URLSearchParams({ page: "1", limit: "100", ...params }),
+      body: undefined,
+    });
+    expect(result?.status).toBe(200);
+    return result?.body as Summary;
+  };
+  const longest = () =>
+    REVIEWABLE.map((u) => summaryFor(u._id)).sort(
+      (a, b) => b.totals.friends - a.totals.friends,
+    )[0];
+
+  it("conversions > each band keeps only its own counts, and the tiles stay whole", () => {
+    let reachedAnywhere = 0;
+    let noneAnywhere = 0;
+    for (const u of REVIEWABLE) {
+      const all = withParams(u._id, {});
+      const reached = withParams(u._id, { conversions: "at_limit" });
+      const nothing = withParams(u._id, { conversions: "none" });
+      const under = withParams(u._id, { conversions: "under_limit" });
+      expect(reached.data.every((r) => r.conversions >= 10)).toBe(true);
+      expect(nothing.data.every((r) => r.conversions === 0)).toBe(true);
+      expect(
+        under.data.every((r) => r.conversions > 0 && r.conversions < 10),
+      ).toBe(true);
+      expect(reached.meta.total + nothing.meta.total + under.meta.total).toBe(
+        all.meta.total,
+      );
+      expect(reached.totals).toEqual(all.totals);
+      reachedAnywhere += reached.meta.total;
+      noneAnywhere += nothing.meta.total;
+    }
+    expect(reachedAnywhere).toBeGreaterThan(0);
+    expect(noneAnywhere).toBeGreaterThan(0);
+  });
+
+  it("joined > only friends who joined on or after that Bangkok day", () => {
+    // Mock friends join 5, 10, 15 ... days ago; a window from 12 days ago keeps two.
+    const from = new Date(Date.now() + 7 * 3_600_000 - 12 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    expect(
+      withParams(longest().user._id, { joined_from: from }).meta.total,
+    ).toBe(2);
+  });
+
+  it("search > a whole friend id finds that friend", () => {
+    const member = longest().user._id;
+    const target = withParams(member, {}).data[3];
+    expect(
+      withParams(member, { search: target._id }).data.map((r) => r._id),
+    ).toEqual([target._id]);
   });
 });
