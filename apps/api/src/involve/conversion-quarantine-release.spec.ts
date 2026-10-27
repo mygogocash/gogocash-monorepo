@@ -253,7 +253,7 @@ describe('releaseQuarantinedAttribution', () => {
    * run the same integrity guard the claim-attach runs.
    */
   it('refuses a held row forged to read as a referral bonus, with integrity_hold, before any lifecycle write', async () => {
-    const { service, lifecycle } = build({
+    const { service, conversionModel, lifecycle } = build({
       ...QUARANTINED_ROW,
       offer_name: 'referral_bonus_conversion',
     });
@@ -262,6 +262,17 @@ describe('releaseQuarantinedAttribution', () => {
       service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
     ).resolves.toEqual({ released: false, reason: 'integrity_hold' });
     expect(lifecycle.ingest).not.toHaveBeenCalled();
+    // The refusal is recorded on the row, so the Held screen stops offering a
+    // Release that the guard would refuse again (#3484 S1 review L6).
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      { conversion_id: '4242' },
+      {
+        $set: expect.objectContaining({
+          'raw.release_refused_reason': 'integrity_hold',
+          'raw.release_refused_by': 'ops',
+        }),
+      },
+    );
   });
 
   it('refuses a row that is not quarantined', async () => {

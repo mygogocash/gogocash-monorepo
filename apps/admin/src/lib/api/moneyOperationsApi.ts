@@ -54,6 +54,7 @@ export type HeldReleaseRefusal =
   | "wrong_flag_reason"
   | "original_status_missing"
   | "original_status_not_releasable"
+  | "integrity_hold"
   | "refused_earlier";
 
 export type HeldConversionRow = {

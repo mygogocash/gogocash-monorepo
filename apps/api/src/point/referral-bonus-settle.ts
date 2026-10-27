@@ -9,28 +9,41 @@ import {
 import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { referralBonusSourcePayoutKey } from './referral-bonus';
-import type { ReferralBonusNotifyHook } from './referral-bonus-hook';
+import type {
+  ReferralBonusAnalyticsHook,
+  ReferralBonusNotifyHook,
+} from './referral-bonus-hook';
 
 /**
  * #3484 S2a: the nightly settle step for a referral bonus minted pending.
  *
  * A bonus minted at or after the partner-paid cut-over waits as `pending`: it is
- * not withdrawable, and the inviter is not told it was credited. Each night this
- * step looks at every pending bonus against the purchase that earned it:
+ * not withdrawable, and the inviter is not told it was credited. The cut-over is
+ * a fixed instant, 28 Oct 2026 00:00 Asia/Bangkok (`REFERRAL_BONUS_PARTNER_PAID_FROM`
+ * in referral-bonus-hook.ts). Each night this step walks every pending bonus,
+ * oldest first, and looks at the purchase that earned it:
  *
- *  - it promotes the bonus (`approved`, and the credit notice goes out) only when
- *    the friend's order is partner-paid and still reads approved;
+ *  - it promotes the bonus (`approved`, with the credit notice and the analytics
+ *    event) only when the friend's order is partner-paid and still reads approved;
  *  - it voids the bonus when the friend's order was rejected, reversed, cancelled
- *    or declined: the bonus becomes `rejected`, and its payout row stops counting
- *    toward the friend's ten;
+ *    or declined: the bonus becomes `rejected`, and then its payout row stops
+ *    counting toward the friend's ten;
  *  - it leaves the bonus pending otherwise, including a quarantined order.
  *
- * Forward-only and idempotent. Every write is a compare-and-set on the bonus's
- * `pending` status, so a second run changes nothing the first run did not.
+ * Forward-only and idempotent. Every write to a bonus is a compare-and-set on its
+ * `pending` status, so a second run changes nothing the first run did not. A void
+ * writes the bonus first and frees the friend's slot only when that write wins. A
+ * repair at the start of each apply run frees any slot a crash left counted.
  */
 
-/** How many pending bonuses one nightly pass settles, oldest first. */
-const REFERRAL_BONUS_SETTLE_BATCH = 200;
+/** Bonuses read per page, oldest first. */
+const REFERRAL_BONUS_SETTLE_PAGE_SIZE = 200;
+
+/**
+ * The most pages one nightly run reads. The pending set is walked to its end
+ * unless it is longer than this, and a run that stops here reports `capped`.
+ */
+const REFERRAL_BONUS_SETTLE_MAX_PAGES = 50;
 
 export type ReferralBonusSettleMode = 'off' | 'dry-run' | 'apply';
 
@@ -79,43 +92,141 @@ function settleVerdictFor(source: Record<string, unknown>): SettleVerdict {
 }
 
 type SettleConversionModel = Pick<Model<Conversion>, 'find' | 'updateOne'>;
-type SettlePayoutModel = Pick<Model<ReferralPayout>, 'updateOne'>;
+type SettlePayoutModel = Pick<Model<ReferralPayout>, 'find' | 'updateOne'>;
 
-/**
- * The purchase that earned a bonus, found by its network id AND its payout key.
- * The id alone is not unique across networks, so it never selects a row by
- * itself. Null unless exactly one row matches.
- */
-async function findSourcePurchase(
-  conversionModel: SettleConversionModel,
+/** The friend order a bonus names: its network id and its purchase payout key. */
+type FriendOrderKey = { conversionId: number; payoutKey: string };
+
+function friendOrderKeyOf(
   bonus: Record<string, unknown>,
-): Promise<Record<string, unknown> | null> {
-  const sourceKey = referralBonusSourcePayoutKey(
+): FriendOrderKey | null {
+  const payoutKey = referralBonusSourcePayoutKey(
     String(bonus.referral_bonus_payout_key ?? ''),
   );
-  const sourceConversionId = bonus.referral_bonus_source_conversion_id;
-  if (sourceKey === null || typeof sourceConversionId !== 'number') return null;
-  const matches = (await conversionModel
+  const conversionId = bonus.referral_bonus_source_conversion_id;
+  if (payoutKey === null || typeof conversionId !== 'number') return null;
+  return { conversionId, payoutKey };
+}
+
+const pairKeyOf = (conversionId: number, payoutKey: string) =>
+  JSON.stringify([conversionId, payoutKey]);
+
+/**
+ * The friend orders for one page of bonuses. ONE `$in` query reads them by
+ * network id and payout key, and they are grouped in memory by BOTH, so a row
+ * joins only the bonus it truly belongs to. Network ids are not unique across
+ * networks, which is why the id alone never selects an order.
+ */
+async function readFriendOrders(
+  conversionModel: SettleConversionModel,
+  bonuses: Record<string, unknown>[],
+): Promise<Map<string, Record<string, unknown>[]>> {
+  const orders = new Map<string, Record<string, unknown>[]>();
+  const named = bonuses
+    .map(friendOrderKeyOf)
+    .filter((key): key is FriendOrderKey => key !== null);
+  if (named.length === 0) return orders;
+  const rows = (await conversionModel
     .find(
-      { conversion_id: sourceConversionId, legacy_point_payout_key: sourceKey },
-      null,
-      { limit: 2 },
+      {
+        conversion_id: {
+          $in: [...new Set(named.map((key) => key.conversionId))],
+        },
+        legacy_point_payout_key: {
+          $in: [...new Set(named.map((key) => key.payoutKey))],
+        },
+      },
+      {
+        conversion_id: 1,
+        legacy_point_payout_key: 1,
+        source: 1,
+        conversion_status: 1,
+        partner_status: 1,
+        partner_paid_at: 1,
+        legacy_point_reconciliation_status: 1,
+      },
     )
     .lean()) as unknown as Record<string, unknown>[];
-  return matches.length === 1 ? matches[0] : null;
+  for (const row of rows) {
+    const pair = pairKeyOf(
+      Number(row.conversion_id),
+      String(row.legacy_point_payout_key),
+    );
+    orders.set(pair, [...(orders.get(pair) ?? []), row]);
+  }
+  return orders;
+}
+
+/** The one friend order a bonus names, or null when none or several match. */
+function friendOrderFor(
+  bonus: Record<string, unknown>,
+  orders: Map<string, Record<string, unknown>[]>,
+): Record<string, unknown> | null {
+  const named = friendOrderKeyOf(bonus);
+  if (named === null) return null;
+  const candidates =
+    orders.get(pairKeyOf(named.conversionId, named.payoutKey)) ?? [];
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+type PageCursor = { datetime: Date; _id: unknown };
+
+/**
+ * The next page of pending bonuses, oldest first. Keyset pagination on
+ * `(datetime_conversion, _id)`: the cursor is the last row read, so a bonus that
+ * leaves `pending` on this run never shifts the rows that follow it.
+ */
+async function readPendingPage(
+  conversionModel: SettleConversionModel,
+  pageSize: number,
+  cursor: PageCursor | null,
+): Promise<Record<string, unknown>[]> {
+  const pending = {
+    // Every bonus row carries its payout key. This predicate is the one the bonus
+    // index is declared on (`uniq_referral_bonus_payout`), so MongoDB can use that
+    // index when it exists. No migration creates it yet.
+    referral_bonus_payout_key: { $type: 'string' },
+    offer_name: REFERRAL_BONUS_OFFER_NAME,
+    conversion_status: 'pending',
+  };
+  const filter: Record<string, unknown> =
+    cursor === null
+      ? pending
+      : {
+          ...pending,
+          $or: [
+            { datetime_conversion: { $gt: cursor.datetime } },
+            {
+              datetime_conversion: cursor.datetime,
+              _id: { $gt: cursor._id },
+            },
+          ],
+        };
+  return (await conversionModel
+    .find(filter, null, {
+      limit: pageSize,
+      sort: { datetime_conversion: 1, _id: 1 },
+    })
+    .lean()) as unknown as Record<string, unknown>[];
 }
 
 export type ReferralBonusSettleReport = {
-  /** Pending bonuses read in this pass. */
+  /** Pending bonuses read across every page of this run. */
   scanned: number;
   promoted: number;
   voided: number;
-  /** Left pending: the friend's order does not settle them yet. */
-  held: number;
+  /** Left pending: its friend order is found, and does not settle it yet. */
+  waiting: number;
+  /** Left pending: no single friend order matches it, so nothing is decided. */
+  unmatched: number;
   /** A write whose bonus had already moved on, so it changed nothing. */
   lost: number;
-  /** A bonus whose settlement threw. The rest of the batch still ran. */
+  /** A bonus, a page or the repair that threw. The rest of the run still ran. */
   failed: number;
+  /** Payout rows whose slot the repair freed. Apply runs only. */
+  repaired: number;
+  /** True when the page cap ended the walk while more bonuses may follow. */
+  capped: boolean;
   /** Dry run only: what a write run would promote. */
   wouldPromote: number;
   /** Dry run only: what a write run would void. */
@@ -127,6 +238,8 @@ export type ReferralBonusSettleDeps = {
   referralPayoutModel: SettlePayoutModel;
   /** The credit notice. Sent once per bonus, at promotion, never at mint. */
   notify?: ReferralBonusNotifyHook;
+  /** The analytics event for a paid bonus. Sent once per bonus, at promotion. */
+  analytics?: ReferralBonusAnalyticsHook;
   logger?: { log(message: string): void; error(message: string): void };
 };
 
@@ -138,6 +251,56 @@ function errorKind(error: unknown): string {
 /** A compare-and-set that matched and changed its bonus. */
 function wonCompareAndSet(write: unknown): boolean {
   return (write as { modifiedCount?: number } | null)?.modifiedCount === 1;
+}
+
+function emptyReport(): ReferralBonusSettleReport {
+  return {
+    scanned: 0,
+    promoted: 0,
+    voided: 0,
+    waiting: 0,
+    unmatched: 0,
+    lost: 0,
+    failed: 0,
+    repaired: 0,
+    capped: false,
+    wouldPromote: 0,
+    wouldVoid: 0,
+  };
+}
+
+/**
+ * The credit notice and the analytics event for a promoted bonus, sent once the
+ * promotion has won. Neither can fail the bonus: it is promoted already, and a
+ * retry would find nothing to do.
+ */
+async function announcePromotion(
+  deps: ReferralBonusSettleDeps,
+  bonus: Record<string, unknown>,
+): Promise<void> {
+  const userId = String(bonus.user_id);
+  const amount = Number(bonus.payout);
+  const currency = String(bonus.currency);
+  const idempotencyKey = String(bonus.referral_bonus_payout_key);
+  if (deps.notify) {
+    try {
+      await deps.notify({ userId, amount, currency, idempotencyKey });
+    } catch {
+      // Intentionally silent. Mail must not turn a promotion into a failure.
+    }
+  }
+  if (deps.analytics) {
+    try {
+      await deps.analytics({
+        referrerId: userId,
+        bonus: amount,
+        currency,
+        idempotencyKey,
+      });
+    } catch {
+      // Intentionally silent. Analytics must not turn a promotion into a failure.
+    }
+  }
 }
 
 async function promoteBonus(
@@ -160,18 +323,7 @@ async function promoteBonus(
     return;
   }
   report.promoted += 1;
-  if (!deps.notify) return;
-  try {
-    await deps.notify({
-      userId: String(bonus.user_id),
-      amount: Number(bonus.payout),
-      currency: String(bonus.currency),
-      idempotencyKey: String(bonus.referral_bonus_payout_key),
-    });
-  } catch {
-    // Intentionally silent. The bonus is promoted already, so a retry would find
-    // nothing to do, and mail must not turn a promotion into a failure.
-  }
+  await announcePromotion(deps, bonus);
 }
 
 async function voidBonus(
@@ -181,15 +333,9 @@ async function voidBonus(
   now: Date,
   report: ReferralBonusSettleReport,
 ): Promise<void> {
-  // The payout row goes first. A crash between the two writes leaves the bonus
-  // pending, so the next pass repeats both, and `voided_at` keeps its first time.
-  await deps.referralPayoutModel.updateOne(
-    {
-      idempotency_key: String(bonus.referral_bonus_payout_key),
-      voided_at: null,
-    },
-    { $set: { voided_at: now } },
-  );
+  // The bonus is the decision. Its compare-and-set comes first, and the friend's
+  // slot is freed only when it wins, so a bonus that left pending meanwhile frees
+  // nothing.
   const write = await deps.conversionModel.updateOne(
     { _id: bonus._id, conversion_status: 'pending' },
     {
@@ -204,87 +350,150 @@ async function voidBonus(
     return;
   }
   report.voided += 1;
+  // A crash before this write leaves one slot counted for one night. The repair
+  // at the start of the next apply run frees it.
+  await deps.referralPayoutModel.updateOne(
+    {
+      idempotency_key: String(bonus.referral_bonus_payout_key),
+      voided_at: null,
+    },
+    { $set: { voided_at: now } },
+  );
 }
 
 /**
- * One nightly pass over the pending bonuses. `off` reads nothing and writes
- * nothing. `dry-run` reads, logs what a write run would do, and writes nothing.
- * A bonus whose settlement throws is counted and the pass goes on.
+ * The slots a crash left counted. A void writes the bonus first and its payout
+ * row second, so a crash between the two leaves a bonus rejected with a void
+ * reason and a payout row that still counts toward the friend's ten. This finds
+ * those payout rows, with one `$in` query on their keys, and frees them. It is
+ * idempotent: a freed row is not matched again, so its first `voided_at` stays.
+ */
+async function repairVoidedSlots(
+  deps: ReferralBonusSettleDeps,
+  now: Date,
+  report: ReferralBonusSettleReport,
+): Promise<void> {
+  try {
+    const voided = (await deps.conversionModel
+      .find(
+        {
+          offer_name: REFERRAL_BONUS_OFFER_NAME,
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: { $type: 'string' },
+          referral_bonus_payout_key: { $type: 'string' },
+        },
+        { referral_bonus_payout_key: 1 },
+      )
+      .lean()) as unknown as Record<string, unknown>[];
+    const keys = [
+      ...new Set(voided.map((row) => String(row.referral_bonus_payout_key))),
+    ];
+    if (keys.length === 0) return;
+    const open = (await deps.referralPayoutModel
+      .find({ idempotency_key: { $in: keys }, voided_at: null }, null)
+      .lean()) as unknown as Record<string, unknown>[];
+    for (const row of open) {
+      const write = await deps.referralPayoutModel.updateOne(
+        { _id: row._id, voided_at: null },
+        { $set: { voided_at: now } },
+      );
+      if (wonCompareAndSet(write)) report.repaired += 1;
+    }
+  } catch (error) {
+    report.failed += 1;
+    deps.logger?.error(
+      `Referral bonus settle could not repair the freed slots: ${errorKind(error)}.`,
+    );
+  }
+}
+
+/** Settles one bonus. A throw is counted, and the run goes on. */
+async function settleOne(
+  deps: ReferralBonusSettleDeps,
+  bonus: Record<string, unknown>,
+  orders: Map<string, Record<string, unknown>[]>,
+  input: { mode: ReferralBonusSettleMode; now: Date },
+  report: ReferralBonusSettleReport,
+): Promise<void> {
+  try {
+    const order = friendOrderFor(bonus, orders);
+    if (order === null) {
+      report.unmatched += 1;
+      return;
+    }
+    const verdict = settleVerdictFor(order);
+    if (verdict.action === 'hold') {
+      report.waiting += 1;
+      return;
+    }
+    if (input.mode === 'dry-run') {
+      const id = String(bonus._id);
+      if (verdict.action === 'promote') {
+        report.wouldPromote += 1;
+        deps.logger?.log(
+          `Referral bonus settle (dry-run) would promote ${id}.`,
+        );
+      } else {
+        report.wouldVoid += 1;
+        deps.logger?.log(`Referral bonus settle (dry-run) would void ${id}.`);
+      }
+      return;
+    }
+    if (verdict.action === 'promote') {
+      await promoteBonus(deps, bonus, input.now, report);
+    } else {
+      await voidBonus(deps, bonus, verdict.reason, input.now, report);
+    }
+  } catch (error) {
+    report.failed += 1;
+    deps.logger?.error(
+      `Referral bonus settle could not settle one bonus: ${errorKind(error)}.`,
+    );
+  }
+}
+
+/**
+ * One nightly pass over every pending bonus, oldest first, in pages. `off` reads
+ * nothing and writes nothing. `dry-run` reads, logs what a write run would do, and
+ * writes nothing. An apply run first repairs the slots a crash left counted. A
+ * bonus whose settlement throws is counted, and the pass goes on.
  */
 export async function settleReferralBonuses(
   deps: ReferralBonusSettleDeps,
   input: { mode: ReferralBonusSettleMode; now: Date; batchSize?: number },
 ): Promise<ReferralBonusSettleReport> {
-  const report: ReferralBonusSettleReport = {
-    scanned: 0,
-    promoted: 0,
-    voided: 0,
-    held: 0,
-    lost: 0,
-    failed: 0,
-    wouldPromote: 0,
-    wouldVoid: 0,
-  };
+  const report = emptyReport();
   if (input.mode === 'off') return report;
+  const pageSize = input.batchSize ?? REFERRAL_BONUS_SETTLE_PAGE_SIZE;
 
-  let pending: Record<string, unknown>[];
-  try {
-    pending = (await deps.conversionModel
-      .find(
-        {
-          // Every bonus row carries its payout key, and this predicate matches the
-          // partial unique index on it (`uniq_referral_bonus_payout`), so the nightly
-          // scan reads bonus rows only, not the whole conversions collection.
-          referral_bonus_payout_key: { $type: 'string' },
-          offer_name: REFERRAL_BONUS_OFFER_NAME,
-          conversion_status: 'pending',
-        },
-        null,
-        {
-          limit: input.batchSize ?? REFERRAL_BONUS_SETTLE_BATCH,
-          sort: { datetime_conversion: 1, _id: 1 },
-        },
-      )
-      .lean()) as unknown as Record<string, unknown>[];
-  } catch (error) {
-    report.failed += 1;
-    deps.logger?.error(
-      `Referral bonus settle could not read the pending bonuses: ${errorKind(error)}.`,
-    );
-    return report;
-  }
-  report.scanned = pending.length;
+  if (input.mode === 'apply') await repairVoidedSlots(deps, input.now, report);
 
-  for (const bonus of pending) {
+  let cursor: PageCursor | null = null;
+  for (let page = 1; page <= REFERRAL_BONUS_SETTLE_MAX_PAGES; page += 1) {
+    let rows: Record<string, unknown>[];
+    let orders: Map<string, Record<string, unknown>[]>;
     try {
-      const source = await findSourcePurchase(deps.conversionModel, bonus);
-      const verdict: SettleVerdict = source
-        ? settleVerdictFor(source)
-        : { action: 'hold' };
-      if (verdict.action === 'hold') {
-        report.held += 1;
-      } else if (input.mode === 'dry-run') {
-        const id = String(bonus._id);
-        if (verdict.action === 'promote') {
-          report.wouldPromote += 1;
-          deps.logger?.log(
-            `Referral bonus settle (dry-run) would promote ${id}.`,
-          );
-        } else {
-          report.wouldVoid += 1;
-          deps.logger?.log(`Referral bonus settle (dry-run) would void ${id}.`);
-        }
-      } else if (verdict.action === 'promote') {
-        await promoteBonus(deps, bonus, input.now, report);
-      } else {
-        await voidBonus(deps, bonus, verdict.reason, input.now, report);
-      }
+      rows = await readPendingPage(deps.conversionModel, pageSize, cursor);
+      orders = await readFriendOrders(deps.conversionModel, rows);
     } catch (error) {
       report.failed += 1;
       deps.logger?.error(
-        `Referral bonus settle could not settle one bonus: ${errorKind(error)}.`,
+        `Referral bonus settle could not read a page of pending bonuses: ${errorKind(error)}.`,
       );
+      return report;
     }
+    report.scanned += rows.length;
+    for (const bonus of rows) {
+      await settleOne(deps, bonus, orders, input, report);
+    }
+    // A short page is the end of the pending set.
+    if (rows.length < pageSize) return report;
+    const last = rows[rows.length - 1];
+    cursor = {
+      datetime: last.datetime_conversion as Date,
+      _id: last._id,
+    };
   }
+  report.capped = true;
   return report;
 }

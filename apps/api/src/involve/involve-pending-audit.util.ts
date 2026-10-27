@@ -138,6 +138,10 @@ export function buildCohortAggregationPipeline(filter?: {
       $match: {
         $or: [{ source }, { source: { $exists: false } }, { source: null }],
         datetime_conversion: { $exists: true, $ne: null },
+        // A minted referral bonus carries a negative conversion id and is not an
+        // Involve order, so it never counts in a cohort (#3484 S2a). The nightly
+        // month discovery applies the same guard.
+        conversion_id: { $gt: 0 },
       },
     },
     {

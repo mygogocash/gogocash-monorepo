@@ -604,6 +604,11 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       },
       'already_released',
     ],
+    [
+      'it carries a forged referral-bonus offer name (#3484 S1 review L6)',
+      { offer_name: 'referral_bonus_conversion' },
+      'integrity_hold',
+    ],
   ])('does not send a release when %s', async (_label, overrides, refusal) => {
     const ctx = build({ conversion: heldRow(overrides) });
     await expect(releaseHeld(ctx)).resolves.toMatchObject({
@@ -614,6 +619,17 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(
       ctx.adminService.releaseQuarantinedConversion,
     ).not.toHaveBeenCalled();
+  });
+
+  it('offers no Release, and says why, for a held row that fails the integrity check (#3484 S1 review L6)', async () => {
+    const ctx = build({
+      conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: true,
+      release: { possible: false, refusal: 'integrity_hold' },
+    });
   });
 
   it('releases a row whose raw carries a released_at a partner wrote, because only the receipt counts (#3108)', async () => {

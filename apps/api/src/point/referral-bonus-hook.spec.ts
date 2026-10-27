@@ -440,9 +440,12 @@ describe('buildReferralBonusHook onAttributed', () => {
   beforeEach(() => {
     // Retired by #3101. Held at 'false' to prove payouts no longer read it.
     process.env.REFERRAL_BONUS_ENABLED = 'false';
+    // Minted before the #3484 cut-over, so the bonus is attributed at mint.
+    jest.useFakeTimers().setSystemTime(BEFORE_CUTOVER);
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
     else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
   });
@@ -561,6 +564,92 @@ describe('buildReferralBonusHook onAttributed', () => {
     await hook(input);
 
     expect(onAttributed).toHaveBeenCalledTimes(1);
+  });
+});
+
+/*
+ * #3484 S2a, L4. The analytics event for a paid bonus is emitted at mint only for
+ * a bonus minted approved. A bonus minted pending is attributed when it is
+ * promoted (`referral-bonus-settle.ts`), so the event never counts a bonus that
+ * is not yet withdrawable.
+ */
+describe('buildReferralBonusHook > analytics at the cut-over (#3484 S2a)', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const payInput = {
+    refereeUserId: REFEREE,
+    sourceRawPayout: 200,
+    sourceCurrency: 'THB',
+    sourceConversionId: 42,
+    sourcePayoutKey: 'legacy:purchase:conversion:42',
+  };
+
+  afterEach(() => jest.useRealTimers());
+
+  function harness(onAttributed: jest.Mock) {
+    const auditRows: unknown[] = [];
+    return buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
+        })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 10 }),
+        })),
+      } as never,
+      referralPayoutModel: {
+        countDocuments: jest.fn(async () => 0),
+        updateOne: jest.fn(async (filter: { idempotency_key: string }) => {
+          if (
+            auditRows.some(
+              (row) =>
+                (row as { idempotency_key?: string }).idempotency_key ===
+                filter.idempotency_key,
+            )
+          ) {
+            return { upsertedCount: 0, matchedCount: 1 };
+          }
+          auditRows.push({ idempotency_key: filter.idempotency_key });
+          return { upsertedCount: 1, matchedCount: 0 };
+        }),
+      } as never,
+      conversionModel: { updateOne: jest.fn(async () => ({})) } as never,
+      onAttributed,
+    });
+  }
+
+  it('given a bonus minted at the cut-over > then it is not attributed at mint, because it is not yet withdrawable', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-28T00:00:00+07:00'));
+    const onAttributed = jest.fn(async () => undefined);
+    const hook = harness(onAttributed);
+
+    await expect(hook(payInput)).resolves.toMatchObject({ status: 'paid' });
+
+    expect(onAttributed).not.toHaveBeenCalled();
+  });
+
+  it('given a bonus minted one millisecond before the cut-over > then it is attributed at mint, as before', async () => {
+    jest
+      .useFakeTimers()
+      .setSystemTime(new Date('2026-10-27T23:59:59.999+07:00'));
+    const onAttributed = jest.fn(async () => undefined);
+    const hook = harness(onAttributed);
+
+    await hook(payInput);
+
+    expect(onAttributed).toHaveBeenCalledTimes(1);
+    expect(onAttributed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        referrerId: REFERRER.toHexString(),
+        bonus: 20,
+        currency: 'THB',
+      }),
+    );
   });
 });
 

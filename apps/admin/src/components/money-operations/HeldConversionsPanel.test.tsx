@@ -154,6 +154,32 @@ describe("HeldConversionsPanel", () => {
     expect(api.decideHeldConversion).not.toHaveBeenCalled();
   });
 
+  it("never offers Release on a row that failed the integrity check", async () => {
+    const forged = {
+      ...row,
+      release: {
+        possible: false,
+        restores_to: null,
+        refusal: "integrity_hold",
+      },
+    };
+    api.listHeldConversions.mockResolvedValue({
+      rows: [forged],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    renderPanel();
+
+    expect(
+      await screen.findByText("Cannot release: Failed the integrity check"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/integrity_hold/)).toBeNull();
+    expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
   it("releases only after a preview, a reason and the review tick", async () => {
     api.listHeldConversions.mockResolvedValue({
       rows: [row],

@@ -399,13 +399,14 @@ export class TasksService {
         conversionModel: this.conversionModel,
         referralPayoutModel: this.referralPayoutModel,
         notify: buildReferralBonusNotifyHook(this.notifications),
+        analytics: buildReferralSignupAttributedHook(this.analytics),
         logger: this.logger,
       },
       { mode: settleMode, now },
     );
     if (settleMode !== 'off') {
       this.logger.log(
-        `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} held=${settle.held} lost=${settle.lost} failed=${settle.failed} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
+        `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} waiting=${settle.waiting} unmatched=${settle.unmatched} lost=${settle.lost} repaired=${settle.repaired} failed=${settle.failed} capped=${settle.capped} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
       );
     }
     if (tally.failed > 0 || repairErrors > 0) {

@@ -3112,6 +3112,14 @@ export class ConversionIngestService {
       flag_reason: undefined,
     });
     if (restored.conversion_status === QUARANTINE_STATUS) {
+      // The same answer on every retry, so it is recorded on the row. The Held
+      // screen then stops offering a Release that this guard would refuse
+      // (#3484 S1 review L6).
+      await this.persistReleaseRefusal(conversionId, {
+        reason: 'integrity_hold',
+        reviewedBy,
+        now: release.now ?? new Date(),
+      });
       return { released: false, reason: 'integrity_hold' };
     }
 
@@ -3694,6 +3702,7 @@ export class ConversionIngestService {
     refusal: {
       reason:
         | 'original_status_not_releasable'
+        | 'integrity_hold'
         | 'lifecycle_quarantined'
         | 'lifecycle_rejected';
       reviewedBy: string;

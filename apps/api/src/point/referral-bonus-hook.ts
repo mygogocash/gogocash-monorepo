@@ -86,10 +86,10 @@ export async function resolveReferralBonusPercent(
 }
 
 /**
- * #3484 S2a: the partner-paid cut-over, the deploy day in Asia/Bangkok. A bonus
- * minted at or after this instant is written `pending` and waits until the
- * friend's order is partner-paid (`referral-bonus-settle.ts`). A bonus minted
- * earlier keeps the approved status it was minted with.
+ * #3484 S2a: the partner-paid cut-over, a fixed instant: 28 Oct 2026 00:00 in
+ * Asia/Bangkok. A bonus minted at or after it is written `pending` and waits
+ * until the friend's order is partner-paid (`referral-bonus-settle.ts`). A bonus
+ * minted earlier keeps the approved status it was minted with.
  */
 const REFERRAL_BONUS_PARTNER_PAID_FROM = new Date('2026-10-28T00:00:00+07:00');
 
@@ -507,7 +507,14 @@ export function buildReferralBonusHook(deps: {
 
     // Analytics only on a fresh audit insert — idempotent replay must not
     // double-fire PostHog (unlike notify, which has its own occurrence fence).
-    if (deps.onAttributed && result.status === 'paid' && result.fresh) {
+    // A bonus minted pending is attributed at promotion instead, so the event
+    // never counts a bonus that is not yet withdrawable (#3484 S2a).
+    if (
+      deps.onAttributed &&
+      result.status === 'paid' &&
+      result.fresh &&
+      referralBonusMintStatus(mintedAt) === 'approved'
+    ) {
       try {
         await deps.onAttributed({
           referrerId: result.referrerId,

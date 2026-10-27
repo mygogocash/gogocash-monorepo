@@ -5,6 +5,7 @@ import {
 } from './referral-bonus-settle';
 
 const NOW = new Date('2026-10-29T02:00:00.000Z');
+const LATER = new Date('2026-10-30T02:00:00.000Z');
 const friendKey = (conversionId: number) =>
   `legacy:purchase:conversion:involve:default:${conversionId}`;
 const bonusKey = (conversionId: number) =>
@@ -17,15 +18,23 @@ type FindOptions = { limit?: number; sort?: Record<string, 1 | -1> };
 /*
  * An in-memory stand-in for the collections the settle step touches. It applies
  * the operators the step's queries use with Mongo's semantics: a null equality
- * also matches a missing field, and `$ne` is the negation of equality. So a
- * compare-and-set whose pinned status has moved matches nothing, as it would in
- * the database.
+ * also matches a missing field, `$ne` is the negation of equality, and a Date
+ * compares by its time. So a compare-and-set whose pinned status has moved
+ * matches nothing, as it would in the database.
  */
 function isOperatorObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object') return false;
   if (Array.isArray(value) || value instanceof Date) return false;
   const keys = Object.keys(value);
   return keys.length > 0 && keys.every((key) => key.startsWith('$'));
+}
+
+function compareValues(a: unknown, b: unknown): number {
+  const left = a instanceof Date ? a.getTime() : (a as number | string);
+  const right = b instanceof Date ? b.getTime() : (b as number | string);
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }
 
 function fieldMatches(value: unknown, condition: unknown): boolean {
@@ -49,12 +58,21 @@ function fieldMatches(value: unknown, condition: unknown): boolean {
             value !== null &&
             Number(value) <= Number(arg)
           );
+        case '$gt':
+          return (
+            value !== undefined &&
+            value !== null &&
+            compareValues(value, arg) > 0
+          );
         default:
           throw new Error(`the fake does not implement ${op}`);
       }
     });
   }
   if (condition === null) return value === undefined || value === null;
+  if (value instanceof Date && condition instanceof Date) {
+    return value.getTime() === condition.getTime();
+  }
   return value === condition;
 }
 
@@ -71,14 +89,10 @@ function matches(doc: Doc, filter: Filter): boolean {
 }
 
 function sortDocs(docs: Doc[], sort: Record<string, 1 | -1>): Doc[] {
-  const sortable = (value: unknown) =>
-    value instanceof Date ? value.getTime() : (value as number | string);
   return [...docs].sort((left, right) => {
     for (const [field, direction] of Object.entries(sort)) {
-      const a = sortable(left[field]);
-      const b = sortable(right[field]);
-      if (a < b) return -direction;
-      if (a > b) return direction;
+      const order = compareValues(left[field], right[field]);
+      if (order !== 0) return order * direction;
     }
     return 0;
   });
@@ -252,7 +266,8 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
       });
 
       expect(result.promoted).toBe(0);
-      expect(result.held).toBe(1);
+      expect(result.waiting).toBe(1);
+      expect(result.unmatched).toBe(0);
       expect(byId(conversionModel.docs, 'bonus-701').conversion_status).toBe(
         'pending',
       );
@@ -338,6 +353,134 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
   });
 
+  it('does not let bonuses that never settle hold up the partner-paid one or the rejected one behind them', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange(
+      [
+        bonusRow(701, {
+          datetime_conversion: new Date('2026-10-28T01:00:00.000Z'),
+        }),
+        sourceRow(701, {
+          source: 'accesstrade',
+          conversion_status: 'approved',
+          partner_status: 'success',
+          partner_paid_at: undefined,
+        }),
+        bonusRow(702, {
+          datetime_conversion: new Date('2026-10-28T02:00:00.000Z'),
+        }),
+        sourceRow(702, {
+          conversion_status: 'approved',
+          partner_status: 'approved',
+          partner_paid_at: undefined,
+        }),
+        bonusRow(703, {
+          datetime_conversion: new Date('2026-10-28T03:00:00.000Z'),
+        }),
+        sourceRow(703),
+        bonusRow(704, {
+          datetime_conversion: new Date('2026-10-28T04:00:00.000Z'),
+        }),
+        sourceRow(704, { conversion_status: 'rejected' }),
+      ],
+      [payoutRow(701), payoutRow(702), payoutRow(703), payoutRow(704)],
+    );
+
+    const result = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+      batchSize: 2,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({ promoted: 1, voided: 1, waiting: 2 }),
+    );
+    expect(byId(conversionModel.docs, 'bonus-703').conversion_status).toBe(
+      'approved',
+    );
+    expect(byId(conversionModel.docs, 'bonus-704').conversion_status).toBe(
+      'rejected',
+    );
+    expect(
+      referralPayoutModel.docs.find((row) => row._id === 'payout-704')
+        ?.voided_at,
+    ).toEqual(NOW);
+  });
+
+  it('walks the whole pending set in pages, oldest first, and stops at the first short page', async () => {
+    const { conversionModel, notify, deps } = arrange(
+      [
+        bonusRow(703, {
+          datetime_conversion: new Date('2026-10-28T05:00:00.000Z'),
+        }),
+        sourceRow(703),
+        bonusRow(701, {
+          datetime_conversion: new Date('2026-10-28T01:00:00.000Z'),
+        }),
+        sourceRow(701),
+        bonusRow(702, {
+          datetime_conversion: new Date('2026-10-28T03:00:00.000Z'),
+        }),
+        sourceRow(702),
+      ],
+      [payoutRow(701), payoutRow(702), payoutRow(703)],
+    );
+
+    const result = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+      batchSize: 2,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({ scanned: 3, promoted: 3, capped: false }),
+    );
+    const announced = (
+      notify.mock.calls as unknown as Array<[{ idempotencyKey: string }]>
+    ).map(([input]) => input.idempotencyKey);
+    expect(announced).toEqual([bonusKey(701), bonusKey(702), bonusKey(703)]);
+    expect(byId(conversionModel.docs, 'bonus-703').conversion_status).toBe(
+      'approved',
+    );
+  });
+
+  it('stops at the page cap and says so, leaving the rest for the next night', async () => {
+    const waiting = Array.from({ length: 51 }, (_, index) => 1000 + index);
+    const conversions = [
+      ...waiting.flatMap((id) => [
+        bonusRow(id, {
+          datetime_conversion: new Date(Date.UTC(2026, 9, 28) + id * 1000),
+        }),
+        sourceRow(id, {
+          conversion_status: 'approved',
+          partner_status: 'approved',
+          partner_paid_at: undefined,
+        }),
+      ]),
+      bonusRow(2000, {
+        datetime_conversion: new Date('2026-10-29T00:00:00.000Z'),
+      }),
+      sourceRow(2000),
+    ];
+    const { conversionModel, deps } = arrange(
+      conversions,
+      [...waiting, 2000].map((id) => payoutRow(id)),
+    );
+
+    const result = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+      batchSize: 1,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({ scanned: 50, waiting: 50, promoted: 0 }),
+    );
+    expect(result.capped).toBe(true);
+    expect(byId(conversionModel.docs, 'bonus-2000').conversion_status).toBe(
+      'pending',
+    );
+  });
+
   it('finds the friend order by its conversion id AND its payout key, never by conversion id alone', async () => {
     const { conversionModel, deps } = arrange([
       bonusRow(),
@@ -352,12 +495,13 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     });
 
     expect(result.promoted).toBe(0);
+    expect(result.unmatched).toBe(1);
     expect(byId(conversionModel.docs, 'bonus-701').conversion_status).toBe(
       'pending',
     );
   });
 
-  it('holds a bonus whose friend order does not match exactly one row', async () => {
+  it('counts a friend order that does not match exactly one row as unmatched, not as waiting', async () => {
     const { conversionModel, deps } = arrange([
       bonusRow(),
       sourceRow(701, { _id: 'source-701a' }),
@@ -370,7 +514,8 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     });
 
     expect(result.promoted).toBe(0);
-    expect(result.held).toBe(1);
+    expect(result.unmatched).toBe(1);
+    expect(result.waiting).toBe(0);
     expect(byId(conversionModel.docs, 'bonus-701').conversion_status).toBe(
       'pending',
     );
@@ -408,13 +553,15 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     );
   });
 
-  it('reads only rows that carry a payout key, the shape the partial bonus index covers', async () => {
+  it('reads only rows that carry a payout key, the shape the bonus index is declared on', async () => {
     const { conversionModel, deps } = arrange([bonusRow(), sourceRow()]);
     await settleReferralBonuses(deps, { mode: 'apply', now: NOW });
-    const scan = conversionModel.find.mock.calls[0]?.[0] as Filter | undefined;
+    const scan = (conversionModel.find.mock.calls as unknown as Array<[Filter]>)
+      .map(([filter]) => filter)
+      .find((filter) => filter.conversion_status === 'pending');
     expect(scan).toMatchObject({
       referral_bonus_payout_key: { $type: 'string' },
-      conversion_status: 'pending',
+      offer_name: REFERRAL_BONUS_OFFER_NAME,
     });
   });
 
@@ -461,42 +608,112 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     );
   });
 
-  it('works through a bounded batch, oldest first', async () => {
-    const { conversionModel, deps } = arrange(
-      [
-        bonusRow(703, {
-          datetime_conversion: new Date('2026-10-28T05:00:00.000Z'),
-        }),
-        sourceRow(703),
-        bonusRow(701, {
-          datetime_conversion: new Date('2026-10-28T01:00:00.000Z'),
-        }),
-        sourceRow(701),
-        bonusRow(702, {
-          datetime_conversion: new Date('2026-10-28T03:00:00.000Z'),
-        }),
-        sourceRow(702),
-      ],
-      [payoutRow(701), payoutRow(702), payoutRow(703)],
+  it('marks the bonus rejected before it frees the payout slot', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange([
+      bonusRow(),
+      sourceRow(701, { conversion_status: 'rejected' }),
+    ]);
+
+    await settleReferralBonuses(deps, { mode: 'apply', now: NOW });
+
+    const bonusWrite = conversionModel.updateOne.mock.invocationCallOrder[0];
+    const payoutWrite =
+      referralPayoutModel.updateOne.mock.invocationCallOrder[0];
+    expect(bonusWrite).toBeLessThan(payoutWrite);
+  });
+
+  it('frees no payout slot when the bonus left pending between the read and the write', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange([
+      bonusRow(),
+      sourceRow(701, { conversion_status: 'rejected' }),
+    ]);
+    // A concurrent run promotes the bonus after this run has read it as pending.
+    const readPage = conversionModel.find.getMockImplementation();
+    conversionModel.find.mockImplementation(
+      (filter: Filter, projection?: unknown, options?: FindOptions) => ({
+        lean: async () => {
+          const rows = await readPage!(filter, projection, options).lean();
+          if (filter.conversion_status === 'pending') {
+            Object.assign(byId(conversionModel.docs, 'bonus-701'), {
+              conversion_status: 'approved',
+              referral_bonus_settled_at: NOW,
+            });
+          }
+          return rows;
+        },
+      }),
     );
 
     const result = await settleReferralBonuses(deps, {
       mode: 'apply',
       now: NOW,
-      batchSize: 2,
     });
 
-    expect(result.scanned).toBe(2);
-    expect(result.promoted).toBe(2);
+    expect(result.lost).toBe(1);
+    expect(result.voided).toBe(0);
+    expect(referralPayoutModel.docs[0].voided_at).toBeUndefined();
+  });
+
+  it('repairs a payout whose bonus was rejected but whose slot was never freed, on an apply run, once', async () => {
+    // A crash between the bonus write and the payout write leaves the bonus
+    // rejected and the friend's slot still counted.
+    const { conversionModel, referralPayoutModel, deps } = arrange([
+      bonusRow(701, {
+        conversion_status: 'rejected',
+        referral_bonus_void_reason: 'source_rejected',
+      }),
+    ]);
+
+    const dryRun = await settleReferralBonuses(deps, {
+      mode: 'dry-run',
+      now: NOW,
+    });
+    expect(dryRun.repaired).toBe(0);
+    expect(referralPayoutModel.docs[0].voided_at).toBeUndefined();
+
+    const first = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+    expect(first.repaired).toBe(1);
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+
+    const second = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: LATER,
+    });
+    expect(second.repaired).toBe(0);
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
     expect(byId(conversionModel.docs, 'bonus-701').conversion_status).toBe(
-      'approved',
+      'rejected',
     );
-    expect(byId(conversionModel.docs, 'bonus-702').conversion_status).toBe(
-      'approved',
-    );
-    expect(byId(conversionModel.docs, 'bonus-703').conversion_status).toBe(
-      'pending',
-    );
+  });
+
+  it('announces the promoted bonus to analytics once, at promotion', async () => {
+    const { deps } = arrange([bonusRow(), sourceRow()]);
+    const analytics = jest.fn(async () => undefined);
+    const withAnalytics = { ...(deps as object), analytics } as never;
+
+    await settleReferralBonuses(withAnalytics, { mode: 'apply', now: NOW });
+    await settleReferralBonuses(withAnalytics, { mode: 'apply', now: NOW });
+
+    expect(analytics).toHaveBeenCalledTimes(1);
+    expect(analytics).toHaveBeenCalledWith({
+      referrerId: 'referrer-1',
+      bonus: 10,
+      currency: 'THB',
+      idempotencyKey: bonusKey(701),
+    });
+  });
+
+  it('off does not announce a bonus to analytics either', async () => {
+    const { deps } = arrange([bonusRow(), sourceRow()]);
+    const analytics = jest.fn(async () => undefined);
+    const withAnalytics = { ...(deps as object), analytics } as never;
+
+    await settleReferralBonuses(withAnalytics, { mode: 'off', now: NOW });
+
+    expect(analytics).not.toHaveBeenCalled();
   });
 });
 

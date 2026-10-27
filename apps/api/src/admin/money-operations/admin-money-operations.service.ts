@@ -23,6 +23,7 @@ import {
 } from 'src/involve/conversion-ingest.service';
 import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
+import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import {
   buildCohortAggregationPipeline,
   compileAuditSummary,
@@ -108,6 +109,7 @@ type HeldReleaseRefusal =
   | 'wrong_flag_reason'
   | 'original_status_missing'
   | 'original_status_not_releasable'
+  | 'integrity_hold'
   | 'refused_earlier';
 
 type ConfirmFields = {
@@ -1217,6 +1219,14 @@ export class AdminMoneyOperationsService {
     if (!isReleasableOriginalConversionStatus(original)) {
       return 'original_status_not_releasable';
     }
+    // The release's own integrity guard, in its order (#3484 S1 review L6). A
+    // forged referral-bonus or quest name is refused whatever the reason.
+    const restored = applyPostbackIntegrityQuarantine({
+      ...row,
+      conversion_status: original,
+      flag_reason: undefined,
+    });
+    if (restored.conversion_status === QUARANTINED) return 'integrity_hold';
     // A reviewed release was refused before (#1874 leftover 10). The
     // conversion table offers no second try; neither does this screen.
     if (raw.release_refused_reason !== undefined) return 'refused_earlier';

@@ -114,6 +114,13 @@ describe('involve-pending-audit.util', () => {
       expect(matchStage.$match.$or).toContainEqual({ source: 'involve' });
     });
 
+    it('leaves minted referral bonus rows out, which carry a negative conversion id (#3484 S2a)', () => {
+      const matchStage = buildCohortAggregationPipeline()[0] as {
+        $match: Record<string, unknown>;
+      };
+      expect(matchStage.$match).toMatchObject({ conversion_id: { $gt: 0 } });
+    });
+
     it('adds cohort filter stage when cohort parameter provided', () => {
       const pipeline = buildCohortAggregationPipeline({ cohort: '2026-07' });
       const cohortMatch = pipeline.find(
