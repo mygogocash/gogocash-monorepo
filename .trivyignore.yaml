@@ -49,7 +49,9 @@ vulnerabilities:
       still depends on it. Braces runs only inside build and test tooling
       glob expansion (micromatch/minimatch chains) over developer-controlled
       patterns; no member, partner, or network input supplies a brace
-      pattern at runtime. Residual risk accepted: a malicious pattern could
+      pattern at runtime. The API runtime image deletes braces (#3872), so
+      this entry now covers the repository scan and build tooling only.
+      Residual risk accepted: a malicious pattern could
       crash a local or CI tooling process. Re-review by 2026-11-15, or
       immediately if braces or micromatch publishes a fix; replace this
       entry with the upstream pin once a fixed version clears

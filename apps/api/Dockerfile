@@ -125,6 +125,14 @@ RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
 # one package that carries the finding, not every devDependency.
 RUN rm -rf ./node_modules/happy-dom ./apps/api/node_modules/happy-dom
 
+# Drop braces too (#3872). braces 3.0.3 carries CVE-2026-93687 and has no fixed
+# release. It reaches node_modules only through the app workspace's bundler
+# (metro-file-map -> micromatch) and dev tooling (chokidar); nothing under
+# apps/api, including the operational scripts, imports braces, micromatch,
+# metro or chokidar. The .trivyignore.yaml waiver stays for the repository
+# scan, where the app still needs it.
+RUN rm -rf ./node_modules/braces ./apps/api/node_modules/braces
+
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
 # the api package only; without a root copy, boot dies with MODULE_NOT_FOUND

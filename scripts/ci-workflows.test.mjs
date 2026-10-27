@@ -314,6 +314,29 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api runtime image ships no braces (#3872)', () => {
+  /*
+   * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
+   * node_modules only through the app workspace's bundler (metro-file-map ->
+   * micromatch) and dev tooling (chokidar); nothing under apps/api imports
+   * braces, micromatch, metro or chokidar. The runtime deletes it the same
+   * surgical way it deletes happy-dom. The .trivyignore.yaml waiver stays for
+   * the repository scan, where the app still needs it.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/braces/,
+    'apps/api runtime must delete node_modules/braces (CVE-2026-93687, no fixed release)',
+  );
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/braces/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+});
+
 test('the iOS lane lets a new dispatch supersede a stuck one', () => {
   /*
    * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
