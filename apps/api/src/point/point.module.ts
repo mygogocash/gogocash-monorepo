@@ -9,6 +9,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
 import { CacheModule } from '@nestjs/cache-manager';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { JwtService } from '@nestjs/jwt';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
@@ -99,6 +100,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },
       { name: Offer.name, schema: OfferSchema },
+      // Read-only (#2839, #2872): the customer quest reads name a shop after its
+      // linked Brand. Injected @Optional(), so point.module.spec pins it.
+      { name: Brand.name, schema: BrandSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },

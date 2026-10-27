@@ -20,6 +20,11 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from 'src/offer/customer-offer-names';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
@@ -233,6 +238,8 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
 
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
+/** The customer quest read also needs the link to the Brand that names it. */
+const PUBLIC_QUEST_TASK_OFFER_SELECT = `${QUEST_TASK_OFFER_SELECT} brand_id`;
 
 type NormalizedQuestTask = CanonicalQuestTask;
 
@@ -368,6 +375,12 @@ export class PointService {
     private readonly questProvisionalScore?: QuestProvisionalScoreReadService,
     @Optional()
     private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService,
+    // #2839 (#2872): names quest shops after their linked Brand. Optional, so a
+    // wiring without it still boots and only strips programme text;
+    // point.module.spec pins the registration.
+    @Optional()
+    @InjectModel(Brand.name)
+    private readonly brandModel?: Model<Brand>,
   ) {}
 
   private assertLegacyPayoutConfigEditable(
@@ -4118,9 +4131,46 @@ export class PointService {
     const quest = await this.questModel
       .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
+      .populate({ path: 'tasks.offer', select: PUBLIC_QUEST_TASK_OFFER_SELECT })
       .lean();
-    return quest ? this.publicQuestRecord(quest as any) : quest;
+    return quest
+      ? this.publicQuestRecord(
+          await this.withCustomerTaskOfferNames(quest as any),
+        )
+      : quest;
+  }
+
+  /**
+   * #2839 (#2872): a customer quest names each task's shop like the shop page:
+   * the linked Brand's name, else the display or partner name without programme
+   * text. Only `offer_name_display` changes. `brand_id` is dropped by the public
+   * field allowlist. Admin quest reads never come through here.
+   */
+  private async withCustomerTaskOfferNames(
+    quest: Record<string, any>,
+  ): Promise<Record<string, any>> {
+    const tasks: unknown[] = Array.isArray(quest.tasks) ? quest.tasks : [];
+    const populated = (offer: unknown): offer is Record<string, unknown> =>
+      Boolean(offer) &&
+      typeof offer === 'object' &&
+      !(offer instanceof Types.ObjectId);
+    const offers = tasks
+      .map((task) => (task as { offer?: unknown } | null)?.offer)
+      .filter(populated);
+    if (offers.length === 0) return quest;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return {
+      ...quest,
+      tasks: tasks.map((task) => {
+        const offer = (task as { offer?: unknown } | null)?.offer;
+        return populated(offer)
+          ? {
+              ...(task as Record<string, unknown>),
+              offer: withCustomerOfferName(offer, brandNames),
+            }
+          : task;
+      }),
+    };
   }
 
   async getQuestProvisionalScoreStatus(id: string) {

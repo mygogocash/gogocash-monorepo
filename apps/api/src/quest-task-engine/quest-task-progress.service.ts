@@ -11,6 +11,12 @@ import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency'
 import { isPositiveReferralCap } from 'src/point/quest-revision-readiness';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  customerOfferName,
+  loadLinkedBrandNames,
+  type LinkedBrandNames,
+} from 'src/offer/customer-offer-names';
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
@@ -490,10 +496,20 @@ function canonicalTaskForQuest(
   ) as unknown as CanonicalQuestTask;
 }
 
-export function customerOffer(task: CanonicalQuestTask) {
+/**
+ * The shop a brand_purchase task points at, as the customer sees it. The name
+ * follows the shop page (#2839, #2872): the linked Brand's name from
+ * `brandNames`, else the display or partner name without programme text.
+ */
+export function customerOffer(
+  task: CanonicalQuestTask,
+  brandNames?: LinkedBrandNames,
+) {
   if (task.task_type !== 'brand_purchase') return undefined;
   const populated =
-    task.offer && typeof task.offer === 'object'
+    task.offer &&
+    typeof task.offer === 'object' &&
+    !(task.offer instanceof Types.ObjectId)
       ? (task.offer as Record<string, unknown>)
       : undefined;
   const id = String(populated?._id ?? task.offer ?? '');
@@ -504,7 +520,7 @@ export function customerOffer(task: CanonicalQuestTask) {
     populated?.logo;
   return {
     id,
-    name: String(populated?.offer_name_display ?? populated?.offer_name ?? ''),
+    name: populated ? customerOfferName(populated, brandNames) : '',
     ...(logo ? { logo_url: String(logo) } : {}),
     ...(id ? { shop_path: `/shop/${encodeURIComponent(id)}` } : {}),
   };
@@ -696,6 +712,14 @@ export class QuestTaskProgressService {
     @Optional()
     @Inject(REFERRAL_V2_START_LINE_PROVIDER)
     private readonly referralV2StartLine?: ReferralV2StartLineProvider,
+    /**
+     * #2839 (#2872): names a task's shop after its linked Brand on the customer
+     * progress read. Optional: without it names are only stripped of programme
+     * text. quest-task-engine.brand-model.module.spec pins it.
+     */
+    @Optional()
+    @InjectModel(Brand.name)
+    private readonly brandModel?: Model<Brand>,
   ) {}
 
   /** Cached once drawn: the line is written once and never moves. */
@@ -2033,8 +2057,17 @@ export class QuestTaskProgressService {
       .populate({
         path: 'tasks.offer',
         select:
-          'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status',
+          'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status brand_id',
       });
+    // #2839 (#2872): one Brand read for every task shop in these quests.
+    const brandNames = await loadLinkedBrandNames(
+      this.brandModel,
+      quests.flatMap((quest) =>
+        (quest.tasks ?? []).map(
+          (task) => (task as unknown as { offer?: unknown }).offer,
+        ),
+      ),
+    );
     const response: QuestTaskProgressResponse[] = [];
     for (const quest of quests) {
       if (!(await this.isAudienceEligible(quest, id, at))) continue;
@@ -2096,7 +2129,7 @@ export class QuestTaskProgressService {
             wording_en: String(task.wording_en ?? ''),
             wording_th: String(task.wording_th ?? ''),
             ...(task.task_type === 'brand_purchase'
-              ? { offer: customerOffer(task) }
+              ? { offer: customerOffer(task, brandNames) }
               : {}),
             // The app cannot describe a referral task without this. An
             // `account_created` task pays its points whole; a

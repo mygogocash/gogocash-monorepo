@@ -14,6 +14,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Quest } from './schemas/quest.schema';
 import { SocialReward } from './schemas/social-reward.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -132,6 +133,7 @@ describe('PointService', () => {
   let pointModel: Record<string, jest.Mock> & jest.Mock;
   let conversionModel: Record<string, jest.Mock>;
   let offerModel: Record<string, jest.Mock>;
+  let brandModel: { find: jest.Mock };
   let questModel: Record<string, jest.Mock>;
   let socialRewardModel: Record<string, jest.Mock>;
   let deeplinkModel: Record<string, jest.Mock>;
@@ -189,6 +191,7 @@ describe('PointService', () => {
       updateMany: jest.fn(),
       bulkWrite: jest.fn(),
     };
+    brandModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     questModel = {
       // Default: no covering quest → leaderboard stays on the legacy path.
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
@@ -232,6 +235,7 @@ describe('PointService', () => {
         { provide: getModelToken(Point.name), useValue: pointModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Quest.name), useValue: questModel },
         {
           provide: getModelToken(SocialReward.name),
@@ -5259,6 +5263,55 @@ describe('PointService', () => {
       expect(result).not.toHaveProperty('revision_created_by');
       expect(result).not.toHaveProperty('revision_payload_hash');
       expect(result).not.toHaveProperty('banner_assets');
+    });
+
+    it('getQuestOpen > given partner programme names > then task shops use the customer-facing name (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      const query = makeQuery({
+        _id: 'q1',
+        start_date: new Date('2026-01-01'),
+        end_date: new Date('2099-01-01'),
+        publication_status: 'published',
+        tasks: [
+          {
+            task_key: 'adidas',
+            offer: {
+              _id: 'offer-1',
+              offer_name: 'Adidas MY - CPS',
+              offer_name_display: 'Adidas MY - CPS',
+            },
+          },
+          {
+            task_key: 'shopee',
+            offer: {
+              _id: 'offer-2',
+              offer_name: 'Shopee TH (KOL) - CPS',
+              brand_id: brandId,
+            },
+          },
+        ],
+      });
+      questModel.findOne.mockReturnValue(query);
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const result = (await service.getQuestOpen()) as any;
+
+      expect(query.populate).toHaveBeenCalledWith({
+        path: 'tasks.offer',
+        select: expect.stringMatching(/\bbrand_id$/),
+      });
+      expect(
+        result.tasks.map((task: any) => task.offer.offer_name_display),
+      ).toEqual(['Adidas', 'Shopee Official']);
+      // The stored partner name stays in offer_name; brand_id never ships.
+      expect(result.tasks[1].offer.offer_name).toBe('Shopee TH (KOL) - CPS');
+      expect(result.tasks[1].offer).not.toHaveProperty('brand_id');
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
     });
   });
 

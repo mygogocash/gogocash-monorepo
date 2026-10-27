@@ -727,7 +727,7 @@ describe('OfferService', () => {
       await service.listClaimBrandOptions();
 
       expect(query.select).toHaveBeenCalledWith(
-        'offer_name_display offer_name disabled status',
+        'offer_name_display offer_name disabled status brand_id',
       );
       // Browse's arbitrary page-1 slice is what hid Shopee/Lazada — the claim
       // list is ordered and unpaginated instead.
@@ -751,6 +751,64 @@ describe('OfferService', () => {
 
       expect(result.data).toEqual([
         { id: 'live', brand: 'shopee', live: true },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given partner programme names > then options use the shop name customers see (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'adidas-my', offer_name: 'Adidas MY - CPS', disabled: false },
+          { _id: 'adidas', offer_name_display: 'Adidas', disabled: true },
+          {
+            _id: 'shopee-kol',
+            offer_name_display: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+            disabled: false,
+          },
+          { _id: 'blibli', offer_name: 'Blibli (ID) - CPS', disabled: false },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      // One row per shop, the live link wins, sorted by the shown name.
+      expect(result.data).toEqual([
+        { id: 'adidas-my', brand: 'Adidas', live: true },
+        { id: 'blibli', brand: 'Blibli', live: true },
+        { id: 'shopee-kol', brand: 'Shopee Official', live: true },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given a main and a KOL programme of one shop > then the claim row is the main programme while both are live', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'kol', offer_name: 'Shopee TH (KOL) - CPS', disabled: false },
+          { _id: 'main', offer_name: 'Shopee TH - CPS', disabled: false },
+        ]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      expect(result.data).toEqual([
+        { id: 'main', brand: 'Shopee', live: true },
+      ]);
+
+      // Liveness still decides first: a live KOL beats a retired main programme.
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'kol', offer_name: 'Shopee TH (KOL) - CPS', disabled: false },
+          { _id: 'main', offer_name: 'Shopee TH - CPS', disabled: true },
+        ]),
+      );
+
+      const retired = await service.listClaimBrandOptions();
+
+      expect(retired.data).toEqual([
+        { id: 'kol', brand: 'Shopee', live: true },
       ]);
     });
 
@@ -1843,6 +1901,59 @@ describe('OfferService', () => {
   });
 
   describe('getCouponId (public merchant coupons)', () => {
+    it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
+      const offerId = new Types.ObjectId();
+      const brandId = new Types.ObjectId();
+      const query = makeQuery([
+        {
+          _id: 'cleaned',
+          name: 'Cleaned',
+          offer_id: {
+            _id: offerId,
+            offer_name: 'Adidas MY - CPS',
+            offer_name_display: 'Adidas MY - CPS',
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'branded',
+          name: 'Branded',
+          offer_id: {
+            _id: offerId,
+            offer_name: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const [cleaned, branded] = await service.getCouponId(
+        offerId.toHexString(),
+        new Date('2026-07-15T12:00:00.000Z'),
+      );
+
+      expect(cleaned.offer_id.offer_name_display).toBe('Adidas');
+      expect(branded.offer_id.offer_name_display).toBe('Shopee Official');
+      // The stored partner name is still what `offer_name` carries.
+      expect(branded.offer_id.offer_name).toBe('Shopee TH (KOL) - CPS');
+      // Only enabled Brands can name a shop, and the link never leaks.
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
+      expect(branded.offer_id).not.toHaveProperty('brand_id');
+    });
+
     it('getCouponId > given an invalid offer id > then rejects before querying Mongo', async () => {
       await expect(
         service.getCouponId('not-an-object-id'),
@@ -1948,6 +2059,7 @@ describe('OfferService', () => {
         'offer_name',
         'offer_name_display',
         'tracking_link',
+        'brand_id',
       ]);
       expect(result.map((coupon) => coupon._id)).toEqual([
         'love-u',
@@ -6587,7 +6699,58 @@ describe('OfferService', () => {
         'offer_name_display',
         'tracking_link',
         'logo_circle',
+        'brand_id',
       ]);
+    });
+
+    it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      couponModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'cleaned',
+            name: 'Cleaned',
+            offer_id: {
+              _id: 'offer-1',
+              offer_name: 'Adidas MY - CPS',
+              offer_name_display: 'Adidas MY - CPS',
+            },
+            start_date: '2026-07-01',
+            end_date: '2026-07-31',
+            quantity: 0,
+            disabled: false,
+          },
+          {
+            _id: 'branded',
+            name: 'Branded',
+            offer_id: {
+              _id: 'offer-2',
+              offer_name: 'Shopee TH (KOL) - CPS',
+              brand_id: brandId,
+            },
+            start_date: '2026-07-01',
+            end_date: '2026-07-31',
+            quantity: 0,
+            disabled: false,
+          },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const [cleaned, branded] = await service.getPublicCoupons(NOW);
+
+      expect(cleaned.offer_id.offer_name_display).toBe('Adidas');
+      expect(branded.offer_id.offer_name_display).toBe('Shopee Official');
+      // The stored partner name is still what `offer_name` carries.
+      expect(branded.offer_id.offer_name).toBe('Shopee TH (KOL) - CPS');
+      // Only enabled Brands can name a shop, and the link never leaks.
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
+      expect(branded.offer_id).not.toHaveProperty('brand_id');
     });
 
     /**

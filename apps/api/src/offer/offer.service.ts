@@ -176,7 +176,15 @@ import {
 } from '../affiliate/member-tag';
 import { isAccesstradeTrackingLink } from '../affiliate/tracking-link-authority';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
-import { resolveCustomerOfferName } from './offer-display-name';
+import {
+  parsePartnerProgrammeName,
+  resolveCustomerOfferName,
+} from './offer-display-name';
+import {
+  customerOfferName,
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from './customer-offer-names';
 import {
   MARKET_DEDUPE_BRAND_SELECT,
   MARKET_DEDUPE_SELECT,
@@ -445,6 +453,18 @@ function parseOptionalNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+/** A KOL, Bonus or Non-deeplinkable sub-programme of a shop (offer-market-dedupe rule 5). */
+function isNarrowerProgramme(offer: {
+  offer_name?: unknown;
+  offer_name_display?: unknown;
+}): boolean {
+  const name = (value: unknown) => (typeof value === 'string' ? value : '');
+  return (
+    parsePartnerProgrammeName(name(offer.offer_name)).limitedProgramme ||
+    parsePartnerProgrammeName(name(offer.offer_name_display)).limitedProgramme
+  );
 }
 
 /**
@@ -1245,7 +1265,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /**
-   * #1093 — every brand a customer may file a Missing Conversions claim against.
+   * #1093: every brand a customer may file a Missing Conversions claim against.
    *
    * Two things separate this from public browse (`findAll`):
    *
@@ -1253,10 +1273,17 @@ export class OfferService implements OnApplicationBootstrap {
    *    purchase; the brand may have been disabled since. Browse must keep hiding
    *    them, so this cannot be a flag on `findAll`.
    * 2. **No pagination, deterministic order.** Browse has no sort on the public
-   *    branch, so its `limit=80` page-1 was an arbitrary slice of natural order —
+   *    branch, so its `limit=80` page-1 was an arbitrary slice of natural order,
    *    which is why Shopee and Lazada were missing from the dropdown. Sorted by
-   *    display name against `claim_brand_options_order`, the whole list ships so
-   *    the client can type-to-filter without a round trip per keystroke.
+   *    the name the member sees, the whole list ships so the client can
+   *    type-to-filter without a round trip per keystroke.
+   *
+   * The name is the one the member saw in the app (#2839, #2872): the linked,
+   * enabled Brand's name, else the display or partner name without programme
+   * text. Rows that share that name collapse to one. A live variant beats a
+   * retired one. Between equally live variants the main programme beats a
+   * narrower KOL, Bonus or Non-deeplinkable one, so a claim with no tap names
+   * the main shop.
    *
    * Projection is name-only: no tracking links, no commission, nothing that
    * would let this route stand in for a browse card.
@@ -1279,20 +1306,24 @@ export class OfferService implements OnApplicationBootstrap {
 
     const rows = await this.offerModel
       .find(filter)
-      .select('offer_name_display offer_name disabled status')
+      .select('offer_name_display offer_name disabled status brand_id')
       .sort({ offer_name_display: 1, offer_name: 1 })
       .lean();
+    // #2839: the shop name the member sees. Two rows that show the same name
+    // ("Adidas" and "Adidas MY - CPS") collapse to one option below.
+    const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
 
-    const byBrand = new Map<string, MissingOrderBrandOption>();
+    const byBrand = new Map<
+      string,
+      { option: MissingOrderBrandOption; narrower: boolean }
+    >();
     for (const row of rows) {
       const offer = row as unknown as {
         _id: unknown;
-        offer_name_display?: string;
-        offer_name?: string;
         disabled?: boolean;
         status?: string;
       };
-      const brand = (offer.offer_name_display || offer.offer_name || '').trim();
+      const brand = customerOfferName(row, brandNames);
       if (!brand) {
         continue;
       }
@@ -1300,16 +1331,34 @@ export class OfferService implements OnApplicationBootstrap {
         offer.disabled !== true &&
         offer.status !== 'pending_review' &&
         offer.status !== 'rejected';
+      const narrower = isNarrowerProgramme(row);
       const key = brand.toLowerCase();
       const existing = byBrand.get(key);
-      // A live variant is the better claim target when a brand has several.
-      if (existing && (existing.live || !live)) {
-        continue;
+      if (existing) {
+        // A live variant is the better claim target when a brand has several.
+        // Between equally live variants, the main programme beats a narrower
+        // one: "(" sorts before "-", so a live KOL row would otherwise win.
+        const better =
+          (live && !existing.option.live) ||
+          (live === existing.option.live && existing.narrower && !narrower);
+        if (!better) {
+          continue;
+        }
       }
-      byBrand.set(key, { id: String(offer._id), brand, live });
+      byBrand.set(key, {
+        option: { id: String(offer._id), brand, live },
+        narrower,
+      });
     }
 
-    return { data: [...byBrand.values()] };
+    // The shown name can sort differently from the stored one, so order by what
+    // the member reads. Stable: equal names keep the query's order.
+    const data = [...byBrand.values()]
+      .map((entry) => entry.option)
+      .sort((left, right) =>
+        left.brand.localeCompare(right.brand, 'en', { sensitivity: 'base' }),
+      );
+    return { data };
   }
 
   async getFeaturedSearchTerms() {
@@ -2907,13 +2956,17 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name',
         'offer_name_display',
         'tracking_link',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
   }
 
   /**
@@ -2937,14 +2990,44 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name_display',
         'tracking_link',
         'logo_circle',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .limit(PUBLIC_COUPON_BROWSE_LIMIT)
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
+  }
+
+  /**
+   * #2839 (#2872): a coupon names its shop like the shop page does: the linked
+   * Brand's name, else the display or partner name without programme text. Only
+   * `offer_name_display` changes. `brand_id` is read here and never leaves,
+   * because `pickPublicCoupon` allowlists the populated offer's fields.
+   */
+  private async withCustomerCouponOfferNames(
+    coupons: Record<string, any>[],
+  ): Promise<Record<string, any>[]> {
+    const populated = (offer: unknown): offer is Record<string, unknown> =>
+      Boolean(offer) &&
+      typeof offer === 'object' &&
+      !(offer instanceof Types.ObjectId);
+    const offers = coupons.map((coupon) => coupon.offer_id).filter(populated);
+    if (offers.length === 0) return coupons;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return coupons.map((coupon) =>
+      populated(coupon.offer_id)
+        ? {
+            ...coupon,
+            offer_id: withCustomerOfferName(coupon.offer_id, brandNames),
+          }
+        : coupon,
+    );
   }
 
   private questTaskOfferObjectId(

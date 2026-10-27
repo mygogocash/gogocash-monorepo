@@ -1,5 +1,7 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import { getModelToken } from '@nestjs/mongoose';
 
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { PointModule } from './point.module';
 
@@ -17,5 +19,19 @@ describe('PointModule wiring', () => {
    */
   it('imports OpsAlertModule so the nightly points job can record its outcome', () => {
     expect(importedModules()).toContain(OpsAlertModule);
+  });
+
+  /**
+   * #2839 (#2872): PointService and QuestTaskCatalogService inject the Brand
+   * model @Optional() to name quest shops after their linked Brand. A dropped
+   * registration would silently show partner names again.
+   */
+  it('registers the Brand model for the customer quest reads', () => {
+    const tokens = (
+      importedModules() as Array<{ providers?: Array<{ provide?: unknown }> }>
+    ).flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(tokens).toContain(getModelToken(Brand.name));
   });
 });

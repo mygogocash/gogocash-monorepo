@@ -467,6 +467,109 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(offer).not.toHaveProperty('raw');
   });
 
+  it('names the task shop like the shop page: linked Brand, else no programme text (#2839)', () => {
+    const task = (offer: Record<string, unknown>) =>
+      ({ task_type: 'brand_purchase', offer }) as never;
+    expect(
+      customerOffer(
+        task({ _id: 'offer-1', offer_name_display: 'Adidas MY - CPS' }),
+      )?.name,
+    ).toBe('Adidas');
+    const brandId = new Types.ObjectId();
+    const shopee = task({
+      _id: 'offer-2',
+      offer_name: 'Shopee TH (KOL) - CPS',
+      brand_id: brandId,
+    });
+    expect(
+      customerOffer(
+        shopee,
+        new Map([[brandId.toHexString(), 'Shopee Official']]),
+      )?.name,
+    ).toBe('Shopee Official');
+    expect(customerOffer(shopee)?.name).toBe('Shopee');
+  });
+
+  it('getCustomerProgress > reads each task shop Brand once and names the shop after it (#2839)', async () => {
+    const brandId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const quest = {
+      _id: new Types.ObjectId(),
+      reward_model: 'task_v2',
+      config_revision: 1,
+      start_date: new Date('2026-07-01T00:00:00.000Z'),
+      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+      audience: { kind: 'all', tier_ids: [] },
+      tasks: [
+        {
+          task_key: 'task_brand_purchase_001',
+          task_type: 'brand_purchase',
+          offer: {
+            _id: offerId,
+            offer_id: 10,
+            merchant_id: 20,
+            offer_name: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+          },
+          offer_id: 10,
+          merchant_id: 20,
+          points: 10,
+          sort_order: 0,
+          enabled: true,
+          wording_en: 'Shop',
+          wording_th: 'ช้อป',
+          notes: '',
+        },
+      ],
+    };
+    const populate = jest.fn().mockResolvedValue([quest]);
+    const chain = { sort: () => chain, populate };
+    const brandLean = jest
+      .fn()
+      .mockResolvedValue([{ _id: brandId, brand_name: 'Shopee Official' }]);
+    const brandModel = {
+      find: jest.fn(() => ({ select: () => ({ lean: brandLean }) })),
+    };
+    const service = new QuestTaskProgressService(
+      { find: jest.fn().mockReturnValue(chain) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        acceptedEnvironment: 'production',
+        enabled: false,
+        entitlementId: 'gogopass',
+        productIds: [],
+        tierId: '',
+      } as never,
+      undefined,
+      undefined,
+      brandModel as never,
+    );
+
+    const [progress] = await service.getCustomerProgress(
+      new Types.ObjectId().toHexString(),
+      new Date('2026-07-17T00:00:00.000Z'),
+    );
+
+    expect(populate).toHaveBeenCalledWith({
+      path: 'tasks.offer',
+      select: expect.stringMatching(/\bbrand_id$/),
+    });
+    expect(brandModel.find).toHaveBeenCalledTimes(1);
+    expect(progress.tasks[0].offer).toMatchObject({
+      id: offerId.toHexString(),
+      name: 'Shopee Official',
+    });
+  });
+
   it('selects conversion quests by immutable purchase time, not approval time', () => {
     const approvedAt = new Date('2026-08-01T00:00:00.000Z');
     const purchasedAt = new Date('2026-07-17T02:00:00.000Z');

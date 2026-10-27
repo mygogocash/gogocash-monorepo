@@ -16,6 +16,11 @@ import { assertQuestVisible } from './quest-geo-scope';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from 'src/offer/customer-offer-names';
 
 import {
   QuestEconomicMutationPolicy,
@@ -66,9 +71,16 @@ const ACTIVE_OFFER_FILTER = {
 // `merchant_id` is what scoring dedupes brand bonuses by, so the catalogue has
 // to project it too — without it a merchant already priced by a stored task
 // would render a second time as an offer fallback row.
+// `brand_id` names the shop after its linked Brand (#2839, #2872). Only
+// `publicOffer` leaves this module, and it never returns the link.
 const CATALOG_OFFER_SELECT =
-  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point merchant_id';
+  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point merchant_id brand_id';
 const LEGACY_CATALOG_TASK_LIMIT = 100;
+
+/** Which shop names a catalogue read shows (#2839, #2872). */
+type CatalogNames = { customerNames: boolean };
+const CUSTOMER_NAMES: CatalogNames = { customerNames: true };
+const STORED_NAMES: CatalogNames = { customerNames: false };
 
 type QuestRecord = Record<string, any>;
 type OfferRecord = Record<string, any>;
@@ -327,7 +339,28 @@ export class QuestTaskCatalogService {
     @Optional()
     @InjectModel(Conversion.name)
     private readonly conversionModel?: Model<Conversion>,
+    // #2839 (#2872): the public catalogue names a shop after its linked Brand.
+    // Optional like the Conversion model: without it names are only stripped
+    // of programme text. point.module.spec asserts PointModule registers it.
+    @Optional()
+    @InjectModel(Brand.name)
+    private readonly brandModel?: Model<Brand>,
   ) {}
+
+  /**
+   * #2839 (#2872): offers as the customer catalogue shows them. The
+   * `offer_name_display` becomes the linked Brand's name, else the display or
+   * partner name without programme text. The admin catalogue passes
+   * `customerNames: false` and keeps the stored names editors see and edit.
+   */
+  private async presentOffers(
+    offers: OfferRecord[],
+    customerNames: boolean,
+  ): Promise<OfferRecord[]> {
+    if (!customerNames || offers.length === 0) return offers;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return offers.map((offer) => withCustomerOfferName(offer, brandNames));
+  }
 
   /**
    * merchant_id -> position in the popularity ranking, cached.
@@ -373,7 +406,7 @@ export class QuestTaskCatalogService {
   }
 
   async getPublicCatalog(): Promise<PublicQuestTaskCatalog> {
-    const resolved = await this.resolveActiveCatalog();
+    const resolved = await this.resolveActiveCatalog(CUSTOMER_NAMES);
     return this.publicResponse(resolved);
   }
 
@@ -400,7 +433,9 @@ export class QuestTaskCatalogService {
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
-    return this.publicResponse(await this.resolveQuestCatalog(quest, true));
+    return this.publicResponse(
+      await this.resolveQuestCatalog(quest, true, CUSTOMER_NAMES),
+    );
   }
 
   async getAdminCatalog(
@@ -423,9 +458,11 @@ export class QuestTaskCatalogService {
     }
     assertQuestVisible(quest, access);
 
+    // Admin read: stored names, not the customer-facing ones (#2839).
     const resolved = await this.resolveQuestCatalog(
       quest,
       isActiveQuestRecord(quest, new Date()),
+      STORED_NAMES,
     );
     const policyCapabilities = this.mutationPolicy.capabilities(quest);
     const staticRevisionWorkflow = questRevisionWorkflowReadiness(quest, {
@@ -468,7 +505,9 @@ export class QuestTaskCatalogService {
     };
   }
 
-  private async resolveActiveCatalog(): Promise<ResolvedCatalog> {
+  private async resolveActiveCatalog(
+    names: CatalogNames,
+  ): Promise<ResolvedCatalog> {
     const now = new Date();
     const quest = (await this.questModel
       .findOne(activeQuestFilter(now, { questType: 'ggq' }))
@@ -482,12 +521,13 @@ export class QuestTaskCatalogService {
         tasks: [],
       };
     }
-    return this.resolveQuestCatalog(quest, true);
+    return this.resolveQuestCatalog(quest, true, names);
   }
 
   private async resolveQuestCatalog(
     quest: QuestRecord,
     allowLegacyCompatibility: boolean,
+    names: CatalogNames,
   ): Promise<ResolvedCatalog> {
     const storedTasks = Array.isArray(quest.tasks) ? quest.tasks : [];
     const hiddenBackupOfferIds = normalizeHiddenBackupOfferIds(
@@ -502,11 +542,12 @@ export class QuestTaskCatalogService {
       // sets into a single $or — keeps LEGACY_CATALOG_TASK_LIMIT applied by
       // Mongo instead of pulling an unbounded catalogue back to sort locally.
       const qualifyingOffers = rendersLegacyFallback
-        ? await this.qualifyingLegacyOffers()
+        ? await this.qualifyingLegacyOffers(names)
         : [];
       const canonicalTasks = await this.resolveCanonicalTasks(
         quest,
         storedTasks,
+        names,
         qualifyingOffers,
       );
       if (!rendersLegacyFallback) {
@@ -556,13 +597,17 @@ export class QuestTaskCatalogService {
       quest,
       catalog_source: 'legacy_compatibility',
       stored_task_count: 0,
-      tasks: await this.resolveLegacyCompatibilityTasks(hiddenBackupOfferIds),
+      tasks: await this.resolveLegacyCompatibilityTasks(
+        hiddenBackupOfferIds,
+        names,
+      ),
     };
   }
 
   private async resolveCanonicalTasks(
     quest: QuestRecord,
     storedTasks: Record<string, any>[],
+    names: CatalogNames,
     prefetchedOffers?: readonly OfferRecord[],
   ): Promise<ResolvedTask[]> {
     const enabled = storedTasks
@@ -594,10 +639,13 @@ export class QuestTaskCatalogService {
     );
     const missingIds = offerIds.filter((id) => !offersById.has(String(id)));
     if (missingIds.length > 0) {
-      const topUp = (await this.offerModel
-        .find({ _id: { $in: missingIds }, ...ACTIVE_OFFER_FILTER } as any)
-        .select(CATALOG_OFFER_SELECT)
-        .lean()) as OfferRecord[];
+      const topUp = await this.presentOffers(
+        (await this.offerModel
+          .find({ _id: { $in: missingIds }, ...ACTIVE_OFFER_FILTER } as any)
+          .select(CATALOG_OFFER_SELECT)
+          .lean()) as OfferRecord[],
+        names.customerNames,
+      );
       for (const offer of topUp) offersById.set(String(offer._id), offer);
     }
 
@@ -706,13 +754,18 @@ export class QuestTaskCatalogService {
    * conversions keeps its previous relative order behind them, so a brand
    * never disappears for lack of history.
    */
-  private async qualifyingLegacyOffers(): Promise<OfferRecord[]> {
-    const offers = (await this.offerModel
-      .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
-      .select(CATALOG_OFFER_SELECT)
-      .sort({ extra_point: -1, offer_name: 1, _id: 1 })
-      .limit(LEGACY_CATALOG_TASK_LIMIT)
-      .lean()) as OfferRecord[];
+  private async qualifyingLegacyOffers(
+    names: CatalogNames,
+  ): Promise<OfferRecord[]> {
+    const offers = await this.presentOffers(
+      (await this.offerModel
+        .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+        .select(CATALOG_OFFER_SELECT)
+        .sort({ extra_point: -1, offer_name: 1, _id: 1 })
+        .limit(LEGACY_CATALOG_TASK_LIMIT)
+        .lean()) as OfferRecord[],
+      names.customerNames,
+    );
 
     const order = await this.merchantPopularityOrder();
     if (order.size === 0) return offers;
@@ -772,9 +825,10 @@ export class QuestTaskCatalogService {
 
   private async resolveLegacyCompatibilityTasks(
     hiddenBackupOfferIds: readonly string[],
+    names: CatalogNames,
   ): Promise<ResolvedTask[]> {
     const offers = withoutHiddenBackupOffers(
-      await this.qualifyingLegacyOffers(),
+      await this.qualifyingLegacyOffers(names),
       hiddenBackupOfferIds,
     );
     // Numbered after filtering, not before: a gap in `sort_order` renders as
