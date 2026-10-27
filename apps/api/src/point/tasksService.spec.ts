@@ -226,21 +226,38 @@ describe('Point TasksService legacy purchase writer', () => {
     expect(conversionModel.updateMany).not.toHaveBeenCalled();
   });
 
-  // Wiring proof for the cashback.confirmed notification: the cron composes the
-  // notify hook and passes it into the purchase writer.
-  it('given a reconciled conversion > then dispatches cashback.confirmed keyed on the payout key', async () => {
+  // #3100 review round 1: the payout sends no cashback.confirmed notice. The
+  // notice calls the amount withdrawable cashback, and the payout pays points.
+  it('given a reconciled conversion > then pays the points and sends no cashback.confirmed notice', async () => {
     conversionModel.find.mockReturnValue({
       lean: jest.fn().mockResolvedValue([conversion]),
     });
 
     await service.handleCron();
 
-    expect(notifications.dispatch).toHaveBeenCalledWith({
-      userId: '507f1f77bcf86cd799439011',
-      event: 'cashback.confirmed',
-      occurrenceId: conversion.legacy_point_payout_key,
-      vars: { amount: '250', currency: 'points', reference: '701' },
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    expect(notifications.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'cashback.confirmed' }),
+    );
+  });
+
+  it('given two paid purchases > then neither sends a cashback.confirmed notice', async () => {
+    const purchase = (conversionId: number) => ({
+      ...conversion,
+      _id: `paid-${conversionId}`,
+      conversion_id: conversionId,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
     });
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest.fn().mockResolvedValue([purchase(801), purchase(802)]),
+    });
+
+    await service.handleCron();
+
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(2);
+    expect(notifications.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'cashback.confirmed' }),
+    );
   });
 
   it('uses the same durable purchase key in concurrent workers', async () => {
@@ -345,7 +362,7 @@ describe('Point TasksService legacy purchase writer', () => {
     // The award scan, then the unsettled-bonus sweep.
     expect(conversionModel.find).toHaveBeenCalledTimes(2);
     expect(logged).toHaveBeenCalledWith(
-      'Purchase payout award: paid=2 skipped=none failed=1',
+      'Purchase payout award: paid=2 points=500 skipped=none failed=1',
     );
     expect(errored).toHaveBeenCalledWith(
       'Purchase payout failed for conversion row-702.',
@@ -371,7 +388,54 @@ describe('Point TasksService legacy purchase writer', () => {
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
     expect(conversionModel.updateOne).not.toHaveBeenCalled();
     expect(logged).toHaveBeenCalledWith(
-      'Purchase payout award: paid=0 skipped=legacy_point_exists=1 failed=0',
+      'Purchase payout award: paid=0 points=0 skipped=legacy_point_exists=1 failed=0',
+    );
+  });
+
+  it('given a ready purchase the retired job already credited > then it names the skip in a WARN line with its conversion id', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    silenceLogger('log');
+    const warned = silenceLogger('warn');
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest.fn().mockResolvedValue([conversion]),
+    });
+    pointService.hasOtherPurchaseCredit.mockResolvedValue(true);
+
+    await service.handleCron();
+
+    expect(warned).toHaveBeenCalledWith(
+      'Purchase payout skipped conversion mongo-conversion-id: legacy_point_exists',
+    );
+  });
+
+  it('given two paid purchases of 200 and 50 points and one skipped purchase of 300 > then the award line totals only the paid ones, as 250', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+    const purchase = (conversionId: number, points: number) => ({
+      ...conversion,
+      _id: `row-${conversionId}`,
+      conversion_id: conversionId,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
+      legacy_point_amount: points,
+    });
+    pointService.hasOtherPurchaseCredit.mockImplementation(
+      async (_userId: string, conversionId: number) => conversionId === 903,
+    );
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest
+        .fn()
+        .mockResolvedValue([
+          purchase(901, 200),
+          purchase(902, 50),
+          purchase(903, 300),
+        ]),
+    });
+
+    await service.handleCron();
+
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=2 points=250 skipped=legacy_point_exists=1 failed=0',
     );
   });
 
@@ -1511,6 +1575,50 @@ describe('Point TasksService purchase payout repair', () => {
       expect(logged).toHaveBeenCalledWith(
         'Purchase payout repair (dry): made payable=1 skipped=legacy_point_exists=1 guest=1 no_conversion_identity=1',
       );
+    });
+
+    it('given apply and a ledger read that fails for one of two clean purchases > then the other is still stamped, the repair line counts error=1, and the pass fails at the end', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      const logged = silenceLogger('log');
+      silenceLogger('error');
+      pointService.hasOtherPurchaseCredit.mockImplementation(
+        async (_userId: string, conversionId: number) => {
+          if (conversionId === 1201) throw new Error('ledger read failed');
+          return false;
+        },
+      );
+      const clean = (id: string, conversionId: number) => ({
+        _id: id,
+        conversion_id: conversionId,
+        source: 'involve',
+        provider_account: 'default',
+        user_id: MEMBER,
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      });
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              clean('unreadable', 1201),
+              clean('readable', 1202),
+            ]),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'could not be planned',
+      );
+
+      expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, write] = conversionModel.updateOne.mock.calls[0];
+      expect(filter).toMatchObject({ _id: 'readable' });
+      expect(write.$set).toMatchObject({
+        legacy_point_reconciliation_status: 'ready',
+      });
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('error=1'));
     });
   });
 });

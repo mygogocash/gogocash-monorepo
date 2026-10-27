@@ -1,4 +1,3 @@
-import type { PurchaseNotifyHook } from 'src/tasks/legacy-purchase-writer';
 import type { ReferralBonusNotifyHook } from 'src/point/referral-bonus-hook';
 import type { ReferralFriendJoinedNotifyHook } from 'src/quest-task-engine/account-registration.service';
 import type {
@@ -15,29 +14,6 @@ export interface NotificationDispatcher {
   dispatch(
     input: NotificationDispatchInput,
   ): Promise<NotificationDispatchResult>;
-}
-
-/**
- * `amount` here is a Point balance, not a fiat figure — the legacy purchase
- * writer credits integer points. Labelling the unit "points" keeps the email
- * honest instead of implying a currency the number is not in.
- */
-export function buildCashbackConfirmedNotifyHook(
-  notifications: NotificationDispatcher,
-): PurchaseNotifyHook {
-  return (input) =>
-    notifications.dispatch({
-      userId: input.userId,
-      event: 'cashback.confirmed',
-      // Reuse the money ledger's payout key so notification idempotency has
-      // exactly the same grain as the payout idempotency.
-      occurrenceId: input.payoutKey,
-      vars: {
-        amount: String(input.amount),
-        currency: 'points',
-        reference: String(input.conversionId),
-      },
-    });
 }
 
 export function buildReferralBonusNotifyHook(

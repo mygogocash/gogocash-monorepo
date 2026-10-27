@@ -1,33 +1,4 @@
-import {
-  buildCashbackConfirmedNotifyHook,
-  buildReferralBonusNotifyHook,
-} from './reward-notify.hooks';
-
-describe('buildCashbackConfirmedNotifyHook', () => {
-  it('given a completed purchase conversion > then it dispatches cashback.confirmed keyed on the payout key', async () => {
-    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
-
-    await buildCashbackConfirmedNotifyHook({ dispatch })({
-      userId: 'user-1',
-      amount: 200,
-      conversionId: 42,
-      payoutKey: 'legacy:purchase:conversion:42',
-    });
-
-    expect(dispatch).toHaveBeenCalledWith({
-      userId: 'user-1',
-      event: 'cashback.confirmed',
-      // The money ledger's payout key IS the occurrence identity, so a replayed
-      // cron pass cannot email twice.
-      occurrenceId: 'legacy:purchase:conversion:42',
-      vars: {
-        amount: '200',
-        currency: 'points',
-        reference: '42',
-      },
-    });
-  });
-});
+import { buildReferralBonusNotifyHook } from './reward-notify.hooks';
 
 describe('buildReferralBonusNotifyHook', () => {
   /**

@@ -41,10 +41,7 @@ import {
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import {
-  buildCashbackConfirmedNotifyHook,
-  buildReferralBonusNotifyHook,
-} from 'src/notification/reward-notify.hooks';
+import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
 import {
   anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
@@ -306,7 +303,7 @@ export class TasksService {
       .lean();
     const rate = await rateCurrencyUSD();
     const referralBonus = this.buildReferralBonusHook();
-    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
+    // No cashback.confirmed notice (#3100 review round 1): see tasksService.ts.
     // One offers read for the whole batch (#2847): the inviter's share is
     // taken from what the wallet pays the friend, capped at the shop's live
     // Max cap.
@@ -323,7 +320,6 @@ export class TasksService {
         referralBonus,
         referralBonusPercent: this.referralBonusPercent(),
         offerMaxCaps,
-        notify,
       });
     }
     return { scanned: conversions.length };

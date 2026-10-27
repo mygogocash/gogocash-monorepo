@@ -46,10 +46,7 @@ import {
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import {
-  buildCashbackConfirmedNotifyHook,
-  buildReferralBonusNotifyHook,
-} from 'src/notification/reward-notify.hooks';
+import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
 
 @Injectable()
 export class TasksService {
@@ -125,7 +122,7 @@ export class TasksService {
   private async repairPurchasePayoutEligibility(
     now: Date,
     mode: Exclude<PurchasePayoutRepairMode, 'off'>,
-  ) {
+  ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
 
@@ -220,6 +217,8 @@ export class TasksService {
         error instanceof Error ? error.stack : String(error),
       );
     }
+    // The count the run fails on: candidates whose own planning threw.
+    return refused.error ?? 0;
   }
 
   // Also invoked manually via GET /point/save-points (superadmin) — keep the
@@ -250,8 +249,12 @@ export class TasksService {
       cronEnabled: isLegacyCronEnabled(),
       repair: process.env.PURCHASE_PAYOUT_REPAIR,
     });
+    let repairErrors = 0;
     if (repairMode !== 'off') {
-      await this.repairPurchasePayoutEligibility(now, repairMode);
+      repairErrors = await this.repairPurchasePayoutEligibility(
+        now,
+        repairMode,
+      );
     }
 
     const identity = [
@@ -317,11 +320,21 @@ export class TasksService {
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
-    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
     const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
+    /*
+     * No cashback.confirmed notice (#3100 review round 1). The notice calls the
+     * amount withdrawable cashback, but this award pays GGQ points, and a
+     * catch-up would send it months late, many to each member. A correct
+     * purchase notice is a follow-up.
+     */
     const triedThisPass = new Set<string>();
-    const tally = { paid: 0, failed: 0, skipped: {} as Record<string, number> };
+    const tally = {
+      paid: 0,
+      points: 0,
+      failed: 0,
+      skipped: {} as Record<string, number>,
+    };
     for (const conversion of filterApproved) {
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
       try {
@@ -336,13 +349,16 @@ export class TasksService {
             referralRateSources as never,
           ),
           offerMaxCaps,
-          notify,
         });
         if ('skipped' in result) {
           tally.skipped[result.skipped] =
             (tally.skipped[result.skipped] ?? 0) + 1;
+          this.logger.warn(
+            `Purchase payout skipped conversion ${String((conversion as { _id?: unknown })._id)}: ${result.skipped}`,
+          );
         } else {
           tally.paid += 1;
+          tally.points += result.amount;
         }
       } catch (error) {
         // #3100: one purchase that cannot be paid must not stop the others.
@@ -357,15 +373,15 @@ export class TasksService {
       .map(([reason, count]) => `${reason}=${count}`)
       .join(' ');
     this.logger.log(
-      `Purchase payout award: paid=${tally.paid} skipped=${skippedDetail || 'none'} failed=${tally.failed}`,
+      `Purchase payout award: paid=${tally.paid} points=${tally.points} skipped=${skippedDetail || 'none'} failed=${tally.failed}`,
     );
 
     await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
-    if (tally.failed > 0) {
+    if (tally.failed > 0 || repairErrors > 0) {
       // Still loud: the flow health record and GET /point/save-points see a
       // failure, but only after every other purchase that night was paid.
       throw new Error(
-        `Purchase payout: ${tally.failed} purchase(s) failed; see the log lines above.`,
+        `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
       );
     }
   }

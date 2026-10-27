@@ -6,8 +6,8 @@ report says approved purchases are still without their points.
 ## Summary
 
 - The nightly purchase payout grants a member their GGQ points for an approved
-  purchase, plus their inviter's referral bonus and the confirmation notice. When
-  this runbook was written, production ran it in report mode
+  purchase, plus their inviter's referral bonus. It sends no cashback notice (#3100
+  review round 1). When this runbook was written, production ran it in report mode
   (`PURCHASE_PAYOUT_REPAIR=dry`), which writes nothing.
 - The 1,572 owed purchases counted between 30 Sep and 2 Oct 2026 are an upper
   bound. The count included GoGoCash payout rows, guest clicks and rows with no
@@ -23,10 +23,12 @@ report says approved purchases are still without their points.
 
 - `TasksService.handleCron` in `apps/api/src/point/tasksService.ts` runs at
   midnight and is gated by `CRON_ENABLED`.
-- The repair stamps a candidate purchase `ready` only when
-  `planPurchasePayoutStamp` in `apps/api/src/point/purchase-payout-repair.ts`
-  accepts it. In `dry` it only counts the purchases it would stamp ("would become
-  payable"). In `apply` it writes the stamp.
+- The repair runs `classifyOwedPurchase` in
+  `apps/api/src/point/purchase-points-owed.ts` first (the writer's own refusals),
+  then `planPurchasePayoutStamp` in `apps/api/src/point/purchase-payout-repair.ts`,
+  then the ledger check, and only then stamps a candidate purchase `ready`. In
+  `dry` it only counts the purchases it would stamp ("would become payable"). In
+  `apply` it writes the stamp.
 - The award loop pays every purchase stamped `ready`, through
   `awardReconciledPurchaseConversion` in `apps/api/src/tasks/legacy-purchase-writer.ts`.
   It runs in every mode, so a purchase stamped `ready` by any route is paid that
@@ -73,11 +75,11 @@ first reason that applies is the one shown.
 | `quarantined` | A person quarantined the row in reconciliation. The nightly job never overrides that decision. | The person who quarantined it. |
 | `no_conversion_identity` | The row has no provider conversion id, so the payout key cannot be built. The repair refuses and counts it. | A developer. |
 | `stale_stamp` | The row is stamped `ready` under another payout key or version, so the writer refuses it. | A developer. |
-| `guest` | A logged-out click (`user_id:guest`). There is no member to pay. The repair refuses and counts it, so it is never stamped. | A developer, before `apply`. |
+| `guest` | A logged-out click (`user_id:guest`). There is no member to pay. The repair refuses and counts it, so it is never stamped. | A developer. |
 | `no_member` | No member can be read from `user_id` or `aff_sub1`. | A developer. |
 | `member_conflict` | `user_id` and `aff_sub1` name different members. The writer refuses it. | A developer. |
 | `invalid_member` | The member id is not 24 hex characters, so the writer cannot build an ObjectId from it and would throw. | A developer. |
-| `legacy_point_exists` | A `points` row for this purchase and member already exists. The retired job wrote it with no idempotency key, and the writer dedupes only on that key, so paying again would credit the purchase twice. | Nobody. The repair never stamps it, and the writer refuses it even when it is stamped some other way. It stays unpaid and is counted. |
+| `legacy_point_exists` | A `points` row for this purchase and member already exists. The retired job wrote it with no idempotency key, and the writer dedupes only on that key, so paying again would credit the purchase twice. | Nobody. The retired job, or a credit under another key, already paid it; the payout never pays it again. Each skip is logged with the conversion `_id`; a developer spot-checks a sample, because an id shared across networks could also block an owed payment. |
 | `unsupported_currency` | The currency is neither THB nor USD. | A developer. |
 | `invalid_amount` | The amount, frozen or from the sale, is not a whole number of points, 0 or more. | A developer. |
 | `no_usd_rate` | The writer's guard, not the audit: a USD purchase with no frozen amount on a night when the exchange rate read gave no usable rate. The row stays `ready` and is paid on the next night with a rate. | Nobody, unless it repeats for days: then a developer checks the rate source. |
@@ -92,19 +94,44 @@ selected by the nightly award scan, so it is not a payment risk today.
    next midnight log line `Purchase payout repair (dry): made payable=<n>
    skipped=...`. `<n>` should be close to the audit's inside "payable" count. The
    window moves one day each night, so purchases approved more than 90 days ago
-   drop out.
+   drop out. Also read `error=` in the repair line and `points=` in the award line.
+   `error=` above 0 needs a developer.
 3. **Apply.** The founder sets `PURCHASE_PAYOUT_REPAIR=apply`. At the next midnight
    the repair stamps the rows `ready`, and the award loop pays them. It logs
    `Purchase payout award: paid=<n> skipped=<reasons> failed=<n>`.
-4. **What paying does besides points:** each paid purchase sends the member one
-   "cashback confirmed" notice (one per purchase, deduplicated by its payout key).
-   When the referral programme switch is on, each paid purchase also pays the
-   member's inviter their referral bonus.
+4. **What paying does besides points.** Three effects, measured on 27 Oct 2026
+   (counts only):
+   - **Inviter bonuses:** they follow each friend's sign-up stamp
+     (`referral_bonus_eligible`), not the live switch. Each one is withdrawable cash
+     for the inviter, and `referral_bonus_paused=true` only defers it. On 27 Oct, 0
+     owed in-window purchases qualified. Re-check on the dry night by counting owed
+     purchases whose member is a referred friend with `referral_bonus_eligible: true`,
+     approved on or after `inviter_bonus_started_at`.
+   - **Notices:** this slice stops the payout from sending `cashback.confirmed`,
+     because it showed points as withdrawable cash and would have sent about 2,552
+     notices (up to 277 to one member). Members see the points in their history. A
+     correct purchase notice is a follow-up.
+   - **Leaderboards:** the live monthly leaderboards add purchase points by the
+     purchase date, so paying the backlog changes the standings of July, August,
+     September and October 2026 (27 Oct counts: 143, 1,550, 847 and 12 purchases).
+     Before apply, the founder confirms that no prize decision for those periods is
+     still open, or chooses a balance-only credit instead (see "Approvals older than
+     90 days", option B).
 5. **Verify:** re-run the audit. The inside "payable" count should be near 0, and
    "stamped ready but still unpaid" should be 0. A `failed=` count above 0 needs a
    developer. Each failing purchase is named in the log by its conversion `_id`.
-6. **Roll back:** unset `PURCHASE_PAYOUT_REPAIR` (or set `dry`). Credits already
-   made stay; the ledger has no reversal for them.
+   Also read `points=` in the award line and `error=` in the repair line; `error=`
+   above 0 needs a developer.
+6. **Roll back.** Unsetting `PURCHASE_PAYOUT_REPAIR`, or setting it to `dry`, does NOT
+   stop payment: the award loop pays every row already stamped `ready` in every
+   mode. To stop mid-way, either:
+   - set `CRON_ENABLED=false` on `gogocash-worker` (founder approval; it stops every
+     legacy cron on the worker, including the nightly partner re-read); or
+   - with founder approval, un-stamp the unpaid rows:
+     `legacy_point_reconciliation_status: 'ready'` with `add_point != true` and no
+     `legacy_point_amount`.
+
+   Credits already made stay; the ledger has no reversal for them.
 
 ## Approvals older than 90 days
 
