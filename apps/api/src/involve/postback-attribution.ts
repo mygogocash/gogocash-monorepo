@@ -16,6 +16,7 @@ import {
   isRejectedConversionStatus,
   isReleasableQuarantineReason,
 } from 'src/common/conversion-status';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 export const QUARANTINE_STATUS = 'quarantined';
 /** aff_sub parsed to a user, but we never minted a link for that user+offer. */
@@ -49,6 +50,12 @@ export const MAX_CONVERSION_AMOUNT = 10_000_000;
  */
 export const FORGED_QUEST_REWARD_NAME_REASON = 'forged_quest_reward_name';
 const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
+/**
+ * #3484: the referral bonus row is minted by GoGoCash alone (fee-exempt and
+ * uncapped on withdrawal), so a feed row that names it is held like a quest
+ * name is.
+ */
+const FORGED_REFERRAL_BONUS_NAME_REASON = 'forged_referral_bonus_name';
 /**
  * SEC-9 — the postback is dated more than a day before the member's first
  * tracking link for that offer. A purchase cannot precede its click, and a
@@ -230,6 +237,9 @@ export function applyPostbackIntegrityQuarantine(
   }
   if (payload.offer_name === QUEST_REWARD_OFFER_NAME) {
     return quarantineConversion(payload, FORGED_QUEST_REWARD_NAME_REASON);
+  }
+  if (payload.offer_name === REFERRAL_BONUS_OFFER_NAME) {
+    return quarantineConversion(payload, FORGED_REFERRAL_BONUS_NAME_REASON);
   }
   return payload;
 }

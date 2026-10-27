@@ -87,6 +87,10 @@ import {
   type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
 import {
+  type PartnerStatusReceipt,
+  partnerStatusWord,
+} from 'src/common/partner-paid';
+import {
   CLAIM_ATTACH_RAW_FIELDS,
   claimAttachRecordOf,
   claimAttachStateHash,
@@ -411,6 +415,11 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
   HOLD_RELEASE_FIELD,
+  // #3484: the partner word and the paid time are ours, written by
+  // `recordPartnerStatus` from the word the ingest read before the fold. A feed
+  // that could set them could mark its own order as paid.
+  'partner_status',
+  'partner_paid_at',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -420,6 +429,52 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // account has since moved market, violating the per-row immutability the
   // stamp promises.
 ] as const;
+
+/**
+ * Removes every field a feed must not set: the internal attribution list above,
+ * and any `referral_bonus_*` field (#3484). The referral bonus row is minted by
+ * GoGoCash only, so a feed cannot name or price one.
+ */
+function stripInternalAttributionFields(
+  conversion: Record<string, unknown>,
+): void {
+  for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
+    delete conversion[field];
+  }
+  for (const key of Object.keys(conversion)) {
+    if (key.startsWith('referral_bonus_')) delete conversion[key];
+  }
+}
+
+/** Outcomes after which the stored row carries the partner's word (#3484). */
+const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
+  'applied',
+  'legacy_applied',
+  'duplicate',
+]);
+
+/**
+ * The partner's own status word for one ingest, read before the paid -> approved
+ * fold (#3484). An Involve pull passes the provider object, so its
+ * `conversion_status` is the word. The AccessTrade and Optimise mappers fold
+ * `conversion_status`, but keep the provider's own status in `raw`, the same
+ * key they read. Other networks record no word.
+ */
+function partnerReceiptOf(
+  conversion: Record<string, unknown>,
+  network: NetworkSource,
+): PartnerStatusReceipt | null {
+  let word: string | undefined;
+  if (network === 'involve') {
+    word = partnerStatusWord(conversion.conversion_status);
+  } else if (network === 'accesstrade' || network === 'optimise') {
+    const raw = conversion.raw;
+    const fields =
+      raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    word = partnerStatusWord(fields.status ?? fields.conversion_status);
+  }
+  return word === undefined ? null : { network, word };
+}
 
 type ManualCatalogPolicy = {
   catalog_offer_id: number;
@@ -1370,14 +1425,14 @@ export class ConversionIngestService {
     lifecycleOptions: ConversionLifecycleOptions,
     trustedSource: NetworkSource,
   ): Promise<Record<string, unknown> | null> {
+    // #3484: the partner's own word, read before anything folds or rewrites it.
+    const partner = partnerReceiptOf(conversion, trustedSource);
     // Provider feeds own commercial facts, never our ownership facts. Strip
     // every internal attribution field before any linkage check so a pull or
     // postback cannot self-assert `gototrack` / `shop_detail_manual` and turn a
     // claimed aff_sub into a payable receipt.
     const providerConversion = { ...conversion };
-    for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
-      delete providerConversion[field];
-    }
+    stripInternalAttributionFields(providerConversion);
     // The authenticated controller or network-specific pull adapter owns this
     // identity. A provider row may contain a source label for diagnostics, but
     // it must never select another network's attribution receipt.
@@ -1548,6 +1603,7 @@ export class ConversionIngestService {
       receipted,
       lifecycleOptions,
       pullTrust?.holdRelease ?? null,
+      partner,
     );
   }
 
@@ -1771,10 +1827,18 @@ export class ConversionIngestService {
       // purchase" and emitting conversion_recorded about a row that does not
       // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
       phase = 'save';
-      finalized = await this.upsertConversion(guarded, {
-        adapter: 'postback',
-        authoritative: false,
-      });
+      // #3484: the partner's own word from the query. The mapper folds it into
+      // conversion_status, so it is read here, before the write.
+      const partnerWord = partnerStatusWord(
+        firstQueryValue(sanitized, 'status', 'conversion_status'),
+      );
+      finalized = await this.upsertConversion(
+        guarded,
+        { adapter: 'postback', authoritative: false },
+        partnerWord === undefined
+          ? null
+          : { network: 'involve', word: partnerWord },
+      );
     } catch (error) {
       this.noteInvolveNotice({
         outcome: 'save_failed',
@@ -2087,24 +2151,25 @@ export class ConversionIngestService {
       adapter: 'authoritative_pull',
       authoritative: true,
     },
+    partner: PartnerStatusReceipt | null = null,
   ): Promise<Record<string, unknown> | null> {
-    return this.storeConversion(conversion, lifecycleOptions, null);
+    return this.storeConversion(conversion, lifecycleOptions, null, partner);
   }
 
   /**
    * The write behind {@link upsertConversion}. A release receipt the
    * authoritative pull confirmed is passed beside the payload and never inside
    * it, because the payload is stripped of every internal field first (#3108).
+   * The partner's word (#3484) travels the same way.
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     holdRelease: HoldReleaseReceipt | null,
+    partner: PartnerStatusReceipt | null,
   ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
-    for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
-      delete providerConversion[field];
-    }
+    stripInternalAttributionFields(providerConversion);
     if (holdRelease) {
       providerConversion[HOLD_RELEASE_FIELD] = holdRelease;
     }
@@ -2210,6 +2275,9 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
+      if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
+        await this.recordPartnerStatus(priced, partner);
+      }
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2275,6 +2343,9 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    if (partner) {
+      await this.recordPartnerStatus(priced, partner);
+    }
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
@@ -2294,6 +2365,35 @@ export class ConversionIngestService {
       });
     }
     return priced;
+  }
+
+  /**
+   * #3484: record the partner's own word on the stored row, and the paid time
+   * the first time an Involve word reads `paid`. Runs only after a write that
+   * kept the notice (applied, legacy_applied, duplicate). The conversion_status
+   * guard means a held row takes no word until it is released. The paid time is
+   * written only while absent, so no later read can move it.
+   */
+  private async recordPartnerStatus(
+    stored: Record<string, unknown>,
+    partner: PartnerStatusReceipt,
+  ): Promise<void> {
+    const involve = partner.network === 'involve';
+    const identity = {
+      conversion_id: stored.conversion_id,
+      source: involve ? { $in: ['involve', null] } : partner.network,
+      conversion_status: { $ne: QUARANTINE_STATUS },
+    };
+    await this.conversionModel.updateOne(
+      { ...identity, partner_status: { $ne: partner.word } } as never,
+      { $set: { partner_status: partner.word } },
+    );
+    if (involve && partner.word === 'paid') {
+      await this.conversionModel.updateOne(
+        { ...identity, partner_paid_at: { $exists: false } } as never,
+        { $set: { partner_paid_at: new Date() } },
+      );
+    }
   }
 
   /**

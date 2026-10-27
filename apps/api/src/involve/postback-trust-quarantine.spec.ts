@@ -45,6 +45,7 @@ describe('postback trust quarantine (SEC-9)', () => {
       })),
     })),
     findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
   // The catalogue knows offer 10 under merchant 77, and no manual offer is
   // bound to it (a manual binding changes how attribution is proven).

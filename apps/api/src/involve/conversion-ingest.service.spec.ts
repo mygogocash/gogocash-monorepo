@@ -28,6 +28,7 @@ describe('ConversionIngestService', () => {
   let conversionModel: {
     findOneAndUpdate: jest.Mock;
     findOne: jest.Mock;
+    updateOne: jest.Mock;
   };
   let offerModel: {
     findOne: jest.Mock;
@@ -59,6 +60,8 @@ describe('ConversionIngestService', () => {
   beforeEach(async () => {
     conversionModel = {
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
+      // #3484: the partner word and paid time are written after an accepted notice.
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
       // Pinned-ingest-FX lookup (non-THB/USD currency) and the SEC-9
       // postback-trust predecessor lookup. Default: no stored row.
       findOne: jest.fn(() => queryReturning(null)),
@@ -597,6 +600,7 @@ describe('ConversionIngestService', () => {
           };
           return query;
         }),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -679,6 +683,7 @@ describe('ConversionIngestService', () => {
       return {
         service,
         captured,
+        conversionModel,
         deeplinkModel,
         activationEventModel,
       };
@@ -703,6 +708,30 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('approved');
       expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given an Involve paid postback > records the partner word from the query, not the folded status (#3484)', async () => {
+      const { service, captured, conversionModel } = buildService(
+        true,
+        undefined,
+        { conversion_status: 'pending' },
+      );
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: 999,
+          partner_status: { $ne: 'paid' },
+        }),
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: 999,
+          partner_paid_at: { $exists: false },
+        }),
+        { $set: { partner_paid_at: expect.any(Date) } },
+      );
     });
 
     it('given a forged postback with no issued mint > is quarantined', async () => {
@@ -1332,6 +1361,7 @@ describe('ConversionIngestService', () => {
         findOne: jest.fn(() =>
           queryReturning({ conversion_status: 'pending' }),
         ),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1393,6 +1423,7 @@ describe('ConversionIngestService', () => {
         findOne: jest.fn(() =>
           queryReturning({ conversion_status: 'pending' }),
         ),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1445,6 +1476,7 @@ describe('ConversionIngestService', () => {
       };
       const conversionModel = {
         findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(),
       };
       const offerModel = {
@@ -1490,6 +1522,7 @@ describe('ConversionIngestService', () => {
       const localService = new ConversionIngestService(
         {
           findOne: jest.fn(() => queryReturning(null)),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         {
@@ -1607,6 +1640,7 @@ describe('ConversionIngestService', () => {
           };
           return query;
         }),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -2144,6 +2178,7 @@ describe('ConversionIngestService', () => {
       const persisted: Record<string, unknown>[] = [];
       const localConversionModel = {
         findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_filter: unknown, doc: Record<string, unknown>) => {
             persisted.push(doc);
@@ -2562,6 +2597,7 @@ describe('ConversionIngestService', () => {
           findOne: jest.fn((filter: { conversion_id?: unknown }) =>
             queryReturning(rows.get(String(filter?.conversion_id)) ?? null),
           ),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         offerModel as never,
@@ -2646,6 +2682,7 @@ describe('ConversionIngestService', () => {
     function build(owner: Record<string, unknown> | null) {
       const persisted: Record<string, unknown>[] = [];
       const conversions = {
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_filter: unknown, doc: Record<string, unknown>) => {
             persisted.push(doc);
@@ -2799,6 +2836,7 @@ describe('ConversionIngestService', () => {
       const ingest = new ConversionIngestService(
         {
           findOne: jest.fn(() => queryReturning(null)),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         {
