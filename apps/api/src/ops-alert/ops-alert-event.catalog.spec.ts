@@ -5,6 +5,7 @@ import {
   renderOpsAlertEvent,
   type OpsAlertEventKey,
 } from './ops-alert-event.catalog';
+import { INVOLVE_NEVER_STORED_FLOOR_COHORT } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 describe('ops alert catalog', () => {
   it('defines every declared key, so a key cannot be referenced without copy', () => {
@@ -1079,6 +1080,56 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
     expect(rendered.subject).toBe(
       'An order was held back as a possible repeat',
     );
+  });
+});
+
+/**
+ * #4157: a partner row the 2026-01 floor skipped named a member. The reader
+ * needs the month, the first Involve conversion ID, how many rows, the Bangkok
+ * time, and how to import the row. Never the member or the tag.
+ */
+describe('ops.conversion.floor_skipped_member_tag', () => {
+  it('given a month and a count > then it names both, the Bangkok time, and how to import the row', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.floor_skipped_member_tag',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        reference: '322',
+        count: '2',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'A partner row skipped by the 2026-01 floor named a member',
+    );
+    // The copy names the floor month as text; moving the floor without
+    // updating it would email the wrong month.
+    expect(rendered.subject).toContain(INVOLVE_NEVER_STORED_FLOOR_COHORT);
+    expect(rendered.text).toContain(
+      `its month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Month', value: '2025-10' }),
+        expect.objectContaining({ label: 'Conversion ID', value: '322' }),
+        expect.objectContaining({ label: 'Rows', value: '2' }),
+        // Bangkok clock: 20:30Z is 03:30 on the 21st in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '21-10-2026 (03:30)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('PATCH /admin/update-conversion/:id');
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/user_id|aff_sub|#\d{4}/);
   });
 });
 

@@ -30,6 +30,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
   'ops.conversion.merchant_order_identity_conflict',
+  'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
@@ -85,6 +86,8 @@ export interface OpsAlertVars {
   readonly reference?: string;
   /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
   readonly userRef?: string;
+  /** #4157: the Involve month (`YYYY-MM`) a re-read judged. Never a member. */
+  readonly cohort?: string;
   readonly count?: string;
   /**
    * How many distinct BRANDS a batch touches, when that is a different number
@@ -874,6 +877,33 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'If the two are separate purchases, send this email to a developer. Do not pay the member by hand: that is how one order gets paid twice.',
       'Other orders from this shop held back today are logged without another email.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #4157: a partner row the never-stored floor skipped named a member. An
+   * Involve re-read did not import it, so the reader checks the order on Involve
+   * and imports it by hand. One email per month per Bangkok day. Month, first
+   * Involve conversion ID, count and time only: never the member or the tag.
+   */
+  'ops.conversion.floor_skipped_member_tag': {
+    key: 'ops.conversion.floor_skipped_member_tag',
+    label: 'Legacy row named a member (ops)',
+    tag: 'Conversions',
+    subject: () => 'A partner row skipped by the 2026-01 floor named a member',
+    lines: () => [
+      'An Involve re-read did not import this row, because GoGoCash has never stored it and its month is before 2026-01.',
+      "The row names a member, which was not expected, so it may be a member's order.",
+    ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort, 1),
+      ...optionalRow('Conversion ID', vars.reference, 1),
+      ...optionalRow('Rows', vars.count, 1),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    closingLines: () => [
+      'Check the order on Involve, then import it with PATCH /admin/update-conversion/:id, using its Involve conversion ID.',
+      'Rows counts the run that sent this email. A later run on the same day sends no second email; the API log line involve_reconciliation_floor_skipped_member_tag names every skipped row.',
     ],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },

@@ -11,6 +11,8 @@ import {
   ConversionDocument,
 } from 'src/withdraw/schemas/conversion.schema';
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   MissionOrder,
   type MissionOrderDocument,
@@ -221,6 +223,13 @@ export class JobService {
     @Optional()
     @InjectModel(MissionOrder.name)
     private readonly missionOrderModel?: Model<MissionOrderDocument>,
+    /**
+     * #4157: the ops email for a partner row the never-stored floor skipped
+     * while it names a member. Optional so the test constructions that do not
+     * need it keep working; every module that provides JobService imports
+     * OpsAlertModule, which exports OpsAlertService.
+     */
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -780,6 +789,8 @@ export class JobService {
       `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
     );
     let consecutiveRowFailures = 0;
+    // #4157: the conversion ids the floor skipped while they name a member.
+    const floorTagIds: string[] = [];
     for (let page = 1; ; page += 1) {
       if (page > limits.maxPages) {
         result.truncated = 'page_cap';
@@ -833,6 +844,7 @@ export class JobService {
               typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
             )
           ) {
+            floorTagIds.push(String(row.conversion_id));
             this.logger.warn(
               `involve_reconciliation_floor_skipped_member_tag cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
             );
@@ -874,6 +886,30 @@ export class JobService {
         }
       }
       if (!response?.data?.nextPage) break;
+    }
+    // #4157: one ops email per month per Bangkok day, however many rows the
+    // floor skipped. dispatch() never throws; a send that did not go out is
+    // logged and never fails the re-read. A duplicate means an earlier run
+    // today already emailed this month.
+    const floorTagHits = floorTagIds.length;
+    if (floorTagHits > 0 && this.opsAlerts) {
+      const now = new Date();
+      const alert = await this.opsAlerts.dispatch({
+        event: 'ops.conversion.floor_skipped_member_tag',
+        occurrenceId: `floor_skipped_member_tag:${bangkokDayKey(now)}:${cohort}`,
+        vars: {
+          cohort,
+          reference: floorTagIds[0],
+          count: String(floorTagHits),
+          occurredAt: now.toISOString(),
+        },
+        batchSize: floorTagHits,
+      });
+      if (alert.status !== 'sent' && alert.status !== 'skipped_duplicate') {
+        this.logger.error(
+          `involve_reconciliation_floor_alert_failed cohort=${cohort} status=${alert.status}`,
+        );
+      }
     }
     this.logger.log(
       `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_never_stored_before_floor=${result.skippedNeverStoredBeforeFloor} failed_rows=${result.failedRows}`,
