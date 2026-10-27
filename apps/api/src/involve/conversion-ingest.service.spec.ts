@@ -22,6 +22,8 @@ import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
+import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
+import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
@@ -1077,6 +1079,318 @@ describe('ConversionIngestService', () => {
         expect(captured).toHaveLength(1);
         // A re-read is our own pull, not an Involve notice: counting it would
         // hide a postback stop from the 24-hour silence check.
+        expect(record).not.toHaveBeenCalled();
+      });
+    });
+
+    /**
+     * #3133 F3: every Optimise and AccessTrade order notice is noted in the
+     * notice log, as Involve's is. The note is bookkeeping: it is started and
+     * not awaited, and nothing it does can change the save, the answer or the
+     * error. The authoritative pull never notes.
+     */
+    describe('network postback notice log (#3133 F3)', () => {
+      function withNotices(
+        service: ConversionIngestService,
+        record: jest.Mock,
+      ): void {
+        (service as unknown as { partnerNotices?: unknown }).partnerNotices = {
+          record,
+        };
+      }
+
+      /** An Optimise postback as its controller maps it. A fixed date keeps two runs equal. */
+      function optimiseNotice(overrides: Record<string, unknown> = {}) {
+        return mapOptimiseConversionToConversionPayload({
+          conversionId: 'OPT-1',
+          productId: 1,
+          advertiserId: 77,
+          uid: USER_HEX,
+          status: 'pending',
+          orderValue: 100,
+          commission: 5,
+          conversionDate: '2026-10-20T00:00:00.000Z',
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
+      /** An AccessTrade postback as its controller maps it. */
+      function accesstradeNotice(overrides: Record<string, unknown> = {}) {
+        return mapAccesstradeConversionToConversionPayload({
+          conversionId: 'ACT-1',
+          campaignId: 2,
+          uid: USER_HEX,
+          status: 'pending',
+          totalAmount: 100,
+          reward: 5,
+          conversionTime: '2026-10-20T00:00:00.000Z',
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
+      /** A stored order that a reviewed release left (#3108); a postback must skip it. */
+      const RELEASED_ROW = {
+        conversion_status: 'pending',
+        flagged: false,
+        hold_release: {
+          at: new Date('2026-10-01T00:00:00.000Z'),
+          by: 'admin-test',
+          reason: 'unmatched_attribution',
+        },
+      };
+
+      it('#3133 > given an Optimise postback that is saved > then it notes saved with the partner order id and the offer id', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'optimise',
+          outcome: 'saved',
+          reason: 'pending',
+          conversion_id: 'OPT-1',
+          offer_id: 1,
+          conversion_status: 'pending',
+        });
+      });
+
+      it('#3133 > given an AccessTrade postback with no issued mint > then it notes held with the hold reason and answers the quarantined row', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(false);
+        withNotices(service, record);
+
+        await service.upsertFromNetworkPostback(
+          accesstradeNotice(),
+          'accesstrade',
+        );
+
+        expect(captured[0].conversion_status).toBe('quarantined');
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'accesstrade',
+          outcome: 'held',
+          reason: 'unmatched_attribution',
+          conversion_id: 'ACT-1',
+          offer_id: 2,
+          conversion_status: 'quarantined',
+        });
+      });
+
+      it('#3133 > given an Optimise save that is refused > then it notes save_failed with reason refused and still answers null', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        const store = jest.spyOn(
+          service as unknown as {
+            storeConversion: () => Promise<Record<string, unknown> | null>;
+          },
+          'storeConversion',
+        );
+        store.mockResolvedValue(null);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.toBeNull();
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'optimise',
+            outcome: 'save_failed',
+            reason: 'refused',
+            conversion_id: 'OPT-1',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('#3133 > given an AccessTrade save that throws > then it notes save_failed with reason ingest_exception and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('write failed');
+        const store = jest.spyOn(
+          service as unknown as {
+            storeConversion: () => Promise<Record<string, unknown> | null>;
+          },
+          'storeConversion',
+        );
+        store.mockRejectedValue(boom);
+
+        await expect(
+          service.upsertFromNetworkPostback(accesstradeNotice(), 'accesstrade'),
+        ).rejects.toBe(boom);
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'accesstrade',
+            outcome: 'save_failed',
+            reason: 'ingest_exception',
+            conversion_id: 'ACT-1',
+            offer_id: 2,
+          }),
+        );
+      });
+
+      it('#3133 > given an Optimise lookup that throws before the save > then it notes save_failed with reason lookup_exception and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('issued mint lookup failed');
+        jest.spyOn(service, 'hasIssuedMint').mockRejectedValue(boom);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'optimise',
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 'OPT-1',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('#3133 > given an Optimise postback for a released order > then it notes dropped with reason released_row_postback and never save_failed', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(
+          true,
+          undefined,
+          RELEASED_ROW,
+        );
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(
+            optimiseNotice({ status: 'approved' }),
+            'optimise',
+          ),
+        ).resolves.toBeNull();
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'optimise',
+          outcome: 'dropped',
+          reason: 'released_row_postback',
+          conversion_id: 'OPT-1',
+          offer_id: 1,
+        });
+        expect(record).not.toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: 'save_failed' }),
+        );
+      });
+
+      it('#3133 > given the notice log fails > then an Optimise postback saves and answers exactly the same', async () => {
+        // The postback stamps "now" when it has no conversion time, so both runs
+        // share one fake clock. Only Date is faked; setImmediate stays real.
+        jest.useFakeTimers({
+          now: new Date('2026-10-21T00:00:00.000Z'),
+          doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+        });
+        try {
+          const baseline = buildService(true, undefined, {
+            conversion_status: 'pending',
+          });
+          const baselineAnswer =
+            await baseline.service.upsertFromNetworkPostback(
+              optimiseNotice(),
+              'optimise',
+            );
+
+          const failing = buildService(true, undefined, {
+            conversion_status: 'pending',
+          });
+          withNotices(
+            failing.service,
+            jest.fn().mockRejectedValue(new Error('notice log down')),
+          );
+          const failingAnswer = await failing.service.upsertFromNetworkPostback(
+            optimiseNotice(),
+            'optimise',
+          );
+          // Let the rejected note settle: it must not surface anywhere.
+          await new Promise((resolve) => setImmediate(resolve));
+
+          expect(failingAnswer).toEqual(baselineAnswer);
+          expect(failing.captured).toEqual(baseline.captured);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('#3133 > given a notice log that never finishes > then a network postback still answers', async () => {
+        const { service } = buildService(true);
+        withNotices(
+          service,
+          jest.fn(() => new Promise<void>(() => undefined)),
+        );
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+      });
+
+      it('#3133 > given a notice log that throws before it starts > then a network postback still answers', async () => {
+        const { service } = buildService(true);
+        withNotices(
+          service,
+          jest.fn(() => {
+            throw new Error('not wired');
+          }),
+        );
+
+        await expect(
+          service.upsertFromNetworkPostback(accesstradeNotice(), 'accesstrade'),
+        ).resolves.not.toBeNull();
+      });
+
+      it('#3133 > given an Optimise postback that carries a token > then the notice holds no token and no member data', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+
+        await service.upsertFromNetworkPostback(
+          optimiseNotice({ token: 'postback-secret-value' }),
+          'optimise',
+        );
+
+        expect(record).toHaveBeenCalledTimes(1);
+        const noted = JSON.stringify(record.mock.calls);
+        expect(noted).not.toContain('postback-secret-value');
+        expect(noted).not.toContain(USER_HEX);
+        expect(noted).not.toMatch(
+          /aff_sub|token|payout|sale_amount|orderValue|commission|uid/,
+        );
+      });
+
+      it('#3133 > given an authoritative pull of an Optimise order > then it never notes, even when the log would fail', async () => {
+        const record = jest
+          .fn()
+          .mockRejectedValue(new Error('notice log down'));
+        const { service, captured } = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromAuthoritativePull(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+
+        expect(captured).toHaveLength(1);
+        // A re-read is our own pull, not a partner notice: counting it would
+        // hide a postback stop from the partner's silence check.
         expect(record).not.toHaveBeenCalled();
       });
     });

@@ -1423,6 +1423,77 @@ describe('ops.conversion.save_failed', () => {
       'An order notice could not be saved',
     );
   });
+
+  it('#3133 > given an Optimise save that threw > then the email names Optimise and promises neither a resend nor a by-hand re-read', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'ingest_exception',
+      machine: 'Optimise',
+      reference: 'OPT-1',
+    });
+
+    expect(rendered.subject).toBe(
+      'An order notice from Optimise could not be saved',
+    );
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the Optimise dashboard, and send this email to a developer.',
+    ]);
+    expect(rendered.text).not.toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('re-read this order from the partner');
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]/);
+  });
+
+  it('#3133 > given an AccessTrade save that was refused > then the email says the partner will not resend and names the AccessTrade dashboard', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'refused',
+      machine: 'AccessTrade',
+    });
+
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the AccessTrade dashboard, and send this email to a developer.',
+    ]);
+  });
+
+  it.each([
+    [
+      'refused',
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ],
+    [
+      'ingest_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+    [
+      'lookup_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+  ])(
+    '#3133 > given an Involve save with reason %s > then the email keeps the Involve wording',
+    (reason, line) => {
+      const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+        reason,
+        machine: 'Involve Asia',
+      });
+
+      expect(rendered.lines).toEqual([line]);
+      expect(rendered.closingLines).toEqual([
+        'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+      ]);
+    },
+  );
+
+  it('#3133 > given no vars > then the closing step is the Involve one', () => {
+    expect(
+      renderOpsAlertEvent('ops.conversion.save_failed', {}).closingLines,
+    ).toEqual([
+      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+    ]);
+  });
 });
 
 /**

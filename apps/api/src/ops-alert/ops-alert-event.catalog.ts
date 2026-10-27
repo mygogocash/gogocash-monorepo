@@ -504,6 +504,40 @@ function saveFailedReasonWords(reason?: string): string {
   }
 }
 
+/**
+ * #3133 F3: the one partner a save-failure email may promise two things
+ * for: it sends a notice again after an error answer, and Conversion
+ * Management re-reads one of its orders by hand (Partner sync). Matched on
+ * the label the notice service sends (`partnerLabel('involve')`), because
+ * this catalog has no imports. partner-order-notice.service.spec.ts renders
+ * a real dispatch to keep the two in step.
+ */
+const SAVE_FAILED_REREAD_PARTNER = 'Involve Asia';
+
+/** #3133 F3: Optimise, AccessTrade or any partner other than Involve. */
+function isOtherSaveFailedPartner(vars: OpsAlertVars): boolean {
+  const partner = vars.machine?.trim();
+  return Boolean(partner) && partner !== SAVE_FAILED_REREAD_PARTNER;
+}
+
+/** #3133 F3: what happened, and whether the partner sends the notice again. */
+function saveFailedLine(vars: OpsAlertVars): string {
+  const reason = vars.reason?.trim();
+  if (reason !== 'ingest_exception' && reason !== 'lookup_exception') {
+    return 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.';
+  }
+  return isOtherSaveFailedPartner(vars)
+    ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.'
+    : 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.';
+}
+
+/** #3133 F3: the reader's next step. Only Involve orders re-read by hand. */
+function saveFailedNextStep(vars: OpsAlertVars): string {
+  return isOtherSaveFailedPartner(vars)
+    ? `Conversion Management re-reads single orders from Involve only. Check this order on the ${vars.machine?.trim()} dashboard, and send this email to a developer.`
+    : 'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.';
+}
+
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
 function staleLinks(vars: OpsAlertVars): number {
   return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
@@ -1210,15 +1244,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
-   * #3133 F3. Raised when a partner order notice could not be saved. One email
-   * per conversion, reason and Bangkok day, so a partner retry does not page
-   * again and a new day of the same loss does. OPT-IN via
-   * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
+   * #3133 F3. Raised when an Involve, Optimise or AccessTrade order notice
+   * could not be saved. One email per partner, conversion, reason and Bangkok
+   * day, so a partner retry does not page again and a new day of the same loss
+   * does. OPT-IN via `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
    *
    * `ingest_exception` and `lookup_exception`: saving, or a lookup before the
-   * save, threw and the postback answered with an error, so the partner sends
-   * the notice again. Any other reason was answered 200 OK, so the partner will
-   * not send it again by itself.
+   * save, threw and the postback answered with an error. Involve sends the
+   * notice again; Optimise and AccessTrade are not known to. Any other reason
+   * was answered 200 OK, so the partner will not send it again by itself.
+   * Only Involve orders can be re-read by hand (`saveFailedNextStep`).
    */
   'ops.conversion.save_failed': {
     key: 'ops.conversion.save_failed',
@@ -1230,12 +1265,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `An order notice from ${partner} could not be saved`
         : 'An order notice could not be saved';
     },
-    lines: (vars) => [
-      vars.reason?.trim() === 'ingest_exception' ||
-      vars.reason?.trim() === 'lookup_exception'
-        ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.'
-        : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
-    ],
+    lines: (vars) => [saveFailedLine(vars)],
     rows: (vars) => [
       ...optionalRow('Why', saveFailedReasonWords(vars.reason), 1),
       ...optionalRow('Partner', vars.machine, 1),
@@ -1243,9 +1273,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Conversion ID', vars.reference, 2),
       ...optionalRow('When', bangkokDateTime(vars.occurredAt), 2),
     ],
-    closingLines: () => [
-      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
-    ],
+    closingLines: (vars) => [saveFailedNextStep(vars)],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
