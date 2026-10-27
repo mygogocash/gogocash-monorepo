@@ -4,7 +4,13 @@
  * Default is dry-run / seed-write. Mongo writes require `--apply --confirm`
  * and `MONGO_URI`. New rows are `pending_review` + `disabled: true` so they
  * cannot mint or appear on the customer catalogue until an admin Live toggle.
- * Re-runs never overwrite status, disabled, or an existing tracking_link.
+ * Re-runs never overwrite status, disabled, a rate, or an existing tracking_link.
+ *
+ * #3112: each row stores the partner's percent as the partner's terms
+ * (`commissions`) and a member rate (`commission_store`) of the partner's
+ * minimum percent x (1 - Fee Structure system fee), cut to 2 decimals. The
+ * dry run and --write-seed read no database and use the 30% default fee;
+ * --apply reads Fee Structure first and logs the fee it used.
  *
  *   npm run ingest:impact-active -- --write-seed
  *   MONGO_URI='…' npm run ingest:impact-active:dry
@@ -17,11 +23,17 @@ import { resolve } from 'node:path';
 import mongoose, { Model } from 'mongoose';
 
 import {
+  impactSeedUpsert,
   parseImpactIngestCliOptions,
   seedImpactOffersFromCsv,
   type ImpactOfferSeedDoc,
 } from '../src/impact/impact-offer-seed';
+import {
+  DEFAULT_SYSTEM_FEE_PERCENT,
+  resolveMemberRateFeePercent,
+} from '../src/offer/member-rate-rule';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 const CSV_PATH = resolve(
@@ -33,9 +45,11 @@ const SEED_PATH = resolve(
   'docs/ops/exports/impact-active-offers-seed-2026-09-06.json',
 );
 
-function loadSeed(): ReturnType<typeof seedImpactOffersFromCsv> {
+function loadSeed(
+  feePercent: number,
+): ReturnType<typeof seedImpactOffersFromCsv> {
   const csvText = readFileSync(CSV_PATH, 'utf8');
-  return seedImpactOffersFromCsv(csvText);
+  return seedImpactOffersFromCsv(csvText, feePercent);
 }
 
 async function applySeeds(
@@ -45,44 +59,8 @@ async function applySeeds(
   let inserted = 0;
   let existing = 0;
   for (const offer of offers) {
-    const result = await OfferModel.updateOne(
-      { source: 'impact', offer_id: offer.offer_id },
-      {
-        $set: {
-          source: 'impact',
-          sync_mode: 'managed',
-          partner_last_synced_at: new Date(),
-          partner_last_sync_state: 'succeeded',
-          partner_last_sync_error: null,
-          affiliate_network_id: 'impact',
-        },
-        $setOnInsert: {
-          offer_id: offer.offer_id,
-          merchant_id: offer.merchant_id,
-          offer_name: offer.offer_name,
-          provider_external_id: String(offer.offer_id),
-          status: 'pending_review',
-          disabled: true,
-          // Seeded on insert only, so a re-run never revives a hidden programme.
-          partner_availability: 'available',
-          // #3112: "Partner allows cashback" starts unanswered.
-          cashback_allowed: null,
-          tracking_link: offer.tracking_link,
-          ...(offer.preview_url ? { preview_url: offer.preview_url } : {}),
-          ...(offer.merchant_domains
-            ? { merchant_domains: offer.merchant_domains }
-            : {}),
-          categories: offer.categories,
-          allows_deep_linking: offer.allows_deep_linking,
-          currency: offer.currency,
-          partner_display_name: offer.partner_display_name,
-          ...(offer.commission_store != null
-            ? { commission_store: offer.commission_store }
-            : {}),
-        },
-      },
-      { upsert: true },
-    );
+    const { filter, update } = impactSeedUpsert(offer, new Date());
+    const result = await OfferModel.updateOne(filter, update, { upsert: true });
     if (result.upsertedCount && result.upsertedCount > 0) {
       inserted += 1;
     } else {
@@ -94,7 +72,7 @@ async function applySeeds(
 
 async function main(): Promise<void> {
   const opts = parseImpactIngestCliOptions(process.argv.slice(2));
-  const { offers, skipped } = loadSeed();
+  const { offers, skipped } = loadSeed(DEFAULT_SYSTEM_FEE_PERCENT);
 
   console.log(
     JSON.stringify(
@@ -107,6 +85,12 @@ async function main(): Promise<void> {
           return acc;
         }, {}),
         sample: offers[0] ?? null,
+        memberRate: {
+          rule: 'partner minimum percent x (1 - fee), cut to 2 decimals (#3112)',
+          feePercent: DEFAULT_SYSTEM_FEE_PERCENT,
+          feeSource:
+            'default: the dry run reads no database; --apply reads Fee Structure first',
+        },
         liveGate: {
           status: 'pending_review',
           disabled: true,
@@ -144,8 +128,19 @@ async function main(): Promise<void> {
   await mongoose.connect(mongoUri);
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;
+  const FeeRateModel = (mongoose.models[FeeRate.name] ??
+    mongoose.model(FeeRate.name, FeeRateSchema)) as Model<FeeRate>;
   try {
-    const result = await applySeeds(OfferModel, offers);
+    // #3112: the member rate uses Fee Structure's system fee, as payouts do.
+    // Read-only; the 30% default applies when no usable fee is stored.
+    const fee = (await FeeRateModel.findOne().select('system').lean()) as {
+      system?: unknown;
+    } | null;
+    const feePercent = resolveMemberRateFeePercent(fee?.system);
+    console.error(
+      `[ingest-impact-active] member rate fee ${feePercent}% (Fee Structure system: ${String(fee?.system)})`,
+    );
+    const result = await applySeeds(OfferModel, loadSeed(feePercent).offers);
     console.error(
       `[ingest-impact-active] apply inserted=${result.inserted} existing=${result.existing}`,
     );

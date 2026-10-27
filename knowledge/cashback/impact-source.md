@@ -56,6 +56,17 @@ Inserts are `pending_review` + `disabled: true`. Customer Live still needs
 admin approve + Live toggle. Do not set `IMPACT_ACTIVE_CONTRACT_GATE=1`
 until credentials are on API+worker **and** at least one row is approved.
 
+Rates (#3112): each row stores the partner's percent as the partner's terms
+(`commissions`, for example `[{ "Commission": "35% - 45%" }]`) and a member
+rate (`commission_store`) of the partner's minimum percent x (1 - Fee
+Structure system fee), cut to 2 decimals (`memberCeiling` in
+`apps/api/src/offer/member-rate-rule.ts`). A member rate that cuts to 0, or a
+payout with no percent (fixed amounts), seeds no member rate, so an admin sets
+one before go-live. Rates are written on insert only: a re-run never replaces
+a rate an admin has reviewed. The dry run and `--write-seed` read no database
+and use the 30% default fee; `--apply` reads Fee Structure first and logs the
+fee it used.
+
 ## Not this skeleton
 
 SKU sync, weekly digest, and Event Notification postback — blocked on Phase 2

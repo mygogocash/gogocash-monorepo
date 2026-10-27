@@ -1,4 +1,8 @@
 import { IMPACT_TRUSTED_TRACKING_HOSTS } from 'src/affiliate/tracking-link-authority';
+import {
+  DEFAULT_SYSTEM_FEE_PERCENT,
+  memberCeiling,
+} from 'src/offer/member-rate-rule';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { isValidImpactTrackingLink } from './impact-tracking-link';
 
@@ -8,6 +12,16 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
  * Inserts are review candidates (`pending_review` + `disabled: true`), never
  * customer-Live. Tracking link and advertiser URL stay distinct: the Impact
  * hop is `tracking_link`; the merchant site is `preview_url` / merchant_domains.
+ *
+ * Rates (#3112): the partner's percent is kept as the partner's terms
+ * (`commissions`, one `{ Commission }` row, as bulk attach and manual create
+ * store it), so the member-rate check can compare against it. The member
+ * rate (`commission_store`) is the partner's minimum percent x (1 - Fee
+ * Structure system fee), cut to 2 decimals by the one server rule
+ * (`memberCeiling`). The minimum never promises more than the partner pays
+ * on every sale; the check compares against the top of a range. A rate that
+ * cuts to 0, or a payout with no percent, seeds no member rate, so an admin
+ * sets one before go-live.
  */
 
 const IMPACT_TRACKING_HOST_SUFFIXES = IMPACT_TRUSTED_TRACKING_HOSTS;
@@ -39,6 +53,7 @@ export type ImpactOfferSeedDoc = {
   categories: string;
   allows_deep_linking: boolean;
   currency: string;
+  commissions?: { Commission: string }[];
   commission_store?: number;
   partner_display_name: string;
 };
@@ -87,9 +102,11 @@ export function parseImpactPayoutRate(payoutText: string): {
   minRate: number;
   maxRate: number;
   rateLabel: string;
+  /** #3112: true only when the payout states a percent, the one rate the seed stores. */
+  isPercent: boolean;
 } {
   if (!payoutText.trim()) {
-    return { minRate: 0, maxRate: 0, rateLabel: '0%' };
+    return { minRate: 0, maxRate: 0, rateLabel: '0%', isPercent: false };
   }
   const percentMatch = payoutText.match(
     /(\d+(?:\.\d+)?)\s*%\s*(?:-\s*(\d+(?:\.\d+)?)\s*%)?/,
@@ -101,13 +118,20 @@ export function parseImpactPayoutRate(payoutText: string): {
       minRate: min,
       maxRate: max,
       rateLabel: min === max ? `${min}%` : `${min}% - ${max}%`,
+      isPercent: true,
     };
   }
-  return { minRate: 0, maxRate: 0, rateLabel: payoutText.slice(0, 30) };
+  return {
+    minRate: 0,
+    maxRate: 0,
+    rateLabel: payoutText.slice(0, 30),
+    isPercent: false,
+  };
 }
 
 export function buildImpactOfferSeed(
   input: ImpactCsvContract,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
 ): { ok: true; offer: ImpactOfferSeedDoc } | { ok: false; reason: string } {
   if (input.contractStatus !== 'Active') {
     return { ok: false, reason: 'not_active' };
@@ -128,7 +152,7 @@ export function buildImpactOfferSeed(
   const merchantDomain = advertiser
     ? merchantDomainFromAdvertiserUrl(advertiser)
     : null;
-  const { minRate } = parseImpactPayoutRate(input.payout);
+  const rate = parseImpactPayoutRate(input.payout);
 
   const offer: ImpactOfferSeedDoc = {
     offer_id: input.programId,
@@ -150,10 +174,70 @@ export function buildImpactOfferSeed(
     offer.preview_url = advertiser;
     offer.merchant_domains = [merchantDomain];
   }
-  if (minRate > 0) {
-    offer.commission_store = minRate;
+  // #3112: keep the partner's percent so the member-rate check can compare
+  // against it, and seed the member rate by the one server rule, cut.
+  if (rate.isPercent) {
+    offer.commissions = [{ Commission: rate.rateLabel }];
+    const member = memberCeiling(rate.minRate, feePercent);
+    if (member > 0) offer.commission_store = member;
   }
   return { ok: true, offer };
+}
+
+/**
+ * #3112: the upsert the ingest script sends for one seed row. Everything a
+ * reviewer decides (status, the live switch, "Partner allows cashback",
+ * both rates and the link) is written on insert only, so a re-run never
+ * replaces a reviewed value; a re-run refreshes only the sync stamp.
+ */
+export function impactSeedUpsert(
+  offer: ImpactOfferSeedDoc,
+  now: Date,
+): {
+  filter: { source: 'impact'; offer_id: number };
+  update: {
+    $set: Record<string, unknown>;
+    $setOnInsert: Record<string, unknown>;
+  };
+} {
+  return {
+    filter: { source: 'impact', offer_id: offer.offer_id },
+    update: {
+      $set: {
+        source: 'impact',
+        sync_mode: 'managed',
+        partner_last_synced_at: now,
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+        affiliate_network_id: 'impact',
+      },
+      $setOnInsert: {
+        offer_id: offer.offer_id,
+        merchant_id: offer.merchant_id,
+        offer_name: offer.offer_name,
+        provider_external_id: String(offer.offer_id),
+        status: 'pending_review',
+        disabled: true,
+        // Seeded on insert only, so a re-run never revives a hidden programme.
+        partner_availability: 'available',
+        // #3112: "Partner allows cashback" starts unanswered.
+        cashback_allowed: null,
+        tracking_link: offer.tracking_link,
+        ...(offer.preview_url ? { preview_url: offer.preview_url } : {}),
+        ...(offer.merchant_domains
+          ? { merchant_domains: offer.merchant_domains }
+          : {}),
+        categories: offer.categories,
+        allows_deep_linking: offer.allows_deep_linking,
+        currency: offer.currency,
+        partner_display_name: offer.partner_display_name,
+        ...(offer.commissions ? { commissions: offer.commissions } : {}),
+        ...(offer.commission_store != null
+          ? { commission_store: offer.commission_store }
+          : {}),
+      },
+    },
+  };
 }
 
 /** RFC-style CSV parser that keeps quoted newlines inside a field. */
@@ -221,14 +305,17 @@ function impactContractsFromCsv(text: string): ImpactCsvContract[] {
   return contracts;
 }
 
-export function seedImpactOffersFromCsv(text: string): {
+export function seedImpactOffersFromCsv(
+  text: string,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
+): {
   offers: ImpactOfferSeedDoc[];
   skipped: { programId: number; reason: string }[];
 } {
   const offers: ImpactOfferSeedDoc[] = [];
   const skipped: { programId: number; reason: string }[] = [];
   for (const contract of impactContractsFromCsv(text)) {
-    const built = buildImpactOfferSeed(contract);
+    const built = buildImpactOfferSeed(contract, feePercent);
     if ('reason' in built) {
       skipped.push({
         programId: Number.isFinite(contract.programId) ? contract.programId : 0,
