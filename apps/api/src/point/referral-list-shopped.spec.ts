@@ -13,6 +13,8 @@ import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-convers
  * is exactly how the "Shopped with Us" tab came to be empty for every member.
  */
 
+/** A legacy payout's mint date, before the partner-paid cut-over (L1). */
+const MINTED_BEFORE_CUTOVER = new Date('2026-09-01T00:00:00.000Z');
 const REFERRER = new Types.ObjectId('507f1f77bcf86cd799439011');
 const SHOPPER = new Types.ObjectId('507f1f77bcf86cd799439012');
 const JOINER = new Types.ObjectId('507f1f77bcf86cd799439013');
@@ -24,6 +26,7 @@ function makeService(opts: {
     referee_id: Types.ObjectId;
     bonus_amount: number;
     idempotency_key?: string;
+    createdAt?: Date;
   }[];
   /** The bonus conversion rows that share a payout's key (#3484 S2b). */
   bonusRows?: Record<string, unknown>[];
@@ -113,9 +116,21 @@ describe('getListReferral > given a friend who has shopped > then the row says s
       invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
       approvedPurchaserIds: [SHOPPER],
       payouts: [
-        { referee_id: SHOPPER, bonus_amount: 10 },
-        { referee_id: SHOPPER, bonus_amount: 25.5 },
-        { referee_id: SHOPPER, bonus_amount: 4.5 },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 10,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 25.5,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 4.5,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
       ],
       currency: 'THB',
     });

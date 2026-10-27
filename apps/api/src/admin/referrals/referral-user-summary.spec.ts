@@ -56,7 +56,18 @@ function makeService(
 ) {
   return new ReferralsService(
     userModel as never,
-    { find: jest.fn().mockReturnValue(chain(payouts)) } as never,
+    // A payout with no bonus row is a legacy one, minted before the partner-paid
+    // cut-over (L1), so the fixtures that omit a mint date are given one.
+    {
+      find: jest.fn().mockReturnValue(
+        chain(
+          payouts.map((row) => ({
+            createdAt: new Date('2026-09-01T00:00:00.000Z'),
+            ...(row as object),
+          })),
+        ),
+      ),
+    } as never,
     {
       rewardSettings: jest
         .fn()

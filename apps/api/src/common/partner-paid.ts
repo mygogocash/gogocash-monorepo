@@ -30,11 +30,17 @@ export function partnerStatusWord(value: unknown): string | undefined {
  * `validated` never count (decision D). The current `conversion_status` is not
  * read here, so a caller that pays out must check it separately.
  */
+/**
+ * The sources decision D lets count as partner-paid: Involve, and a row with no
+ * source at all. Shared with the ops digest, which uses the same rule to tell a
+ * re-sync that can settle a bonus from one that never can (#3484 S2b M4).
+ */
+export function isPartnerPaidSource(source: unknown): boolean {
+  return source === undefined || source === null || source === 'involve';
+}
+
 export function isPartnerPaidConversion(row: Record<string, unknown>): boolean {
-  const source = row.source;
-  if (source !== undefined && source !== null && source !== 'involve') {
-    return false;
-  }
+  if (!isPartnerPaidSource(row.source)) return false;
   if (row.partner_paid_at !== undefined && row.partner_paid_at !== null) {
     return true;
   }

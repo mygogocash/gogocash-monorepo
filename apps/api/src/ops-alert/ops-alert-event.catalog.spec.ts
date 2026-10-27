@@ -829,12 +829,13 @@ describe('ops alert catalog', () => {
    * days for the partner. It names the count, the friend-order networks and up to
    * twenty payout keys, and says when the list is trimmed.
    */
-  it('renders the referral bonus digest with its networks, its keys and its overflow', () => {
+  it('renders the referral bonus digest with its sources, its keys and its overflow', () => {
     const rendered = renderOpsAlertEvent(
       'ops.referral.bonus_pending_overdue',
       {
         count: '25',
-        networks: 'Involve Asia: 24, No matching friend order: 1',
+        resyncCount: '25',
+        networks: 'involve: 24, no source: 1',
         overflowCount: '5',
       },
       [
@@ -849,16 +850,59 @@ describe('ops alert catalog', () => {
     );
     expect(rendered.tableHeader).toEqual(['Payout key']);
     expect(rendered.rows).toContainEqual({
-      label: 'By friend-order network',
-      value: 'Involve Asia: 24, No matching friend order: 1',
+      label: 'By friend-order source',
+      value: 'involve: 24, no source: 1',
     });
     expect(rendered.text).toContain(
-      'Showing the oldest 20. 5 more are not listed.',
+      'Showing the oldest 20 a re-sync can settle. 5 more are not listed.',
     );
     expect(rendered.cta).toEqual({
       label: 'Review now',
       href: 'https://admin.gogocash.co/conversion',
     });
+  });
+
+  /*
+   * #3484 S2b (M4): a bonus whose friend's purchase is not Involve can never settle
+   * under the current rule, so the digest says so, once, with the founder decision.
+   */
+  it('says which bonuses cannot settle under the current rule, and that a founder decision is needed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      {
+        count: '3',
+        resyncCount: '1',
+        decisionCount: '2',
+        networks: 'accesstrade: 2, involve: 1',
+      },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.text).toContain(
+      'These cannot settle under the current rule (only Involve paid counts); they stay pending until their order is rejected. A founder decision is needed to settle them.',
+    );
+    expect(rendered.rows).toContainEqual({
+      label: 'Cannot settle under the current rule',
+      value: '2',
+    });
+  });
+
+  it('says nothing about the rule when every waiting bonus can be re-synced', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      { count: '1', resyncCount: '1', networks: 'involve: 1' },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.text).not.toContain('cannot settle under the current rule');
   });
 
   it('says nothing about a trim when the whole list fits', () => {

@@ -504,6 +504,25 @@ describe('undoAttributionRepair (#2608)', () => {
     expect(repairs).toHaveLength(1);
   });
 
+  /*
+   * #3484 S2b (L4): the refusal counts every referral bonus on the friend, paid,
+   * waiting or voided. It must not call them money credited as points.
+   */
+  it('names the bonuses as recorded, not as points credited, when it blocks the undo', async () => {
+    const { store, payouts, repairId } = await repaired();
+    payouts.push({ referee: FRIEND, referrer: INVITER, bonus: 9 });
+
+    const refusal = (await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    }).catch((error: unknown) => error)) as ConflictException;
+
+    const message = JSON.stringify(refusal.getResponse());
+    expect(message).toContain('bonus(es) recorded');
+    expect(message).not.toContain('points');
+  });
+
   it('given the inviter changed since the repair > refuses rather than clobber it', async () => {
     const { store, users, repairId } = await repaired();
     users.get(FRIEND)!.referred_by = OTHER;

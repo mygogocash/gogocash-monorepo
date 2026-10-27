@@ -57,12 +57,11 @@ import { useEffect, useState } from "react";
  * Every one of them rendered convincingly against the mock and blank against
  * the real API (#2604).
  *
- * THE TWO NUMBERS RECONCILE BY CONSTRUCTION. Conversions and Earn are both read
- * from the payout ledger, so a count can never disagree with the money beside
- * it. Counting every approved purchase instead would routinely read higher —
- * the paying limit, the per-payout cap and purchases predating the engine all
- * split the two — and an operator comparing them would report the payout engine
- * as broken.
+ * BOTH COME FROM THE PAYOUT LEDGER, AND THEY ARE NOT THE SAME THING (#3484 S2b).
+ * Conversions counts the friend's slots: every bonus but a voided one, so a waiting
+ * bonus holds its slot. Earn is paid money only, and a waiting bonus is shown beside
+ * it as pending. Counting every approved purchase instead would read higher again
+ * for the paying limit and the per-payout cap, so the figures come from the ledger.
  */
 
 /**

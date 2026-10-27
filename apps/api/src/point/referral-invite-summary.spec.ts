@@ -211,6 +211,28 @@ describe('summariseReferralFriends > given bonuses waiting for the partner > the
   });
 });
 
+/*
+ * #3484 S2b (L2): a voided bonus is proof of a rejected purchase, so it does not
+ * mark the friend as having shopped. A waiting one was minted on an approved order.
+ */
+describe('summariseReferralFriends > given only a voided bonus > then the friend has not shopped (#3484 S2b L2)', () => {
+  it('does not mark the friend as shopped when the only bonus is voided', () => {
+    const result = summary({
+      payouts: [{ refereeId: 'friend-a', state: 'voided', bonusAmount: 4.5 }],
+    });
+
+    expect(get(result, 'friend-a').hasShopped).toBe(false);
+  });
+
+  it('still marks the friend as shopped when a waiting bonus is the only one', () => {
+    const result = summary({
+      payouts: [{ refereeId: 'friend-a', state: 'pending', bonusAmount: 4.5 }],
+    });
+
+    expect(get(result, 'friend-a').hasShopped).toBe(true);
+  });
+});
+
 describe('summariseReferralFriends > given nothing at all > then it answers empty, not undefined', () => {
   it('returns an empty map for a member who has invited nobody', () => {
     expect(summary().size).toBe(0);

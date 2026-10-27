@@ -41,6 +41,8 @@ export interface ReferralReceiptLine {
 }
 
 export interface ReferralReceiptTotals {
+  /** The friend's slots: every bonus but a voided one (#3484 S2b M2). */
+  slots: number;
   /** Paid conversions only (#3484 S2b). */
   conversions: number;
   friend_received: number;
@@ -121,6 +123,8 @@ export function buildReferralReceipt(
   return {
     lines,
     totals: {
+      // The friend's slots: every bonus but a voided one, as the row counts them (M2).
+      slots: lines.filter((line) => line.state !== 'voided').length,
       conversions: paid.length,
       // #3106: totals add the lines in whole satang and are never rounded.
       friend_received: sumMoneyLines(

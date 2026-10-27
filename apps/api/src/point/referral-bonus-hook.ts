@@ -3,6 +3,7 @@ import type { User } from 'src/user/schemas/user.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import { REFERRAL_BONUS_PARTNER_PAID_FROM } from './referral-bonus-state';
 import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -89,9 +90,9 @@ export async function resolveReferralBonusPercent(
  * #3484 S2a: the partner-paid cut-over, a fixed instant: 28 Oct 2026 00:00 in
  * Asia/Bangkok. A bonus minted at or after it is written `pending` and waits
  * until the friend's order is partner-paid (`referral-bonus-settle.ts`). A bonus
- * minted earlier keeps the approved status it was minted with.
+ * minted earlier keeps the approved status it was minted with. The instant itself
+ * lives in `referral-bonus-state.ts`, beside the state rule that reads it (L1).
  */
-const REFERRAL_BONUS_PARTNER_PAID_FROM = new Date('2026-10-28T00:00:00+07:00');
 
 /** The status a bonus is minted with, decided by its mint time alone. */
 function referralBonusMintStatus(mintedAt: Date): 'pending' | 'approved' {

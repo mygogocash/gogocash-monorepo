@@ -87,12 +87,12 @@ export function summariseReferralFriends(input: {
     if (!payout.refereeId) continue;
     const row = ensure(payout.refereeId);
     /*
-     * A paid bonus is proof of an approved purchase — the money is released
-     * only after approval. So a payout marks the friend as shopped even when
-     * the conversion query missed them, which it can for a legacy row whose
-     * indexed `user_id` was never backfilled from `aff_sub1`.
+     * A paid or waiting bonus was minted on an approved purchase, so it marks the
+     * friend as shopped even when the conversion query missed them, which it can for
+     * a legacy row whose indexed `user_id` was never backfilled from `aff_sub1`. A
+     * voided bonus is proof of a rejected purchase, so it does not (#3484 S2b L2).
      */
-    row.hasShopped = true;
+    if (payout.state !== 'voided') row.hasShopped = true;
     // #3484 S2b: a dot is one of the friend's slots. A waiting bonus holds its slot,
     // and only a voided one frees it. Money is paid bonuses only.
     if (payout.state !== 'voided') row.bonusConversionCount += 1;

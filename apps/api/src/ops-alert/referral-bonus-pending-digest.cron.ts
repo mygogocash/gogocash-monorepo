@@ -25,8 +25,9 @@ export class ReferralBonusPendingDigestCron {
 
   @Cron('0 0 8 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
+    if (!isLegacyCronEnabled()) return;
     const mode = referralBonusSettleMode({
-      cronEnabled: isLegacyCronEnabled(),
+      cronEnabled: true,
       setting: process.env.REFERRAL_BONUS_SETTLE_ENABLED,
     });
     if (mode !== 'apply') return;

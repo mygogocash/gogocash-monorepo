@@ -16,7 +16,6 @@ import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import {
-  REFERRAL_BONUS_PAID_MATCH,
   referralBonusPaidAt,
   referralBonusStateOf,
   type ReferralBonusState,
@@ -40,10 +39,7 @@ import {
   loadOfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
 import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
-import {
-  cutMoneyToMinorExpression,
-  sumMoneyLines,
-} from 'src/withdraw/cut-money';
+import { cutMoneyToMinor, sumMoneyLines } from 'src/withdraw/cut-money';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import {
   QuestOutbox,
@@ -216,6 +212,19 @@ function countOf(value: unknown): number {
 function percentOf(part: number, whole: number): number | null {
   if (whole <= 0) return null;
   return Math.round((part / whole) * 1000) / 10;
+}
+
+/**
+ * #3484 S2b (M1): the date window a payout is filtered by. A paid bonus is dated by
+ * when it was paid (`paid_at`). A waiting or voided one, and a pre-cut-over paid one
+ * that has no stamp, are dated by when they were minted (`createdAt`).
+ */
+function paidOrMintedWithin(
+  range: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    $or: [{ paid_at: range }, { paid_at: null, createdAt: range }],
+  };
 }
 
 @Injectable()
@@ -1285,12 +1294,13 @@ export class ReferralsService {
    * deliberate increase — with no way to tell afterwards whether it worked.
    *
    * TWO ANCHORS, ON PURPOSE. The four people figures count by when the FRIEND
-   * JOINED; `bonus_paid` counts by when the money went OUT. They are different
+   * JOINED; `bonus_paid` counts by the day each paid bonus was paid (`paid_at`),
+   * and a waiting or voided bonus by the day it was minted. They are different
    * questions and one range cannot answer both: a friend who joined in May and
    * shopped in September costs September's budget and belongs to May's cohort.
-   * The money tile links to the payout ledger, which filters on the payout date
-   * — so anchoring it anywhere else would hand an operator a total that the
-   * screen behind it contradicts. Each tile prints its own anchor.
+   * The money tile links to the payout ledger, which windows on the same rule —
+   * so anchoring it anywhere else would hand an operator a total that the screen
+   * behind it contradicts. Each tile prints its own anchor.
    *
    * THAILAND ONLY, and it refuses rather than empties — the same call the
    * payout ledger makes, for the same reason. A payout row carries no country
@@ -1323,7 +1333,17 @@ export class ReferralsService {
             },
           };
 
-    const [people, money] = await Promise.all([
+    // #3484 S2b (M1): the money is windowed by when each bonus was paid, and a waiting
+    // or voided one by when it was minted. The people keep their own window.
+    const paidWindow =
+      window.range === 'all'
+        ? {}
+        : paidOrMintedWithin({
+            $gte: window.current.from,
+            $lte: window.current.to,
+          });
+
+    const [people, payouts] = await Promise.all([
       this.userModel.aggregate<ReferralInsightPeopleRow>([
         {
           $match: {
@@ -1393,38 +1413,22 @@ export class ReferralsService {
        * the total is a whole number of satang and never a rounding of a float
        * sum. A row that is not a number adds nothing, as `$sum` would skip it.
        */
-      this.referralPayoutModel.aggregate<{ bonus_paid_satang?: number }>([
-        { $match: { ...withinWindow } },
-        /*
-         * #3484 S2b: a payout counts as paid only once its bonus row is approved.
-         * The bonus row is joined on the payout key, and a waiting or voided bonus
-         * is dropped by the match that follows.
-         */
-        {
-          $lookup: {
-            from: 'conversions',
-            localField: 'idempotency_key',
-            foreignField: 'referral_bonus_payout_key',
-            as: 'bonus',
-          },
-        },
-        { $match: REFERRAL_BONUS_PAID_MATCH },
-        {
-          $group: {
-            _id: null,
-            bonus_paid_satang: {
-              $sum: {
-                $cond: [
-                  { $isNumber: '$bonus_amount' },
-                  cutMoneyToMinorExpression('$bonus_amount'),
-                  0,
-                ],
-              },
-            },
-          },
-        },
-      ]),
+      /*
+       * #3484 S2b (M3): the window's payouts, read once. Their bonus rows are read
+       * next, and the money is summed in TypeScript from the states they give, so no
+       * join runs inside the database.
+       */
+      this.referralPayoutModel
+        .find(
+          paidWindow,
+          'idempotency_key bonus_amount voided_at createdAt paid_at',
+        )
+        .lean()
+        .exec(),
     ]);
+    const paidSatang = await this.paidBonusSatang(
+      payouts as unknown as Record<string, unknown>[],
+    );
 
     const row = people[0];
     const friendsJoined = countOf(row?.friends_joined);
@@ -1437,14 +1441,15 @@ export class ReferralsService {
       friends_joined: friendsJoined,
       friends_shopped: friendsShopped,
       join_to_shop_percent: percentOf(friendsShopped, friendsJoined),
-      // Whole satang added in MongoDB, shown in baht: the sum of the cut lines
-      // in the ledger behind the tile, never cut or rounded again.
-      bonus_paid: countOf(money[0]?.bonus_paid_satang) / 100,
+      // Whole satang, summed in TypeScript from the paid bonuses of the window and
+      // shown in baht. Each line was cut before it was added, so nothing is rounded.
+      bonus_paid: paidSatang / 100,
     };
   }
 
   /**
-   * The payout ledger: every referral bonus that has actually been paid.
+   * The payout ledger: every referral bonus the programme has recorded, with where
+   * each one stands (paid, waiting for the partner, or voided), #3484 S2b.
    *
    * The only surface on the money this programme spends. Until it existed
    * nobody could answer "who was paid this, and why" — not support, not
@@ -1504,10 +1509,15 @@ export class ReferralsService {
     const from = this.dayStart(query.from);
     const to = this.dayEnd(query.to);
     if (from || to) {
-      filter.createdAt = {
-        ...(from ? { $gte: from } : {}),
-        ...(to ? { $lte: to } : {}),
-      };
+      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
+      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
+      filter.$and = [
+        ...(filter.$and ?? []),
+        paidOrMintedWithin({
+          ...(from ? { $gte: from } : {}),
+          ...(to ? { $lte: to } : {}),
+        }),
+      ];
     }
 
     const [rows, total] = await Promise.all([
@@ -1595,10 +1605,18 @@ export class ReferralsService {
     keys: readonly string[],
   ): Promise<Map<string, Record<string, unknown>>> {
     const unique = [...new Set(keys.filter((key) => key !== ''))];
-    if (!this.conversionModel || unique.length === 0) return new Map();
+    if (unique.length === 0) return new Map();
+    // #3484 S2b (L1): without the Conversion model a payout cannot be told paid from
+    // waiting. The read fails loudly rather than returning an empty map, which would
+    // read every payout as paid.
+    if (!this.conversionModel) {
+      throw new Error(
+        'The referral bonus rows cannot be read: the Conversion model is not injected.',
+      );
+    }
     const rows = (await this.conversionModel
       .find(
-        { referral_bonus_payout_key: { $in: unique } },
+        { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
         'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
       )
       .lean()
@@ -1618,13 +1636,39 @@ export class ReferralsService {
     const bonusByKey = await this.bonusRowsByPayoutKey(
       rows.map((row) => String(row.idempotency_key ?? '')),
     );
-    return rows.map((row) => ({
-      ...row,
-      state: referralBonusStateOf({
-        bonus: bonusByKey.get(String(row.idempotency_key ?? '')),
-        payout: row,
-      }),
-    }));
+    let unbacked = 0;
+    const withStates = rows.map((row) => {
+      const bonus = bonusByKey.get(String(row.idempotency_key ?? ''));
+      const state = referralBonusStateOf({ bonus, payout: row });
+      // Minted after the cut-over with no bonus row: damaged data, read as waiting.
+      if (!bonus && state === 'pending') unbacked += 1;
+      return { ...row, state };
+    });
+    if (unbacked > 0) {
+      this.logger.warn(
+        `${unbacked} referral payout(s) have no bonus row and were minted after the partner-paid cut-over; they read as waiting.`,
+      );
+    }
+    return withStates;
+  }
+
+  /**
+   * #3484 S2b (M3): the paid bonuses of a set of payouts, in whole satang. Each bonus
+   * is cut before it is added, and only a bonus that reads as paid counts.
+   */
+  private async paidBonusSatang(
+    payouts: Record<string, unknown>[],
+  ): Promise<number> {
+    const withStates = await this.payoutsWithStates(payouts);
+    let total = 0;
+    for (const row of withStates) {
+      if (row.state !== 'paid') continue;
+      total +=
+        typeof row.bonus_amount === 'number'
+          ? cutMoneyToMinor(row.bonus_amount)
+          : 0;
+    }
+    return total;
   }
 
   private emptyPayoutPage(page: number, limit: number) {

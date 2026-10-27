@@ -12,10 +12,11 @@
  * `bonus_amount` is what that bonus is worth. Only a paid bonus counts as earned;
  * a bonus still waiting for the partner is shown as pending (#3484 S2b).
  *
- * A payout row is written only after the inviter's wallet has been credited, so
- * nothing here is a promise. The one error this cannot avoid is under-counting:
- * a crash between the wallet credit and the audit row leaves money paid with no
- * row. It can never over-count.
+ * A payout row is written only after the inviter's wallet has been credited, so a
+ * paid figure is never a promise. A waiting bonus is one: the partner has not yet
+ * confirmed it, so it is shown as pending and never added to earned. The one error
+ * this cannot avoid is under-counting: a crash between the wallet credit and the
+ * audit row leaves money paid with no row. It can never over-count.
  */
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';

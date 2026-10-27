@@ -2,10 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
-import {
-  affiliateNetworkIdForSource,
-  affiliateNetworkName,
-} from 'src/admin/commission-management/affiliate-networks';
+import { isPartnerPaidSource } from 'src/common/partner-paid';
 import {
   friendOrderFor,
   readFriendOrders,
@@ -17,13 +14,13 @@ import { OpsAlertService } from './ops-alert.service';
 /** A referral bonus still pending after this many days is in the digest. */
 const WAITING_DAYS = 45;
 
-/** Payout keys listed in the email. The count and the networks are never trimmed. */
+/** Payout keys listed in the email. The counts are never trimmed. */
 const MAX_LISTED = 20;
 
 /** Friend orders are read this many bonuses at a time, so one `$in` stays small. */
 const READ_CHUNK = 200;
 
-/** The network label for a bonus whose friend order matches no single row. */
+/** The label for a bonus whose friend order matches no single row. */
 const NO_FRIEND_ORDER = 'No matching friend order';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,7 +37,17 @@ function bangkokDay(value: Date): string {
   return `${at('year')}-${at('month')}-${at('day')}`;
 }
 
-/** "Involve Asia: 4, No matching friend order: 1", largest group first. */
+/**
+ * The raw source of a friend's purchase, as the digest names it. A missing source is
+ * named as such, rather than filed under Involve the way the network mapping does.
+ */
+function sourceLabel(source: unknown): string {
+  if (source === undefined || source === null) return 'no source';
+  const text = String(source);
+  return text === '' ? '(blank source)' : text;
+}
+
+/** "involve: 4, accesstrade: 1", largest group first. */
 function networksOf(counts: ReadonlyMap<string, number>): string {
   return [...counts]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -53,10 +60,11 @@ function networksOf(counts: ReadonlyMap<string, number>): string {
  * 45 days for the partner to mark the friend's purchase paid.
  *
  * The stale set is read whole, oldest first. It is the backlog this digest exists
- * to count, and a three-field projection keeps even a large one small, so the
- * count and the network totals are exact rather than a read that was trimmed. The
- * friend orders are read in chunks, paired to their bonuses exactly as the settle
- * step pairs them.
+ * to count, and a three-field projection keeps even a large one small, so the counts
+ * are exact. The friend orders are read in chunks, paired to their bonuses exactly as
+ * the settle step pairs them. A bonus a re-sync can settle is listed with its payout
+ * key; the rest are counted, because no re-sync settles them under the current rule
+ * (M4).
  */
 @Injectable()
 export class ReferralBonusPendingDigestService {
@@ -94,23 +102,29 @@ export class ReferralBonusPendingDigestService {
         return { listed: 0, status: 'noop' };
       }
 
-      const networks = new Map<string, number>();
+      const labels = new Map<string, number>();
+      const resync: Record<string, unknown>[] = [];
+      let decision = 0;
+      let unmatched = 0;
       for (let start = 0; start < waiting.length; start += READ_CHUNK) {
         const chunk = waiting.slice(start, start + READ_CHUNK);
         const orders = await readFriendOrders(this.conversionModel, chunk);
         for (const bonus of chunk) {
           const order = friendOrderFor(bonus, orders);
-          const label = order
-            ? affiliateNetworkName(
-                affiliateNetworkIdForSource(String(order.source ?? '')),
-              )
-            : NO_FRIEND_ORDER;
-          networks.set(label, (networks.get(label) ?? 0) + 1);
+          const label = order ? sourceLabel(order.source) : NO_FRIEND_ORDER;
+          labels.set(label, (labels.get(label) ?? 0) + 1);
+          if (!order) {
+            unmatched += 1;
+          } else if (isPartnerPaidSource(order.source)) {
+            resync.push(bonus);
+          } else {
+            decision += 1;
+          }
         }
       }
 
-      const listed = waiting.slice(0, MAX_LISTED);
-      const overflow = waiting.length - listed.length;
+      const listed = resync.slice(0, MAX_LISTED);
+      const overflow = resync.length - listed.length;
       const result = await this.opsAlerts.dispatch({
         event: 'ops.referral.bonus_pending_overdue',
         // One occurrence per Bangkok day: a retry dedupes on the ledger, and
@@ -118,7 +132,10 @@ export class ReferralBonusPendingDigestService {
         occurrenceId: `referral-bonus-pending:${bangkokDay(now)}`,
         vars: {
           count: String(waiting.length),
-          networks: networksOf(networks),
+          resyncCount: String(resync.length),
+          networks: networksOf(labels),
+          ...(decision > 0 ? { decisionCount: String(decision) } : {}),
+          ...(unmatched > 0 ? { unmatchedCount: String(unmatched) } : {}),
           ...(overflow > 0 ? { overflowCount: String(overflow) } : {}),
         },
         table: listed.map((bonus) => [String(bonus.referral_bonus_payout_key)]),

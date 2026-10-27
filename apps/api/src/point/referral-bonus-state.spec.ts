@@ -76,6 +76,35 @@ describe('referralBonusStateOf (#3484 S2b)', () => {
   });
 });
 
+/*
+ * #3484 S2b (L1): a payout with no bonus row is paid only when it predates the
+ * partner-paid cut-over. Written after it, it is damaged data, so it reads waiting.
+ */
+describe('referralBonusStateOf with no bonus row (#3484 S2b L1)', () => {
+  const POST_CUTOVER = {
+    voided_at: null,
+    createdAt: new Date('2026-10-29T03:00:00.000Z'),
+  };
+
+  it('reads a payout minted before the cut-over as paid', () => {
+    expect(referralBonusStateOf({ bonus: null, payout: OPEN_PAYOUT })).toBe(
+      'paid',
+    );
+  });
+
+  it('reads a payout minted after the cut-over, with no bonus row, as waiting and never as paid', () => {
+    expect(referralBonusStateOf({ bonus: null, payout: POST_CUTOVER })).toBe(
+      'pending',
+    );
+  });
+
+  it('reads a payout with no mint date and no bonus row as waiting', () => {
+    expect(
+      referralBonusStateOf({ bonus: null, payout: { voided_at: null } }),
+    ).toBe('pending');
+  });
+});
+
 describe('referralBonusPaidAt (#3484 S2b)', () => {
   it('dates a promoted bonus from its settlement, not from its mint', () => {
     expect(

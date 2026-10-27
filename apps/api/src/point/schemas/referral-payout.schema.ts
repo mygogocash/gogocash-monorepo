@@ -64,6 +64,14 @@ export class ReferralPayout {
    */
   @Prop({ type: Date, required: false })
   voided_at?: Date;
+
+  /**
+   * #3484 S2b (M1): the day the bonus was paid, stamped when its promotion wins. The
+   * ledger and the insights window a paid bonus by it; an unstamped row is dated by
+   * its mint. Declared because the schema is strict.
+   */
+  @Prop({ type: Date, required: false })
+  paid_at?: Date;
 }
 
 export const ReferralPayoutSchema =

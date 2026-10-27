@@ -400,12 +400,22 @@ function mockFriendMatches(
  */
 type PayoutRow = {
   _id: string;
-  paid_at: string;
+  /** Where the bonus stands (#3484 S2b): the API's state word. */
+  state: "paid" | "pending" | "voided";
+  /** When the bonus was paid, or null unless it is paid. */
+  paid_at: string | null;
+  /** When the bonus was minted: the day a waiting or voided one is filtered by. */
+  created_at: string;
   conversion_id: number;
   inviter: { _id: string; username: string };
   friend: { _id: string; username: string };
   bonus: number;
 };
+
+/** The day a row is filtered and ordered by: its paid day when it is paid (M1). */
+function payoutDay(row: PayoutRow): string {
+  return row.state === "paid" && row.paid_at ? row.paid_at : row.created_at;
+}
 
 function payoutLedger(): PayoutRow[] {
   const out: PayoutRow[] = [];
@@ -416,8 +426,12 @@ function payoutLedger(): PayoutRow[] {
         // Counting back from today, like the receipt: conversions dated in the
         // future made the newest-first ordering look broken when it was the
         // data that was wrong.
+        state: "paid",
         paid_at: new Date(
           Date.now() - (out.length + 1) * 86400000,
+        ).toISOString(),
+        created_at: new Date(
+          Date.now() - (out.length + 3) * 86400000,
         ).toISOString(),
         conversion_id: 4419023 - out.length * 1731,
         inviter: {
@@ -429,8 +443,40 @@ function payoutLedger(): PayoutRow[] {
       });
     }
   }
-  // Newest first, as the API sorts it.
-  return out.sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+  // A waiting bonus and a voided one, so the ledger shows every state (L6). Neither
+  // is paid, so each carries no paid day and is filtered by when it was minted.
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (sample) {
+    const inviter = {
+      _id: sample.referred_by,
+      username: sample.referrer_username,
+    };
+    const friend = { _id: sample._id, username: sample.username };
+    out.push(
+      {
+        _id: "pay_waiting_1",
+        state: "pending",
+        paid_at: null,
+        created_at: new Date(Date.now() - 86400000).toISOString(),
+        conversion_id: 4419023 - out.length * 1731,
+        inviter,
+        friend,
+        bonus: 32,
+      },
+      {
+        _id: "pay_voided_1",
+        state: "voided",
+        paid_at: null,
+        created_at: new Date(Date.now() - 5 * 86400000).toISOString(),
+        conversion_id: 4419023 - (out.length + 1) * 1731,
+        inviter,
+        friend,
+        bonus: 32,
+      },
+    );
+  }
+  // Newest first, by the day each row is filtered by, as the API sorts it.
+  return out.sort((a, b) => payoutDay(b).localeCompare(payoutDay(a)));
 }
 
 /**
@@ -1389,6 +1435,7 @@ export function tryMockAdminFeaturesRequest(
        */
       const lines = Array.from({ length: friend.conversions }, (_, i) => ({
         conversion_id: String(4419023 - i * 1731),
+        state: "paid" as const,
         paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
         friend_received: 214,
         percent: 15,
@@ -1407,6 +1454,7 @@ export function tryMockAdminFeaturesRequest(
         max_conversions: MOCK_MAX_CONVERSIONS,
         lines,
         totals: {
+          slots: lines.length,
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
@@ -1473,7 +1521,13 @@ export function tryMockAdminFeaturesRequest(
     );
     const shopped = joined.filter((r) => r.conversions > 0).length;
     const bonusPaid = payoutLedger()
-      .filter((p) => p.paid_at >= window.from && p.paid_at <= window.to)
+      // The Paid tile counts paid bonuses only, by the day each was paid (M1).
+      .filter(
+        (p) =>
+          p.state === "paid" &&
+          payoutDay(p) >= window.from &&
+          payoutDay(p) <= window.to,
+      )
       .reduce((sum, p) => sum + p.bonus, 0);
 
     return ok({
@@ -1614,8 +1668,9 @@ export function tryMockAdminFeaturesRequest(
 
     const from = searchParams.get("from")?.trim();
     const to = searchParams.get("to")?.trim();
-    if (from) rows = rows.filter((r) => r.paid_at >= `${from}T00:00:00.000Z`);
-    if (to) rows = rows.filter((r) => r.paid_at <= `${to}T23:59:59.999Z`);
+    if (from)
+      rows = rows.filter((r) => payoutDay(r) >= `${from}T00:00:00.000Z`);
+    if (to) rows = rows.filter((r) => payoutDay(r) <= `${to}T23:59:59.999Z`);
 
     const paged = paginate(rows, page, limit);
     return ok({

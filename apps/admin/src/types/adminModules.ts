@@ -170,7 +170,13 @@ export interface ReferralReceipt {
   friend: { id: string; name: string; createdAt: string };
   maxConversions: number;
   lines: ReferralReceiptLine[];
-  totals: { conversions: number; friendReceived: number; earned: number };
+  /** `slots` is the "N of max" tile: every bonus but a voided one (#3484 S2b M2). */
+  totals: {
+    slots: number;
+    conversions: number;
+    friendReceived: number;
+    earned: number;
+  };
 }
 
 /** A page of referrals, plus the paying limit the counts are read against. */
@@ -245,9 +251,10 @@ export type ReferralUnpaidPage = Paginated<ReferralUnpaidRow> & {
  *
  * TWO ANCHORS, and the tiles say so. `inviters`, `friendsJoined`,
  * `friendsShopped` and the rate between the last two count by when the FRIEND
- * JOINED; `bonusPaid` counts by when the money went OUT. The money tile links
- * to the payout ledger, which filters on the payout date — anchoring it on the
- * join date instead would give a total the screen behind it contradicts.
+ * JOINED; `bonusPaid` counts by the day each paid bonus was paid, and a waiting or
+ * voided one by the day it was minted. The money tile links to the payout ledger,
+ * which windows on the same rule: anchoring it on the join date instead would give a
+ * total the screen behind it contradicts.
  */
 export interface ReferralInsights {
   /** The window these figures are true for, as the API resolved it. */

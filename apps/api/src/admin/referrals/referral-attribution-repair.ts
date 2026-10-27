@@ -471,10 +471,11 @@ export async function undoAttributionRepair(
       throw new ConflictException({
         code: 'rewards_already_credited',
         message:
-          `The repaired inviter has already been credited ${paid.total} ` +
-          `points across ${paid.count} purchase(s) for this friend. Undoing ` +
-          'now would leave that money attributed to a member who is no ' +
-          'longer the inviter, so it is blocked.',
+          // #3484 S2b (L4): every bonus on the friend counts here, paid, waiting or
+          // voided, and the money is cash, not points.
+          `The repaired inviter has ${paid.count} referral bonus(es) recorded ` +
+          'for this friend (paid, waiting or voided). Undoing now would leave ' +
+          'them attributed to a member who is no longer the inviter, so it is blocked.',
       });
     }
 

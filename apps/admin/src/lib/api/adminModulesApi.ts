@@ -1085,6 +1085,7 @@ export async function getReferralReceipt(
       bonus?: number;
     }[];
     totals?: {
+      slots?: number;
       conversions?: number;
       friend_received?: number;
       earned?: number;
@@ -1116,6 +1117,7 @@ export async function getReferralReceipt(
     })),
     totals: {
       conversions: num(data?.totals?.conversions),
+      slots: num(data?.totals?.slots),
       friendReceived: num(data?.totals?.friend_received),
       earned: num(data?.totals?.earned),
     },

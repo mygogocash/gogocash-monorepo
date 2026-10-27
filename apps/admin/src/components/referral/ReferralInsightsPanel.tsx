@@ -28,10 +28,10 @@ import type { DashboardInsightRangeValue } from "@/types/api";
  * whether it worked, and no way to see what it cost.
  *
  * TWO ANCHORS, SAID OUT LOUD. The four people figures count by when the FRIEND
- * JOINED; Bonus paid counts by when the money went OUT. They answer different
- * questions and one window cannot serve both — a friend who joined in May and
- * shopped in September costs September's budget and belongs to May's cohort.
- * The money tile opens the payout ledger, which filters on the payout date, so
+ * JOINED; Bonus paid counts by the day each paid bonus was paid. They answer
+ * different questions and one window cannot serve both — a friend who joined in May
+ * and shopped in September costs September's budget and belongs to May's cohort.
+ * The money tile opens the payout ledger, which windows on the same rule, so
  * anchoring it on the join date would hand an operator a total the screen
  * behind it contradicts. The line under the heading says which is which.
  *
@@ -104,7 +104,8 @@ export default function ReferralInsightsPanel() {
           <h2 className={REFERRAL_SECTION_HEADING}>Programme performance</h2>
           <p className="text-head-md-desc mt-1 max-w-xl text-gray-600 dark:text-gray-400">
             Counted by when the friend joined — except Paid bonus, which counts
-            by when the money went out. {insightRangeLabel(range)}, Thailand.
+            by the day each bonus was paid. {insightRangeLabel(range)},
+            Thailand.
           </p>
         </div>
         <DashboardInsightRangeControl value={range} onChange={setRange} />

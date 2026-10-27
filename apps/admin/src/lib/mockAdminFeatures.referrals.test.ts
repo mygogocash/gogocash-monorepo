@@ -37,6 +37,58 @@ function summaryFor(userId: string, page = 1): Summary {
 /** The members an operator can actually open from the mock users list. */
 const REVIEWABLE = mockUsers.slice(0, 25);
 
+/*
+ * #3484 S2b (L6): without a state, the console shows every mock bonus as waiting,
+ * next to a paid date. The fixture must say where each bonus stands, with a waiting
+ * and a voided one among the paid, so mock mode shows what the screens show.
+ */
+describe("the referral payout and receipt fixtures (#3484 S2b L6)", () => {
+  function payoutRows(): {
+    state?: string;
+    friend: { _id: string };
+  }[] {
+    const result = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referral-payouts"],
+      searchParams: new URLSearchParams({ page: "1", limit: "1000" }),
+      body: undefined,
+    });
+    expect(result?.status).toBe(200);
+    const body = result?.body as {
+      data: { state?: string; friend: { _id: string } }[];
+    };
+    return body.data;
+  }
+
+  it("given the payout ledger > then every row says where its bonus stands, with waiting and voided ones among the paid", () => {
+    const rows = payoutRows();
+
+    expect(rows.every((row) => row.state !== undefined)).toBe(true);
+    expect(new Set(rows.map((row) => row.state))).toEqual(
+      new Set(["paid", "pending", "voided"]),
+    );
+  });
+
+  it("given a friend's receipt > then every line says where its bonus stands, and the totals carry the slots", () => {
+    const friendId = payoutRows()[0]!.friend._id;
+    const result = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referrals", friendId, "receipt"],
+      searchParams: new URLSearchParams(),
+      body: undefined,
+    });
+    expect(result?.status).toBe(200);
+    const body = result?.body as {
+      lines: { state?: string }[];
+      totals: { slots?: number };
+    };
+
+    expect(body.lines.length).toBeGreaterThan(0);
+    expect(body.lines.every((line) => line.state !== undefined)).toBe(true);
+    expect(body.totals.slots).toBe(body.lines.length);
+  });
+});
+
 describe("the Referrals tab fixture", () => {
   it("given any member an operator can open > then the tab has friends to show", () => {
     const empty = REVIEWABLE.filter(

@@ -118,7 +118,9 @@ A referral bonus is a conversion (`REFERRAL_BONUS_OFFER_NAME`) keyed by
   partner-paid.
 - `approved`: paid. Either promoted by the nightly settle, where
   `referral_bonus_settled_at` is the paid time, or minted before the cut-over,
-  where the mint time is the paid time. Withdrawable.
+  where the mint time is the paid time. Withdrawable. The promotion also stamps the
+  payout row's `paid_at`, which the admin ledger and the insights window a paid bonus
+  by; a waiting or voided one is windowed by its mint.
 - `rejected`: voided, because the friend's purchase was rejected, reversed,
   cancelled or declined. Its payout row stops counting toward the friend's ten
   (`voided_at`). A void stamps the bonus with `referral_bonus_slot_freed_at` once

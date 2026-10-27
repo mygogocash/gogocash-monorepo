@@ -104,7 +104,7 @@ export default function ReferralReceiptPanel({
             Conversions
           </p>
           <p className="text-head-lg mt-0.5 font-semibold text-gray-900 tabular-nums dark:text-white">
-            {totals.conversions}
+            {totals.slots}
           </p>
           <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
             {maxConversions > 0 ? `of ${maxConversions}` : "no limit"}

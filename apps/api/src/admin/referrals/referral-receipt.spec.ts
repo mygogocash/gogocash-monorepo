@@ -41,6 +41,48 @@ describe('buildReferralReceipt > totals (#3106)', () => {
  * paid date, and only paid lines are totalled, because the receipt is opened to
  * check what was paid.
  */
+/*
+ * #3484 S2b (M2): the receipt's "N of 10" is the friend's slots, as the row it opens
+ * from counts them: every bonus but a voided one. The paid count stays beside the
+ * paid money.
+ */
+describe('buildReferralReceipt > the slots and the paid count (#3484 S2b M2)', () => {
+  it('counts a waiting bonus as a slot and a voided one as none, and keeps the paid count on the paid money', () => {
+    const out = buildReferralReceipt(
+      [
+        payout({
+          idempotency_key: 'paid-key',
+          source_conversion_id: 1,
+          bonus_amount: 42,
+        }),
+        payout({
+          idempotency_key: 'waiting-key',
+          source_conversion_id: 2,
+          bonus_amount: 20,
+        }),
+        payout({
+          idempotency_key: 'waiting-key-2',
+          source_conversion_id: 3,
+          bonus_amount: 9,
+        }),
+        payout({
+          idempotency_key: 'voided-key',
+          source_conversion_id: 4,
+          bonus_amount: 5,
+        }),
+      ],
+      new Map([
+        ['paid-key', { conversion_status: 'approved' }],
+        ['waiting-key', { conversion_status: 'pending' }],
+        ['waiting-key-2', { conversion_status: 'pending' }],
+        ['voided-key', { conversion_status: 'rejected' }],
+      ]),
+    );
+
+    expect(out.totals).toMatchObject({ slots: 3, conversions: 1, earned: 42 });
+  });
+});
+
 describe('buildReferralReceipt > given bonuses in each state (#3484 S2b)', () => {
   const SETTLED = new Date('2026-10-30T02:00:00.000Z');
   const bonuses = new Map([
@@ -117,6 +159,7 @@ describe('buildReferralReceipt > given bonuses in each state (#3484 S2b)', () =>
     );
 
     expect(out.totals).toEqual({
+      slots: 2,
       conversions: 1,
       friend_received: 280,
       earned: 42,
@@ -130,6 +173,7 @@ describe('buildReferralReceipt', () => {
 
     expect(out.lines).toEqual([]);
     expect(out.totals).toEqual({
+      slots: 0,
       conversions: 0,
       friend_received: 0,
       earned: 0,
@@ -178,6 +222,7 @@ describe('buildReferralReceipt', () => {
     ]);
 
     expect(out.totals).toEqual({
+      slots: 3,
       conversions: 3,
       friend_received: 740,
       earned: 111,

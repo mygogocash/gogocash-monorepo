@@ -4,7 +4,8 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
 /*
- * The payout ledger: every referral bonus that has actually been paid.
+ * The payout ledger: every referral bonus the programme has recorded, with where each
+ * one stands (paid, waiting for the partner, or voided), #3484 S2b.
  *
  * This is the only surface on the money the referral programme spends. Until it
  * exists nobody — support, finance, or an engineer — can answer "who was paid
@@ -162,7 +163,7 @@ describe('the referral payout ledger', () => {
     expect(payoutFind).not.toHaveBeenCalled();
   });
 
-  it('narrows to a date range when one is given', async () => {
+  it('narrows to a date range when one is given, by the day a paid bonus was paid and the day any other was minted', async () => {
     const { service, payoutFind } = makeService();
 
     await service.listPayouts(
@@ -171,16 +172,21 @@ describe('the referral payout ledger', () => {
     );
 
     const filter = payoutFind.mock.calls[0]?.[0] as {
-      createdAt?: { $gte?: Date; $lte?: Date };
+      $and: {
+        $or: [
+          { paid_at: { $gte?: Date; $lte?: Date } },
+          { paid_at: null; createdAt: { $gte?: Date; $lte?: Date } },
+        ];
+      }[];
     };
-    expect(filter.createdAt?.$gte).toEqual(
-      new Date('2026-09-01T00:00:00.000Z'),
-    );
+    const paid = filter.$and[0]?.$or[0]?.paid_at;
+    const minted = filter.$and[0]?.$or[1]?.createdAt;
+    expect(paid?.$gte).toEqual(new Date('2026-09-01T00:00:00.000Z'));
+    expect(minted?.$gte).toEqual(new Date('2026-09-01T00:00:00.000Z'));
     // The whole of the closing day, not midnight at its start: a range typed as
     // 1st to 30th that dropped the 30th would quietly under-report a month.
-    expect(filter.createdAt?.$lte).toEqual(
-      new Date('2026-09-30T23:59:59.999Z'),
-    );
+    expect(paid?.$lte).toEqual(new Date('2026-09-30T23:59:59.999Z'));
+    expect(minted?.$lte).toEqual(new Date('2026-09-30T23:59:59.999Z'));
   });
 
   /*
@@ -220,6 +226,66 @@ describe('the referral payout ledger', () => {
  * the partner is pending and has no paid date. A promoted bonus is paid from its
  * settlement, not from its mint. A voided one is voided.
  */
+/*
+ * #3484 S2b (M1, M3, L1): the ledger windows a paid bonus by when it was paid, reads
+ * bonus rows only by a string key, and refuses to say whether a payout was paid when
+ * the Conversion model is missing, rather than reading it as paid.
+ */
+describe('the referral payout ledger > the paid date, the bonus-row key and the model (#3484 S2b)', () => {
+  const FROM = new Date('2026-12-01T00:00:00.000Z');
+  const TO = new Date('2026-12-31T23:59:59.999Z');
+
+  it('windows a paid bonus by when it was paid, and a waiting or voided one by when it was minted', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts(
+      { from: '2026-12-01', to: '2026-12-31' },
+      HQ_ACCESS,
+    );
+
+    const filter = payoutFind.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(filter.$and).toEqual([
+      {
+        $or: [
+          { paid_at: { $gte: FROM, $lte: TO } },
+          { paid_at: null, createdAt: { $gte: FROM, $lte: TO } },
+        ],
+      },
+    ]);
+  });
+
+  it('reads the bonus rows by their payout keys, and only where the key is a string', async () => {
+    const { service, conversionFind } = makeService({
+      payouts: [{ ...ROW, idempotency_key: 'k-1' }],
+    });
+
+    await service.listPayouts({}, HQ_ACCESS);
+
+    expect(conversionFind.mock.calls[0]?.[0]).toEqual({
+      referral_bonus_payout_key: { $in: ['k-1'], $type: 'string' },
+    });
+  });
+
+  it('refuses to say whether a payout was paid without the Conversion model, rather than reading it as paid', async () => {
+    const service = new ReferralsService(
+      { find: jest.fn(() => chain([])) } as never,
+      {
+        find: jest.fn(() => chain([{ ...ROW, idempotency_key: 'k-1' }])),
+        countDocuments: jest.fn(() => chain(1)),
+      } as never,
+      {
+        rewardSettings: jest
+          .fn()
+          .mockResolvedValue({ inviter_max_conversions: 10 }),
+      } as never,
+    );
+
+    await expect(service.listPayouts({}, HQ_ACCESS)).rejects.toThrow(
+      /Conversion model/,
+    );
+  });
+});
+
 describe('the referral payout ledger > given bonuses in each state > then each payout says where it stands (#3484 S2b)', () => {
   const PENDING_KEY = 'referral:bonus:v1:source:pending';
   const PAID_KEY = 'referral:bonus:v1:source:paid';

@@ -323,6 +323,12 @@ async function promoteBonus(
     return;
   }
   report.promoted += 1;
+  // #3484 S2b (M1): the payout row carries the day it was paid, so the ledger and
+  // the insights window a paid bonus by it. A stamped row is not matched again.
+  await deps.referralPayoutModel.updateOne(
+    { idempotency_key: String(bonus.referral_bonus_payout_key), paid_at: null },
+    { $set: { paid_at: now } },
+  );
   await announcePromotion(deps, bonus);
 }
 
@@ -352,19 +358,33 @@ async function voidBonus(
   report.voided += 1;
   // A crash before this write leaves one slot counted for one night. The repair
   // at the start of the next apply run frees it.
-  await deps.referralPayoutModel.updateOne(
-    {
-      idempotency_key: String(bonus.referral_bonus_payout_key),
-      voided_at: null,
-    },
+  const key = String(bonus.referral_bonus_payout_key);
+  const payoutWrite = await deps.referralPayoutModel.updateOne(
+    { idempotency_key: key, voided_at: null },
     { $set: { voided_at: now } },
   );
-  // #3484 S2b: the mark comes after the slot is freed, so the repair reads only
-  // a void whose slot is still counted. A crash before it re-reads the bonus once.
+  // #3484 S2b (L3): the bonus is marked only when its payout row exists and is
+  // voided. A row still open after this write means there was no row to free.
+  const freed =
+    wonCompareAndSet(payoutWrite) || (await payoutRowIsVoided(deps, key));
+  if (!freed) return;
+  // The mark comes after the slot is freed, so the repair reads only a void whose
+  // slot is still counted. A crash before it re-reads the bonus once.
   await deps.conversionModel.updateOne(
     { _id: bonus._id },
     { $set: { referral_bonus_slot_freed_at: now } },
   );
+}
+
+/** True when a payout row with this key exists and is already voided (#3484 S2b L3). */
+async function payoutRowIsVoided(
+  deps: ReferralBonusSettleDeps,
+  key: string,
+): Promise<boolean> {
+  const rows = (await deps.referralPayoutModel
+    .find({ idempotency_key: key }, { voided_at: 1 })
+    .lean()) as unknown as Record<string, unknown>[];
+  return rows.some((row) => Boolean(row.voided_at));
 }
 
 /**
@@ -401,17 +421,25 @@ async function repairVoidedSlots(
       ...new Set(voided.map((row) => String(row.referral_bonus_payout_key))),
     ];
     if (keys.length === 0) return;
-    const open = (await deps.referralPayoutModel
-      .find({ idempotency_key: { $in: keys }, voided_at: null }, null)
+    // #3484 S2b (L3): every payout row with one of these keys is read, whatever its
+    // voided_at. Only a row still open is freed, and only a bonus whose row exists
+    // is marked.
+    const found = (await deps.referralPayoutModel
+      .find(
+        { idempotency_key: { $in: keys } },
+        { idempotency_key: 1, voided_at: 1 },
+      )
       .lean()) as unknown as Record<string, unknown>[];
-    for (const row of open) {
+    for (const row of found) {
       const write = await deps.referralPayoutModel.updateOne(
         { _id: row._id, voided_at: null },
         { $set: { voided_at: now } },
       );
       if (wonCompareAndSet(write)) report.repaired += 1;
     }
+    const foundKeys = new Set(found.map((row) => String(row.idempotency_key)));
     for (const row of voided) {
+      if (!foundKeys.has(String(row.referral_bonus_payout_key))) continue;
       await deps.conversionModel.updateOne(
         { _id: row._id },
         { $set: { referral_bonus_slot_freed_at: now } },

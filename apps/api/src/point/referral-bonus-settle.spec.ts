@@ -737,6 +737,51 @@ describe('referralBonusSettleMode (#3484 S2a)', () => {
  * run. A void now marks its bonus once its slot is freed, and the repair reads
  * only voided bonuses without that mark, which are the crash leftovers.
  */
+/*
+ * #3484 S2b (M1, L3): a promotion stamps its payout row with the day it was paid,
+ * so the ledger windows a paid bonus by that day. A void marks its bonus only when a
+ * payout row exists to free, so a row written later is still repaired.
+ */
+describe('the paid date and the void mark (#3484 S2b)', () => {
+  it('stamps the payout row with the day it was paid, once the promotion wins', async () => {
+    const { referralPayoutModel, deps } = arrange([bonusRow(), sourceRow()]);
+
+    await settleReferralBonuses(deps, { mode: 'apply', now: NOW });
+    expect(referralPayoutModel.docs[0].paid_at).toEqual(NOW);
+
+    await settleReferralBonuses(deps, { mode: 'apply', now: LATER });
+    expect(referralPayoutModel.docs[0].paid_at).toEqual(NOW);
+  });
+
+  it('does not mark a bonus whose payout row was never written, so a row written later is still freed', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange(
+      [
+        bonusRow(),
+        sourceRow(701, {
+          conversion_status: 'rejected',
+          partner_status: 'rejected',
+          partner_paid_at: undefined,
+        }),
+      ],
+      [],
+    );
+
+    await settleReferralBonuses(deps, { mode: 'apply', now: NOW });
+    expect(
+      byId(conversionModel.docs, 'bonus-701').referral_bonus_slot_freed_at,
+    ).toBeUndefined();
+
+    referralPayoutModel.docs.push(payoutRow(701, { voided_at: null }));
+    const later = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: LATER,
+    });
+
+    expect(later.repaired).toBe(1);
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(LATER);
+  });
+});
+
 describe('the slot repair bound (#3484 S2b)', () => {
   it('marks a bonus once its void has freed its slot, so the repair stops reading it', async () => {
     const { conversionModel, referralPayoutModel, deps } = arrange([

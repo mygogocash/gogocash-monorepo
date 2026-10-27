@@ -43,7 +43,7 @@ const RECEIPT: ReferralReceipt = {
       bonus: 11,
     },
   ],
-  totals: { conversions: 2, friendReceived: 356, earned: 53 },
+  totals: { slots: 2, conversions: 2, friendReceived: 356, earned: 53 },
 };
 
 function renderPanel(over: Partial<ReferralReceipt> = {}) {
@@ -71,6 +71,19 @@ describe("ReferralReceiptPanel", () => {
    * #3484 S2b: a line whose bonus is still waiting for the partner has no paid
    * date, and it says it is waiting. Its money is not in the totals either.
    */
+  /*
+   * #3484 S2b (M2): the tile counts the friend's slots, as the row above it does. The
+   * paid count stays in the footer, beside the paid money.
+   */
+  it("given waiting and voided lines > then the Conversions tile counts the slots, not the paid bonuses", () => {
+    renderPanel({
+      totals: { conversions: 1, slots: 3, friendReceived: 280, earned: 42 },
+    });
+    const tile = screen.getByText("Conversions").closest("div") as HTMLElement;
+    expect(within(tile).getByText("3")).toBeInTheDocument();
+    expect(within(tile).getByText("of 10")).toBeInTheDocument();
+  });
+
   it("given a line waiting for the partner > then it says so and has no paid date", () => {
     renderPanel({
       lines: [
@@ -83,7 +96,7 @@ describe("ReferralReceiptPanel", () => {
           bonus: 18,
         },
       ],
-      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+      totals: { slots: 1, conversions: 0, friendReceived: 0, earned: 0 },
     });
     const row = screen.getByText("4500001").closest("tr") as HTMLElement;
     expect(within(row).getByText("Waiting for partner")).toBeInTheDocument();
@@ -137,7 +150,7 @@ describe("ReferralReceiptPanel", () => {
   it("given nothing was rounded > then the note is not shown", () => {
     renderPanel({
       lines: [RECEIPT.lines[0]],
-      totals: { conversions: 1, friendReceived: 280, earned: 42 },
+      totals: { slots: 1, conversions: 1, friendReceived: 280, earned: 42 },
     });
     expect(screen.queryByText(/rounded down, never up/i)).toBeNull();
   });
@@ -149,7 +162,7 @@ describe("ReferralReceiptPanel", () => {
   it("given a payout with no cashback recorded > then it shows a dash, not a zero", () => {
     renderPanel({
       lines: [{ ...RECEIPT.lines[0], friend_received: null }],
-      totals: { conversions: 1, friendReceived: 0, earned: 42 },
+      totals: { slots: 1, conversions: 1, friendReceived: 0, earned: 42 },
     });
     const row = screen.getByRole("row", { name: /4419023/ });
     expect(within(row).getByText("—")).toBeInTheDocument();
@@ -158,7 +171,7 @@ describe("ReferralReceiptPanel", () => {
   it("given no conversions have paid > then it says so instead of showing an empty table", () => {
     renderPanel({
       lines: [],
-      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+      totals: { slots: 0, conversions: 0, friendReceived: 0, earned: 0 },
     });
     expect(screen.queryByRole("table")).toBeNull();
     expect(

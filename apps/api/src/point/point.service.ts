@@ -1247,7 +1247,9 @@ export class PointService {
         ? []
         : ((await this.conversionModel
             .find(
-              { referral_bonus_payout_key: { $in: payoutKeys } },
+              {
+                referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
+              },
               'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
             )
             .lean()) as unknown as {

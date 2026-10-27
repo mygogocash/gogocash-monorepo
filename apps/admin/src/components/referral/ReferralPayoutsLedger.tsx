@@ -55,8 +55,9 @@ import { useEffect, useState } from "react";
  * the server works out which it is looking at.
  *
  * NO PAID DATE COLUMN, by the owner's call on 2026-09-13 — it reads on the line
- * in the receipt instead. The From/To filter still narrows by it, and the CSV
- * still carries it, because totalling a period is why finance opens this.
+ * in the receipt instead. The From/To filter still narrows by it (a paid bonus by
+ * the day it was paid, a waiting or voided one by the day it was minted), and the
+ * CSV still carries it, because totalling a period is why finance opens this.
  */
 
 /** The market this ledger reads in — see `listPayouts` for why it is pinned. */
@@ -342,8 +343,8 @@ export default function ReferralPayoutsLedger() {
                       {/*
                        * No Paid column, by the owner's call on 2026-09-13: the date
                        * lives on the line in the receipt. The From/To filter above
-                       * still narrows by it, so a period can be picked without it
-                       * being on screen.
+                       * still narrows by it (a paid bonus by its paid day), so a
+                       * period can be picked without it being on screen.
                        */}
                       <th className={REFERRAL_TH}>Inviter</th>
                       <th className={REFERRAL_TH}>Friend</th>
