@@ -15,6 +15,7 @@ describe('AdminActivityService', () => {
   beforeEach(async () => {
     const leanExec = jest.fn().mockResolvedValue([]);
     const chain = {
+      select: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
@@ -343,5 +344,147 @@ describe('AdminActivityService', () => {
       BadRequestException,
     );
     expect(activityModel.find).not.toHaveBeenCalled();
+  });
+
+  describe('exportCsv (#3960)', () => {
+    const countryAccess = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const exportQuery = {
+      action: 'withdraw.status_changed',
+      search: 'rejected',
+      from: '2026-10-01T00:00:00.000Z',
+      to: '2026-10-27T00:00:00.000Z',
+      include_reads: true,
+    };
+    const exportRow = (overrides: Record<string, unknown> = {}) => ({
+      _id: 'e1',
+      occurred_at: new Date('2026-10-20T03:04:05.000Z'),
+      actor_type: 'admin',
+      actor_id: 'a1',
+      actor_label: 'ops@gogocash.co',
+      action: 'withdraw.status_changed',
+      entity_type: 'withdraw',
+      entity_id: 'w1',
+      summary: 'Withdraw status pending to rejected',
+      metadata: { from: 'pending', to: 'rejected', market: 'TH' },
+      ...overrides,
+    });
+    const queryReturning = (rows: unknown[]) => {
+      const exec = jest.fn().mockResolvedValue(rows);
+      return {
+        select: jest.fn().mockReturnThis(),
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockReturnValue({ exec }),
+        exec,
+      };
+    };
+    const countReturning = (count: number) => ({
+      exec: jest.fn().mockResolvedValue(count),
+    });
+    const refusalOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    it('takes the same filter as the list, with the same country scope', async () => {
+      await service.list({ page: 1, limit: 20, ...exportQuery }, countryAccess);
+      await service.exportCsv(exportQuery, countryAccess);
+
+      const listFilter = activityModel.find.mock.calls[0][0];
+      expect(listFilter).toMatchObject({
+        'metadata.market': { $in: ['TH'] },
+      });
+      expect(activityModel.find.mock.calls[1][0]).toEqual(listFilter);
+      expect(activityModel.countDocuments.mock.calls[1][0]).toEqual(listFilter);
+    });
+
+    it('redacts payout evidence files, and the bucket path never reaches the CSV', async () => {
+      activityModel.find.mockReturnValueOnce(
+        queryReturning([
+          exportRow({
+            action: 'withdraw.slip_updated',
+            metadata: {
+              slip_file: 'gs://bucket/slip.png',
+              previous_slip_file: 'gs://bucket/old.png',
+              return_evidence_file: 'gs://bucket/return.png',
+              status: 'approved',
+            },
+          }),
+        ]),
+      );
+
+      const { csv } = await service.exportCsv(exportQuery, countryAccess);
+
+      expect(csv).toContain('[redacted]');
+      expect(csv).not.toContain('gs://bucket');
+    });
+
+    it('sorts newest first, reads one row past the cap, and selects only the export columns', async () => {
+      const chain = queryReturning([]);
+      activityModel.find.mockReturnValueOnce(chain);
+
+      await service.exportCsv(exportQuery, countryAccess);
+
+      expect(chain.select).toHaveBeenCalledWith(
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+      );
+      expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+      expect(chain.limit).toHaveBeenCalledWith(10001);
+    });
+
+    it('refuses more than 10,000 matches before it reads a row', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(10001));
+
+      const failure = await refusalOf(
+        service.exportCsv(exportQuery, countryAccess),
+      );
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect((failure as BadRequestException).message).toContain(
+        'Narrow the dates or filters',
+      );
+      expect(activityModel.find).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the read returns more rows than the count allowed', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(10000));
+      activityModel.find.mockReturnValueOnce(
+        queryReturning(
+          Array.from({ length: 10001 }, (_, index) =>
+            exportRow({ _id: `e${index}` }),
+          ),
+        ),
+      );
+
+      const failure = await refusalOf(
+        service.exportCsv(exportQuery, countryAccess),
+      );
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect((failure as BadRequestException).message).toContain(
+        'Narrow the dates or filters',
+      );
+    });
+
+    it('returns the CSV and the row count', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(2));
+      activityModel.find.mockReturnValueOnce(
+        queryReturning([exportRow({ _id: 'e1' }), exportRow({ _id: 'e2' })]),
+      );
+
+      const result = await service.exportCsv(exportQuery, countryAccess);
+
+      expect(result.rowCount).toBe(2);
+      const lines = result.csv.split('\n');
+      expect(lines).toHaveLength(4);
+      expect(lines[1].startsWith('e1,')).toBe(true);
+      expect(lines[2].startsWith('e2,')).toBe(true);
+      expect(lines[3]).toBe('');
+    });
   });
 });

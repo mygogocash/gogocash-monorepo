@@ -1,0 +1,134 @@
+import { csvCell } from 'src/common/csv-cell';
+
+/**
+ * The most rows one Platform activity export returns (#3960). This is the same
+ * ceiling as the transactions export. More matches are refused, never cut, so
+ * the file is always the whole answer to the filters.
+ */
+export const ADMIN_ACTIVITY_EXPORT_MAX_ROWS = 10_000;
+
+/** A spreadsheet cell holds 32,767 characters, so stay under that (#3960). */
+const MAX_CELL_TEXT = 32_000;
+const TRUNCATION_MARK = ' [truncated]';
+
+const HEADER =
+  'id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata';
+
+/** One row as the service reads it, with `metadata` already redacted. */
+export type ActivityExportRow = {
+  _id?: unknown;
+  occurred_at?: unknown;
+  actor_type?: unknown;
+  actor_id?: unknown;
+  actor_label?: unknown;
+  action?: unknown;
+  access_kind?: unknown;
+  entity_type?: unknown;
+  entity_id?: unknown;
+  summary?: unknown;
+  metadata: Record<string, unknown>;
+};
+
+/**
+ * The Platform activity export as CSV text (#3960): a UTF-8 byte-order mark so
+ * Thai text opens correctly in Excel, the fixed header, one line per row in the
+ * order given (newest first from the service), and a trailing newline.
+ */
+export function renderActivityCsv(rows: readonly ActivityExportRow[]): string {
+  return '\uFEFF' + [HEADER, ...rows.map(activityLine)].join('\n') + '\n';
+}
+
+function activityLine(row: ActivityExportRow): string {
+  const metadata = row.metadata;
+  return [
+    row._id,
+    timeText(row.occurred_at),
+    row.actor_type,
+    row.actor_id,
+    row.actor_label,
+    row.action,
+    row.access_kind === 'read' ? 'read' : 'write',
+    row.entity_type,
+    row.entity_id,
+    marketText(metadata),
+    row.summary,
+    capped(changesText(metadata)),
+    capped(metadataText(metadata)),
+  ]
+    .map((value) => csvCell(value))
+    .join(',');
+}
+
+function timeText(value: unknown): string {
+  if (value instanceof Date) return dateText(value);
+  return typeof value === 'string' ? value : '';
+}
+
+function dateText(value: Date): string {
+  return Number.isNaN(value.getTime()) ? String(value) : value.toISOString();
+}
+
+function marketText(metadata: Record<string, unknown>): string {
+  const market = metadata.market;
+  if (typeof market === 'string') return market;
+  if (Array.isArray(market)) {
+    return market
+      .filter((item): item is string => typeof item === 'string')
+      .join(' ');
+  }
+  return '';
+}
+
+/**
+ * The "before -> after" text. A `changes` array (fee and referral changes) is
+ * one clause per entry; a bare `from` and `to` (status changes) is one clause.
+ */
+function changesText(metadata: Record<string, unknown>): string {
+  const changes = metadata.changes;
+  if (Array.isArray(changes)) {
+    return changes
+      .filter(
+        (entry): entry is Record<string, unknown> =>
+          isRecord(entry) && typeof entry.field === 'string',
+      )
+      .map((entry) => {
+        const country = entry.country ? ` (${String(entry.country)})` : '';
+        const before = valueText(entry.from, entry.from_unit);
+        const after = valueText(entry.to, entry.to_unit);
+        return `${String(entry.field)}${country}: ${before} -> ${after}`;
+      })
+      .join('; ');
+  }
+  if ('from' in metadata || 'to' in metadata) {
+    return `${valueText(metadata.from)} -> ${valueText(metadata.to)}`;
+  }
+  return '';
+}
+
+function valueText(value: unknown, unit?: unknown): string {
+  if (value === null || value === undefined) return '(none)';
+  if (value === '') return '(empty)';
+  if (value instanceof Date) return dateText(value);
+  if (typeof value === 'string' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (typeof value === 'number') {
+    if (typeof unit !== 'string' || unit === '') return String(value);
+    return unit === '%' ? `${value}%` : `${value} ${unit}`;
+  }
+  return JSON.stringify(value);
+}
+
+function metadataText(metadata: Record<string, unknown>): string {
+  return Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : '';
+}
+
+function capped(text: string): string {
+  return text.length > MAX_CELL_TEXT
+    ? `${text.slice(0, MAX_CELL_TEXT)}${TRUNCATION_MARK}`
+    : text;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

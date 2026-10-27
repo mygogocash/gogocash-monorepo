@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
@@ -20,7 +21,7 @@ import { AdminActivityController } from './admin-activity.controller';
     ]),
   ],
   controllers: [AdminActivityController],
-  providers: [AdminActivityService, AuthAdminGuard, RolesGuard],
+  providers: [AdminActivityService, AuthAdminGuard, RolesGuard, RateLimitGuard],
   exports: [AdminActivityService],
 })
 export class AdminActivityModule {}

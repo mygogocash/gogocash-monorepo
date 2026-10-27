@@ -3007,6 +3007,83 @@ export class AdminService {
   }
 
   /**
+   * The Top brands record for the Platform activity panel (#3960): the desktop
+   * and mobile lists a save stores, and the lists it replaces, each entry with
+   * its offer id, canonical brand id and a display name. The lookups run before
+   * the config write, so a failed lookup refuses the save rather than saving
+   * with no record.
+   */
+  private async topBrandActivityLists(
+    filter: Record<string, unknown>,
+    savedDesktop: readonly { offerId: string }[],
+    savedMobile: readonly { offerId: string }[],
+  ) {
+    const previous = await this.topBrandConfigModel
+      .findOne(filter)
+      .lean()
+      .exec();
+    const previousDesktop = resolveDeviceBrandEntries(previous, 'desktop');
+    const previousMobile = resolveDeviceBrandEntries(previous, 'mobile');
+    const offerIds = [
+      ...new Set(
+        [...savedDesktop, ...savedMobile, ...previousDesktop, ...previousMobile]
+          .map((entry) => entry.offerId)
+          .filter((offerId) => /^[0-9a-f]{24}$/i.test(offerId)),
+      ),
+    ];
+    const offers = offerIds.length
+      ? await this.offerModel
+          .find({ _id: { $in: offerIds } })
+          .select('_id offer_name brand_id')
+          .lean()
+          .exec()
+      : [];
+    const brandIds = [
+      ...new Set(
+        offers
+          .map((offer) => offer.brand_id)
+          .filter((brandId): brandId is NonNullable<typeof brandId> =>
+            Boolean(brandId),
+          )
+          .map(String),
+      ),
+    ];
+    const brands = brandIds.length
+      ? await this.brandModel
+          .find({ _id: { $in: brandIds } })
+          .select('_id brand_name')
+          .lean()
+          .exec()
+      : [];
+    const brandNameById = new Map(
+      brands.map((brand) => [String(brand._id), brand.brand_name]),
+    );
+    const offerById = new Map(
+      offers.map((offer) => [String(offer._id), offer]),
+    );
+    const describeList = (entries: readonly { offerId: string }[]) =>
+      entries.map(({ offerId }) => {
+        const offer = offerById.get(offerId);
+        const brandId = offer?.brand_id ? String(offer.brand_id) : undefined;
+        const name =
+          (brandId ? brandNameById.get(brandId) : undefined) ||
+          offer?.offer_name ||
+          '';
+        return {
+          offer_id: offerId,
+          ...(brandId ? { brand_id: brandId } : {}),
+          name,
+        };
+      });
+    return {
+      brands_desktop: describeList(savedDesktop),
+      brands_mobile: describeList(savedMobile),
+      previous_brands_desktop: describeList(previousDesktop),
+      previous_brands_mobile: describeList(previousMobile),
+    };
+  }
+
+  /**
    * #1203 — when Info from partner touches tracking_link / network / store,
    * rewrite `app_deeplink` with the shared generator so the read-only GoGoCash
    * app link cannot stay stuck on a stale saved URL. Cashback-only saves do
@@ -4747,6 +4824,8 @@ export class AdminService {
    * Legacy `{ brands }` writes the same list to all three fields.
    * Phase 2 `{ brandsDesktop, brandsMobile }` persists independent orders
    * and mirrors desktop into legacy `brands` for older readers.
+   * With an actor, the save also records the lists it stores and replaces, for
+   * the Platform activity panel (#3960).
    */
   async saveTopBrands(
     input:
@@ -4789,8 +4868,19 @@ export class AdminService {
       if (resolved.kind === 'empty') {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
+      const configFilter =
+        resolved.kind === 'legacy' ? {} : { market: resolved.market };
+      // #3960: the lists this save replaces are read before the write, so a
+      // failed lookup refuses the save instead of saving with no record.
+      const activityLists = actor?.id
+        ? await this.topBrandActivityLists(
+            configFilter,
+            persistedDesktop,
+            persistedMobile,
+          )
+        : undefined;
       await this.topBrandConfigModel.updateOne(
-        resolved.kind === 'legacy' ? {} : { market: resolved.market },
+        configFilter,
         {
           $set: {
             brands: persistedDesktop,
@@ -4813,10 +4903,13 @@ export class AdminService {
           action: 'top_brands.saved',
           entity_type: 'top_brands',
           summary: 'Saved top brands',
-          metadata: activityGeoMetadata(
-            resolved.kind === 'market' ? [resolved.market] : [],
-            access,
-          ),
+          metadata: {
+            ...activityGeoMetadata(
+              resolved.kind === 'market' ? [resolved.market] : [],
+              access,
+            ),
+            ...activityLists,
+          },
         });
       }
       return {
@@ -4844,8 +4937,18 @@ export class AdminService {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
+    const configFilter =
+      resolved.kind === 'legacy' ? {} : { market: resolved.market };
+    // #3960: as on the device path, the lists are read before the write.
+    const activityLists = actor?.id
+      ? await this.topBrandActivityLists(
+          configFilter,
+          persistedBrands,
+          persistedBrands,
+        )
+      : undefined;
     await this.topBrandConfigModel.updateOne(
-      resolved.kind === 'legacy' ? {} : { market: resolved.market },
+      configFilter,
       {
         $set: {
           brands: persistedBrands,
@@ -4868,10 +4971,13 @@ export class AdminService {
         action: 'top_brands.saved',
         entity_type: 'top_brands',
         summary: 'Saved top brands',
-        metadata: activityGeoMetadata(
-          resolved.kind === 'market' ? [resolved.market] : [],
-          access,
-        ),
+        metadata: {
+          ...activityGeoMetadata(
+            resolved.kind === 'market' ? [resolved.market] : [],
+            access,
+          ),
+          ...activityLists,
+        },
       });
     }
     return {

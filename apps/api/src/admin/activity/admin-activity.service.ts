@@ -23,6 +23,11 @@ import {
   sanitizeReadMetadata,
   type AppendReadInput,
 } from './admin-activity-read';
+import {
+  ADMIN_ACTIVITY_EXPORT_MAX_ROWS,
+  renderActivityCsv,
+  type ActivityExportRow,
+} from './admin-activity-export';
 
 type ActivityDetails = {
   action: string;
@@ -139,6 +144,69 @@ export class AdminActivityService {
     );
     const skip = (page - 1) * limit;
 
+    const filter = this.buildFilter(query, access);
+
+    const [rows, total] = await Promise.all([
+      this.activityModel
+        .find(filter)
+        .sort({ occurred_at: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.activityModel.countDocuments(filter).exec(),
+    ]);
+
+    const data = rows.map((row) => ({
+      ...row,
+      metadata: this.redactMetadata(row.metadata),
+    }));
+
+    return { data, total, page, limit };
+  }
+
+  /**
+   * Platform activity as one CSV file (#3960): the same filters, country scope
+   * and redaction as `list`, over every matching row up to the cap. More rows
+   * than the cap are refused with a 400, never cut, so the file is the whole
+   * answer to the filters. The count and the read share one filter.
+   */
+  async exportCsv(
+    query: Omit<ListActivityQuery, 'page' | 'limit'>,
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const filter = this.buildFilter(query, access);
+    const total = await this.activityModel.countDocuments(filter).exec();
+    if (total > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
+      throw this.exportTooLargeError();
+    }
+    const rows = await this.activityModel
+      .find(filter)
+      .select(
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+      )
+      .sort({ occurred_at: -1 })
+      .limit(ADMIN_ACTIVITY_EXPORT_MAX_ROWS + 1)
+      .lean()
+      .exec();
+    if (rows.length > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
+      throw this.exportTooLargeError();
+    }
+    const exportRows: ActivityExportRow[] = rows.map((row) => ({
+      ...row,
+      metadata: this.redactMetadata(row.metadata),
+    }));
+    return { csv: renderActivityCsv(exportRows), rowCount: rows.length };
+  }
+
+  /**
+   * The Mongo filter that `list` and `exportCsv` share (#3960). It validates
+   * the filters, so a bad input throws before any read.
+   */
+  private buildFilter(
+    query: Omit<ListActivityQuery, 'page' | 'limit'>,
+    access: AdminGeoAccess,
+  ): Record<string, unknown> {
     const filter: Record<string, unknown> = {};
     const actorId = this.boundedText(
       query.actor_id,
@@ -226,24 +294,7 @@ export class AdminActivityService {
     if (!isHqCountrySet(access.countrySet)) {
       filter['metadata.market'] = { $in: [...access.countrySet] };
     }
-
-    const [rows, total] = await Promise.all([
-      this.activityModel
-        .find(filter)
-        .sort({ occurred_at: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.activityModel.countDocuments(filter).exec(),
-    ]);
-
-    const data = rows.map((row) => ({
-      ...row,
-      metadata: this.redactMetadata(row.metadata),
-    }));
-
-    return { data, total, page, limit };
+    return filter;
   }
 
   /**
@@ -330,6 +381,12 @@ export class AdminActivityService {
       }
     }
     return labels;
+  }
+
+  private exportTooLargeError(): BadRequestException {
+    return new BadRequestException(
+      `More than ${ADMIN_ACTIVITY_EXPORT_MAX_ROWS} events match this export. Narrow the dates or filters, then export again.`,
+    );
   }
 
   private redactMetadata(
