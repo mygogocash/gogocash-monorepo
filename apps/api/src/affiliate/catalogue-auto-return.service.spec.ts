@@ -876,6 +876,7 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
       landed: {
         partner_availability: 'available',
         tracking_liveness_applied_by_id: 'catalogue-auto-return:involve',
+        tracking_liveness_applied_at: now,
       },
     });
     offerModel.updateOne.mockRejectedValueOnce(new Error('reply lost'));
@@ -897,6 +898,29 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
         batchSize: 1,
       }),
     );
+  });
+
+  // #4108 L2: an earlier run's stamp is not this run's return. The re-read counts
+  // only a row that carries this run's applied time.
+  it('keeps a write that threw as write_failed when the re-read carries an earlier run stamp', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow();
+    const { service, offerModel, adminActivity } = setup([row], {
+      landed: {
+        partner_availability: 'available',
+        tracking_liveness_applied_by_id: 'catalogue-auto-return:involve',
+        tracking_liveness_applied_at: new Date('2026-10-20T22:00:00.000Z'),
+      },
+    });
+    offerModel.updateOne.mockRejectedValueOnce(new Error('write timed out'));
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([
+      { offerId: String(row._id), why: 'write_failed' },
+    ]);
+    expect(report.returned).toEqual([]);
+    expect(adminActivity.append).not.toHaveBeenCalled();
   });
 
   it('keeps a write that threw and did not land as write_failed', async () => {

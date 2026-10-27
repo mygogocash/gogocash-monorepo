@@ -1615,7 +1615,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: (vars) => [
       vars.reason === 'mint_failures'
         ? 'A brand comes back by itself after a 6-hour wait, at the next catalogue run, once it is still listed and its link opens the shop. A brand whose rules or partner terms prohibit cashback, or with no member rate, stays hidden until an admin acts.'
-        : 'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+        : 'A brand comes back by itself when the partner lists it again and its link opens the shop. A brand whose rules or partner terms prohibit cashback, or with no member rate, stays hidden until an admin acts.',
     ],
     cta: () => ({
       label: 'Open tracking health',

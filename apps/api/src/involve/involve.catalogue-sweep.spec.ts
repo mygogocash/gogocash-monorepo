@@ -348,8 +348,17 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
     delete process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED;
   });
 
-  /** `snapshot` is the programme as the circuit's own counter write reads it back. */
-  function circuitSetup(firstHideMatched: number, snapshot: Row = {}) {
+  /**
+   * `snapshot` is the programme as the circuit's own counter write reads it back.
+   * The hide makes up to three writes, in order: the live-only hide (#4108 N1),
+   * the not-unavailable hide, then the patch-only write. The first two report
+   * the match counts given here.
+   */
+  function circuitSetup(
+    liveHideMatched: number,
+    snapshot: Row = {},
+    freshHideMatched = 0,
+  ) {
     const { service, offerModel, adminActivity, opsAlerts } = setup({});
     (offerModel as Record<string, unknown>).findOneAndUpdate = jest.fn(() => ({
       lean: () =>
@@ -358,9 +367,9 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
           ...snapshot,
         }),
     }));
-    offerModel.updateOne.mockResolvedValueOnce({
-      matchedCount: firstHideMatched,
-    });
+    offerModel.updateOne
+      .mockResolvedValueOnce({ matchedCount: liveHideMatched })
+      .mockResolvedValueOnce({ matchedCount: freshHideMatched });
     const record = (
       service as unknown as {
         recordBrandMintCircuitFailure(id: Types.ObjectId): Promise<void>;
@@ -377,10 +386,11 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
 
     expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
     const [filter, update] = offerModel.updateOne.mock.calls[0];
+    // #4108 N1: the first write is the live-only hide, so it sets the marker itself.
     expect(filter).toEqual({
       _id: id,
       tracking_liveness_skip_auto_hide: { $ne: true },
-      partner_availability: { $ne: 'unavailable' },
+      ...ACTIVE_OFFER_FILTER,
     });
     expect(update.$set).toEqual(
       expect.objectContaining({
@@ -399,26 +409,37 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
     );
   });
 
-  // #4108 N1: a circuit hide of a programme that was not serving before it is
-  // not live, so the auto-return keeps every check for it. The audit names the
+  // #4108 N1: a row switched off after the counter write misses the live-only
+  // hide, so the hide that follows marks it not live. The audit says so, and ops
+  // is not emailed about a programme that was not serving. The audit names the
   // programme, not its ObjectId (#4108 N2).
-  it('marks a circuit hide of a programme that was not serving as not live, and audits it by name', async () => {
+  it('marks a row switched off just before the hide as not live, audits it so, and does not email ops', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
     const id = new Types.ObjectId();
-    const { record, offerModel, adminActivity } = circuitSetup(1, {
-      offer_name_display: 'Shop X',
-      disabled: true,
-    });
+    const { record, offerModel, adminActivity, opsAlerts } = circuitSetup(
+      0,
+      { offer_name_display: 'Shop X' },
+      1,
+    );
 
     await record(id);
 
-    const [, update] = offerModel.updateOne.mock.calls[0];
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
+    const [filter, update] = offerModel.updateOne.mock.calls[1];
+    expect(filter).toEqual({
+      _id: id,
+      tracking_liveness_skip_auto_hide: { $ne: true },
+      partner_availability: { $ne: 'unavailable' },
+    });
     expect(update.$set.partner_hidden_was_live).toBe(false);
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
         entity_id: String(id),
         summary: 'Hid Shop X: shopping links kept failing to generate',
+        metadata: expect.objectContaining({ was_live: false }),
       }),
     );
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('keeps the older reason on a programme that was hidden already', async () => {
@@ -427,8 +448,8 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
 
     await record(id);
 
-    expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
-    const [filter, update] = offerModel.updateOne.mock.calls[1];
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(3);
+    const [filter, update] = offerModel.updateOne.mock.calls[2];
     expect(filter).toEqual({
       _id: id,
       tracking_liveness_skip_auto_hide: { $ne: true },
@@ -464,19 +485,6 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
         }),
       }),
     );
-  });
-
-  it('does not email ops about a programme that was not serving before the hide', async () => {
-    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
-    const { record, offerModel, opsAlerts } = circuitSetup(1, {
-      offer_name: 'Switched Off Shop',
-      disabled: true,
-    });
-
-    await record(new Types.ObjectId());
-
-    expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
-    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('does not email ops again about a programme that was hidden already', async () => {

@@ -109,7 +109,6 @@ import {
   readFeedBaseline,
   recordFeedVerdict,
   shortListVerdict,
-  wasServing,
   type CatalogueVisibilityRow,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
@@ -2317,9 +2316,6 @@ export class InvolveService implements OnModuleInit {
       offer_id?: number;
       offer_name?: string;
       offer_name_display?: string;
-      status?: string;
-      disabled?: boolean;
-      cashback_allowed?: boolean | null;
     } | null = null;
     try {
       updated = await this.offerModel
@@ -2332,7 +2328,7 @@ export class InvolveService implements OnModuleInit {
           {
             returnDocument: 'after',
             projection:
-              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display status disabled cashback_allowed',
+              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display',
           },
         )
         .lean();
@@ -2349,19 +2345,19 @@ export class InvolveService implements OnModuleInit {
     ) {
       return;
     }
-    // #4108 N1: whether the programme was serving before this hide, read from
-    // the counter write's snapshot. The same test decides the marker, the audit
-    // flag and the ops email below.
-    const live = wasServing(updated);
-    // #3112 S1: the hide saves why, but only on a row not hidden already,
-    // so an older hide keeps its own reason and date. A row already hidden
-    // gets the same write as before.
-    const fresh = await this.offerModel
+    // #4108 N1: the hide decides whether the programme was serving, as the probe
+    // hide does (involve-tracking-liveness-persist.ts). The first write hides only
+    // a row that is customer-live when it lands (ACTIVE_OFFER_FILTER), and marks it
+    // live. A row still listed but not live gets the second write, marked not live.
+    // The counter write's snapshot is not used: a row switched off after it was
+    // read is not live when it is hidden. The same answer feeds the audit and the
+    // ops email below.
+    const liveHide = await this.offerModel
       .updateOne(
         {
           _id: offerObjectId,
           tracking_liveness_skip_auto_hide: { $ne: true },
-          partner_availability: { $ne: 'unavailable' },
+          ...ACTIVE_OFFER_FILTER,
         },
         {
           $set: {
@@ -2370,12 +2366,38 @@ export class InvolveService implements OnModuleInit {
               'mint_failures',
               MINT_CIRCUIT_ACTOR,
               now,
-              live,
+              true,
             ),
           },
         },
       )
       .catch(() => undefined);
+    const live = (liveHide?.matchedCount ?? 0) > 0;
+    // #3112 S1: the hide saves why, but only on a row not hidden already,
+    // so an older hide keeps its own reason and date. A row already hidden
+    // gets the same write as before.
+    const fresh = live
+      ? liveHide
+      : await this.offerModel
+          .updateOne(
+            {
+              _id: offerObjectId,
+              tracking_liveness_skip_auto_hide: { $ne: true },
+              partner_availability: { $ne: 'unavailable' },
+            },
+            {
+              $set: {
+                ...unavailableAffiliateSyncPatch(now),
+                ...partnerHiddenFields(
+                  'mint_failures',
+                  MINT_CIRCUIT_ACTOR,
+                  now,
+                  false,
+                ),
+              },
+            },
+          )
+          .catch(() => undefined);
     if ((fresh?.matchedCount ?? 0) > 0) {
       await auditCatalogueVisibility(this.adminActivity, {
         kind: 'hidden',
@@ -2385,11 +2407,11 @@ export class InvolveService implements OnModuleInit {
         now,
       });
       // #4108 M1: ops hears of a circuit hide as it hears of a sweep hide. The
-      // write above hid a row that was not unavailable, and the snapshot says
-      // whether it was serving. The helper's own switch decides the send, and it
-      // never throws, so a failed email cannot fail this mint. Not awaited: a
-      // member's mint must not wait on an ops email. #4108 N3: the hide time is
-      // the occurrence, so each circuit hide emails once.
+      // write above hid a row that was not unavailable, and the live-only write
+      // says whether it was serving. The helper's own switch decides the send,
+      // and it never throws, so a failed email cannot fail this mint. Not
+      // awaited: a member's mint must not wait on an ops email. #4108 N3: the
+      // hide time is the occurrence, so each circuit hide emails once.
       if (live) {
         void dispatchCatalogueVisibilityAlert(this.opsAlerts, {
           kind: 'hidden',

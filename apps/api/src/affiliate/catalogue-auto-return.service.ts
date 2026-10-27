@@ -175,8 +175,10 @@ function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
  *    (#3737; a legacy row with no answer at all counts as allowed, as it does
  *    for serving), a member rate (#3810), and the programme rules gate (#3829).
  *    A programme that fails one stays hidden and is logged with the gate's code.
- *    A programme that was customer-live before its hide skips only an unanswered
- *    cashback question and a missing rules record (#4108 N1); see `goLiveBlock`.
+ *    For a hide recorded from this release, a programme that was customer-live
+ *    before its hide skips only an unanswered cashback question and a missing
+ *    rules record (#4108 N1); see `goLiveBlock`. A hide from before it keeps
+ *    every check.
  *
  * Only `partner_availability` and the saved reason change. Rates, payouts,
  * `disabled` and `status` are never written. Off by default
@@ -338,7 +340,7 @@ export class CatalogueAutoReturnService {
         );
         // #4108 N4: the reply may have been lost after the server applied the
         // write. The row's own state decides: it is returned only if it landed.
-        matched = await this.returnLanded(row._id);
+        matched = await this.returnLanded(row._id, now);
         if (!matched) {
           report.kept.push({ offerId, why: 'write_failed' });
           return;
@@ -455,21 +457,29 @@ export class CatalogueAutoReturnService {
 
   /**
    * #4108 N4: after a compare-and-set write threw, did it land? It did when the
-   * row is available again and carries this run's stamp. A failed read says no.
+   * row is available again and carries this run's stamp: the auto-return actor
+   * and this run's applied time (#4108 L2). An earlier run's stamp is not this
+   * run's return. A failed read says no.
    */
-  private async returnLanded(id: Types.ObjectId): Promise<boolean> {
+  private async returnLanded(id: Types.ObjectId, now: Date): Promise<boolean> {
     try {
       const row = (await this.offerModel
         .findOne({ _id: id })
-        .select('partner_availability tracking_liveness_applied_by_id')
+        .select(
+          'partner_availability tracking_liveness_applied_by_id tracking_liveness_applied_at',
+        )
         .lean()
         .exec()) as unknown as {
         partner_availability?: unknown;
         tracking_liveness_applied_by_id?: unknown;
+        tracking_liveness_applied_at?: unknown;
       } | null;
+      const appliedAt = row?.tracking_liveness_applied_at;
       return (
         row?.partner_availability === 'available' &&
-        row?.tracking_liveness_applied_by_id === AUTO_RETURN_ACTOR.id
+        row?.tracking_liveness_applied_by_id === AUTO_RETURN_ACTOR.id &&
+        appliedAt instanceof Date &&
+        appliedAt.getTime() === now.getTime()
       );
     } catch {
       return false;

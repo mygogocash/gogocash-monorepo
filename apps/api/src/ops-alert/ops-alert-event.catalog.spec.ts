@@ -2098,6 +2098,11 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.items).toEqual(['Shop A', 'Shop B']);
     expect(rendered.text).toContain('Nothing was switched off or deleted.');
     expect(rendered.text).toContain('comes back by itself');
+    // #4108 L3: a partner-dropped brand can stay hidden too (its terms prohibit
+    // cashback, or it has no member rate), so the email must not promise a return.
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
   });
 
   // #4108: the mint circuit hides a brand the partner kept refusing to make a

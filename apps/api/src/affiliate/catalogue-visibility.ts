@@ -61,7 +61,10 @@ export const AUTO_RETURN_HIDDEN_REASONS: readonly PartnerHiddenReason[] = [
 /**
  * The saved-reason fields, written with the hide itself. `wasLive` is whether
  * the row was customer-live (`ACTIVE_OFFER_FILTER`) just before this hide (#4108
- * N1): the auto-return tolerates a missing rules record only for `true`.
+ * N1). Only `true` lets the auto-return skip an unanswered cashback question and
+ * a missing rules record. Partner terms or rules that prohibit cashback, and a
+ * missing member rate, still keep the row hidden. Only hides recorded from this
+ * release carry the marker.
  */
 export function partnerHiddenFields(
   reason: PartnerHiddenReason,
@@ -287,7 +290,7 @@ export function catalogueRowName(row: {
 }
 
 /** It was serving customers before a change: on, approved and cashback allowed. */
-export function wasServing(
+function wasServing(
   row: Pick<SweepCandidate, 'disabled' | 'status' | 'cashback_allowed'>,
 ): boolean {
   return (
@@ -303,13 +306,14 @@ export function wasServing(
  * saving why on the ones this run hides.
  *
  * Three writes, in this order:
- *  1. rows still listed that are customer-live when the write lands
- *     (`ACTIVE_OFFER_FILTER`) get `patch` plus the saved reason, marked
- *     `partner_hidden_was_live: true`, so the reason and its date describe this
- *     hide and never overwrite an older one;
- *  2. the other rows still listed, which were not live when step 1 landed, get
- *     the same write marked `partner_hidden_was_live: false`. A row that turns
- *     live between the two steps is marked false: the strict side (#4108 N1);
+ *  1. the rows the partner no longer lists that are not hidden yet and are
+ *     customer-live when the write lands (`ACTIVE_OFFER_FILTER`) get `patch`
+ *     plus the saved reason, marked `partner_hidden_was_live: true`, so the
+ *     reason and its date describe this hide and never overwrite an older one;
+ *  2. the other rows the partner no longer lists that are not hidden yet, which
+ *     were not live when step 1 landed, get the same write marked
+ *     `partner_hidden_was_live: false`. A row that turns live between the two
+ *     steps is marked false: the strict side (#4108 N1);
  *  3. every matched row gets `patch` alone, exactly as before #3112, so a
  *     row already hidden keeps its sync stamp fresh and its original reason.
  *
