@@ -12,8 +12,10 @@ on:
     - cron: "0 4 * * 1"
   workflow_dispatch:
 
+# Keyed like ci.yml: PR runs cancel superseded runs of their branch, and pushes key
+# on the commit SHA so they are never cancelled.
 concurrency:
-  group: devsecops-${{ github.ref }}
+  group: devsecops-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
