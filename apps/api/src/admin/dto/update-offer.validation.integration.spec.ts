@@ -114,6 +114,34 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     );
   });
 
+  it('given a Shop now page or an empty value > then the whitelist accepts both (#3054)', async () => {
+    for (const value of [
+      'https://shop.tiktok.com/view/product/1729384756102938475',
+      '',
+    ]) {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .field('shop_now_url', value);
+
+      expect(response.status).toBe(200);
+      expect(response.body.body.shop_now_url).toBe(value);
+    }
+  });
+
+  it('given a Shop now page longer than a mint accepts > then rejects it on the length cap (#3054)', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field(
+        'shop_now_url',
+        `https://shop.tiktok.com/view/product/1?pad=${'x'.repeat(2048)}`,
+      );
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(
+      'shorter than or equal to 2048',
+    );
+  });
+
   it('given tracking-period multipart fields > then accepts manual mode with day counts arriving as strings', async () => {
     const response = await request(app.getHttpServer())
       .patch('/offer-test/update-offer/offer-1')

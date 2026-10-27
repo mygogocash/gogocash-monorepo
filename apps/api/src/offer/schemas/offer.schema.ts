@@ -89,6 +89,15 @@ export class Offer {
   @Prop({ type: [String], required: false })
   merchant_domains?: string[];
 
+  /**
+   * #3054: the Shop now page, an admin-set page on the offer's reviewed
+   * merchant domains. Checked on save by checkShopNowUrl (shop-now-url.ts).
+   * Never written by a partner sync (AFFILIATE_SYNC_FORBIDDEN_FIELDS), and not
+   * used to mint until the flag slice. Absent or null keeps the network default.
+   */
+  @Prop({ type: String, required: false })
+  shop_now_url?: string | null;
+
   /** Whether upstream affiliate network supports product-level deep linking. */
   @Prop({ type: Boolean, required: false })
   allows_deep_linking?: boolean;

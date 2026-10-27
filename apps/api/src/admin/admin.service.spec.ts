@@ -5249,6 +5249,170 @@ describe('AdminService', () => {
     });
   });
 
+  describe('updateOffer > Shop now page (#3054)', () => {
+    const offerId = new Types.ObjectId().toHexString();
+    const tiktokRow = {
+      _id: offerId,
+      source: 'involve',
+      offer_id: 5005,
+      merchant_id: 103851,
+      tracking_link: 'https://invl.us/c/5005',
+      merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+    };
+    const productPage =
+      'https://shop.tiktok.com/view/product/1729384756102938475?region=TH';
+
+    /** Sends the save through the legacy writer or the category-integrity enforced one. */
+    function routeWritesThrough(writePath: 'legacy' | 'enforced') {
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ legacy, enforced }) =>
+          writePath === 'legacy' ? legacy() : enforced(),
+      );
+    }
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given a product page on a reviewed domain > persists the trimmed page on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, {
+          shop_now_url: ` ${productPage} `,
+        });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.shop_now_url).toBe(productPage);
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given null > clears the saved page on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { shop_now_url: null });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toHaveProperty('shop_now_url', null);
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given an empty string > clears the saved page on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { shop_now_url: '' });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toHaveProperty('shop_now_url', null);
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given no Shop now page field > leaves the saved page alone on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { offer_name_display: 'TikTok' });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).not.toHaveProperty('shop_now_url');
+      },
+    );
+
+    it('updateOffer > given a page off the reviewed domains > refuses with 400 SHOP_NOW_PAGE_REFUSED and writes nothing', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+
+      await expect(
+        service.updateOffer(offerId, {
+          shop_now_url:
+            'https://shop.example.com/view/product/1729384756102938475',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'SHOP_NOW_PAGE_REFUSED',
+          message: expect.stringContaining('shop.example.com'),
+        }),
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateOffer > given a partner tracking link > refuses with 400 SHOP_NOW_PAGE_REFUSED and writes nothing', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+
+      await expect(
+        service.updateOffer(offerId, {
+          shop_now_url: 'https://invl.me/clk123abc',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({ code: 'SHOP_NOW_PAGE_REFUSED' }),
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateOffer > given a domain change that drops the saved page host > refuses with 400 SHOP_NOW_PAGE_REFUSED and writes nothing', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+      );
+
+      await expect(
+        service.updateOffer(offerId, { merchant_domains: ['example.com'] }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'SHOP_NOW_PAGE_REFUSED',
+          message: expect.stringContaining(
+            'no longer fits these merchant domains',
+          ),
+        }),
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateOffer > given a page and its new domain in one save > checks the page against the new domains', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({ ...tiktokRow, merchant_domains: ['shop.example.com'] }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, {
+        shop_now_url: productPage,
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).toMatchObject({ shop_now_url: productPage });
+    });
+  });
+
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
 

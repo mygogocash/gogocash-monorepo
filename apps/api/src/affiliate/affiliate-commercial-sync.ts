@@ -64,6 +64,8 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   // Reviewed routing authority. Provider payloads must never manufacture or
   // erase merchant authorization; #1516 backfills it only from reviewed proof.
   'merchant_domains',
+  // #3054: admin-reviewed Shop now page, the same class as merchant_domains.
+  'shop_now_url',
   'brand_id',
   'offer_name',
   'offer_name_display',

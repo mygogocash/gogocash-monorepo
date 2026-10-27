@@ -131,3 +131,26 @@ export function isTrustedImpactTrackingLink(
     ...configuredTrackingAuthorities(process.env.IMPACT_TRACKING_HOSTS),
   ]);
 }
+
+/**
+ * Optimise documents network tracking and shortened-link domains that can
+ * differ from the campaign URL stored in our catalogue. Read by the Optimise
+ * provider's trust check and by the Shop now page refusal (#3054).
+ */
+const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
+  'omgt1.com',
+  'omguk.com',
+  'omgrefer.com',
+] as const;
+
+/** Optimise-owned redirect authorities check. */
+export function isTrustedOptimiseTrackingLink(
+  deeplink: string,
+  offerTrackingLink?: unknown,
+): boolean {
+  return belongsToTrustedTrackingAuthority(deeplink, [
+    offerTrackingLink,
+    ...OPTIMISE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(process.env.OPTIMISE_TRACKING_HOSTS),
+  ]);
+}

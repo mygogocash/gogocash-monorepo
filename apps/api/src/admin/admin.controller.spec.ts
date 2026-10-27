@@ -1060,6 +1060,30 @@ describe('AdminController', () => {
       expect(adminService.updateOffer).not.toHaveBeenCalled();
     });
 
+    // #3054: the Shop now page rides the same multipart save. "" clears it,
+    // absent leaves it alone, so an unrelated section save never wipes it.
+    it.each([
+      [
+        ' https://shop.tiktok.com/view/product/1729384756102938475 ',
+        'https://shop.tiktok.com/view/product/1729384756102938475',
+      ],
+      ['', null],
+      ['undefined', undefined],
+      [undefined, undefined],
+    ])(
+      'updateOffer > given shop_now_url %j > then it forwards %j',
+      async (sent, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { shop_now_url: sent } as never,
+          {},
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.shop_now_url).toBe(forwarded);
+      },
+    );
+
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(
         controller.updateOffer(

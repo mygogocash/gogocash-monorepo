@@ -1078,6 +1078,8 @@ export class AdminController {
               .map((value) => value.trim())
               .filter(Boolean)
           : undefined,
+      // #3054: absent leaves the Shop now page alone; "" clears it.
+      shop_now_url: coerceOptionalNullableString(updateAdminDto.shop_now_url),
       // #1203 — Info from partner always posts these; dropping them here made
       // Affiliate brand name / network saves look green while Mongo stayed stale.
       affiliate_network_id:

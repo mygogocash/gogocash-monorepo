@@ -10,6 +10,53 @@ import {
   missingFromFeedUnavailableFilter,
 } from './affiliate-commercial-sync';
 
+describe('Shop now page is never a partner sync write (#3054)', () => {
+  const syncedAt = new Date('2026-10-27T00:00:00.000Z');
+  const partnerPayload = {
+    commissions: [{ commission: '5%' }],
+    offer_id: 5005,
+    merchant_id: 103851,
+    offer_name: 'TikTok Shop TH',
+    shop_now_url: 'https://partner.example/product/1',
+  };
+
+  it('lists the Shop now page as a fenced field', () => {
+    expect(AFFILIATE_SYNC_FORBIDDEN_FIELDS).toContain('shop_now_url');
+  });
+
+  // The Shop now page is admin-reviewed routing, like merchant_domains. A
+  // provider refresh must never set or clear it.
+  it('drops the Shop now page from a provider refresh patch', () => {
+    expect(
+      fenceAffiliateSyncPatch({
+        commissions: [{ commission: '5%' }],
+        shop_now_url: 'https://partner.example/product/1',
+      }),
+    ).toEqual({ commissions: [{ commission: '5%' }] });
+  });
+
+  it.each(['involve', 'accesstrade', 'optimise', 'impact'] as const)(
+    'keeps the Shop now page out of a managed %s sync update',
+    (source) => {
+      const update = buildManagedAffiliateSyncUpdate(
+        source,
+        partnerPayload,
+        syncedAt,
+      );
+
+      expect(update).not.toBeNull();
+      expect(update?.$set).not.toHaveProperty('shop_now_url');
+      expect(update?.$setOnInsert).not.toHaveProperty('shop_now_url');
+    },
+  );
+
+  it('keeps the Shop now page out of a commercial refresh patch', () => {
+    expect(
+      buildManagedAffiliateRefreshPatch(partnerPayload, syncedAt),
+    ).not.toHaveProperty('shop_now_url');
+  });
+});
+
 describe('buildManagedAffiliateSyncUpdate', () => {
   const syncedAt = new Date('2026-08-02T00:00:00.000Z');
 

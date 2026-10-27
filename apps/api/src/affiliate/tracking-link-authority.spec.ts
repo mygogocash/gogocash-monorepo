@@ -6,6 +6,7 @@ import {
   isAccesstradeTrackingLink,
   isTrustedImpactTrackingLink,
   isTrustedInvolveTrackingLink,
+  isTrustedOptimiseTrackingLink,
 } from './tracking-link-authority';
 
 describe('INVOLVE_TRUSTED_TRACKING_HOSTS (#2155)', () => {
@@ -135,5 +136,43 @@ describe('isAccesstradeTrackingLink (#3808)', () => {
     expect(isAccesstradeTrackingLink('https://track.partner.example/x')).toBe(
       true,
     );
+  });
+});
+
+describe('isTrustedOptimiseTrackingLink (#3054)', () => {
+  const originalEnv = process.env.OPTIMISE_TRACKING_HOSTS;
+
+  beforeEach(() => {
+    delete process.env.OPTIMISE_TRACKING_HOSTS;
+  });
+
+  afterEach(() => {
+    if (originalEnv === undefined) delete process.env.OPTIMISE_TRACKING_HOSTS;
+    else process.env.OPTIMISE_TRACKING_HOSTS = originalEnv;
+  });
+
+  it.each([
+    'https://clk.omgt1.com/member-link',
+    'https://omguk.com/c/1',
+    'https://omgrefer.com/x',
+  ])('trusts the Optimise tracking host in %s', (link) => {
+    expect(isTrustedOptimiseTrackingLink(link)).toBe(true);
+  });
+
+  it('rejects a suffix-spoof of an Optimise host', () => {
+    expect(
+      isTrustedOptimiseTrackingLink(
+        'https://omgt1.com.attacker.example/c/member',
+      ),
+    ).toBe(false);
+  });
+
+  it('trusts the offer tracking link when the caller passes it', () => {
+    expect(
+      isTrustedOptimiseTrackingLink(
+        'https://track.example.net/c/1',
+        'https://track.example.net/offer',
+      ),
+    ).toBe(true);
   });
 });

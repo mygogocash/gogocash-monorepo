@@ -10,10 +10,7 @@ import {
   type CatalogueSyncOptions,
   type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
-import {
-  belongsToTrustedTrackingAuthority,
-  configuredTrackingAuthorities,
-} from 'src/affiliate/tracking-link-authority';
+import { isTrustedOptimiseTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { OptimiseService } from './optimise.service';
 
 /**
@@ -66,15 +63,7 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   }
 
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
-    return belongsToTrustedTrackingAuthority(deeplink, [
-      offerTrackingLink,
-      // Optimise documents network tracking and shortened-link domains that
-      // can differ from the campaign URL stored in our catalog.
-      'omgt1.com',
-      'omguk.com',
-      'omgrefer.com',
-      ...configuredTrackingAuthorities(process.env.OPTIMISE_TRACKING_HOSTS),
-    ]);
+    return isTrustedOptimiseTrackingLink(deeplink, offerTrackingLink);
   }
 
   async refreshOffer(

@@ -421,6 +421,18 @@ export class UpdateOfferAdminDto {
   merchant_domains?: string;
 
   /**
+   * #3054: the Shop now page. An empty value clears it. The service checks the
+   * link (https, reviewed merchant domain, not a partner link), so there is no
+   * @IsUrl here: it would refuse the empty value that clears the page. The cap
+   * matches the mint's deeplink.
+   */
+  @ApiProperty({ required: false })
+  @IsString()
+  @IsOptional()
+  @MaxLength(2048)
+  shop_now_url?: string | null;
+
+  /**
    * Affiliate network for this brand line (`involve_asia`, `optimise`,
    * `accesstrade`). The admin has always submitted this on partner-info save;
    * until it was whitelisted here, `forbidNonWhitelisted` rejected the entire

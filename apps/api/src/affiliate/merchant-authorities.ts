@@ -1,3 +1,4 @@
+import { getDomain } from 'tldts';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
@@ -117,4 +118,60 @@ export function reviewedMerchantAuthorities(
   // click-out lands on the shop's home page from these authorities, so with
   // none it is refused rather than minted without the member tag.
   return { authorities: [], discarded, fellBack: true };
+}
+
+function normalizedHostname(value: string): string {
+  return new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+}
+
+/**
+ * Short domains a merchant owns alongside its storefront, keyed by the
+ * storefront's registrable domain.
+ *
+ * A share sheet hands the member a link on one of these rather than on the
+ * storefront host, and a short domain is by construction not a suffix of the
+ * storefront it points at — so the host test below can never accept one no
+ * matter what the catalog stores in `preview_url`.
+ *
+ * This is a lookup, not a relaxation. An entry only adds hosts to an authority
+ * the catalog already named for this offer, so it cannot make a merchant
+ * reachable that the offer did not select, and it leaves the subdomain rules
+ * below untouched. Extend it only for a domain confirmed to be merchant-owned.
+ */
+const MERCHANT_OWNED_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['shopee.co.th', ['shp.ee']],
+]);
+
+function isMerchantOwnedAlias(
+  candidateHost: string,
+  authorityHost: string,
+): boolean {
+  const registrable = getDomain(authorityHost, { allowPrivateDomains: true });
+  if (!registrable) return false;
+  return MERCHANT_OWNED_ALIASES.get(registrable)?.includes(candidateHost)
+    ? true
+    : false;
+}
+
+/**
+ * A product host may equal or be a subdomain of the catalog-owned host.
+ *
+ * Moved here from the mint service (#3054) so the admin check on a saved Shop
+ * now page applies this exact rule: a page that saves must also mint.
+ */
+export function belongsToAuthoritativeHost(
+  candidate: string,
+  authorities: readonly unknown[],
+): boolean {
+  const candidateHost = normalizedHostname(candidate);
+  return authorities.some((authoritative) => {
+    const safeAuthority = safeTrackingUrlOrNull(authoritative);
+    if (!safeAuthority) return false;
+    const authorityHost = normalizedHostname(safeAuthority);
+    return (
+      candidateHost === authorityHost ||
+      candidateHost.endsWith(`.${authorityHost}`) ||
+      isMerchantOwnedAlias(candidateHost, authorityHost)
+    );
+  });
 }
