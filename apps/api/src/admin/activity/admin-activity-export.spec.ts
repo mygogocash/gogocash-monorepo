@@ -242,4 +242,83 @@ describe('renderActivityCsv (#3960)', () => {
       'e15,,,,,,write,,,,,,"{""previous_note"":""x"",""cohort_before"":3}"',
     );
   });
+
+  it('pairs from_<f> with to_<f> for a referral attribution repair (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e16',
+        action: 'referral.attribution_repaired',
+        metadata: {
+          repair_id: 'r1',
+          repair_seq: 1,
+          repair_hash: 'h1',
+          from_inviter: null,
+          to_inviter: '64b000000000000000000c02',
+          reason: 'fix',
+          subject_ids: ['64b000000000000000000c01', '64b000000000000000000c02'],
+        },
+      },
+    ]);
+
+    expect(line).toContain(',inviter: (none) -> 64b000000000000000000c02,');
+  });
+
+  it('pairs from_<f> with to_<f> when an undo puts the inviter back to none (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e17',
+        action: 'referral.attribution_repair_undone',
+        metadata: {
+          repair_id: 'r2',
+          reverts: 'r1',
+          from_inviter: '64b000000000000000000c02',
+          to_inviter: null,
+        },
+      },
+    ]);
+
+    expect(line).toContain(',inviter: 64b000000000000000000c02 -> (none),');
+  });
+
+  it('pairs each field of a previous record with the row, and skips market (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e18',
+        action: 'flash_sale.updated',
+        metadata: {
+          market: ['TH', 'VN'],
+          starts_at: '2026-10-28T00:00:00.000Z',
+          ends_at: '2026-10-29T00:00:00.000Z',
+          enabled: true,
+          item_count: 6,
+          previous: {
+            market: 'TH',
+            starts_at: '2026-10-28T00:00:00.000Z',
+            ends_at: '2026-10-29T00:00:00.000Z',
+            enabled: false,
+            item_count: 4,
+          },
+        },
+      },
+    ]);
+
+    expect(line).toContain('enabled: false -> true');
+    expect(line).toContain('item_count: 4 -> 6');
+    expect(line).not.toMatch(/(^|,)market: /);
+  });
+
+  it('gives no clause for a previous field the row does not have (#3960)', () => {
+    const line = firstDataLine([
+      {
+        _id: 'e19',
+        metadata: {
+          enabled: true,
+          previous: { enabled: false, note: 'old' },
+        },
+      },
+    ]);
+
+    expect(line).toContain(',enabled: false -> true,');
+    expect(line).not.toMatch(/(^|,)note: /);
+  });
 });

@@ -82,8 +82,9 @@ function marketText(metadata: Record<string, unknown>): string {
 /**
  * The "before -> after" text (#3960). A `changes` array (fee and referral
  * changes) is one clause per entry; a bare `from` and `to` (status changes) is
- * one clause; any other before and after pair that an action stores under its
- * own key names is one clause per pair (see `pairClause`).
+ * one clause; a `previous` record is one clause per field it shares with the
+ * row (see `previousClauses`); any other before and after pair that an action
+ * stores under its own key names is one clause per pair (see `pairClause`).
  */
 function changesText(metadata: Record<string, unknown>): string {
   const changes = metadata.changes;
@@ -105,16 +106,44 @@ function changesText(metadata: Record<string, unknown>): string {
     return `${valueText(metadata.from)} -> ${valueText(metadata.to)}`;
   }
   return Object.keys(metadata)
-    .map((key) => pairClause(key, metadata))
-    .filter((clause): clause is string => clause !== undefined)
+    .flatMap((key) => keyClauses(key, metadata))
     .join('; ');
 }
 
 /**
+ * The clauses one key of a row gives (#3960). `previous` is read as a whole
+ * record; every other key gives at most one pair clause.
+ */
+function keyClauses(key: string, metadata: Record<string, unknown>): string[] {
+  if (key === 'previous') return previousClauses(metadata);
+  const clause = pairClause(key, metadata);
+  return clause === undefined ? [] : [clause];
+}
+
+/**
+ * One clause per field that a `previous` record shares with the row (#3960):
+ * the before value from the record, the after value from the row. This is the
+ * flash sale window, kept beside the new values. A field the row lacks gives no
+ * clause. `market` is skipped, because activityGeoMetadata rewrites the row's
+ * market.
+ */
+function previousClauses(metadata: Record<string, unknown>): string[] {
+  const previous = metadata.previous;
+  if (!isRecord(previous)) return [];
+  return Object.keys(previous)
+    .filter((field) => field !== 'market' && hasKey(metadata, field))
+    .map((field) => {
+      const before = valueText(previous[field]);
+      const after = valueText(metadata[field]);
+      return `${field}: ${before} -> ${after}`;
+    });
+}
+
+/**
  * One clause for a before and after pair under the action's own keys (#3960):
- * `before` with `after`, or a `previous_<f>` or `<f>_before` key with the
- * field's after value (see `afterKey`). A key with no partner gives no clause,
- * so a one-sided field never reads as a change.
+ * `before` with `after`, or a `previous_<f>`, `from_<f>` or `<f>_before` key
+ * with the field's after value (see `afterKey`). A key with no partner gives no
+ * clause, so a one-sided field never reads as a change.
  */
 function pairClause(
   key: string,
@@ -132,25 +161,33 @@ function pairClause(
   return `${field}: ${valueText(metadata[key])} -> ${valueText(metadata[after])}`;
 }
 
-/** The field a `previous_<f>` or `<f>_before` key is the before value of. */
+/**
+ * The field a `previous_<f>`, `from_<f>` or `<f>_before` key is the before
+ * value of (#3960).
+ */
 function beforeField(key: string): string | undefined {
   let field = '';
   if (key.startsWith('previous_')) field = key.slice('previous_'.length);
+  else if (key.startsWith('from_')) field = key.slice('from_'.length);
   else if (key.endsWith('_before')) field = key.slice(0, -'_before'.length);
   return field === '' ? undefined : field;
 }
 
 /**
  * The key that holds a field's after value (#3960): the first of `next_<f>`,
- * `new_<f>`, `<f>_after` and `<f>` that the row has.
+ * `new_<f>`, `to_<f>`, `<f>_after` and `<f>` that the row has.
  */
 function afterKey(
   field: string,
   metadata: Record<string, unknown>,
 ): string | undefined {
-  return [`next_${field}`, `new_${field}`, `${field}_after`, field].find(
-    (key) => hasKey(metadata, key),
-  );
+  return [
+    `next_${field}`,
+    `new_${field}`,
+    `to_${field}`,
+    `${field}_after`,
+    field,
+  ].find((key) => hasKey(metadata, key));
 }
 
 function hasKey(metadata: Record<string, unknown>, key: string): boolean {
