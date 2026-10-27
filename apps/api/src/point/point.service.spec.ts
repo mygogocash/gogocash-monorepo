@@ -4354,6 +4354,57 @@ describe('PointService', () => {
       );
     });
 
+    it('legacy_v1 > given referral and social points but no purchase points > then lists the member once with both totals', async () => {
+      const memberId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([
+          {
+            _id: memberId,
+            totalExtraPoints: 30,
+            user: { username: 'referrer', email: 'referrer@example.com' },
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            _id: memberId,
+            user_id: memberId,
+            username: 'referrer',
+            email: 'referrer@example.com',
+            totalAddPointSocial: 20,
+          },
+        ]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual(
+        expect.objectContaining({
+          user_id: memberId,
+          point: 50,
+          extra_point_referral: 30,
+          point_social_reward: 20,
+        }),
+      );
+    });
+
     it('getPublicQuestLeaderboard > given task_v2 covering quest > then strips PII from ledger ranks', async () => {
       const userObjectId = new Types.ObjectId();
       questModel.findOne.mockReturnValue(

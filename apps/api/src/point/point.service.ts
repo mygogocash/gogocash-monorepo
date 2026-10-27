@@ -1641,13 +1641,12 @@ export class PointService {
           conversion: [], // ไม่มีประวัติการซื้อ
           extra_point_received: 0,
           bonus_over_300_received: 0,
-          point_social_reward:
-            addPointSocial.find(
-              (item) => item._id.toString() === ref._id.toString(),
-            )?.totalAddPointSocial || 0, // เพิ่มแต้มจาก Social Reward ถ้ามี
+          // The social loop below adds the social points to this row.
+          point_social_reward: 0,
         };
 
         pointsList.push(newUserObj); // ดันใส่ Array หลัก
+        pointsMap.set(userIdStr, newUserObj);
       }
     });
 
