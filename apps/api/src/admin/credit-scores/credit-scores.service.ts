@@ -567,6 +567,10 @@ export class CreditScoresService {
       change_type: 'manual_override',
       reason,
       admin_id: actor.id,
+      // #4070: AuthAdminGuard reads both from the admin's own record on every
+      // request, so neither comes from the request body.
+      admin_label: actor.label,
+      admin_role: actor.role ?? null,
       score_breakdown: {},
     });
 

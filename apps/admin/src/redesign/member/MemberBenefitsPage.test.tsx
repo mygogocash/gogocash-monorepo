@@ -97,7 +97,9 @@ beforeEach(() => {
   });
   api.getCreditScoreAudit.mockResolvedValue([
     {
-      adminId: "nok.s",
+      adminId: "admin-7",
+      adminLabel: "nok.s",
+      adminRole: "approver",
       fromScore: 690,
       toScore: 700,
       reason: "goodwill",
@@ -221,7 +223,6 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
       expect(api.putCreditScoreOverride).toHaveBeenCalledWith("u1", {
         newScore: 650,
         reason: "support_adjustment",
-        adminId: "admin",
       }),
     );
   });
@@ -233,6 +234,7 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
       expect(within(table).getByText("690 → 700")).toBeTruthy(),
     );
     expect(within(table).getByText("Goodwill")).toBeTruthy();
+    expect(within(table).getByText("nok.s · Approver")).toBeTruthy();
     expect(screen.getByText("1 change")).toBeTruthy();
   });
 

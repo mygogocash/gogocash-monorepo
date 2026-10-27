@@ -327,6 +327,9 @@ export async function getCreditScoreDetail(userId: string) {
 
 type CreditScoreAuditRow = {
   adminId: string;
+  /** #4070: who made the change, as stored on the row; "" on older rows. */
+  adminLabel: string;
+  adminRole: string;
   fromScore: number;
   toScore: number;
   reason: string;
@@ -335,8 +338,9 @@ type CreditScoreAuditRow = {
 
 /**
  * The API answers its stored `creditscoreaudits` rows (`admin_id`,
- * `previous_score`, `new_score`, `createdAt`); the sample data answers the
- * camelCase names. Read both, so the Audit is not blank on the live API (#4070).
+ * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`); the
+ * sample data answers the camelCase names. Read both, so the Audit is not blank
+ * on the live API (#4070).
  */
 function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
   const row = isRecord(value) ? value : {};
@@ -349,6 +353,8 @@ function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
     );
   return {
     adminId: text("adminId", "admin_id"),
+    adminLabel: text("adminLabel", "admin_label"),
+    adminRole: text("adminRole", "admin_role"),
     fromScore: score("fromScore", "previous_score"),
     toScore: score("toScore", "new_score"),
     reason: text("reason"),
@@ -371,14 +377,20 @@ export async function getCreditScoreAudit(
   }
 }
 
+/**
+ * #4070: the API takes the acting admin from the session, and its
+ * `OverrideCreditScoreDto` declares only `newScore` and `reason`. The global
+ * ValidationPipe (`forbidNonWhitelisted`) answers 400 to any other body key,
+ * so only these two are sent, whatever the caller passes.
+ */
 export async function putCreditScoreOverride(
   userId: string,
-  body: { newScore: number; reason: string; adminId: string },
+  body: { newScore: number; reason: string },
 ) {
-  const { data } = await client.put(
-    `/admin/credit-scores/${userId}/override`,
-    body,
-  );
+  const { data } = await client.put(`/admin/credit-scores/${userId}/override`, {
+    newScore: body.newScore,
+    reason: body.reason,
+  });
   return data;
 }
 

@@ -4,11 +4,14 @@ import { NotFoundException } from '@nestjs/common';
 import { CreditScoresService } from './credit-scores.service';
 import { User } from 'src/user/schemas/user.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
-import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
+import {
+  CreditScoreAudit,
+  CreditScoreAuditSchema,
+} from './schemas/credit-score-audit.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { Membership } from '../membership/schemas/membership.schema';
-import { Types } from 'mongoose';
+import { model, Types } from 'mongoose';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
 
 const revenueCatOptions = {
@@ -152,6 +155,48 @@ describe('CreditScoresService', () => {
         action: 'credit_score.overridden',
         entity_id: validId,
       }),
+    );
+  });
+
+  it("override > stores the acting admin's name and role on the audit row (#4070)", async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({
+      _id: validId,
+      credit_score: 690,
+      credit_tier: 'Silver',
+    });
+
+    await service.override(validId, 700, 'goodwill', {
+      id: 'admin-7',
+      label: 'nok.s',
+      role: 'approver',
+    });
+
+    expect(creditScoreAuditModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change_type: 'manual_override',
+        admin_id: 'admin-7',
+        admin_label: 'nok.s',
+        admin_role: 'approver',
+      }),
+    );
+  });
+
+  it('override > a session with no role stores admin_role null, never a guess (#4070)', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({
+      _id: validId,
+      credit_score: 690,
+      credit_tier: 'Silver',
+    });
+
+    await service.override(validId, 700, 'goodwill', {
+      id: 'admin-7',
+      label: 'nok.s',
+    });
+
+    expect(creditScoreAuditModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ admin_label: 'nok.s', admin_role: null }),
     );
   });
 
@@ -771,5 +816,43 @@ describe('CreditScoresService', () => {
         expect(tier).not.toHaveProperty('benefits');
       }
     });
+  });
+});
+
+describe('CreditScoreAudit schema (#4070)', () => {
+  const row = {
+    user_id: new Types.ObjectId(),
+    previous_score: 690,
+    new_score: 700,
+    previous_tier: 'Silver',
+    new_tier: 'Silver',
+    change_type: 'manual_override',
+    reason: 'goodwill',
+    admin_id: 'admin-7',
+  };
+
+  it("keeps the acting admin's name and role on a row", () => {
+    const AuditModel = model(
+      `CreditScoreAudit4070_${Date.now()}_kept`,
+      CreditScoreAuditSchema,
+    );
+    const doc = new AuditModel({
+      ...row,
+      admin_label: 'nok.s',
+      admin_role: 'approver',
+    });
+    expect(doc.get('admin_label')).toBe('nok.s');
+    expect(doc.get('admin_role')).toBe('approver');
+  });
+
+  it('defaults both to null and requires neither, so rows written earlier stay valid', async () => {
+    const AuditModel = model(
+      `CreditScoreAudit4070_${Date.now()}_default`,
+      CreditScoreAuditSchema,
+    );
+    const doc = new AuditModel(row);
+    expect(doc.get('admin_label')).toBeNull();
+    expect(doc.get('admin_role')).toBeNull();
+    await expect(doc.validate()).resolves.toBeUndefined();
   });
 });

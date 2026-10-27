@@ -7,6 +7,7 @@ import type {
   UserMembership,
 } from "@/types/adminModules";
 
+import { EMPTY_VALUE } from "../format";
 import {
   auditLines,
   billingLines,
@@ -261,5 +262,43 @@ describe("factors, tier and audit", () => {
         by: "nok.s",
       },
     ]);
+  });
+
+  it("audit > who made the change and their role, as the board draws it (#4070)", () => {
+    const entry = {
+      adminId: "admin-7",
+      adminLabel: "nok.s",
+      adminRole: "approver",
+      fromScore: 690,
+      toScore: 700,
+      reason: "goodwill",
+      timestamp: new Date(2026, 7, 2, 14, 10).toISOString(),
+    };
+    expect(auditLines([entry])[0]?.by).toBe("nok.s · Approver");
+    expect(auditLines([{ ...entry, adminRole: "super_admin" }])[0]?.by).toBe(
+      "nok.s · Super admin",
+    );
+  });
+
+  it("audit > an older row keeps its stored admin id; a row no admin made shows the empty value (#4070)", () => {
+    const entry = {
+      adminId: "admin-7",
+      fromScore: 690,
+      toScore: 700,
+      reason: "goodwill",
+      timestamp: new Date(2026, 7, 2, 14, 10).toISOString(),
+    };
+    expect(auditLines([entry])[0]?.by).toBe("admin-7");
+    expect(
+      auditLines([
+        {
+          ...entry,
+          adminId: "",
+          adminLabel: "",
+          adminRole: "",
+          reason: "auto_recompute_on_read",
+        },
+      ])[0]?.by,
+    ).toBe(EMPTY_VALUE);
   });
 });

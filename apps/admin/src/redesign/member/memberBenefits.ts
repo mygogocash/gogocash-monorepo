@@ -10,7 +10,7 @@ import type {
   UserMembership,
 } from "@/types/adminModules";
 
-import { formatDateTimeParts } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import type { StatusTone } from "../ui/statusTones";
 
 /**
@@ -315,6 +315,12 @@ export function tierStat(
 
 export type AuditEntry = {
   adminId: string;
+  /**
+   * #4070: the acting admin's name and role, stored on each override from
+   * this change on. Older rows carry only the admin id.
+   */
+  adminLabel?: string;
+  adminRole?: string;
   fromScore: number;
   toScore: number;
   reason: string;
@@ -330,6 +336,17 @@ export type AuditLine = {
   by: string;
 };
 
+/**
+ * "nok.s · Approver" as board 3A draws it (#4070). An older row shows its
+ * stored admin id and no role; a row no admin made (an automatic recompute)
+ * shows the empty value.
+ */
+const auditBy = (entry: AuditEntry) => {
+  const who = entry.adminLabel || entry.adminId || EMPTY_VALUE;
+  const role = capitalise((entry.adminRole ?? "").replace(/_/g, " ").trim());
+  return role ? `${who} · ${role}` : who;
+};
+
 export function auditLines(audit: readonly AuditEntry[]): AuditLine[] {
   return audit.map((entry, index) => {
     const when = formatDateTimeParts(entry.timestamp);
@@ -339,7 +356,7 @@ export function auditLines(audit: readonly AuditEntry[]): AuditLine[] {
       time: when.time,
       change: `${entry.fromScore} → ${entry.toScore}`,
       reason: capitalise(entry.reason.replace(/_/g, " ")),
-      by: entry.adminId,
+      by: auditBy(entry),
     };
   });
 }

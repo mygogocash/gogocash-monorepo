@@ -159,7 +159,6 @@ export default function MemberScoring({ userId }: { userId: string }) {
       putCreditScoreOverride(userId, {
         newScore: Number(score),
         reason: reason === "other" ? otherReason.trim() : reason,
-        adminId: "admin",
       }),
     onSuccess: () => {
       toast.success("Override saved");

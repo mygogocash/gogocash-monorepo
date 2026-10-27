@@ -97,3 +97,58 @@ describe("UserScoringPanel", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("UserScoringPanel audit (#4070)", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    adminModulesApi.getCreditScoreDetail.mockResolvedValue({
+      userId: "u1",
+      userName: "Somchai",
+      email: "",
+      currentScore: 700,
+      tier: "silver",
+      lastUpdated: "2026-08-02T07:10:00.000Z",
+    });
+  });
+
+  it("names the admin who made the change, with that admin's role, not the viewer's", async () => {
+    adminModulesApi.getCreditScoreAudit.mockResolvedValue([
+      {
+        adminId: "admin-7",
+        adminLabel: "nok.s",
+        adminRole: "approver",
+        fromScore: 690,
+        toScore: 700,
+        reason: "goodwill",
+        timestamp: "2026-08-02T07:10:00.000Z",
+      },
+    ]);
+
+    renderPanel("u1");
+
+    expect(await screen.findByText("nok.s")).toBeInTheDocument();
+    expect(screen.getByText("Admin")).toBeInTheDocument();
+    expect(screen.queryByText("Super Admin")).toBeNull();
+    expect(screen.queryByText("admin-7")).toBeNull();
+  });
+
+  it("an older row keeps its stored admin id and shows no role badge", async () => {
+    adminModulesApi.getCreditScoreAudit.mockResolvedValue([
+      {
+        adminId: "admin-7",
+        adminLabel: "",
+        adminRole: "",
+        fromScore: 690,
+        toScore: 700,
+        reason: "goodwill",
+        timestamp: "2026-08-02T07:10:00.000Z",
+      },
+    ]);
+
+    renderPanel("u1");
+
+    expect(await screen.findByText("admin-7")).toBeInTheDocument();
+    expect(screen.queryByText("Super Admin")).toBeNull();
+  });
+});

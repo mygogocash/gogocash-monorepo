@@ -17,8 +17,12 @@ import { formatMonthYear } from "@/lib/dateFormat";
 import NoData from "@/components/common/NoData";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import { CREDIT_TIER_BADGE } from "@/lib/creditTier";
-import { usePermissions } from "@/hooks/usePermissions";
-import { ROLE_LABELS, roleBadgeClass, type Role } from "@/lib/rbac/roles";
+import {
+  fromApiRole,
+  ROLE_LABELS,
+  roleBadgeClass,
+  type Role,
+} from "@/lib/rbac/roles";
 import {
   CartesianGrid,
   Line,
@@ -38,7 +42,6 @@ import {
  */
 export default function UserScoringPanel({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const { role } = usePermissions();
   const [overrideScore, setOverrideScore] = useState("");
   const [overrideReason, setOverrideReason] = useState("support_adjustment");
   const [customReason, setCustomReason] = useState("");
@@ -60,7 +63,6 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
         newScore: Number(overrideScore),
         reason:
           overrideReason === "other" ? customReason.trim() : overrideReason,
-        adminId: "admin",
       }),
     onSuccess: () => {
       toast.success("Override saved");
@@ -288,12 +290,16 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
-                          <span>{a.adminId}</span>
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${roleBadgeClass(role)}`}
-                          >
-                            {ROLE_LABELS[role as Role] ?? role}
-                          </span>
+                          <span>{a.adminLabel || a.adminId}</span>
+                          {/* #4070: the role of the admin who made the change, as stored on the row, not the viewer's own role. */}
+                          {a.adminRole ? (
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${roleBadgeClass(fromApiRole(a.adminRole))}`}
+                            >
+                              {ROLE_LABELS[fromApiRole(a.adminRole) as Role] ??
+                                a.adminRole}
+                            </span>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

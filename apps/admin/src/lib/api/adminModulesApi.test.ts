@@ -287,6 +287,8 @@ describe("adminModulesApi", () => {
     await expect(getCreditScoreAudit("u1")).resolves.toEqual([
       {
         adminId: "admin-7",
+        adminLabel: "",
+        adminRole: "",
         fromScore: 690,
         toScore: 700,
         reason: "Goodwill",
@@ -305,7 +307,40 @@ describe("adminModulesApi", () => {
     };
     mockClient.get.mockResolvedValueOnce({ data: { data: [row] } });
 
-    await expect(getCreditScoreAudit("u1")).resolves.toEqual([row]);
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      { ...row, adminLabel: "", adminRole: "" },
+    ]);
+  });
+
+  it("getCreditScoreAudit__given_a_row_with_the_admin's_name_and_role__then_reads_them (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "a2",
+          user_id: "u1",
+          previous_score: 700,
+          new_score: 720,
+          change_type: "manual_override",
+          reason: "goodwill",
+          admin_id: "admin-7",
+          admin_label: "nok.s",
+          admin_role: "approver",
+          createdAt: "2026-10-27T03:00:00.000Z",
+        },
+      ],
+    });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      {
+        adminId: "admin-7",
+        adminLabel: "nok.s",
+        adminRole: "approver",
+        fromScore: 700,
+        toScore: 720,
+        reason: "goodwill",
+        timestamp: "2026-10-27T03:00:00.000Z",
+      },
+    ]);
   });
 
   it("getMissingOrders__given_canonical_meta_page__then_returns_the_flat Admin page contract", async () => {

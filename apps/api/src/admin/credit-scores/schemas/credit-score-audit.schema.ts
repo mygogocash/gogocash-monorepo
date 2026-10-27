@@ -29,6 +29,17 @@ export class CreditScoreAudit {
   @Prop({ type: String, required: false, default: null })
   admin_id: string;
 
+  /**
+   * #4070: the acting admin's name and role when the row was written, so the
+   * Audit can show "name · Role". Rows written earlier, and automatic
+   * recomputes, carry null.
+   */
+  @Prop({ type: String, required: false, default: null })
+  admin_label: string | null;
+
+  @Prop({ type: String, required: false, default: null })
+  admin_role: string | null;
+
   @Prop({ type: Object, default: {} })
   score_breakdown: Record<string, any>;
 }
