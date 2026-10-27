@@ -75,10 +75,10 @@ export class MissingOrderQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Frame (#3502): to_send, submitted, approved (not paid), paid, or rejected. Paid and approved both read stored approved claims, then the partner conversion decides.',
+      'Frame (#3502): to_send, submitted, approved (not paid), paid, or rejected. Paid and approved both read stored approved claims, then the partner conversion decides. no_answer (#3115): sent to the partner 30 or more days ago with no partner record yet, oldest send first.',
   })
   @IsOptional()
-  @IsIn(['to_send', 'submitted', 'approved', 'paid', 'rejected'])
+  @IsIn(['to_send', 'submitted', 'approved', 'paid', 'rejected', 'no_answer'])
   stage?: string;
 }
 

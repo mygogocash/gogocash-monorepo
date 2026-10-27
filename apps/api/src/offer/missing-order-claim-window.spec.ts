@@ -1,8 +1,10 @@
 import {
   MISSING_ORDER_CLAIM_MAX_AGE_DAYS,
   MISSING_ORDER_DEADLINE_ALERT_DAYS,
+  MISSING_ORDER_PARTNER_ANSWER_DAYS,
   MISSING_ORDER_PARTNER_DEADLINE_DAYS,
   missingOrderDeadlineAlertPurchaseRange,
+  missingOrderNoAnswerFilter,
   missingOrderPartnerDeadline,
 } from './missing-order-claim-window';
 
@@ -35,5 +37,21 @@ describe('missing-order claim window (#3115)', () => {
     expect(due >= range.from && due < range.to).toBe(true);
     const past = new Date(now.getTime() - 91 * DAY_MS);
     expect(past >= range.from).toBe(false);
+  });
+
+  it('#3115 (D27) > the partner\'s answer time is 30 days after "Sent to partner"', () => {
+    expect(MISSING_ORDER_PARTNER_ANSWER_DAYS).toBe(30);
+  });
+
+  it('#3115 (D27) > lists claims sent at least 30 days ago with no partner record, legacy investigating included', () => {
+    const now = new Date('2026-10-28T00:00:00.000Z');
+    expect(missingOrderNoAnswerFilter(now)).toEqual({
+      status: { $in: ['under_review', 'investigating'] },
+      partner_submitted_at: {
+        $type: 'date',
+        $lte: new Date('2026-09-28T00:00:00.000Z'),
+      },
+      partner_record_status: null,
+    });
   });
 });

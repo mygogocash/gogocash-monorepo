@@ -116,6 +116,9 @@ function harness(opts?: {
   claims?: unknown[];
   /** #3115: rows for the near-deadline read (its $match has purchase_date). */
   claimsDue?: unknown[];
+  /** #3115: rows for the no-answer read (its $match has partner_submitted_at). */
+  claimsNoAnswer?: unknown[];
+  claimsNoAnswerError?: Error;
   claimsError?: Error;
   failedTaps?: FailedTapsReader;
   dispatchStatus?: string;
@@ -128,6 +131,10 @@ function harness(opts?: {
   const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
       if (opts?.claimsError) throw opts.claimsError;
+      if (pipeline[0]?.$match?.partner_submitted_at) {
+        if (opts?.claimsNoAnswerError) throw opts.claimsNoAnswerError;
+        return opts?.claimsNoAnswer ?? [];
+      }
       if (pipeline[0]?.$match?.purchase_date) return opts?.claimsDue ?? [];
       return opts?.claims ?? CLAIM_GROUPS;
     },
@@ -342,6 +349,112 @@ describe('OpsDailyReportService.sendDailyReport', () => {
     await service.sendDailyReport(NOW);
 
     expect(dispatch.mock.calls[0][0].vars.claimsDueSoon).toBe('0');
+  });
+
+  /*
+   * #3115 (D27): the no-answer alert. A claim sent to the partner 30 or more
+   * days ago that still has no partner record is listed per shop with the
+   * oldest send. The read is the admin list's own filter.
+   */
+  it('#3115 > reads claims sent to the partner 30 or more days ago that have no partner record, and nothing about the member', async () => {
+    const { service, aggregate, collection } = harness();
+    await service.sendDailyReport(NOW);
+
+    const pipelines = aggregate.mock.calls.map(
+      (call) => (call as unknown[])[0] as Array<Record<string, any>>,
+    );
+    const noAnswer = pipelines.find((p) => p[0]?.$match?.partner_submitted_at);
+    expect(noAnswer?.[0]).toEqual({
+      $match: {
+        status: { $in: ['under_review', 'investigating'] },
+        partner_submitted_at: {
+          $type: 'date',
+          $lte: new Date(NOW.getTime() - 30 * DAY_MS),
+        },
+        partner_record_status: null,
+      },
+    });
+    expect(noAnswer?.[1]).toEqual({
+      $group: {
+        _id: '$offer_id',
+        count: { $sum: 1 },
+        oldestSent: { $min: '$partner_submitted_at' },
+        snapshotName: { $first: '$offer_snapshot.name' },
+        snapshotSource: { $first: '$offer_snapshot.source' },
+      },
+    });
+    expect(JSON.stringify(noAnswer)).not.toMatch(
+      /customer|user_id|email|phone/,
+    );
+    expect(collection).toHaveBeenCalledWith('missionorders');
+  });
+
+  it('#3115 > lists the claims with no partner answer per shop with the oldest send', async () => {
+    const { service, dispatch } = harness({
+      claimsNoAnswer: [
+        {
+          _id: 'o1',
+          count: 3,
+          oldestSent: new Date('2026-08-27T20:00:00.000Z'),
+          snapshotName: 'Shopee TH - CPS',
+          snapshotSource: 'involve',
+        },
+        {
+          _id: 'o2',
+          count: 1,
+          oldestSent: new Date('2026-08-29T03:00:00.000Z'),
+          snapshotName: null,
+          snapshotSource: null,
+          offerName: 'Banana IT',
+          offerSource: 'accesstrade',
+        },
+      ],
+    });
+    await service.sendDailyReport(NOW);
+    const { vars, table } = dispatch.mock.calls[0][0];
+
+    expect(vars).toMatchObject({
+      claimsNoAnswer: '4',
+      claimsNoAnswerOldest: '28-08-2026',
+    });
+    expect(table).toContainEqual([
+      'No partner answer',
+      'Shopee TH - CPS',
+      'Involve Asia',
+      '—',
+      '3 claims, oldest sent 28-08-2026',
+    ]);
+    expect(table).toContainEqual([
+      'No partner answer',
+      'Banana IT',
+      'AccessTrade',
+      '—',
+      '1 claim, oldest sent 29-08-2026',
+    ]);
+  });
+
+  it('#3115 > given no claim waiting 30 days for the partner > then it reports zero and adds no row', async () => {
+    const { service, dispatch } = harness();
+    await service.sendDailyReport(NOW);
+    const { vars, table } = dispatch.mock.calls[0][0];
+
+    expect(vars.claimsNoAnswer).toBe('0');
+    expect(
+      table.filter((row: unknown[]) => row[0] === 'No partner answer'),
+    ).toEqual([]);
+  });
+
+  it('#3115 > given the no-answer read fails > then it says so and still sends the rest', async () => {
+    const { service, dispatch } = harness({
+      claimsNoAnswerError: new Error('mongo timeout'),
+    });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const vars = dispatch.mock.calls[0][0].vars;
+    expect(vars.claimsNoAnswer).toBe('Could not be read');
+    expect(vars.unsentClaims).toBe('4');
   });
 
   it('finds the multi-partner links with the 05:00 refresh rule: live, a partner source, and grouped under a brand', async () => {
@@ -835,5 +948,62 @@ describe('buildOpsDailyReport > #3100 owed points', () => {
       pointsJob: 'Paying',
     });
     expect(table).toEqual([]);
+  });
+});
+
+/*
+ * #3115 (D27): the report says whether the partner-record sync is on, because
+ * while it is off an order the partner reported is not linked to its claim.
+ */
+describe('#3115 > the partner-record sync line', () => {
+  let savedSync: string | undefined;
+  beforeEach(() => {
+    savedSync = process.env.MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED;
+  });
+  afterEach(() => {
+    if (savedSync === undefined) {
+      delete process.env.MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED;
+    } else {
+      process.env.MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED = savedSync;
+    }
+  });
+
+  it.each([
+    ['1', 'On'],
+    ['dry-run', 'Counting only: links no claim'],
+    [undefined, 'Off: links no claim'],
+    ['true', 'Off: links no claim'],
+  ])(
+    'given the sync flag %s > then the report says %s',
+    async (flag, words) => {
+      if (flag === undefined) {
+        delete process.env.MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED;
+      } else {
+        process.env.MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED = flag;
+      }
+      const { service, dispatch } = harness();
+
+      await service.sendDailyReport(NOW);
+
+      expect(dispatch.mock.calls[0][0].vars.partnerRecordSync).toBe(words);
+    },
+  );
+});
+
+describe('buildOpsDailyReport > #3115 no partner answer', () => {
+  const base = {
+    claims: { total: 0, shops: [] },
+    refresh: { pairs: 0, rows: [] },
+    failedTaps: { available: false as const },
+  };
+
+  it('leaves the no-answer count and the sync line out when not handed, and marks the count when it could not be read', () => {
+    const built = buildOpsDailyReport(base);
+    expect(built.vars.claimsNoAnswer).toBeUndefined();
+    expect(built.vars.partnerRecordSync).toBeUndefined();
+    expect(
+      buildOpsDailyReport({ ...base, claimsNoAnswer: null }).vars
+        .claimsNoAnswer,
+    ).toBe('Could not be read');
   });
 });

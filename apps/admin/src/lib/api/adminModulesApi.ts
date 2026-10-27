@@ -1122,6 +1122,8 @@ export async function getMissingOrderStats() {
       approved: number;
       paid: number;
       rejected: number;
+      /** #3115: sent 30 or more days ago, no partner record yet. Absent on an older API. */
+      noAnswer?: number;
     };
     stageCountCapped?: boolean;
   }>("/admin/missing-orders/stats");
@@ -1141,7 +1143,7 @@ export async function getMissingOrders(params: {
   userId?: string;
   /** Partner network: involve, optimise, manual, accesstrade, impact (#3502). */
   partner?: string;
-  /** Frame: to_send, submitted, approved, paid, rejected (#3502). */
+  /** Frame: to_send, submitted, approved, paid, rejected (#3502), or no_answer (#3115). */
   stage?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(

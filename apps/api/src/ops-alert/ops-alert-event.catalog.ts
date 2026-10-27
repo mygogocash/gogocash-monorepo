@@ -163,6 +163,18 @@ export interface OpsAlertVars {
    */
   readonly claimsDueSoon?: string;
   readonly claimsDueFirst?: string;
+  /**
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still
+   * have no partner record, and the Bangkok day the oldest of them was sent.
+   */
+  readonly claimsNoAnswer?: string;
+  readonly claimsNoAnswerOldest?: string;
+  /**
+   * #3115: the partner-record sync in words (DAILY_REPORT_PARTNER_RECORD_SYNC).
+   * While it is not on, an order the partner reported is not linked to its
+   * claim, so the claim still counts as having no partner answer.
+   */
+  readonly partnerRecordSync?: string;
   /** Brand-and-country pairs with more than one live partner link. */
   readonly refreshPairs?: string;
   /** Distinct links in those pairs, and how the 05:00 refresh left each. */
@@ -249,6 +261,17 @@ export const DAILY_REPORT_POINTS_JOB = {
   apply: 'Paying',
   dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
   off: 'Off: stamps nothing, pays rows already stamped ready',
+} as const;
+
+/**
+ * #3115: the partner-record sync, switched by
+ * MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED, in words. Only `apply` links a
+ * claim to the order the partner reported.
+ */
+export const DAILY_REPORT_PARTNER_RECORD_SYNC = {
+  apply: 'On',
+  'dry-run': 'Counting only: links no claim',
+  off: 'Off: links no claim',
 } as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -443,6 +466,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.involveNotices,
@@ -454,6 +478,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.droppedTaps,
@@ -486,8 +511,10 @@ function staleLinks(vars: OpsAlertVars): number {
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
- *  1. missing-order claims not yet sent to a partner (still at New), and
- *     (#3115) the ones whose partner deadline is 7 days away or less;
+ *  1. missing-order claims not yet sent to a partner (still at New),
+ *     (#3115) the ones whose partner deadline is 7 days away or less, and
+ *     (#3115, D27) the claims sent to a partner 30 or more days ago that
+ *     still have no partner record, with whether the partner-record sync is on;
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
@@ -511,6 +538,10 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (due > 0) parts.push(`${due} claim(s) due to a partner within 7 days`);
     const claims = countOf(vars.unsentClaims);
     if (claims > 0) parts.push(`${claims} claim(s) not sent to a partner`);
+    const noAnswer = countOf(vars.claimsNoAnswer);
+    if (noAnswer > 0) {
+      parts.push(`${noAnswer} claim(s) with no partner answer after 30 days`);
+    }
     const stale = staleLinks(vars);
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
@@ -549,6 +580,13 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       1,
     ),
     ...optionalRow('First partner deadline', vars.claimsDueFirst, 1),
+    ...optionalRow(
+      'Claims with no partner answer after 30 days',
+      vars.claimsNoAnswer,
+      1,
+    ),
+    ...optionalRow('Oldest sent to the partner', vars.claimsNoAnswerOldest, 1),
+    ...optionalRow('Partner-record sync', vars.partnerRecordSync, 1),
     ...optionalRow(
       'Shops with more than one partner link',
       vars.refreshPairs?.trim()
@@ -597,6 +635,19 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       out.push(
         'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Mark sent to partner".',
       );
+    }
+    if (countOf(vars.claimsNoAnswer) > 0) {
+      out.push(
+        'Claims with no partner answer: we sent these to the partner 30 or more days ago and the partner has still not reported the order. ' +
+          'Open Missing Orders, press "Show only no partner answer", and follow each claim up with the partner.',
+      );
+      const sync = vars.partnerRecordSync?.trim();
+      if (sync && sync !== DAILY_REPORT_PARTNER_RECORD_SYNC.apply) {
+        out.push(
+          'The partner-record sync is not on, so an order the partner has already reported is not linked to its claim yet and still counts here. ' +
+            'Open a claim to see any order the partner reported.',
+        );
+      }
     }
     const links = countOf(vars.refreshLinks);
     if (
@@ -670,7 +721,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     },
   ],
   cta: (vars) =>
-    countOf(vars.unsentClaims) > 0 || countOf(vars.claimsDueSoon) > 0
+    countOf(vars.unsentClaims) > 0 ||
+    countOf(vars.claimsDueSoon) > 0 ||
+    countOf(vars.claimsNoAnswer) > 0
       ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
       : undefined,
 };

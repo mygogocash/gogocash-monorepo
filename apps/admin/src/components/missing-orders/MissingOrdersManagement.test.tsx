@@ -900,4 +900,119 @@ describe("MissingOrdersManagement real API states", () => {
       "/api/backend/admin/stored-media/stream?ref=https%3A%2F%2Fpublic.example.com%2Fmissing-orders%2Freceipt.png",
     );
   });
+
+  /*
+   * #3115 (D27): the no-answer count tile and the toggle that shows only those
+   * claims. The toggle leaves the filter row unmounted while the list reloads,
+   * so every click is followed by a fresh findByRole for the button.
+   */
+  it("#3115 stats > shows how many claims have had no partner answer for 30 days", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: { pending: 1, under_review: 4 },
+      pendingReview: 5,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: 6.5,
+      byStage: {
+        toSend: 1,
+        submitted: 4,
+        approved: 0,
+        paid: 0,
+        rejected: 0,
+        noAnswer: 3,
+      },
+    });
+    renderManagement();
+
+    const label = await screen.findByText("No partner answer (30+ days)");
+    expect(label.nextElementSibling?.textContent).toBe("3");
+  });
+
+  it("#3115 stats > given an API that does not count them yet > shows 0", async () => {
+    renderManagement();
+
+    const label = await screen.findByText("No partner answer (30+ days)");
+    expect(label.nextElementSibling?.textContent).toBe("0");
+  });
+
+  it("#3115 list > the no-answer toggle asks the API for that frame, and back again", async () => {
+    const user = userEvent.setup();
+    renderManagement();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+    await screen.findByRole("button", {
+      name: "Show only no partner answer",
+      pressed: true,
+    });
+    await waitFor(() => {
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toEqual({
+        page: 1,
+        limit: 10,
+        from: undefined,
+        to: undefined,
+        offerId: undefined,
+        stage: "no_answer",
+      });
+    });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: true,
+      }),
+    );
+    await screen.findByRole("button", {
+      name: "Show only no partner answer",
+      pressed: false,
+    });
+    await waitFor(() => {
+      const args = api.getMissingOrders.mock.calls.at(-1)?.[0] as
+        Record<string, unknown> | undefined;
+      expect(args).toEqual({
+        page: 1,
+        limit: 10,
+        from: undefined,
+        to: undefined,
+        offerId: undefined,
+      });
+      expect(args).not.toHaveProperty("stage");
+    });
+  });
+
+  it("#3115 list > turning the toggle on goes back to page 1", async () => {
+    api.getMissingOrders.mockResolvedValue({
+      data: [claim],
+      page: 1,
+      limit: 10,
+      total: 25,
+      totalPages: 3,
+    });
+    const user = userEvent.setup();
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+      );
+    });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, stage: "no_answer" }),
+      );
+    });
+  });
 });

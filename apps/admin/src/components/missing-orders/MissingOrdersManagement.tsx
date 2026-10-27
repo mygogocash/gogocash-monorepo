@@ -236,6 +236,9 @@ export default function MissingOrdersManagement() {
     const linked = searchParams?.get("claim")?.trim() ?? "";
     return /^[0-9a-f]{24}$/i.test(linked) ? linked : null;
   });
+  // #3115 (D27): only claims sent to the partner 30 or more days ago that
+  // still have no partner record (the API's no_answer frame).
+  const [noAnswerOnly, setNoAnswerOnly] = useState(false);
   const [note, setNote] = useState("");
   const [noteType, setNoteType] = useState<"admin" | "rejection">("admin");
   const [rejNote, setRejNote] = useState("");
@@ -283,6 +286,7 @@ export default function MissingOrdersManagement() {
       rangeFrom,
       rangeTo,
       offerId,
+      noAnswerOnly,
       countrySet,
     ],
     queryFn: () =>
@@ -292,6 +296,8 @@ export default function MissingOrdersManagement() {
         from: range === "all" ? undefined : rangeFrom,
         to: range === "all" ? undefined : rangeTo,
         offerId,
+        // Spread, so no stage key is sent while the toggle is off.
+        ...(noAnswerOnly ? { stage: "no_answer" } : {}),
       }),
     enabled: canFetch,
   });
@@ -550,6 +556,10 @@ export default function MissingOrdersManagement() {
                   label: "Avg resolution (h)",
                   value: stats.avgResolutionHours,
                 },
+                {
+                  label: "No partner answer (30+ days)",
+                  value: stats.byStage?.noAnswer ?? 0,
+                },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -567,6 +577,17 @@ export default function MissingOrdersManagement() {
           )}
 
           <div className="flex flex-wrap items-end justify-end gap-3">
+            <button
+              type="button"
+              aria-pressed={noAnswerOnly}
+              onClick={() => {
+                setNoAnswerOnly((on) => !on);
+                setPage(1);
+              }}
+              className={noteTabClass(noAnswerOnly)}
+            >
+              Show only no partner answer
+            </button>
             <div className="w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Autocomplete
                 id="missing-orders-brand"
