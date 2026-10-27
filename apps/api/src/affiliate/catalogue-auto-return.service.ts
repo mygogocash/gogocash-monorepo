@@ -7,6 +7,10 @@ import {
   AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
   goLiveLinkCanCarryMemberTag,
 } from 'src/affiliate/member-tag';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
 import {
@@ -96,6 +100,36 @@ const LIVE_ROW = {
   ...CASHBACK_ALLOWED_CLAUSE,
 };
 
+/**
+ * The mint circuit's hide may be undone only while the circuit is not open:
+ * fewer failures than the threshold (a missing count is none), or half-open,
+ * with the cooldown passed since the last failure. The Mongo twin of
+ * `brandMintCircuitState`; keep the two in step.
+ */
+function mintCircuitNotOpen(now: Date) {
+  return {
+    $or: [
+      {
+        consecutive_mint_failures: {
+          $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        },
+      },
+      { consecutive_mint_failures: null },
+      {
+        mint_circuit_last_failure_at: {
+          $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
+        },
+      },
+    ],
+  };
+}
+
+/** Every saved reason the auto-return can bring a programme back for. */
+const RETURNABLE_REASONS: readonly PartnerHiddenReason[] = [
+  ...AUTO_RETURN_HIDDEN_REASONS,
+  'mint_failures',
+];
+
 function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
   const ids = new Set<number>();
   for (const row of rows) {
@@ -114,9 +148,10 @@ function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
  * comes back only when ALL of these hold:
  *  - it is on and approved (the admin's Live switch was never turned off),
  *    cashback is allowed, and it is hidden with a saved reason the partner
- *    can answer: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`).
- *    A mint-circuit hide, a hide from before #3112 with no saved reason, and
- *    anything an admin switched off never come back here;
+ *    can answer: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`),
+ *    or a mint-circuit hide (`mint_failures`) whose circuit is not open (#4108).
+ *    A hide from before #3112 with no saved reason, and anything an admin
+ *    switched off, never come back here;
  *  - the partner's list has it again (its catalogue id or its relinked live id);
  *  - its own tracking link, probed now, reaches the shop (`merchant`), the same
  *    check the admin Unhide button makes;
@@ -172,18 +207,34 @@ export class CatalogueAutoReturnService {
   ): Promise<void> {
     const ids = feedOfferIds(feedRows);
     if (ids.length === 0) return;
+    const notOpen = mintCircuitNotOpen(now);
     const filter = {
       ...LIVE_ROW,
       partner_availability: 'unavailable',
-      partner_hidden_reason: { $in: [...AUTO_RETURN_HIDDEN_REASONS] },
       tracking_link: { $type: 'string' },
-      $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+      $and: [
+        {
+          $or: [
+            { offer_id: { $in: ids } },
+            { provider_offer_id: { $in: ids } },
+          ],
+        },
+        {
+          $or: [
+            { partner_hidden_reason: { $in: [...AUTO_RETURN_HIDDEN_REASONS] } },
+            { partner_hidden_reason: 'mint_failures', ...notOpen },
+          ],
+        },
+      ],
     };
     const candidates = (await this.offerModel
       .find(filter as never)
       .select(
         '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason',
       )
+      // Oldest hop probe first, missing first, before the limit: a row kept
+      // every run cannot starve the rest of the list.
+      .sort({ tracking_hop_probed_at: 1, _id: 1 })
       .limit(AUTO_RETURN_MAX_PER_RUN)
       .lean()
       .exec()) as unknown as Candidate[];
@@ -230,6 +281,14 @@ export class CatalogueAutoReturnService {
       const blocked = await this.goLiveBlock(row);
       if (blocked) {
         report.kept.push({ offerId, why: blocked });
+        if (report.enabled) {
+          // The probe ran: save its result and time, so a row the go-live
+          // checks keep every run moves behind the rest of the sorted list.
+          await this.offerModel.updateOne(
+            { _id: row._id },
+            { $set: trackingHopPersistFields(observation, now) },
+          );
+        }
         return;
       }
       if (!report.enabled) {
@@ -242,6 +301,9 @@ export class CatalogueAutoReturnService {
         ...LIVE_ROW,
         partner_availability: 'unavailable',
         partner_hidden_reason: reason,
+        // A failure during the probe may have re-opened the circuit: the row
+        // then stays hidden, as a definitive failure re-hides it at once.
+        ...(reason === 'mint_failures' ? notOpen : {}),
       };
       const result = await this.offerModel.updateOne(unchanged as never, {
         $set: {
@@ -259,7 +321,7 @@ export class CatalogueAutoReturnService {
       returned.push({ row, reason });
     });
 
-    for (const reason of AUTO_RETURN_HIDDEN_REASONS) {
+    for (const reason of RETURNABLE_REASONS) {
       const rows: CatalogueVisibilityRow[] = returned
         .filter((entry) => entry.reason === reason)
         .map(({ row }) => ({

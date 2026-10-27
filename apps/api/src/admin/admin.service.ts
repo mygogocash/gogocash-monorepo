@@ -216,6 +216,7 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
 import {
   accesstradeLinkRefused,
   assertGoLiveLinkCarriesMemberTag,
@@ -452,6 +453,8 @@ function resolveAdminOfferLifecyclePatch(
       : '';
   if (currentAvailability === 'unavailable' && (switchesOn || approves)) {
     patch.partner_availability = 'available';
+    // #4108: the saved hide reason goes with the un-hide, as the auto-return clears it.
+    Object.assign(patch, PARTNER_HIDDEN_CLEARED);
   }
   const existingOfferName =
     typeof offer.offer_name === 'string' ? offer.offer_name.trim() : '';

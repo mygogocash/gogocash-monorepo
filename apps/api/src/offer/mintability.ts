@@ -98,7 +98,9 @@ export type MintabilityInput = {
  * Order is deliberate. `'no_provider_for_source'` ranks first because it is the
  * only cause an operator cannot fix by flipping a flag on this row — it needs a
  * managed integration attached. `'partner_unavailable'` ranks last because it is
- * partner-driven and self-heals on the next successful sync.
+ * hidden by the partner or the mint circuit, and returns only through the
+ * auto-return (the partner lists it again and it passes the go-live checks) or
+ * an admin un-hide.
  *
  * A missing `status` is NOT pending: `ACTIVE_OFFER_FILTER` matches it with
  * `$nin`, which matches absent fields, so such a row is live and this must say

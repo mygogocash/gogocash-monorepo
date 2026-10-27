@@ -45,6 +45,7 @@ function hiddenRow(overrides: Row = {}): Row {
 function setup(rows: Row[], options: { rulesError?: unknown } = {}) {
   const query = {
     select: jest.fn(() => query),
+    sort: jest.fn(() => query),
     limit: jest.fn(() => query),
     lean: jest.fn(() => query),
     exec: jest.fn().mockResolvedValue(rows),
@@ -110,7 +111,11 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(isCatalogueAutoReturnEnabled('1')).toBe(true);
   });
 
-  it('only looks at live, hidden programmes with a reason the partner can answer, listed in this feed', async () => {
+  // The mint circuit's hide (#4108) comes back only while its circuit is not
+  // open: 0 failures (a half-open mint succeeded) and a missing count are closed;
+  // 10+ failures are half-open once the last failure is 6 h or more before `now`
+  // (the cutoff is inclusive), so a 10+ failure row under 6 h old matches no clause.
+  it('only looks at live, hidden programmes listed in this feed, with a reason the partner can answer or a mint circuit that is not open', async () => {
     const { service, offerModel, query } = setup([]);
 
     await service.returnRelistedInvolve(feed, now);
@@ -121,14 +126,121 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
       status: { $nin: ['pending_review', 'rejected'] },
       cashback_allowed: { $ne: false },
       partner_availability: 'unavailable',
-      partner_hidden_reason: { $in: ['partner_dropped', 'link_paused'] },
       tracking_link: { $type: 'string' },
-      $or: [
-        { offer_id: { $in: [3317] } },
-        { provider_offer_id: { $in: [3317] } },
+      $and: [
+        {
+          $or: [
+            { offer_id: { $in: [3317] } },
+            { provider_offer_id: { $in: [3317] } },
+          ],
+        },
+        {
+          $or: [
+            {
+              partner_hidden_reason: {
+                $in: ['partner_dropped', 'link_paused'],
+              },
+            },
+            {
+              partner_hidden_reason: 'mint_failures',
+              $or: [
+                { consecutive_mint_failures: { $lt: 10 } },
+                { consecutive_mint_failures: null },
+                {
+                  mint_circuit_last_failure_at: {
+                    $lte: new Date('2026-10-21T16:00:00.000Z'),
+                  },
+                },
+              ],
+            },
+          ],
+        },
       ],
     });
     expect(query.limit).toHaveBeenCalledWith(AUTO_RETURN_MAX_PER_RUN);
+  });
+
+  // #4108: the candidates are read oldest hop probe first, before the limit, so
+  // rows kept every run cannot starve the rest. Missing values sort first.
+  it('sorts the candidates on the last hop probe, oldest and missing first, before the limit (#4108)', async () => {
+    const { service, query } = setup([]);
+
+    await service.returnRelistedInvolve(feed, now);
+
+    expect(query.sort).toHaveBeenCalledWith({
+      tracking_hop_probed_at: 1,
+      _id: 1,
+    });
+    expect(query.sort.mock.invocationCallOrder[0]).toBeLessThan(
+      query.limit.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    [
+      '0 failures (a half-open mint succeeded)',
+      { consecutive_mint_failures: 0 },
+    ],
+    [
+      '10 failures, the last 6 h before now',
+      {
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date('2026-10-21T16:00:00.000Z'),
+      },
+    ],
+  ])(
+    'brings back a mint_failures programme with %s when its link opens the shop, and audits it under its reason (#4108)',
+    async (_label, overrides) => {
+      process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+      const row = hiddenRow({
+        partner_hidden_reason: 'mint_failures',
+        ...overrides,
+      });
+      const { service, offerModel, adminActivity } = setup([row]);
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.returned).toEqual([String(row._id)]);
+      expect(returnWrites(offerModel)).toHaveLength(1);
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'catalogue.brand_returned',
+          entity_id: String(row._id),
+          metadata: expect.objectContaining({ reason: 'mint_failures' }),
+        }),
+      );
+    },
+  );
+
+  // The write re-checks the circuit: a failure during the probe re-opens it, and
+  // the row must stay hidden rather than come back with an open circuit.
+  it('writes a mint_failures return only while its circuit is still not open (#4108)', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow({
+      partner_hidden_reason: 'mint_failures',
+      consecutive_mint_failures: 10,
+      mint_circuit_last_failure_at: new Date('2026-10-21T16:00:00.000Z'),
+    });
+    const { service, offerModel } = setup([row]);
+
+    await service.returnRelistedInvolve(feed, now);
+
+    const writes = returnWrites(offerModel);
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toEqual(
+      expect.objectContaining({
+        partner_hidden_reason: 'mint_failures',
+        $or: [
+          { consecutive_mint_failures: { $lt: 10 } },
+          { consecutive_mint_failures: null },
+          {
+            mint_circuit_last_failure_at: {
+              $lte: new Date('2026-10-21T16:00:00.000Z'),
+            },
+          },
+        ],
+      }),
+    );
   });
 
   it('reads nothing when the feed has no usable ids', async () => {
@@ -279,12 +391,19 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     ],
   ])('keeps it hidden with %s', async (_label, overrides, code) => {
     process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
-    const { service, offerModel } = setup([hiddenRow(overrides)]);
+    const row = hiddenRow(overrides);
+    const { service, offerModel } = setup([row]);
 
     const report = await service.returnRelistedInvolve(feed, now);
 
     expect(report.kept[0].why).toBe(code);
     expect(returnWrites(offerModel)).toHaveLength(0);
+    // The probe ran, so its result and time are saved: a row the go-live
+    // checks keep every run moves behind the rest of the sorted list (#4108).
+    expect(offerModel.updateOne).toHaveBeenCalledWith(
+      { _id: row._id },
+      { $set: expect.objectContaining({ tracking_hop_probed_at: now }) },
+    );
   });
 
   it('keeps it hidden when the programme rules gate refuses (#3829)', async () => {

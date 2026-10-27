@@ -489,6 +489,38 @@ describe('InvolveTrackingLivenessService', () => {
       },
     );
 
+    // #4108: an un-hide clears the saved hide reason with the hide itself, so an
+    // old automatic reason cannot make a later admin hide look automatic.
+    it.each(branches)(
+      'given the %s branch on a row hidden with a saved reason > then the unhide clears the reason and the other hide fields (#4108)',
+      async (branch) => {
+        const offer = offerDoc({
+          commission_store: 2.8,
+          partner_hidden_reason: 'partner_dropped',
+          partner_hidden_at: new Date('2026-10-01T00:00:00.000Z'),
+          partner_hidden_by_type: 'system',
+          partner_hidden_by_id: 'catalogue-sync:involve',
+          partner_hidden_by_label: 'Involve catalogue sync',
+        });
+        const { service, offerModel } = arrange(offer);
+
+        await unhide(service, offer, branch);
+
+        const writes = availabilityWrites(offerModel);
+        expect(writes).toHaveLength(1);
+        expect(writes[0][1].$set).toEqual(
+          expect.objectContaining({
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        );
+      },
+    );
+
     // Guard: a row that is already live is not a go-live, so it unhides with no
     // member rate and no rules check.
     it.each(branches)(

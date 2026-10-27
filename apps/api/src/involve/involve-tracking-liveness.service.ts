@@ -20,6 +20,7 @@ import {
   tokensFromOffer,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
 import {
   AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
   assertGoLiveLinkCarriesMemberTag,
@@ -493,6 +494,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
             partner_availability: 'available',
             tracking_liveness_skip_auto_hide: true,
             tracking_liveness_unhide_override_reason: reason,
+            ...PARTNER_HIDDEN_CLEARED,
             ...appliedByFields(actor, now),
           },
         },
@@ -561,6 +563,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
           partner_availability: 'available',
           tracking_liveness_skip_auto_hide: false,
           tracking_liveness_unhide_override_reason: null,
+          ...PARTNER_HIDDEN_CLEARED,
           ...appliedByFields(actor, now),
         },
       },

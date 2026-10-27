@@ -6918,6 +6918,81 @@ describe('AdminService', () => {
         },
       );
 
+      // #4108: the un-hide clears the saved hide reason with the hide, so an old
+      // automatic reason cannot make a later admin hide look automatic.
+      const savedHideReason = {
+        partner_hidden_reason: 'partner_dropped',
+        partner_hidden_at: new Date('2026-10-01T00:00:00.000Z'),
+        partner_hidden_by_type: 'system',
+        partner_hidden_by_id: 'catalogue-sync:involve',
+        partner_hidden_by_label: 'Involve catalogue sync',
+      };
+      const clearedHideFields = {
+        partner_availability: 'available',
+        partner_hidden_reason: null,
+        partner_hidden_at: null,
+        partner_hidden_by_type: null,
+        partner_hidden_by_id: null,
+        partner_hidden_by_label: null,
+      };
+
+      it.each(writePaths)(
+        'given a switched-off, hidden row with a saved hide reason, a member rate and a rules record on the %s path > when it is switched on > then the saved reason is cleared with partner_availability (#4108)',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              disabled: true,
+              commission_store: 2.8,
+              ...savedHideReason,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toEqual(expect.objectContaining(clearedHideFields));
+        },
+      );
+
+      it.each(writePaths)(
+        'given a row waiting for review that the partner hid with a saved reason, with a member rate and a rules record, on the %s path > when it is kept on > then the saved reason is cleared with partner_availability (#4108)',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              status: 'pending_review',
+              disabled: false,
+              commission_store: 2.8,
+              ...savedHideReason,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toEqual(expect.objectContaining(clearedHideFields));
+        },
+      );
+
       it.each(writePaths)(
         'given a switched-off, hidden row with no member rate on the %s path > when it is switched on > then it is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
         async (path) => {

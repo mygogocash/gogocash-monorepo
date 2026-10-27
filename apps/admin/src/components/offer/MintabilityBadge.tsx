@@ -37,7 +37,7 @@ const COPY: Record<
   partner_unavailable: {
     label: "Cannot mint — partner unavailable",
     detail:
-      "The partner marked this campaign unavailable. It should recover on the next successful sync.",
+      "The partner marked this campaign unavailable. It returns once the partner lists it again and passes the go-live checks, or an admin un-hides it.",
   },
 };
 

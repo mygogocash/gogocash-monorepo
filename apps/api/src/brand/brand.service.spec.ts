@@ -2513,6 +2513,102 @@ describe('BrandService', () => {
       },
     );
 
+    // #4108: showing a link clears its saved hide reason, and hiding one never
+    // keeps an automatic reason, so the auto-return cannot revive an admin hide.
+    it('updateIntegration > given partner_availability available on a link with a saved hide reason > then clears that reason with the other hide fields (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > given partner_availability unavailable on a link a stale partner_dropped reason still marks > then clears that reason, so the admin hide is not auto-returned (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'unavailable' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'unavailable',
+            partner_hidden_reason: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
     it('updateIntegration > AccessTrade integration that stores an AccessTrade link, switched on (#3808) > still saves it', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
@@ -4431,7 +4527,16 @@ describe('BrandService', () => {
       );
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
-        { $set: { partner_availability: 'available' } },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          },
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });
@@ -4470,7 +4575,16 @@ describe('BrandService', () => {
       expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
-        { $set: { partner_availability: 'available' } },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          },
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });
