@@ -1084,12 +1084,12 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
 });
 
 /**
- * #4157: a partner row the 2026-01 floor skipped named a member. The reader
- * needs the month, the first Involve conversion ID, how many rows, the Bangkok
- * time, and how to import the row. Never the member or the tag.
+ * #4157: partner rows the 2026-01 floor skipped named a member. The reader
+ * needs the month, the Involve conversion IDs (capped), how many rows, the
+ * Bangkok time, and how to import a row. Never the member or the tag.
  */
 describe('ops.conversion.floor_skipped_member_tag', () => {
-  it('given a month and a count > then it names both, the Bangkok time, and how to import the row', () => {
+  it('names the month, lists the IDs, the Bangkok time, and how to import a row', () => {
     expect(OPS_ALERT_EVENT_KEYS).toContain(
       'ops.conversion.floor_skipped_member_tag',
     );
@@ -1097,25 +1097,26 @@ describe('ops.conversion.floor_skipped_member_tag', () => {
       'ops.conversion.floor_skipped_member_tag',
       {
         cohort: '2025-10',
-        reference: '322',
         count: '2',
+        items: '322, 323',
         occurredAt: '2026-10-20T20:30:00.000Z',
       },
     );
 
     expect(rendered.subject).toBe(
-      'A partner row skipped by the 2026-01 floor named a member',
+      'A partner row from 2025-10 skipped by the 2026-01 floor named a member',
     );
     // The copy names the floor month as text; moving the floor without
     // updating it would email the wrong month.
     expect(rendered.subject).toContain(INVOLVE_NEVER_STORED_FLOOR_COHORT);
     expect(rendered.text).toContain(
-      `its month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+      `their month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
     );
+    expect(rendered.items).toEqual(['322', '323']);
+    expect(rendered.text).toContain('Involve conversion IDs:');
     expect(rendered.rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: 'Month', value: '2025-10' }),
-        expect.objectContaining({ label: 'Conversion ID', value: '322' }),
         expect.objectContaining({ label: 'Rows', value: '2' }),
         // Bangkok clock: 20:30Z is 03:30 on the 21st in Bangkok.
         expect.objectContaining({
@@ -1124,12 +1125,31 @@ describe('ops.conversion.floor_skipped_member_tag', () => {
         }),
       ]),
     );
-    expect(rendered.text).toContain('PATCH /admin/update-conversion/:id');
+    expect(rendered.rows?.map((row) => row.label)).not.toContain(
+      'Conversion ID',
+    );
+    expect(rendered.text).toContain('Partner sync');
+    expect(rendered.text).toContain('Sync now');
     expect(rendered.cta).toEqual({
       label: 'Open conversions',
       href: expect.stringMatching(/\/conversion$/),
     });
     expect(rendered.text).not.toMatch(/user_id|aff_sub|#\d{4}/);
+  });
+
+  it('says how many IDs it did not list when the job capped the list', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '23',
+        items: '322, 323',
+        overflowCount: '3',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.text).toContain('3 more are not listed');
   });
 });
 
