@@ -1450,6 +1450,44 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     );
   });
 
+  it('before the floor month, counts never-stored rows as skipped, not new (#4157)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 21,
+              conversion_status: 'approved',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 22,
+              conversion_status: 'approved',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 22: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2025-10' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      partner_rows: 2,
+      new_rows: 0,
+      skipped_never_stored_before_floor: 1,
+      transitions: {
+        'pending→approved': { count: 1, payout_by_currency: { THB: '2' } },
+      },
+      newly_approved: { count: 1 },
+    });
+  });
+
   it('in an older month, previews only rows still open, like the re-read', async () => {
     const ctx = build({
       partnerPages: [

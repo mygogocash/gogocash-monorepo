@@ -20,6 +20,10 @@
  * an open status is not passed on (statuses only move forward). The rule
  * itself lives in `movesFinalConversionStatusBackwards`, which the conversion
  * lifecycle also applies to every partner notice (#3107).
+ *
+ * #4157: a row we have never stored is imported only from
+ * `INVOLVE_NEVER_STORED_FLOOR_COHORT` on. Rows we hold are re-read in every
+ * month as above.
  */
 
 import {
@@ -28,6 +32,15 @@ import {
 } from 'src/common/conversion-status';
 
 export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
+
+/**
+ * #4157: the first month in which a partner row we have never stored is
+ * imported. The partner's Pending history before it belongs to the legacy
+ * programmes (conversion dates September 2025 to early January 2026). None of
+ * it names a member, and importing it quarantined 32,874 rows between 23 and
+ * 27 Oct 2026.
+ */
+export const INVOLVE_NEVER_STORED_FLOOR_COHORT = '2026-01';
 
 /**
  * Per-run limits, so a large backlog cannot make one cron run unbounded.
@@ -276,7 +289,9 @@ export type InvolveReReadDecision =
   /** Final row in a cohort older than the lookback: not re-read (agreed rule). */
   | 'skip_final_outside_lookback'
   /** The partner row would move a final row back to an open status. */
-  | 'skip_backwards';
+  | 'skip_backwards'
+  /** #4157: a row we have never stored, in a month before the floor. */
+  | 'skip_never_stored_before_floor';
 
 /**
  * Whether one partner row from the re-read goes to the ingest path.
@@ -286,12 +301,21 @@ export type InvolveReReadDecision =
  *   as the ingest normalizer does)
  * @param cohortInLookback whether a final row may be re-read here: its month
  *   is inside the lookback, or (#3110) its own status window is still open
+ * @param neverStoredCohort the month being re-read, passed only for a row we
+ *   have never stored (#4157)
  */
 export function decideInvolveReRead(
   storedStatus: unknown,
   partnerStatus: unknown,
   cohortInLookback: boolean,
+  neverStoredCohort?: string,
 ): InvolveReReadDecision {
+  if (
+    neverStoredCohort !== undefined &&
+    neverStoredCohort < INVOLVE_NEVER_STORED_FLOOR_COHORT
+  ) {
+    return 'skip_never_stored_before_floor';
+  }
   if (!isFinalConversionStatus(storedStatus)) return 'ingest';
   if (!cohortInLookback) return 'skip_final_outside_lookback';
   return movesFinalConversionStatusBackwards(storedStatus, partnerStatus)

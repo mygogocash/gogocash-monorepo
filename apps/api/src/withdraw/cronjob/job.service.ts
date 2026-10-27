@@ -87,6 +87,8 @@ export type InvolveCohortReconciliation = {
   skippedFinal: number;
   /** Partner rows that would have moved a final row back to open. */
   skippedBackwards: number;
+  /** #4157: rows we have never stored, in a month before the floor. */
+  skippedNeverStoredBeforeFloor: number;
   /** Rows the ingest path threw on; retried by the next run. */
   failedRows: number;
   /** Set when the month stopped early at the page cap or the time budget. */
@@ -714,7 +716,8 @@ export class JobService {
         : [];
       const stored = await this.storedInvolveRows(rows, cohortInLookback);
       for (const row of rows) {
-        const storedStatus = stored.get(String(row.conversion_id))?.status;
+        const storedRow = stored.get(String(row.conversion_id));
+        const storedStatus = storedRow?.status;
         preview.rows.push({
           row,
           storedStatus,
@@ -722,6 +725,7 @@ export class JobService {
             storedStatus,
             row.conversion_status,
             cohortInLookback,
+            storedRow ? undefined : cohort,
           ),
         });
       }
@@ -753,6 +757,7 @@ export class JobService {
       ingested: 0,
       skippedFinal: 0,
       skippedBackwards: 0,
+      skippedNeverStoredBeforeFloor: 0,
       failedRows: 0,
     };
     this.logger.log(
@@ -801,7 +806,12 @@ export class JobService {
                 storedRow?.changedAt,
                 statusWindowsAt,
               )),
+          storedRow ? undefined : cohort,
         );
+        if (decision === 'skip_never_stored_before_floor') {
+          result.skippedNeverStoredBeforeFloor += 1;
+          continue;
+        }
         if (decision === 'skip_final_outside_lookback') {
           result.skippedFinal += 1;
           continue;
@@ -839,7 +849,7 @@ export class JobService {
       if (!response?.data?.nextPage) break;
     }
     this.logger.log(
-      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} failed_rows=${result.failedRows}`,
+      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_never_stored_before_floor=${result.skippedNeverStoredBeforeFloor} failed_rows=${result.failedRows}`,
     );
     return result;
   }

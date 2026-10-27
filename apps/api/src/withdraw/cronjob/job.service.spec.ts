@@ -558,6 +558,43 @@ describe('JobService conversion source writes', () => {
       });
     });
 
+    it('before the floor month, moves stored rows forward but imports no row it never stored (#4157)', async () => {
+      const h = harness({
+        pendingCohorts: ['2025-10', '2026-01'],
+        stored: { 301: 'pending', 303: 'quarantined' },
+        pages: {
+          '2025-10': [
+            {
+              rows: [
+                { conversion_id: 301, conversion_status: 'approved' },
+                { conversion_id: 302, conversion_status: 'pending' },
+                { conversion_id: 303, conversion_status: 'pending' },
+              ],
+            },
+          ],
+          '2026-01': [
+            { rows: [{ conversion_id: 304, conversion_status: 'pending' }] },
+          ],
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      // 302 is legacy history: never stored, in a month before 2026-01.
+      expect(h.ingestedIds()).toEqual([301, 303, 304]);
+      expect(result.cohorts.find((c) => c.cohort === '2025-10')).toMatchObject({
+        ingested: 2,
+        skippedNeverStoredBeforeFloor: 1,
+      });
+      expect(result.cohorts.find((c) => c.cohort === '2026-01')).toMatchObject({
+        ingested: 1,
+        skippedNeverStoredBeforeFloor: 0,
+      });
+    });
+
     it('a re-read never moves a final status back to an open one', async () => {
       const h = harness({
         stored: {
@@ -1149,6 +1186,36 @@ describe('JobService conversion source writes', () => {
         expect(preview.rows.map((entry) => entry.decision)).toEqual([
           'skip_final_outside_lookback',
           'ingest',
+        ]);
+      });
+
+      it('shows a never-stored row before the floor month as skipped, like the re-read (#4157)', async () => {
+        const h = harness({
+          stored: { 401: 'pending' },
+          pages: {
+            '2025-11': [
+              {
+                rows: [
+                  { conversion_id: 401, conversion_status: 'approved' },
+                  { conversion_id: 402, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2025-11', {
+          maxPages: 10,
+        });
+
+        expect(
+          preview.rows.map((entry) => [
+            entry.row.conversion_id,
+            entry.decision,
+          ]),
+        ).toEqual([
+          [401, 'ingest'],
+          [402, 'skip_never_stored_before_floor'],
         ]);
       });
 

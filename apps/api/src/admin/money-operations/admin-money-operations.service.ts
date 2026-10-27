@@ -1062,6 +1062,8 @@ export class AdminMoneyOperationsService {
           ingested: month?.ingested ?? 0,
           skipped_final: month?.skippedFinal ?? 0,
           skipped_backwards: month?.skippedBackwards ?? 0,
+          skipped_never_stored_before_floor:
+            month?.skippedNeverStoredBeforeFloor ?? 0,
           failed_rows: month?.failedRows ?? 0,
           truncated: month?.truncated ?? null,
           partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),
@@ -1429,10 +1431,15 @@ export class AdminMoneyOperationsService {
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
+    let skippedNeverStoredBeforeFloor = 0;
     const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
     const samples: Array<Record<string, unknown>> = [];
 
     for (const { row, storedStatus, decision } of rows) {
+      if (decision === 'skip_never_stored_before_floor') {
+        skippedNeverStoredBeforeFloor += 1;
+        continue;
+      }
       if (decision === 'skip_backwards') {
         skippedBackwards += 1;
         continue;
@@ -1485,6 +1492,7 @@ export class AdminMoneyOperationsService {
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
+      skipped_never_stored_before_floor: skippedNeverStoredBeforeFloor,
       transitions: Object.fromEntries(
         Object.entries(transitions)
           .sort(([a], [b]) => (a < b ? -1 : 1))

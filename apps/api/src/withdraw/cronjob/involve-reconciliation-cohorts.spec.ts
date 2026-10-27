@@ -1,6 +1,7 @@
 import {
   CONFIRMED_REREAD_DAYS,
   INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  INVOLVE_NEVER_STORED_FLOOR_COHORT,
   INVOLVE_RECONCILIATION_BOUNDS,
   REJECTED_REREAD_DAYS,
   decideInvolveReRead,
@@ -214,6 +215,29 @@ describe('involve-reconciliation-cohorts (#3098, #3110)', () => {
       expect(decideInvolveReRead('approved', 'rejected', true)).toBe('ingest');
       expect(decideInvolveReRead('approved', 'paid', true)).toBe('ingest');
       expect(decideInvolveReRead('rejected', 'approved', true)).toBe('ingest');
+    });
+
+    // #4157: before 2026-01 the partner's history belongs to the legacy
+    // programmes, which name no member. A row we have never stored is imported
+    // only from the floor month on.
+    it('imports a never-stored row only from the floor month on', () => {
+      expect(INVOLVE_NEVER_STORED_FLOOR_COHORT).toBe('2026-01');
+      for (const inLookback of [true, false]) {
+        for (const partner of ['pending', 'approved', 'rejected']) {
+          expect(
+            decideInvolveReRead(undefined, partner, inLookback, '2025-09'),
+          ).toBe('skip_never_stored_before_floor');
+          expect(
+            decideInvolveReRead(undefined, partner, inLookback, '2025-12'),
+          ).toBe('skip_never_stored_before_floor');
+          expect(
+            decideInvolveReRead(undefined, partner, inLookback, '2026-01'),
+          ).toBe('ingest');
+          expect(
+            decideInvolveReRead(undefined, partner, inLookback, '2026-05'),
+          ).toBe('ingest');
+        }
+      }
     });
   });
 
