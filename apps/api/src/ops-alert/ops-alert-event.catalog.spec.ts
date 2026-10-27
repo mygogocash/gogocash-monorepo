@@ -1187,9 +1187,21 @@ describe('ops.conversion.floor_skipped_member_tag', () => {
       `the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
     );
     expect(one.text).toContain("it may be a member's order");
+    expect(one.text).toContain(
+      'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync',
+    );
+    expect(one.text).not.toContain('Check each order');
+
+    const noCount = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      { cohort: '2025-10', items: '322' },
+    );
+    expect(noCount.subject).toBe(
+      'Partner rows from 2025-10 skipped by the 2026-01 floor named a member',
+    );
   });
 
-  it('given a re-read that stopped before the last page > then it says more rows may follow', () => {
+  it('given a re-read that stopped before the last page > then it says the list may be incomplete', () => {
     const rendered = renderOpsAlertEvent(
       'ops.conversion.floor_skipped_member_tag',
       {
@@ -1201,8 +1213,10 @@ describe('ops.conversion.floor_skipped_member_tag', () => {
       },
     );
     expect(rendered.text).toContain(
-      "This month's re-read stopped before its last page, so more rows may follow on a later day.",
+      "This month's re-read stopped before its last page, so this list may be incomplete.",
     );
+    // A page-cap stop repeats every run, so the email promises nothing later.
+    expect(rendered.text).not.toContain('later day');
   });
 });
 

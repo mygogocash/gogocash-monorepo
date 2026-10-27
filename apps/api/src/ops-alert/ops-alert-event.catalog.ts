@@ -930,6 +930,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     itemsLabel: 'Involve conversion IDs:',
     closingLines: (vars) => {
       const overflow = vars.overflowCount?.trim();
+      const one = countOf(vars.count) === 1;
       return [
         ...(overflow
           ? [
@@ -938,11 +939,14 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
           : []),
         ...(vars.partial?.trim()
           ? [
-              "This month's re-read stopped before its last page, so more rows may follow on a later day.",
+              // Not "more may follow later": a page-cap stop repeats every run.
+              "This month's re-read stopped before its last page, so this list may be incomplete.",
             ]
           : []),
         // Partner sync looks up one ID per request; IDs joined with | fail.
-        'Check each order on Involve. To import one, open Conversions, enter one Involve conversion ID at a time under Partner sync, and press Sync now.',
+        one
+          ? 'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync, and press Sync now.'
+          : 'Check each order on Involve. To import one, open Conversions, enter one Involve conversion ID at a time under Partner sync, and press Sync now.',
         'Rows counts the run that sent this email. A later run on the same Bangkok day sends no second email.',
       ];
     },

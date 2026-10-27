@@ -1,4 +1,9 @@
 import { Logger } from '@nestjs/common';
+import {
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
+} from '@nestjs/common/constants';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { JobService } from './job.service';
 
 describe('JobService conversion source writes', () => {
@@ -1203,6 +1208,11 @@ describe('JobService conversion source writes', () => {
                   conversion_status: 'pending',
                   aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0902',
                 },
+                {
+                  conversion_id: '   ',
+                  conversion_status: 'pending',
+                  aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0903',
+                },
               ],
             },
           ],
@@ -1216,9 +1226,61 @@ describe('JobService conversion source writes', () => {
 
       expect(dispatch).toHaveBeenCalledTimes(1);
       expect(dispatch.mock.calls[0][0].vars).toMatchObject({
-        count: '2',
-        items: '(no id), (no id)',
+        count: '3',
+        items: '(no id), (no id), (no id)',
       });
+    });
+
+    it('says the list may be partial when the month stops on the time budget (#4157 tripwire)', async () => {
+      const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        opsAlerts: { dispatch },
+        pages: {
+          '2025-10': Array.from({ length: 3 }, (_, i) => ({
+            nextPage: true,
+            rows: [
+              {
+                conversion_id: 831 + i,
+                conversion_status: 'pending',
+                aff_sub1: `user_id:${String(831 + i).padStart(24, '0')}`,
+              },
+            ],
+          })),
+        },
+        // Each partner page takes 600 ms of wall clock.
+        onFetch: () => jest.setSystemTime(Date.now() + 600),
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+        olderCohortsBudgetMs: 1_000,
+      });
+
+      // Page 1 at 0 ms and page 2 at 600 ms; page 3 is past the 1 s budget.
+      expect(result.cohorts.find((c) => c.cohort === '2025-10')).toMatchObject({
+        truncated: 'budget',
+      });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+        count: '2',
+        items: '831, 832',
+        partial: 'yes',
+      });
+    });
+
+    // A Nest preview boot (the route inventory) checks every required
+    // constructor dependency, so a module that provides JobService without
+    // OpsAlertModule fails CI. @Optional() would hide that again.
+    it('requires OpsAlertService in Nest, so a missing OpsAlertModule fails the boot (#4157 tripwire)', () => {
+      const types: unknown[] =
+        Reflect.getMetadata(PARAMTYPES_METADATA, JobService) ?? [];
+      const index = types.indexOf(OpsAlertService);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const optional: number[] =
+        Reflect.getMetadata(OPTIONAL_DEPS_METADATA, JobService) ?? [];
+      expect(optional).not.toContain(index);
     });
 
     it('waits for the ops email before the re-read returns (#4157 tripwire)', async () => {
