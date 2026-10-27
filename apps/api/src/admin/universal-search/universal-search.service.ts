@@ -39,6 +39,7 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 
 /** Longest accepted query, the same bound as the missing-order list search. */
 export const UNIVERSAL_SEARCH_QUERY_MAX_LENGTH = 120;
@@ -140,6 +141,22 @@ export type UniversalSearchPayout = {
   created_at?: string;
 };
 
+/**
+ * #3114: a compensation credited to a member for a partner order. Only these
+ * eight fields leave the API; the reason, reference, admin and idempotency
+ * fields never do.
+ */
+export type UniversalSearchCompensation = {
+  _id: string;
+  amount?: number;
+  currency?: string;
+  created_at?: string;
+  order_partner?: string;
+  shop_offer_id?: number;
+  shop_name?: string;
+  order_number?: string;
+};
+
 export type UniversalSearchChain = {
   /** Null on the chain of records with no member this admin may see. */
   member: UniversalSearchMember | null;
@@ -150,6 +167,7 @@ export type UniversalSearchChain = {
   claims: UniversalSearchClaim[];
   taps: UniversalSearchTap[];
   payouts: UniversalSearchPayout[];
+  compensations: UniversalSearchCompensation[];
 };
 
 export type UniversalSearchResult = {
@@ -162,6 +180,10 @@ export type UniversalSearchResult = {
   taps_unavailable?: true;
   /** Present when a claims read failed; claims are then unknown, not none. */
   claims_unavailable?: true;
+  /** Present when the compensation read failed; compensations are then unknown, not none. */
+  compensations_unavailable?: true;
+  /** Present when the caller may not open the Rewards history, so compensations were not read. */
+  compensations_hidden?: true;
 };
 
 type Row = Record<string, unknown>;
@@ -183,17 +205,21 @@ type Seeded<T> = {
  * - partner records: `conversion_id_1`, then `user_id_1` for a member's rows;
  * - taps: `_id`, then the member index `{ user_id, offer_id, occurred_at }`
  *   (hinted, as the missing-order tracer hints it);
- * - payouts: `_id`, then the `{ user_id, ... }` compounds.
+ * - payouts: `_id`, then the `{ user_id, ... }` compounds;
+ * - compensations: `walletadjustments` by `user_id`, credits of kind
+ *   compensation only, for members already in scope, and only for a caller
+ *   whose rank may open the Rewards history.
  * The exception is the claims collection (`missionorders`), which has no index
  * on `order_id` or `user_id`: claims are matched by exact order number and by
  * member there, the same fields the Missing Conversions list already searches.
- * An order number is NOT looked up across all partner records: no index can
- * serve that until the order key (#3108) lands, so it is traced only through a
- * matching claim (the claimant's own records, `user_id` first, as #3094 does).
+ * An order number is NOT looked up across all partner records or compensations:
+ * no index can serve that until the order key (#3108) lands, so it is traced
+ * only through a matching claim (the claimant's own records, `user_id` first, as
+ * #3094 does).
  *
  * Country scope: users, partner records and payouts carry `market` and are
- * filtered by it; claims and taps are kept only when their member is in scope.
- * An admin with no assigned country gets nothing.
+ * filtered by it; claims, taps and compensations are kept only when their
+ * member is in scope. An admin with no assigned country gets nothing.
  */
 @Injectable()
 export class UniversalSearchService {
@@ -209,15 +235,20 @@ export class UniversalSearchService {
     private readonly tapModel: Model<TrackingTap>,
     @InjectModel(Withdraw.name)
     private readonly withdrawModel: Model<Withdraw>,
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
   ) {}
 
   async search(
     rawQuery: unknown,
-    options: { limit?: unknown },
+    options: { limit?: unknown; includeCompensations?: boolean },
     access: AdminGeoAccess,
   ): Promise<UniversalSearchResult> {
     const query = requireSearchQuery(rawQuery);
     const limit = clampLimit(options.limit);
+    // Compensations are money records: read only when the caller's rank may
+    // open the Rewards history. Anything but an explicit `true` reads none.
+    const allowCompensations = options.includeCompensations === true;
     const kinds = classifyUniversalQuery(query);
     const searched_as = [...kinds];
     if (isEmptyCountryAssignment(access.countrySet) || kinds.size === 0) {
@@ -277,6 +308,7 @@ export class UniversalSearchService {
       linkedClaimRead,
       memberTaps,
       linkedPayouts,
+      linkedCompensationRead,
       recordRead,
       claimOrderConversions,
     ] = await Promise.all([
@@ -284,10 +316,12 @@ export class UniversalSearchService {
       this.claimsForMembers(expandIds),
       this.tapsForMembers(expandIds),
       this.payoutsForMembers(expandIds, access),
+      this.compensationsForMembers(allowCompensations ? expandIds : []),
       this.conversionsByIds([...claimantByRecordId.keys()], access),
       this.conversionsForClaimOrders(tracedClaims, access),
     ]);
     const linkedClaims = linkedClaimRead ?? [];
+    const linkedCompensations = linkedCompensationRead ?? [];
     const recordConversions = recordRead.map((row) => ({
       ...row,
       userId: row.userId ?? claimantByRecordId.get(row.hit.conversion_id),
@@ -297,9 +331,13 @@ export class UniversalSearchService {
     // in-scope member; partner records and payouts are already market-scoped.
     const builder = new ChainBuilder(members, new Set(seedUserIds), hq);
     if (
-      [linkedConversions, linkedClaims, memberTaps ?? [], linkedPayouts].some(
-        (rows) => rows.length >= EXPAND_LIMIT,
-      )
+      [
+        linkedConversions,
+        linkedClaims,
+        memberTaps ?? [],
+        linkedPayouts,
+        linkedCompensations,
+      ].some((rows) => rows.length >= EXPAND_LIMIT)
     ) {
       builder.markCut();
     }
@@ -321,7 +359,13 @@ export class UniversalSearchService {
     for (const row of [...seedPayouts, ...linkedPayouts]) {
       builder.add('payouts', row, (hit) => hit._id, true);
     }
+    for (const row of linkedCompensations) {
+      builder.add('compensations', row, (hit) => hit._id, false);
+    }
     const { chains, truncated } = builder.build(limit);
+    // Hidden only when there was a member to expand: a search with none to
+    // expand has no compensations to hide.
+    const hidden = !allowCompensations && expandIds.length > 0;
     return {
       query,
       searched_as,
@@ -331,6 +375,10 @@ export class UniversalSearchService {
       ...(seedClaimRead === null || linkedClaimRead === null
         ? { claims_unavailable: true }
         : {}),
+      ...(linkedCompensationRead === null
+        ? { compensations_unavailable: true }
+        : {}),
+      ...(hidden ? { compensations_hidden: true } : {}),
     };
   }
 
@@ -654,6 +702,44 @@ export class UniversalSearchService {
       .exec()) as unknown as Row[];
     return rows.map(toPayout);
   }
+
+  /**
+   * #3114: the compensations credited to the given members, on the `user_id`
+   * index of `walletadjustments`: credits of kind compensation only, never a
+   * debit or another reward. Callers pass only members already in scope, and
+   * only for a caller who may open the Rewards history; with no member, no read
+   * is made. Null when the read fails, so the result says compensations could
+   * not be read instead of showing none.
+   */
+  private async compensationsForMembers(
+    userIds: string[],
+  ): Promise<Seeded<UniversalSearchCompensation>[] | null> {
+    if (userIds.length === 0) return [];
+    try {
+      const rows = (await this.walletAdjustmentModel
+        .find(
+          mongoFilter({
+            user_id: mongoIn(toObjectIds(userIds)),
+            type: 'credit',
+            reward_kind: 'compensation',
+          }),
+        )
+        .select(COMPENSATION_PROJECTION)
+        .sort({ createdAt: -1 })
+        .limit(EXPAND_LIMIT)
+        .maxTimeMS(READ_MAX_TIME_MS)
+        .lean()
+        .exec()) as unknown as Row[];
+      return rows.map(toCompensation);
+    } catch (error) {
+      this.logger.warn(
+        `universal search: compensation read failed (${
+          error instanceof Error ? error.name : 'unknown'
+        })`,
+      );
+      return null;
+    }
+  }
 }
 
 const MEMBER_PROJECTION = {
@@ -700,6 +786,19 @@ const PAYOUT_PROJECTION = {
   currency: 1,
   market: 1,
   createdAt: 1,
+} as const;
+
+/** The eight fields the search shows: never the reason, reference or admin fields. */
+const COMPENSATION_PROJECTION = {
+  _id: 1,
+  user_id: 1,
+  amount: 1,
+  currency: 1,
+  createdAt: 1,
+  'compensation_order.partner': 1,
+  'compensation_order.shop_offer_id': 1,
+  'compensation_order.shop_name': 1,
+  'compensation_order.order_number': 1,
 } as const;
 
 /** Validate the raw query: a non-empty string, bounded, no control characters. */
@@ -910,7 +1009,36 @@ function toPayout(row: Row): Seeded<UniversalSearchPayout> {
   };
 }
 
-type ChainList = 'conversions' | 'claims' | 'taps' | 'payouts';
+/** Only the eight shown fields; `compensation_order` is read when it is an object. */
+function toCompensation(row: Row): Seeded<UniversalSearchCompensation> {
+  const order =
+    row.compensation_order && typeof row.compensation_order === 'object'
+      ? (row.compensation_order as Row)
+      : undefined;
+  const offerId = order?.shop_offer_id;
+  return {
+    userId: hexId(row.user_id),
+    hit: {
+      _id: hexId(row._id) ?? '',
+      amount:
+        typeof row.amount === 'number' && Number.isFinite(row.amount)
+          ? row.amount
+          : undefined,
+      currency: text(row.currency),
+      created_at: isoDate(row.createdAt),
+      order_partner: text(order?.partner),
+      shop_offer_id:
+        typeof offerId === 'number' && Number.isSafeInteger(offerId)
+          ? offerId
+          : undefined,
+      shop_name: text(order?.shop_name),
+      order_number: text(order?.order_number),
+    },
+  };
+}
+
+type ChainList =
+  'conversions' | 'claims' | 'taps' | 'payouts' | 'compensations';
 type ChainHit<K extends ChainList> = UniversalSearchChain[K][number];
 
 type WorkingChain = UniversalSearchChain & { keys: Set<string> };
@@ -945,8 +1073,9 @@ class ChainBuilder {
 
   /**
    * `marketScoped` rows (partner records, payouts) were already filtered by
-   * market, so they may stay without a visible member. Claims and taps carry
-   * no market: outside head office they stay only with an in-scope member.
+   * market, so they may stay without a visible member. Claims, taps and
+   * compensations carry no market: outside head office they stay only with an
+   * in-scope member.
    */
   add<K extends ChainList>(
     list: K,
@@ -995,6 +1124,7 @@ class ChainBuilder {
         claims: cap(chain.claims),
         taps: cap(chain.taps),
         payouts: cap(chain.payouts),
+        compensations: cap(chain.compensations),
       };
     });
     return { chains, truncated };
@@ -1012,6 +1142,7 @@ class ChainBuilder {
         claims: [],
         taps: [],
         payouts: [],
+        compensations: [],
         keys: new Set(),
       };
       this.chains.set(key, chain);

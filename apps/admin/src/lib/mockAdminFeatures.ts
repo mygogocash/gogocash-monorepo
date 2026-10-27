@@ -539,6 +539,18 @@ let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
   offerSource: "involve",
 }));
 
+/**
+ * #3115 (D27): Submitted and sent to the partner 30 or more days ago. The
+ * mock has no partner-record sync, so no mock claim has a partner record.
+ */
+function isMockNoAnswer(claim: MissingClaim): boolean {
+  if (claim.status !== "under_review" || !claim.partnerSubmittedAt) {
+    return false;
+  }
+  const sent = Date.parse(claim.partnerSubmittedAt);
+  return Number.isFinite(sent) && sent <= Date.now() - 30 * 86_400_000;
+}
+
 type WalletRow = {
   userId: string;
   userName: string;
@@ -1648,6 +1660,7 @@ export function tryMockAdminFeaturesRequest(
           approved: countStatus("approved"),
           paid: 0,
           rejected: countStatus("rejected"),
+          noAnswer: missingClaims.filter(isMockNoAnswer).length,
         },
         stageCountCapped: false,
       });
@@ -1687,6 +1700,8 @@ export function tryMockAdminFeaturesRequest(
         rows = rows.filter((r) => r.status === "approved");
       } else if (stage === "rejected") {
         rows = rows.filter((r) => r.status === "rejected");
+      } else if (stage === "no_answer") {
+        rows = rows.filter(isMockNoAnswer);
       } else if (stage === "paid") {
         rows = [];
       }

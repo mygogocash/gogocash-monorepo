@@ -168,6 +168,18 @@ export interface OpsAlertVars {
    */
   readonly claimsDueSoon?: string;
   readonly claimsDueFirst?: string;
+  /**
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still
+   * have no partner record, and the Bangkok day the oldest of them was sent.
+   */
+  readonly claimsNoAnswer?: string;
+  readonly claimsNoAnswerOldest?: string;
+  /**
+   * #3115: the partner-record sync in words (DAILY_REPORT_PARTNER_RECORD_SYNC).
+   * While it is not on, an order the partner reported is not linked to its
+   * claim, so the claim still counts as having no partner answer.
+   */
+  readonly partnerRecordSync?: string;
   /** Brand-and-country pairs with more than one live partner link. */
   readonly refreshPairs?: string;
   /** Distinct links in those pairs, and how the 05:00 refresh left each. */
@@ -254,6 +266,17 @@ export const DAILY_REPORT_POINTS_JOB = {
   apply: 'Paying',
   dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
   off: 'Off: stamps nothing, pays rows already stamped ready',
+} as const;
+
+/**
+ * #3115: the partner-record sync, switched by
+ * MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED, in words. Only `apply` links a
+ * claim to the order the partner reported.
+ */
+export const DAILY_REPORT_PARTNER_RECORD_SYNC = {
+  apply: 'On',
+  'dry-run': 'Counting only: links no claim',
+  off: 'Off: links no claim',
 } as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -453,6 +476,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.involveNotices,
@@ -464,6 +488,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.droppedTaps,
@@ -489,6 +514,40 @@ function saveFailedReasonWords(reason?: string): string {
   }
 }
 
+/**
+ * #3133 F3: the one partner a save-failure email may promise two things
+ * for: it sends a notice again after an error answer, and Conversion
+ * Management re-reads one of its orders by hand (Partner sync). Matched on
+ * the label the notice service sends (`partnerLabel('involve')`), because
+ * this catalog has no imports. partner-order-notice.service.spec.ts renders
+ * a real dispatch to keep the two in step.
+ */
+const SAVE_FAILED_REREAD_PARTNER = 'Involve Asia';
+
+/** #3133 F3: Optimise, AccessTrade or any partner other than Involve. */
+function isOtherSaveFailedPartner(vars: OpsAlertVars): boolean {
+  const partner = vars.machine?.trim();
+  return Boolean(partner) && partner !== SAVE_FAILED_REREAD_PARTNER;
+}
+
+/** #3133 F3: what happened, and whether the partner sends the notice again. */
+function saveFailedLine(vars: OpsAlertVars): string {
+  const reason = vars.reason?.trim();
+  if (reason !== 'ingest_exception' && reason !== 'lookup_exception') {
+    return 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.';
+  }
+  return isOtherSaveFailedPartner(vars)
+    ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.'
+    : 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.';
+}
+
+/** #3133 F3: the reader's next step. Only Involve orders re-read by hand. */
+function saveFailedNextStep(vars: OpsAlertVars): string {
+  return isOtherSaveFailedPartner(vars)
+    ? `Conversion Management re-reads single orders from Involve only. Check this order on the ${vars.machine?.trim()} dashboard, and send this email to a developer.`
+    : 'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.';
+}
+
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
 function staleLinks(vars: OpsAlertVars): number {
   return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
@@ -496,8 +555,10 @@ function staleLinks(vars: OpsAlertVars): number {
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
- *  1. missing-order claims not yet sent to a partner (still at New), and
- *     (#3115) the ones whose partner deadline is 7 days away or less;
+ *  1. missing-order claims not yet sent to a partner (still at New),
+ *     (#3115) the ones whose partner deadline is 7 days away or less, and
+ *     (#3115, D27) the claims sent to a partner 30 or more days ago that
+ *     still have no partner record, with whether the partner-record sync is on;
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
@@ -521,6 +582,10 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (due > 0) parts.push(`${due} claim(s) due to a partner within 7 days`);
     const claims = countOf(vars.unsentClaims);
     if (claims > 0) parts.push(`${claims} claim(s) not sent to a partner`);
+    const noAnswer = countOf(vars.claimsNoAnswer);
+    if (noAnswer > 0) {
+      parts.push(`${noAnswer} claim(s) with no partner answer after 30 days`);
+    }
     const stale = staleLinks(vars);
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
@@ -559,6 +624,13 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       1,
     ),
     ...optionalRow('First partner deadline', vars.claimsDueFirst, 1),
+    ...optionalRow(
+      'Claims with no partner answer after 30 days',
+      vars.claimsNoAnswer,
+      1,
+    ),
+    ...optionalRow('Oldest sent to the partner', vars.claimsNoAnswerOldest, 1),
+    ...optionalRow('Partner-record sync', vars.partnerRecordSync, 1),
     ...optionalRow(
       'Shops with more than one partner link',
       vars.refreshPairs?.trim()
@@ -607,6 +679,19 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       out.push(
         'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Mark sent to partner".',
       );
+    }
+    if (countOf(vars.claimsNoAnswer) > 0) {
+      out.push(
+        'Claims with no partner answer: we sent these to the partner 30 or more days ago and the partner has still not reported the order. ' +
+          'Open Missing Orders, press "Show only no partner answer", and follow each claim up with the partner.',
+      );
+      const sync = vars.partnerRecordSync?.trim();
+      if (sync && sync !== DAILY_REPORT_PARTNER_RECORD_SYNC.apply) {
+        out.push(
+          'The partner-record sync is not on, so an order the partner has already reported is not linked to its claim yet and still counts here. ' +
+            'Open a claim to see any order the partner reported.',
+        );
+      }
     }
     const links = countOf(vars.refreshLinks);
     if (
@@ -680,7 +765,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     },
   ],
   cta: (vars) =>
-    countOf(vars.unsentClaims) > 0 || countOf(vars.claimsDueSoon) > 0
+    countOf(vars.unsentClaims) > 0 ||
+    countOf(vars.claimsDueSoon) > 0 ||
+    countOf(vars.claimsNoAnswer) > 0
       ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
       : undefined,
 };
@@ -1188,15 +1275,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
-   * #3133 F3. Raised when a partner order notice could not be saved. One email
-   * per conversion, reason and Bangkok day, so a partner retry does not page
-   * again and a new day of the same loss does. OPT-IN via
-   * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
+   * #3133 F3. Raised when an Involve, Optimise or AccessTrade order notice
+   * could not be saved. One email per partner, conversion, reason and Bangkok
+   * day, so a partner retry does not page again and a new day of the same loss
+   * does. OPT-IN via `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
    *
    * `ingest_exception` and `lookup_exception`: saving, or a lookup before the
-   * save, threw and the postback answered with an error, so the partner sends
-   * the notice again. Any other reason was answered 200 OK, so the partner will
-   * not send it again by itself.
+   * save, threw and the postback answered with an error. Involve sends the
+   * notice again; Optimise and AccessTrade are not known to. Any other reason
+   * was answered 200 OK, so the partner will not send it again by itself.
+   * Only Involve orders can be re-read by hand (`saveFailedNextStep`).
    */
   'ops.conversion.save_failed': {
     key: 'ops.conversion.save_failed',
@@ -1208,12 +1296,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `An order notice from ${partner} could not be saved`
         : 'An order notice could not be saved';
     },
-    lines: (vars) => [
-      vars.reason?.trim() === 'ingest_exception' ||
-      vars.reason?.trim() === 'lookup_exception'
-        ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.'
-        : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
-    ],
+    lines: (vars) => [saveFailedLine(vars)],
     rows: (vars) => [
       ...optionalRow('Why', saveFailedReasonWords(vars.reason), 1),
       ...optionalRow('Partner', vars.machine, 1),
@@ -1221,9 +1304,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Conversion ID', vars.reference, 2),
       ...optionalRow('When', bangkokDateTime(vars.occurredAt), 2),
     ],
-    closingLines: () => [
-      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
-    ],
+    closingLines: (vars) => [saveFailedNextStep(vars)],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**

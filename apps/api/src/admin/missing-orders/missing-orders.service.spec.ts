@@ -113,9 +113,16 @@ function makeModel(row: Record<string, unknown> = canonicalClaim()) {
         { _id: 'rejected', count: 1 },
       ])
       .mockResolvedValueOnce([{ avgHours: 6.5 }]),
-    countDocuments: jest.fn((filter: { status?: string } = {}) =>
+    // #3115 (D27): the no-answer count (its filter has partner_submitted_at) is 2.
+    countDocuments: jest.fn((filter: Record<string, unknown> = {}) =>
       queryReturning(
-        filter.status === 'approved' ? 3 : filter.status === 'rejected' ? 1 : 1,
+        filter.partner_submitted_at
+          ? 2
+          : filter.status === 'approved'
+            ? 3
+            : filter.status === 'rejected'
+              ? 1
+              : 1,
       ),
     ),
     find: jest.fn().mockReturnValue(listQuery),
@@ -431,6 +438,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         approved: 3,
         paid: 0,
         rejected: 1,
+        noAnswer: 2,
       },
       stageCountCapped: false,
     });
@@ -1437,6 +1445,163 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
       expect(result.data).toEqual([]);
       expect(model.find).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still have
+   * no partner record. The list's no_answer frame and its count read one filter.
+   */
+  describe('#3115 no partner answer (D27)', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    it('findAll > given stage=no_answer > then claims sent to the partner 30 or more days ago with no partner record, oldest send first', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const before = Date.now();
+      await service.findAll({ page: '1', limit: '20', stage: 'no_answer' });
+      const after = Date.now();
+
+      const filter = model.find.mock.calls[0]?.[0] as
+        Record<string, any> | undefined;
+      expect(Object.keys(filter ?? {}).sort()).toEqual([
+        'partner_record_status',
+        'partner_submitted_at',
+        'status',
+      ]);
+      expect(filter?.status).toEqual({
+        $in: ['under_review', 'investigating'],
+      });
+      expect(filter?.partner_record_status).toBeNull();
+      expect(Object.keys(filter?.partner_submitted_at ?? {}).sort()).toEqual([
+        '$lte',
+        '$type',
+      ]);
+      expect(filter?.partner_submitted_at?.$type).toBe('date');
+      const cutoff = (
+        filter?.partner_submitted_at?.$lte as Date | undefined
+      )?.getTime();
+      expect(cutoff).toBeGreaterThanOrEqual(before - 30 * DAY_MS);
+      expect(cutoff).toBeLessThanOrEqual(after - 30 * DAY_MS);
+      expect(model.listQuery.sort).toHaveBeenCalledWith({
+        partner_submitted_at: 1,
+        _id: 1,
+      });
+    });
+
+    it('findAll > given stage=no_answer and status=pending > then an empty page', async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const result = await service.findAll({
+        page: '1',
+        limit: '20',
+        stage: 'no_answer',
+        status: 'pending',
+      });
+
+      expect(result.data).toEqual([]);
+      expect(model.find).not.toHaveBeenCalled();
+    });
+
+    it("stats > counts the claims with no partner answer with the list's filter", async () => {
+      const model = makeModel();
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const before = Date.now();
+      const stats = await service.getStats();
+      const after = Date.now();
+
+      const call = model.countDocuments.mock.calls.find(
+        ([filter]) => (filter as Record<string, unknown>)?.partner_submitted_at,
+      );
+      const filter = call?.[0] as Record<string, any> | undefined;
+      expect(Object.keys(filter ?? {}).sort()).toEqual([
+        'partner_record_status',
+        'partner_submitted_at',
+        'status',
+      ]);
+      expect(filter?.status).toEqual({
+        $in: ['under_review', 'investigating'],
+      });
+      expect(filter?.partner_record_status).toBeNull();
+      expect(Object.keys(filter?.partner_submitted_at ?? {}).sort()).toEqual([
+        '$lte',
+        '$type',
+      ]);
+      expect(filter?.partner_submitted_at?.$type).toBe('date');
+      const cutoff = (
+        filter?.partner_submitted_at?.$lte as Date | undefined
+      )?.getTime();
+      expect(cutoff).toBeGreaterThanOrEqual(before - 30 * DAY_MS);
+      expect(cutoff).toBeLessThanOrEqual(after - 30 * DAY_MS);
+      expect(stats.byStage.noAnswer).toBe(2);
+    });
+
+    it('stats > given a country admin > then the no-answer count reads only claims in their markets', async () => {
+      const model = makeModel();
+      const userModel = {
+        find: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockReturnValue({
+              exec: jest.fn().mockResolvedValue([{ _id: USER_ID }]),
+            }),
+          }),
+        }),
+      };
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      await service.getStats({
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      });
+
+      const call = model.countDocuments.mock.calls.find(
+        ([filter]) => (filter as Record<string, unknown>)?.partner_submitted_at,
+      );
+      expect(
+        (call?.[0] as Record<string, unknown> | undefined)?.user_id,
+      ).toEqual({ $in: [USER_ID] });
+    });
+
+    it('stats > given a country admin with no members in their markets > then noAnswer is 0', async () => {
+      const model = makeModel();
+      const userModel = {
+        find: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockReturnValue({
+              exec: jest.fn().mockResolvedValue([]),
+            }),
+          }),
+        }),
+      };
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      await expect(
+        service.getStats({
+          scope: { kind: 'country', countryCodes: ['LA'] },
+          countrySet: ['LA'],
+        }),
+      ).resolves.toMatchObject({ byStage: { noAnswer: 0 } });
+      expect(model.countDocuments).not.toHaveBeenCalled();
     });
   });
 });

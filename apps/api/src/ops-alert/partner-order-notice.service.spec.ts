@@ -1,5 +1,9 @@
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV } from './partner-order-notice';
+import {
+  renderOpsAlertEvent,
+  type OpsAlertVars,
+} from './ops-alert-event.catalog';
 
 describe('PartnerOrderNoticeService (#3133)', () => {
   const prior = process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV];
@@ -232,6 +236,116 @@ describe('PartnerOrderNoticeService (#3133)', () => {
     expect(aggregate).toHaveBeenCalledWith([
       { $match: { partner: 'involve', received_at: { $gte: from, $lt: to } } },
       { $group: { _id: '$outcome', count: { $sum: 1 } } },
+    ]);
+  });
+
+  it('#3133 > given an Optimise save that was refused > then the alert names Optimise and the order', async () => {
+    process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness();
+
+    await service.record({
+      partner: 'optimise',
+      outcome: 'save_failed',
+      reason: 'refused',
+      conversion_id: 'OPT-1',
+      offer_id: 20,
+      received_at: RECEIVED_AT,
+    });
+
+    expect(dispatch).toHaveBeenCalledWith({
+      event: 'ops.conversion.save_failed',
+      occurrenceId: 'save-failed:optimise:OPT-1:refused:2026-10-07',
+      vars: {
+        count: '1',
+        reason: 'refused',
+        machine: 'Optimise',
+        occurredAt: RECEIVED_AT.toISOString(),
+        reference: 'OPT-1',
+        offerId: '20',
+      },
+    });
+  });
+
+  it('#3133 > given an AccessTrade save that threw > then the alert names AccessTrade and the order', async () => {
+    process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness();
+
+    await service.record({
+      partner: 'accesstrade',
+      outcome: 'save_failed',
+      reason: 'ingest_exception',
+      conversion_id: 'ACT-1',
+      offer_id: 20,
+      received_at: RECEIVED_AT,
+    });
+
+    expect(dispatch).toHaveBeenCalledWith({
+      event: 'ops.conversion.save_failed',
+      occurrenceId: 'save-failed:accesstrade:ACT-1:ingest_exception:2026-10-07',
+      vars: {
+        count: '1',
+        reason: 'ingest_exception',
+        machine: 'AccessTrade',
+        occurredAt: RECEIVED_AT.toISOString(),
+        reference: 'ACT-1',
+        offerId: '20',
+      },
+    });
+  });
+
+  it('#3133 > given an Optimise save that threw > then the email does not promise a resend or a by-hand re-read', async () => {
+    process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness();
+
+    await service.record({
+      partner: 'optimise',
+      outcome: 'save_failed',
+      reason: 'ingest_exception',
+      conversion_id: 'OPT-1',
+      offer_id: 20,
+      received_at: RECEIVED_AT,
+    });
+
+    const sent = dispatch.mock.calls[0]?.[0] as
+      { vars?: OpsAlertVars } | undefined;
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.save_failed',
+      sent?.vars ?? {},
+    );
+
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the Optimise dashboard, and send this email to a developer.',
+    ]);
+  });
+
+  it('#3133 > given an Involve save that threw > then the email keeps the resend promise and the Conversion Management step', async () => {
+    process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV] = '1';
+    const { service, dispatch } = harness();
+
+    await service.record({
+      partner: 'involve',
+      outcome: 'save_failed',
+      reason: 'ingest_exception',
+      conversion_id: 9006,
+      offer_id: 20,
+      received_at: RECEIVED_AT,
+    });
+
+    const sent = dispatch.mock.calls[0]?.[0] as
+      { vars?: OpsAlertVars } | undefined;
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.save_failed',
+      sent?.vars ?? {},
+    );
+
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
     ]);
   });
 });

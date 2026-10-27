@@ -50,7 +50,7 @@ export class PartnerOrderNotice {
   @Prop({ type: Date, required: true })
   received_at: Date;
 
-  /** Affiliate network, lower case: `involve`. */
+  /** Affiliate network, lower case: `involve`, `optimise` or `accesstrade`. */
   @Prop({ type: String, required: true })
   partner: string;
 

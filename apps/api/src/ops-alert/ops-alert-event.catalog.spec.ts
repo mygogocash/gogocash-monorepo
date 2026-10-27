@@ -1,4 +1,5 @@
 import {
+  DAILY_REPORT_PARTNER_RECORD_SYNC,
   DAILY_REPORT_POINTS_JOB,
   OPS_ALERT_EVENT_CATALOG,
   OPS_ALERT_EVENT_KEYS,
@@ -1422,6 +1423,77 @@ describe('ops.conversion.save_failed', () => {
       'An order notice could not be saved',
     );
   });
+
+  it('#3133 > given an Optimise save that threw > then the email names Optimise and promises neither a resend nor a by-hand re-read', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'ingest_exception',
+      machine: 'Optimise',
+      reference: 'OPT-1',
+    });
+
+    expect(rendered.subject).toBe(
+      'An order notice from Optimise could not be saved',
+    );
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the Optimise dashboard, and send this email to a developer.',
+    ]);
+    expect(rendered.text).not.toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('re-read this order from the partner');
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]/);
+  });
+
+  it('#3133 > given an AccessTrade save that was refused > then the email says the partner will not resend and names the AccessTrade dashboard', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'refused',
+      machine: 'AccessTrade',
+    });
+
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the AccessTrade dashboard, and send this email to a developer.',
+    ]);
+  });
+
+  it.each([
+    [
+      'refused',
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ],
+    [
+      'ingest_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+    [
+      'lookup_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+  ])(
+    '#3133 > given an Involve save with reason %s > then the email keeps the Involve wording',
+    (reason, line) => {
+      const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+        reason,
+        machine: 'Involve Asia',
+      });
+
+      expect(rendered.lines).toEqual([line]);
+      expect(rendered.closingLines).toEqual([
+        'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+      ]);
+    },
+  );
+
+  it('#3133 > given no vars > then the closing step is the Involve one', () => {
+    expect(
+      renderOpsAlertEvent('ops.conversion.save_failed', {}).closingLines,
+    ).toEqual([
+      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+    ]);
+  });
 });
 
 /**
@@ -1626,6 +1698,127 @@ describe('ops.daily.report', () => {
     expect(rendered.closingLines).toContain(
       'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
     );
+  });
+
+  /*
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still have
+   * no partner record. The sync line says whether the partner-record sync is on.
+   */
+  const NO_ANSWER_LINE =
+    'Claims with no partner answer: we sent these to the partner 30 or more days ago and the partner has still not reported the order. ' +
+    'Open Missing Orders, press "Show only no partner answer", and follow each claim up with the partner.';
+  const SYNC_OFF_LINE =
+    'The partner-record sync is not on, so an order the partner has already reported is not linked to its claim yet and still counts here. ' +
+    'Open a claim to see any order the partner reported.';
+
+  it('#3115 > given claims with no partner answer > then the subject counts them, the body lists them, and the closing line says to follow them up', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: '3',
+      claimsNoAnswerOldest: '28-08-2026',
+      partnerRecordSync: 'On',
+    });
+
+    expect(rendered.subject).toBe(
+      'Daily ops report — 4 claim(s) not sent to a partner, 3 claim(s) with no partner answer after 30 days, 2 partner link(s) not refreshed',
+    );
+    expect(rendered.text).toContain(
+      'Claims with no partner answer after 30 days : 3',
+    );
+    expect(rendered.text).toContain('Oldest sent to the partner : 28-08-2026');
+    expect(rendered.text).toContain('Partner-record sync : On');
+    expect(rendered.closingLines[1]).toBe(NO_ANSWER_LINE);
+    expect(rendered.closingLines).not.toContain(SYNC_OFF_LINE);
+  });
+
+  it.each(['Off: links no claim', 'Counting only: links no claim'])(
+    '#3115 > given the sync says "%s" > then the line after the no-answer line says an order the partner reported is not linked yet',
+    (words) => {
+      const rendered = renderOpsAlertEvent('ops.daily.report', {
+        ...FULL,
+        claimsNoAnswer: '3',
+        partnerRecordSync: words,
+      });
+
+      const at = rendered.closingLines.indexOf(NO_ANSWER_LINE);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(rendered.closingLines[at + 1]).toBe(SYNC_OFF_LINE);
+    },
+  );
+
+  it('#3115 > given no claim waiting 30 days for the partner > then neither the subject nor the closing lines mention partner answers', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: '0',
+      partnerRecordSync: 'Off: links no claim',
+    });
+
+    expect(rendered.subject).not.toContain('no partner answer');
+    const closing = rendered.closingLines.join(' ');
+    expect(closing).not.toContain('no partner answer');
+    expect(closing).not.toContain('partner-record sync');
+  });
+
+  it('#3115 > given the no-answer count could not be read > then it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: 'Could not be read',
+    });
+
+    expect(rendered.text).toContain(
+      'Claims with no partner answer after 30 days : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+    );
+  });
+
+  it('#3115 > given only no-answer claims > then the button opens Missing Orders and the subject counts them', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      claimsNoAnswer: '2',
+      partnerRecordSync: 'On',
+    });
+
+    expect(rendered.cta).toEqual({
+      label: 'Open Missing Orders',
+      href: 'https://admin.gogocash.co/missing-orders',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 2 claim(s) with no partner answer after 30 days, 2 partner link(s) not refreshed',
+    );
+  });
+
+  it('#3115 > given a quiet day with the sync off > then it says nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '0',
+      claimsNoAnswer: '0',
+      partnerRecordSync: 'Off: links no claim',
+    });
+
+    expect(rendered.subject).toBe('Daily ops report — nothing needs action');
+    expect(rendered.closingLines).toEqual(['Nothing needs action today.']);
+  });
+
+  it('#3115 > the partner-record sync words are fixed in one place', () => {
+    expect(DAILY_REPORT_PARTNER_RECORD_SYNC).toEqual({
+      apply: 'On',
+      'dry-run': 'Counting only: links no claim',
+      off: 'Off: links no claim',
+    });
+  });
+
+  it('#3115 > given only the no-answer section > then it counts as report data', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      claimsNoAnswer: '0',
+    });
+
+    expect(rendered.subject).toBe('Daily ops report — nothing needs action');
   });
 
   it('given no link refreshed at all > then it says the 05:00 refresh did not run', () => {

@@ -54,3 +54,38 @@ export function missingOrderDeadlineAlertPurchaseRange(now: Date): {
     ),
   };
 }
+
+/**
+ * #3115 (D27, approved 25 Oct 2026; flow E3 in #3127): how long the partner
+ * normally takes to answer a claim after the team sent it ("Sent to
+ * partner"). A claim sent this long ago that still has no partner record goes
+ * on the team's list and into the 06:00 report. Only Involve's answer time is
+ * on record, so every partner uses it until the owner records another. The
+ * report and the admin page say "30 days" in their copy; change them together.
+ */
+export const MISSING_ORDER_PARTNER_ANSWER_DAYS = 30;
+
+/**
+ * #3115: claims sent to the partner at least MISSING_ORDER_PARTNER_ANSWER_DAYS
+ * ago (stored `under_review`, or legacy `investigating`) whose partner record
+ * has not arrived. `$type: 'date'` leaves out a claim with no send record, and
+ * `partner_record_status: null` matches a claim the partner-record sync never
+ * linked (the field missing or null). The admin list, its count and the daily
+ * report all read this one filter, so they cannot disagree.
+ */
+export function missingOrderNoAnswerFilter(now: Date): {
+  status: { $in: string[] };
+  partner_submitted_at: { $type: 'date'; $lte: Date };
+  partner_record_status: null;
+} {
+  return {
+    status: { $in: ['under_review', 'investigating'] },
+    partner_submitted_at: {
+      $type: 'date',
+      $lte: new Date(
+        now.getTime() - MISSING_ORDER_PARTNER_ANSWER_DAYS * DAY_MS,
+      ),
+    },
+    partner_record_status: null,
+  };
+}

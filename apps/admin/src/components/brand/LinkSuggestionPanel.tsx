@@ -15,6 +15,8 @@ const REASONS: Record<LinkSuggestionReason, string> = {
   only_eligible_link: "The only link here that can be suggested.",
   no_eligible_link:
     "No link can be suggested: none is live, answered “Partner allows cashback” Yes, has a member rate and working taps.",
+  rates_not_comparable:
+    "No link is suggested: these links come from different partners, or one pays a fixed amount, so their rates cannot be ranked.",
 };
 
 const LEFT_OUT: Record<
@@ -25,7 +27,7 @@ const LEFT_OUT: Record<
   not_live: "switched off or hidden",
   cashback_unanswered:
     "“Partner allows cashback” not answered (answer it on the programme)",
-  no_member_rate: "no member rate (Cashback %) set",
+  no_member_rate: "no member rate set (Cashback % or a product-type rate)",
   taps_failing: "taps keep failing",
   partner_not_listing: "partner no longer lists it",
 };
@@ -69,6 +71,13 @@ function approval(c: LinkSuggestionCandidate): string {
   return `${c.total_approval_days} days approval${
     c.approval_is_default ? " (default)" : ""
   }`;
+}
+
+/** The rate as the app shows it: a percent, or a fixed amount ("USD 6.37"). */
+function shownRate(c: LinkSuggestionCandidate): string {
+  return typeof c.rate === "number"
+    ? formatRate(c.rate)
+    : (c.member_rate ?? formatRate(null));
 }
 
 function candidateNotes(c: LinkSuggestionCandidate): string[] {
@@ -128,8 +137,7 @@ function CandidateRow({
           {candidate.name}
         </span>
         <span className="text-gray-600 dark:text-gray-400">
-          {candidate.partner} · {formatRate(candidate.rate)} ·{" "}
-          {approval(candidate)}
+          {candidate.partner} · {shownRate(candidate)} · {approval(candidate)}
         </span>
       </div>
       <span
@@ -192,7 +200,7 @@ function SuggestionBox({
             {pick.name}
           </b>{" "}
           <span>
-            ({pick.partner}) · {formatRate(pick.rate)} · {approval(pick)}
+            ({pick.partner}) · {shownRate(pick)} · {approval(pick)}
           </span>
         </p>
       ) : null}
@@ -206,9 +214,9 @@ function SuggestionBox({
       ) : null}
       {!suggestion.rates_comparable ? (
         <p className="mt-1 text-amber-700 dark:text-amber-600">
-          These links come from different partners, and partners report rates
-          differently (some after our fee, some before). Check each partner page
-          before switching.
+          Partners report rates differently (some after our fee, some before),
+          and a fixed amount has no percent to compare. Check each partner page,
+          then pick one with “Make main link”.
         </p>
       ) : null}
       <details className="mt-2">
@@ -225,9 +233,11 @@ function SuggestionBox({
           ))}
         </ul>
         <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
-          Rate = each link&apos;s highest rate (Max %), the rate customers see
-          on it. There is no separate main direct-order rate yet, so a category
-          or boosted rate can count. Checked by the 05:00 daily refresh.
+          Rate = the member rate the app shows on each link: its Cashback %, or
+          its best product-type rate when the Cashback % is 0. There is no
+          separate main direct-order rate yet, so a category or boosted rate can
+          count. Links from different partners, or a fixed amount beside a
+          percent, are not ranked. Checked by the 05:00 daily refresh.
         </p>
       </details>
     </div>

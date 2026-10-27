@@ -5,6 +5,10 @@ import { Model } from 'mongoose';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import {
+  partnerRecordSyncMode,
+  type PartnerRecordSyncMode,
+} from 'src/admin/missing-orders/missing-order-partner-record.sync';
+import {
   MULTI_LINK_PARTNER_SOURCES,
   multiLinkBrands,
   type MultiLinkCandidate,
@@ -12,6 +16,7 @@ import {
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   missingOrderDeadlineAlertPurchaseRange,
+  missingOrderNoAnswerFilter,
   missingOrderPartnerDeadline,
 } from 'src/offer/missing-order-claim-window';
 import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
@@ -31,6 +36,7 @@ import {
 import {
   DAILY_REPORT_COULD_NOT_READ as COULD_NOT_READ,
   DAILY_REPORT_NOT_AVAILABLE as NOT_AVAILABLE_YET,
+  DAILY_REPORT_PARTNER_RECORD_SYNC,
   DAILY_REPORT_POINTS_JOB,
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
@@ -126,6 +132,24 @@ export interface ClaimsDueSection {
   readonly shops: readonly ClaimDueShop[];
 }
 
+/**
+ * #3115 (D27): claims sent to the partner 30 or more days ago that still have
+ * no partner record, per shop.
+ */
+export interface ClaimNoAnswerShop {
+  readonly shop: string;
+  readonly source: string;
+  readonly count: number;
+  /** When the oldest of this shop's claims was sent to the partner. */
+  readonly oldestSent?: Date;
+}
+
+export interface ClaimsNoAnswerSection {
+  readonly total: number;
+  readonly oldestSent?: Date;
+  readonly shops: readonly ClaimNoAnswerShop[];
+}
+
 export type RefreshResult = 'refreshed' | 'failed' | 'not_run';
 
 export interface RefreshRow {
@@ -148,6 +172,10 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   /** #3115. Optional so a caller that predates it reads as "not handed". */
   readonly claimsDue?: ClaimsDueSection | null;
+  /** #3115 (D27). Optional so a caller that predates it reads as "not handed". */
+  readonly claimsNoAnswer?: ClaimsNoAnswerSection | null;
+  /** #3115: how the partner-record sync runs; absent when not handed. */
+  readonly partnerRecordSync?: PartnerRecordSyncMode;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
   /**
@@ -190,6 +218,16 @@ interface ClaimDueGroupRow {
   _id: unknown;
   count: number;
   firstPurchase?: Date | null;
+  snapshotName?: string | null;
+  snapshotSource?: string | null;
+  offerName?: string | null;
+  offerSource?: string | null;
+}
+
+interface ClaimNoAnswerGroupRow {
+  _id: unknown;
+  count: number;
+  oldestSent?: Date | null;
   snapshotName?: string | null;
   snapshotSource?: string | null;
   offerName?: string | null;
@@ -336,6 +374,30 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.claimsDueSoon = COULD_NOT_READ;
   }
 
+  // 1c. #3115 (D27): claims sent to the partner 30 or more days ago that
+  // still have no partner record.
+  if (input.claimsNoAnswer) {
+    vars.claimsNoAnswer = String(input.claimsNoAnswer.total);
+    vars.claimsNoAnswerOldest = bangkokDay(input.claimsNoAnswer.oldestSent);
+    for (const shop of input.claimsNoAnswer.shops) {
+      const oldest = bangkokDay(shop.oldestSent);
+      table.push([
+        'No partner answer',
+        shop.shop,
+        partnerName(shop.source),
+        '—',
+        `${shop.count} claim${shop.count === 1 ? '' : 's'}` +
+          (oldest ? `, oldest sent ${oldest}` : ''),
+      ]);
+    }
+  } else if (input.claimsNoAnswer === null) {
+    vars.claimsNoAnswer = COULD_NOT_READ;
+  }
+  if (input.partnerRecordSync) {
+    vars.partnerRecordSync =
+      DAILY_REPORT_PARTNER_RECORD_SYNC[input.partnerRecordSync];
+  }
+
   // 2. The 05:00 multi-partner rate refresh.
   if (input.refresh) {
     const byLink = new Map<string, RefreshResult>();
@@ -451,6 +513,7 @@ export class OpsDailyReportService {
     const [
       claims,
       claimsDue,
+      claimsNoAnswer,
       refresh,
       failedTaps,
       droppedTaps,
@@ -460,6 +523,9 @@ export class OpsDailyReportService {
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('claims near the partner deadline', () =>
         this.readClaimsDue(now),
+      ),
+      this.section('claims with no partner answer', () =>
+        this.readClaimsNoAnswer(now),
       ),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -486,11 +552,13 @@ export class OpsDailyReportService {
     const { vars, table } = buildOpsDailyReport({
       claims,
       claimsDue,
+      claimsNoAnswer,
       refresh,
       failedTaps,
       droppedTaps,
       involveNotices,
       pointsOwed,
+      partnerRecordSync: partnerRecordSyncMode(),
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
@@ -653,6 +721,71 @@ export class OpsDailyReportService {
     return {
       total: shops.reduce((sum, s) => sum + s.count, 0),
       firstDeadline,
+      shops,
+    };
+  }
+
+  /**
+   * #3115 (D27): claims sent to the partner at least
+   * MISSING_ORDER_PARTNER_ANSWER_DAYS ago that still have no partner record
+   * (missingOrderNoAnswerFilter, the admin list's filter), grouped per shop
+   * with the oldest send. Never a member field.
+   */
+  private async readClaimsNoAnswer(now: Date): Promise<ClaimsNoAnswerSection> {
+    const rows = (await this.offerModel.db
+      .collection(MISSION_ORDER_COLLECTION)
+      .aggregate([
+        { $match: missingOrderNoAnswerFilter(now) },
+        {
+          $group: {
+            _id: '$offer_id',
+            count: { $sum: 1 },
+            oldestSent: { $min: '$partner_submitted_at' },
+            snapshotName: { $first: '$offer_snapshot.name' },
+            snapshotSource: { $first: '$offer_snapshot.source' },
+          },
+        },
+        {
+          $lookup: {
+            from: this.offerModel.collection.name,
+            localField: '_id',
+            foreignField: '_id',
+            as: 'offer',
+          },
+        },
+        {
+          $project: {
+            count: 1,
+            oldestSent: 1,
+            snapshotName: 1,
+            snapshotSource: 1,
+            offerName: {
+              $ifNull: [
+                { $arrayElemAt: ['$offer.offer_name_display', 0] },
+                { $arrayElemAt: ['$offer.offer_name', 0] },
+              ],
+            },
+            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+          },
+        },
+        { $sort: { oldestSent: 1, count: -1 } },
+      ])
+      .toArray()) as unknown as ClaimNoAnswerGroupRow[];
+
+    const shops: ClaimNoAnswerShop[] = rows.map((r) => ({
+      shop:
+        String(r.snapshotName || r.offerName || '').trim() || 'Unknown shop',
+      source: String(r.snapshotSource || r.offerSource || ''),
+      count: r.count,
+      oldestSent: r.oldestSent ?? undefined,
+    }));
+    const oldestSent = shops
+      .map((s) => s.oldestSent)
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    return {
+      total: shops.reduce((sum, s) => sum + s.count, 0),
+      oldestSent,
       shops,
     };
   }

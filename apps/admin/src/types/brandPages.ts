@@ -124,14 +124,24 @@ export type LinkSuggestionReason =
   | "close_call_shorter_approval"
   | "tie"
   | "only_eligible_link"
-  | "no_eligible_link";
+  | "no_eligible_link"
+  | "rates_not_comparable";
 
 export type LinkSuggestionCandidate = {
   offer_id: string;
   name: string;
   partner: string;
   source: string;
+  /**
+   * The member rate as a percent, for ranking (#3129). Null when the link has
+   * no member rate, or it is a fixed amount.
+   */
   rate: number | null;
+  /**
+   * The member rate exactly as the app shows it ("6.66%", "USD 6.37"). Optional
+   * because an API from before this change lacks it.
+   */
+  member_rate?: string | null;
   total_approval_days: number;
   approval_is_default: boolean;
   eligible: boolean;
@@ -162,7 +172,10 @@ export type LinkSuggestion = {
   current_main_offer_id: string | null;
   matches_main: boolean;
   reason: LinkSuggestionReason;
-  /** False when the eligible links come from different partners. */
+  /**
+   * False when the eligible links cannot be ranked: several partners, or a link
+   * with no single percent (a fixed amount). Then nothing is suggested.
+   */
   rates_comparable: boolean;
   /** Suggested first, then the other eligible links, then the left-out ones. */
   candidates: LinkSuggestionCandidate[];

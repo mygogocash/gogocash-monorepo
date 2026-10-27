@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { mockUsers } from "@/app/api/mock/data";
 import { tryMockAdminFeaturesRequest } from "./mockAdminFeatures";
@@ -74,5 +74,45 @@ describe("mock missing-orders list (#3481)", () => {
     expect(submit()?.status).toBe(200);
     expect(list({ userId }).map((row) => row.status)).toEqual(["under_review"]);
     expect(submit()?.status).toBe(409);
+  });
+
+  /*
+   * #3115 (D27): the no_answer frame lists the Submitted claims sent to the
+   * partner 30 or more days ago, and the stats count the same claims.
+   */
+  it("#3115 > the no_answer frame lists Submitted claims sent 30 or more days ago, and the stats count them", () => {
+    const userId = mockUsers[6]._id;
+    const [claim] = list({ userId, status: "pending" });
+    const submit = tryMockAdminFeaturesRequest({
+      method: "PUT",
+      path: ["admin", "missing-orders", claim.id, "submit"],
+      searchParams: new URLSearchParams(),
+      body: {},
+    });
+    expect(submit?.status).toBe(200);
+
+    // Just sent, so not yet 30 days old: not in the no-answer frame.
+    expect(list({ stage: "no_answer" }).map((row) => row.id)).not.toContain(
+      claim.id,
+    );
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 30 * 86_400_000 + 60_000));
+      const rows = list({ stage: "no_answer" });
+      expect(rows.map((row) => row.id)).toContain(claim.id);
+      expect(rows.every((row) => row.status === "under_review")).toBe(true);
+
+      const stats = tryMockAdminFeaturesRequest({
+        method: "GET",
+        path: ["admin", "missing-orders", "stats"],
+        searchParams: new URLSearchParams(),
+        body: undefined,
+      });
+      const body = stats?.body as { byStage: { noAnswer: number } } | undefined;
+      expect(body?.byStage.noAnswer).toBe(rows.length);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

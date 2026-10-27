@@ -28,6 +28,7 @@ function linkedResult(query: string): UniversalSearchResult {
         claims: [{ _id: "652a3ed1d92d82000b8b5036", order_id: query }],
         taps: [],
         payouts: [],
+        compensations: [],
       },
     ],
   };

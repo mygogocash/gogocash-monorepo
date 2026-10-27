@@ -178,6 +178,17 @@ type StoredTrustState = {
 };
 
 /**
+ * #3133 F3: how far an Optimise or AccessTrade postback got, for its notice
+ * log row. Only `upsertFromNetworkPostback` passes one; the pull never does.
+ */
+interface NetworkNoticeTrail {
+  /** `save` from the write onwards; a throw before it is a lookup failure. */
+  phase: 'lookup' | 'save';
+  /** Set only when the notice was skipped on purpose, never on a failure. */
+  dropped?: 'released_row_postback';
+}
+
+/**
  * #3114: the hold a stored row carries, read back so a later write keeps it, or
  * null when the stored row is not held. A row is held when it is quarantined and
  * either flagged `order_compensated` or carries the compensation on `raw`: a row
@@ -784,7 +795,7 @@ export class ConversionIngestService {
     @Optional()
     private readonly trackingTaps?: TrackingTapService,
     // #3133 C1 — the order-notice log and save-failure alert (OpsAlertModule).
-    // Bookkeeping only, started and not awaited: see `noteInvolveNotice`.
+    // Bookkeeping only, started and not awaited: see `notePartnerNotice`.
     @Optional()
     private readonly partnerNotices?: PartnerOrderNoticeService,
     // #3131 — types rejected orders. Optional so hand-built specs keep
@@ -1413,20 +1424,67 @@ export class ConversionIngestService {
     conversion: Record<string, unknown>,
     trustedSource: NetworkSource,
   ): Promise<Record<string, unknown> | null> {
-    return this.upsertWithAttributionReceipt(
-      conversion,
-      {
-        adapter: 'postback',
-        authoritative: false,
-      },
-      trustedSource,
-    );
+    // #3133 F3: each Optimise and AccessTrade notice is noted in the notice
+    // log, as Involve's is in `upsertFromPostback`, so a failed save alerts.
+    // The note never changes what is saved, returned or thrown: a throw is
+    // noted once (save_failed, its phase as the reason) and rethrown as is.
+    // The partner's own order id is noted, never the member tag or amounts.
+    const trail: NetworkNoticeTrail = { phase: 'lookup' };
+    const ids = {
+      conversion_id: conversion.provider_conversion_id,
+      offer_id: conversion.offer_id,
+    };
+    let stored: Record<string, unknown> | null;
+    try {
+      stored = await this.upsertWithAttributionReceipt(
+        conversion,
+        {
+          adapter: 'postback',
+          authoritative: false,
+        },
+        trustedSource,
+        trail,
+      );
+    } catch (error) {
+      this.notePartnerNotice(trustedSource, {
+        outcome: 'save_failed',
+        reason:
+          trail.phase === 'save' ? 'ingest_exception' : 'lookup_exception',
+        ...ids,
+      });
+      throw error;
+    }
+    if (stored === null) {
+      // A released order's skip is not a failure. Anything else that stored
+      // nothing was refused, and the partner was answered 200.
+      this.notePartnerNotice(
+        trustedSource,
+        trail.dropped
+          ? { outcome: 'dropped', reason: trail.dropped, ...ids }
+          : { outcome: 'save_failed', reason: 'refused', ...ids },
+      );
+      return null;
+    }
+    const savedStatus = String(stored.conversion_status ?? '')
+      .trim()
+      .toLowerCase();
+    const held = savedStatus === QUARANTINE_STATUS;
+    this.notePartnerNotice(trustedSource, {
+      outcome: held ? 'held' : 'saved',
+      reason: held
+        ? String(stored.flag_reason ?? '') || 'quarantined'
+        : savedStatus || 'saved',
+      ...ids,
+      conversion_status: savedStatus,
+    });
+    return stored;
   }
 
   private async upsertWithAttributionReceipt(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     trustedSource: NetworkSource,
+    trail?: NetworkNoticeTrail,
   ): Promise<Record<string, unknown> | null> {
     // #3484: the partner's own word, read before anything folds or rewrites it.
     const partner = partnerReceiptOf(conversion, trustedSource);
@@ -1529,6 +1587,7 @@ export class ConversionIngestService {
       this.logger.log(
         `released_row_postback_skipped source=${source} conversion_id=${String(providerConversion.conversion_id)} status=${String(linked.conversion_status)}`,
       );
+      if (trail) trail.dropped = 'released_row_postback';
       return null;
     }
     // #3108: a rejection that lands on a released order is not held for
@@ -1602,6 +1661,7 @@ export class ConversionIngestService {
           }
         : carried;
 
+    if (trail) trail.phase = 'save';
     return this.storeConversion(
       receipted,
       lifecycleOptions,
@@ -1888,26 +1948,34 @@ export class ConversionIngestService {
   }
 
   /**
-   * #3133 C1 — note one Involve order notice in the notice log.
+   * #3133 C1/F3: note one partner order notice in the notice log.
    *
    * Bookkeeping, never a gate. It is started and NOT awaited, so a slow or
    * failing log (or the save-failure email behind it) cannot delay or fail
    * the postback, and it is never consulted for what to save. Only the
    * partner, ids, outcome and a code are passed: never the query string, the
-   * postback token or `aff_sub`.
+   * postback token, the member tag or an amount.
    */
-  private noteInvolveNotice(
+  private notePartnerNotice(
+    partner: NetworkSource,
     input: Omit<RecordPartnerNoticeInput, 'partner' | 'received_at'>,
   ): void {
     const notices = this.partnerNotices;
     if (!notices) return;
     try {
-      void Promise.resolve(
-        notices.record({ ...input, partner: INVOLVE_NOTICE_PARTNER }),
-      ).catch((error: unknown) => this.logNoticeHookFailure(error));
+      void Promise.resolve(notices.record({ ...input, partner })).catch(
+        (error: unknown) => this.logNoticeHookFailure(error),
+      );
     } catch (error) {
       this.logNoticeHookFailure(error);
     }
+  }
+
+  /** #3133 C1: an Involve notice, noted by `upsertFromPostback`. */
+  private noteInvolveNotice(
+    input: Omit<RecordPartnerNoticeInput, 'partner' | 'received_at'>,
+  ): void {
+    this.notePartnerNotice(INVOLVE_NOTICE_PARTNER, input);
   }
 
   private logNoticeHookFailure(error: unknown): void {

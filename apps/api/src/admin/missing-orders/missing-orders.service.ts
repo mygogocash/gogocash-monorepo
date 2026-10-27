@@ -29,6 +29,7 @@ import {
   trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
+import { missingOrderNoAnswerFilter } from 'src/offer/missing-order-claim-window';
 import {
   MISSION_ORDER_STATUSES,
   MissionOrder,
@@ -110,6 +111,8 @@ const CLAIM_STAGES = [
   'approved',
   'paid',
   'rejected',
+  // #3115 (D27): sent to the partner 30 or more days ago, no partner record yet.
+  'no_answer',
 ] as const;
 
 type ClaimStage = (typeof CLAIM_STAGES)[number];
@@ -120,6 +123,7 @@ const STAGE_STORED_STATUS = {
   approved: 'approved',
   paid: 'approved',
   rejected: 'rejected',
+  no_answer: 'under_review',
 } as const satisfies Record<ClaimStage, MissionOrderStatus>;
 
 @Injectable()
@@ -259,7 +263,14 @@ export class MissingOrdersService {
       rejectedWeek: 0,
       avgResolutionHours: null as number | null,
       oldestPendingAt: null as string | null,
-      byStage: { toSend: 0, submitted: 0, approved: 0, paid: 0, rejected: 0 },
+      byStage: {
+        toSend: 0,
+        submitted: 0,
+        approved: 0,
+        paid: 0,
+        rejected: 0,
+        noAnswer: 0,
+      },
       stageCountCapped: false,
     };
   }
@@ -315,7 +326,12 @@ export class MissingOrdersService {
     }
     const userMatch = userIds === null ? {} : { user_id: { $in: userIds } };
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [statusCounts, avgResolution, approvedWeek, rejectedWeek] =
+    // #3115 (D27): the same claims the list's no_answer frame shows.
+    const noAnswerFilter: Record<string, any> = {
+      ...userMatch,
+      ...missingOrderNoAnswerFilter(new Date()),
+    };
+    const [statusCounts, avgResolution, approvedWeek, rejectedWeek, noAnswer] =
       await Promise.all([
         this.missingOrderModel.aggregate([
           ...(Object.keys(userMatch).length ? [{ $match: userMatch }] : []),
@@ -360,6 +376,9 @@ export class MissingOrdersService {
             resolved_at: { $gte: oneWeekAgo },
           })
           .exec(),
+        this.missingOrderModel
+          .countDocuments(mongoFilter(noAnswerFilter))
+          .exec(),
       ]);
 
     const byStatus: Record<string, number> = {};
@@ -401,6 +420,7 @@ export class MissingOrdersService {
         approved: approved - paid,
         paid,
         rejected: byStatus['rejected'] ?? 0,
+        noAnswer,
       },
       stageCountCapped: paidScan.capped,
     };
@@ -418,7 +438,7 @@ export class MissingOrdersService {
       userId?: string;
       /** Network key: involve, optimise, manual, accesstrade, impact (#3502). */
       partner?: string;
-      /** Frame: to_send, submitted, approved, paid, rejected (#3502). */
+      /** Frame: to_send, submitted, approved, paid, rejected (#3502), or no_answer (#3115). */
       stage?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
@@ -465,6 +485,14 @@ export class MissingOrdersService {
     if (statusValues) {
       filter.status =
         statusValues.length === 1 ? statusValues[0] : { $in: statusValues };
+    }
+    // #3115 (D27): the frame's status comes from STAGE_STORED_STATUS above;
+    // the rest is the shared no-answer filter, so this list, its count in
+    // getStats and the 06:00 report read the same claims.
+    if (stage === 'no_answer') {
+      const noAnswer = missingOrderNoAnswerFilter(new Date());
+      filter.partner_submitted_at = noAnswer.partner_submitted_at;
+      filter.partner_record_status = noAnswer.partner_record_status;
     }
     if (query.search?.trim()) {
       const term = query.search.trim();
@@ -517,7 +545,11 @@ export class MissingOrdersService {
     const [data, total] = await Promise.all([
       this.missingOrderModel
         .find(mongoFilter(filter))
-        .sort({ createdAt: -1 })
+        .sort(
+          stage === 'no_answer'
+            ? { partner_submitted_at: 1, _id: 1 }
+            : { createdAt: -1 },
+        )
         .skip(skip)
         .limit(limit)
         .lean()

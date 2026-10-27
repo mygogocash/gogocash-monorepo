@@ -61,6 +61,19 @@ describe('MissingOrderQueryDto (#3481)', () => {
     });
   });
 
+  it('accepts stage=no_answer (#3115)', async () => {
+    await expect(validate({ stage: 'no_answer' })).resolves.toMatchObject({
+      stage: 'no_answer',
+    });
+  });
+
+  it.each(['No_Answer', 'noanswer', 'no_answer,to_send'])(
+    'refuses stage=%s (#3115)',
+    async (stage) => {
+      await expect(validate({ stage })).rejects.toMatchObject({ status: 400 });
+    },
+  );
+
   it.each([
     'paid',
     'pending,paid',

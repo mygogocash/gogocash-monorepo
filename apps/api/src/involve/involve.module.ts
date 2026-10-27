@@ -71,10 +71,12 @@ import {
     // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
     NotificationModule,
     // Same shape for #3133: ConversionIngestService injects
-    // PartnerOrderNoticeService @Optional() to log every Involve order notice
-    // and alert on a failed save, and the tracking-hop hidden-shop alert needs
-    // OpsAlertService. A missing import fails silently (notices nobody counts,
-    // losses nobody hears about), so involve.module.spec asserts this too.
+    // PartnerOrderNoticeService @Optional() to log every Involve, Optimise and
+    // AccessTrade order notice and alert on a failed save (the Optimise and
+    // AccessTrade controllers use this same instance), and the tracking-hop
+    // hidden-shop alert needs OpsAlertService. A missing import fails silently
+    // (notices nobody counts, losses nobody hears about), so
+    // involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
     // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED.
