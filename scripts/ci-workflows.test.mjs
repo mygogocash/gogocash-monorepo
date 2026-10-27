@@ -333,7 +333,9 @@ test('api image is built without braces (#3872)', () => {
       .join('\n')
       .replace(/\\\n/g, ' ');
   const source = read('apps/api/Dockerfile');
-  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  // The last FROM opens the runtime stage, whatever the Node tag.
+  const runtimeStart = source.lastIndexOf('\nFROM ');
+  assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
   const build = instructions(source.slice(0, runtimeStart));
   const runtime = instructions(source.slice(runtimeStart));
   const buildAt = build.indexOf('npm run build -w gogocash-api');
