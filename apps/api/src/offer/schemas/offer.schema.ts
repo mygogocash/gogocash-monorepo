@@ -92,8 +92,9 @@ export class Offer {
   /**
    * #3054: the Shop now page, an admin-set page on the offer's reviewed
    * merchant domains. Checked on save by checkShopNowUrl (shop-now-url.ts).
-   * Never written by a partner sync (AFFILIATE_SYNC_FORBIDDEN_FIELDS), and not
-   * used to mint until the flag slice. Absent or null keeps the network default.
+   * Never written by a partner sync (AFFILIATE_SYNC_FORBIDDEN_FIELDS). The mint
+   * re-checks it at every mint and reads it only behind SHOP_NOW_PAGE_MINT_ENABLED.
+   * Absent or null keeps the network default.
    */
   @Prop({ type: String, required: false })
   shop_now_url?: string | null;

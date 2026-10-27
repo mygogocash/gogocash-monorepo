@@ -352,6 +352,35 @@ export class AccesstradeService {
     }
   }
 
+  /**
+   * #3054: the member's existing creative for this landing page, read only.
+   * Nothing is created and no tap time is written. The Shop now page fallback
+   * reads this before it asks for a full mint.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null> {
+    const landingUrl = safeTrackingUrlOrNull(req.targetUrl ?? '');
+    if (!landingUrl || !MEMBER_ID.test(String(req.userId ?? ''))) return null;
+    const existing = await this.deeplinkModel
+      .findOne({
+        source: 'accesstrade',
+        user_id: new Types.ObjectId(req.userId),
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        destination_hash: this.destinationHash(landingUrl),
+      })
+      .lean()
+      .exec();
+    if (!existing?.deeplink || existing.destination_url !== landingUrl) {
+      return null;
+    }
+    return { deeplink: existing.deeplink };
+  }
+
   /** POST a custom creative carrying the userId in subIds; returns affiliateLink. */
   private async createCustomCreative(req: {
     userId: string;

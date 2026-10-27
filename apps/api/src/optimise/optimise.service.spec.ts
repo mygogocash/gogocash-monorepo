@@ -749,6 +749,46 @@ describe('OptimiseService', () => {
     });
   });
 
+  describe('readCachedDestinationLink (#3054 review)', () => {
+    const req = {
+      userId: '5f9d5510aaaaaaaaaaaaaaaa',
+      offerId: 1001,
+      merchantId: 778,
+      targetUrl: 'https://acme.example/page',
+    };
+
+    it('given the link for this identity already exists, then it is read with no mint and no tap written', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ deeplink: 'https://track/opt/page?uid=x' }),
+      );
+      const gen = jest.spyOn(
+        service as never as { generateDeeplink: jest.Mock },
+        'generateDeeplink' as never,
+      );
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toEqual({
+        deeplink: 'https://track/opt/page?uid=x',
+      });
+      expect(gen).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given no link for this identity, then it resolves null and mints nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(leanExec(null));
+      const gen = jest.spyOn(
+        service as never as { generateDeeplink: jest.Mock },
+        'generateDeeplink' as never,
+      );
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+      expect(gen).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createTrackingLink', () => {
     const req = {
       userId: '5f9d5510aaaaaaaaaaaaaaaa',

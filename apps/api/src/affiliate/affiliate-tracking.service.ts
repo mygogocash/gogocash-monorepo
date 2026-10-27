@@ -112,10 +112,11 @@ export type MintAttemptOutcome =
   { status: 'ready'; deeplink: string } | { status: 'pending' };
 
 /**
- * #3054: a refusal of a Shop now page mint that the cached default link can
- * avoid, or that the page itself caused: a 4xx the backup partner does not handle.
- * Partner outages and every code the backup handles keep today's path, so the
- * backup partner is never changed by the page.
+ * #3054: a 4xx from a Shop now page mint that the backup partner does not handle,
+ * such as Involve's quota rationing. The cached default link can avoid it, so the
+ * page mint is retried once with the default destination. A page refusal can
+ * therefore decide whether the backup runs, which is why the backup decision only
+ * sees the error the default produced.
  */
 function isShopNowPageRetryable(error: unknown): boolean {
   if (!(error instanceof HttpException)) return false;
@@ -123,15 +124,79 @@ function isShopNowPageRetryable(error: unknown): boolean {
   return status >= 400 && status < 500 && !qualifiesForBackup(error);
 }
 
+/** The body of an HTTP refusal, when it is an object. */
+function refusalBody(error: HttpException): {
+  code?: unknown;
+  upstreamStatusCode?: unknown;
+} {
+  const body = error.getResponse();
+  return typeof body === 'object' && body !== null
+    ? (body as { code?: unknown; upstreamStatusCode?: unknown })
+    : {};
+}
+
+/** Codes that mean the partner refused the destination itself, not a transient fault. */
+const PARTNER_PAGE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  // Involve: a permanent refusal of the destination, or the programme refused (422).
+  'PROVIDER_REJECTED',
+  'PROVIDER_PROGRAM_UNAVAILABLE',
+  // Involve: the cooldown that follows a permanent refusal of this destination.
+  'GOGOSENSE_DEEPLINK_UNAVAILABLE',
+]);
+
+/**
+ * #3054: the partner refused the page itself: one of the codes above, or AccessTrade's
+ * and Optimise's 502 that carries a 4xx upstream status. A partner refusal skips the
+ * page for the rest of the Bangkok day. Quota or other GoGoCash-side refusals do not.
+ */
+function isPartnerPageRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpException)) return false;
+  const body = refusalBody(error);
+  if (
+    typeof body.code === 'string' &&
+    PARTNER_PAGE_REFUSAL_CODES.has(body.code)
+  ) {
+    return true;
+  }
+  const upstream = body.upstreamStatusCode;
+  return (
+    error.getStatus() === 502 &&
+    typeof upstream === 'number' &&
+    upstream >= 400 &&
+    upstream < 500
+  );
+}
+
+/** A page mint refusal that a full default mint may fix. */
+function isDefinitivePageRefusal(error: unknown): boolean {
+  return isPartnerPageRefusal(error) || isShopNowPageRetryable(error);
+}
+
 /** The stable code of an HTTP refusal, or its status when it carries none. */
 function refusalReason(error: unknown): string {
   if (!(error instanceof HttpException)) return 'an unexpected error';
-  const body = error.getResponse();
-  const code =
-    typeof body === 'object' && body !== null
-      ? (body as { code?: unknown }).code
-      : undefined;
+  const code = refusalBody(error).code;
   return typeof code === 'string' ? code : `HTTP ${error.getStatus()}`;
+}
+
+/**
+ * #3054: the response budget a mint still answers within. `deadline` is cleared once
+ * the request has answered `pending`. Nobody is waiting after that, so a late retry
+ * is no longer held to the budget.
+ */
+type MintBudget = { deadline?: number };
+
+/**
+ * #3054 (L4): a full default retry starts only when the budget left covers the page
+ * attempt's own duration (at least BACKUP_MIN_REMAINING_MS), so it cannot starve the
+ * backup's window.
+ */
+function fitsDefaultRetry(budget: MintBudget, pageAttemptMs: number): boolean {
+  if (budget.deadline === undefined) return true;
+  return (
+    budget.deadline - Date.now() >=
+    Math.max(BACKUP_MIN_REMAINING_MS, pageAttemptMs)
+  );
 }
 
 @Injectable()
@@ -160,6 +225,12 @@ export class AffiliateTrackingService {
    * check, keyed `source:offer_id`, so its fallback line is written once a day.
    */
   private readonly shopNowPageFallbackDay = new Map<string, string>();
+
+  /**
+   * #3054: the Bangkok day a partner last refused a programme's Shop now page, keyed
+   * `source:offer_id`. The page is skipped for the rest of that day.
+   */
+  private readonly shopNowPageRefusedDay = new Map<string, string>();
 
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
@@ -271,7 +342,8 @@ export class AffiliateTrackingService {
       this.recordTapFailure(tap, error);
       return this.backupOrThrow(request, userId, error, backupDeadline, client);
     }
-    const mint = this.mintPrimary(request, userId, target);
+    const budget: MintBudget = { deadline: backupDeadline };
+    const mint = this.mintPrimary(request, userId, target, budget);
     this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
       try {
@@ -313,6 +385,8 @@ export class AffiliateTrackingService {
         );
       }
       if (outcome.status === 'pending') {
+        // Nobody is waiting on this mint any more, so a retry is not held to the budget.
+        budget.deadline = undefined;
         // We stop awaiting here, so a LATER failure has no request to surface
         // on. Log it: without this a background mint failure is invisible, and
         // the poll would only ever see the member's deadline elapse.
@@ -366,10 +440,14 @@ export class AffiliateTrackingService {
     const target = await this.resolveMintTarget(request, {
       openShopNowPage: true,
     });
-    return this.readCachedStatus(target, userId, {
+    const primary = await this.readCachedStatus(target, userId, {
       flow: 'affiliate_tracking_link',
       partner: request.source,
     });
+    if (primary.status === 'ready' || !target.shopNowPage) return primary;
+    // #3054 (M2): the page's read is pending. A page mint that failed after the
+    // response budget leaves no row for the page, so the cached default answers.
+    return (await this.readCachedDefaultStatus(request, userId)) ?? primary;
   }
 
   /**
@@ -571,33 +649,63 @@ export class AffiliateTrackingService {
   }
 
   /**
-   * #3054: the primary's mint for a target that may be the Shop now page. A page
-   * mint refused for a reason the page caused, or that the cached default link
-   * would avoid (see isShopNowPageRetryable), is retried once with the programme's
-   * default destination, and the fallback is logged. If that retry fails, its
-   * error is thrown as an ordinary default mint's error would be, with no further
-   * attempt.
+   * #3054: the primary's mint for a target that may be the Shop now page. The page
+   * is tried first. If it fails for any reason, the member's cached default link is
+   * read (observe only) and served when there is one. Otherwise a definitive refusal
+   * gets one full mint of the default destination, provided the budget covers it.
+   * The default's own failure is thrown as an ordinary default mint's failure is, so
+   * the backup decision sees that error. A partner refusal of the page also skips
+   * the page for the rest of the Bangkok day.
    */
   private async mintPrimary(
     request: CreateTrackingLinkDto,
     userId: string,
     target: ResolvedMintTarget,
+    budget: MintBudget = {},
   ): Promise<string> {
+    if (!target.shopNowPage) return this.mintWithResolvedTarget(target, userId);
+    const pageStartedAt = Date.now();
+    let pageError: unknown;
     try {
       return await this.mintWithResolvedTarget(target, userId);
     } catch (error) {
-      if (!target.shopNowPage || !isShopNowPageRetryable(error)) throw error;
-      const fallback = await this.resolveMintTarget(request, {
-        openShopNowPage: false,
-      });
-      const deeplink = await this.mintWithResolvedTarget(fallback, userId);
+      pageError = error;
+    }
+    const pageAttemptMs = Date.now() - pageStartedAt;
+    const reason = refusalReason(pageError);
+    const partnerRefused = isPartnerPageRefusal(pageError);
+    if (partnerRefused) this.markShopNowPageRefused(request, reason);
+    const cached = await this.readCachedDefault(request, userId);
+    if (cached) {
+      // A partner refusal is already logged as the refusal line, which says the
+      // default link is used, so it is not logged twice.
+      if (!partnerRefused) {
+        this.warnShopNowPageFallbackOncePerDay(
+          request.source,
+          request.offer_id,
+          `the page mint failed with ${reason}`,
+        );
+      }
+      return cached.deeplink;
+    }
+    if (
+      !isDefinitivePageRefusal(pageError) ||
+      !fitsDefaultRetry(budget, pageAttemptMs)
+    ) {
+      throw pageError;
+    }
+    const fallback = await this.resolveMintTarget(request, {
+      openShopNowPage: false,
+    });
+    const deeplink = await this.mintWithResolvedTarget(fallback, userId);
+    if (!partnerRefused) {
       this.warnShopNowPageFallbackOncePerDay(
         request.source,
         request.offer_id,
-        `the mint was refused with ${refusalReason(error)}`,
+        `the page mint was refused with ${reason}`,
       );
-      return deeplink;
     }
+    return deeplink;
   }
 
   /** The provider call + trust check, once a target is resolved. */
@@ -610,6 +718,8 @@ export class AffiliateTrackingService {
       offerId: Number(target.offer.offer_id),
       merchantId: Number(target.offer.merchant_id),
       targetUrl: target.providerTargetUrl,
+      // #3054: only a page mint is marked, so every other mint's input is unchanged.
+      ...(target.shopNowPage ? { shopNowPage: true } : {}),
     });
     return this.assertTrustedMintedLink(target, minted.deeplink);
   }
@@ -839,7 +949,8 @@ export class AffiliateTrackingService {
     if (
       !providerTargetUrl &&
       options.openShopNowPage &&
-      isShopNowPageMintEnabled()
+      isShopNowPageMintEnabled() &&
+      !this.isShopNowPageRefusedToday(request)
     ) {
       const shopNowPage = this.checkedShopNowPage(request, offer);
       if (shopNowPage) {
@@ -898,6 +1009,89 @@ export class AffiliateTrackingService {
       checked.reason,
     );
     return undefined;
+  }
+
+  /**
+   * #3054 (M1): the member's cached link for the programme's default destination,
+   * read only: no mint and no tap written. A read that fails is "no cached default",
+   * never a member-facing error.
+   */
+  private async readCachedDefault(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<{ target: ResolvedMintTarget; deeplink: string } | null> {
+    try {
+      const target = await this.resolveMintTarget(request, {
+        openShopNowPage: false,
+      });
+      const readCached =
+        target.provider.readCachedDestinationLink ??
+        target.provider.readCachedTrackingLink;
+      if (typeof readCached !== 'function') return null;
+      const cached = await readCached.call(target.provider, {
+        userId,
+        offerId: Number(target.offer.offer_id),
+        merchantId: Number(target.offer.merchant_id),
+        targetUrl: target.providerTargetUrl,
+      });
+      if (!cached) return null;
+      return {
+        target,
+        deeplink: this.assertTrustedMintedLink(target, cached.deeplink),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** #3054 (M2): the poll's answer from the default link's cache, when the page is pending. */
+  private async readCachedDefaultStatus(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<MintAttemptOutcome | null> {
+    const cached = await this.readCachedDefault(request, userId);
+    if (!cached) return null;
+    if (typeof this.trackingTaps?.stampCachedLink !== 'function') {
+      return { status: 'ready', deeplink: cached.deeplink };
+    }
+    return {
+      status: 'ready',
+      deeplink: await this.trackingTaps.stampCachedLink(
+        {
+          flow: 'affiliate_tracking_link',
+          partner: request.source,
+          userId,
+          offerId: Number(cached.target.offer.offer_id),
+        },
+        cached.deeplink,
+      ),
+    };
+  }
+
+  /** #3054: whether a partner refused this programme's page earlier today (Bangkok). */
+  private isShopNowPageRefusedToday(request: CreateTrackingLinkDto): boolean {
+    return (
+      this.shopNowPageRefusedDay.get(
+        `${request.source}:${request.offer_id}`,
+      ) === bangkokDayKey(new Date())
+    );
+  }
+
+  /**
+   * #3054: a partner refused the programme's page. The page is skipped for the rest of
+   * the Bangkok day, and the refusal is logged once that day, with its code.
+   */
+  private markShopNowPageRefused(
+    request: CreateTrackingLinkDto,
+    reason: string,
+  ): void {
+    const key = `${request.source}:${request.offer_id}`;
+    const day = bangkokDayKey(new Date());
+    if (this.shopNowPageRefusedDay.get(key) === day) return;
+    this.shopNowPageRefusedDay.set(key, day);
+    this.logger.warn(
+      `Offer ${request.offer_id} (${request.source}) Shop now page refused by the partner (${reason}), so the page is skipped for the rest of the Bangkok day. #3054`,
+    );
   }
 
   /** #3054: one fallback line per programme per Bangkok day, per process. */

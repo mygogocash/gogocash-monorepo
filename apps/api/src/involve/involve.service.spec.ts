@@ -1245,6 +1245,93 @@ describe('InvolveService', () => {
     });
   });
 
+  describe('shop now page refusals (#3054 review)', () => {
+    // The real shape of the permanent refusal on /deeplink/generate (see the
+    // test above): an HTTP 500 "Something went wrong", which becomes a 502
+    // PROVIDER_REJECTED.
+    const permanentRefusal = () =>
+      Object.assign(new Error('Request failed with status code 500'), {
+        response: {
+          status: 500,
+          data: { status: 'error', message: 'Something went wrong', data: [] },
+        },
+      });
+
+    function arrangeProgrammeMint() {
+      const user = { _id: new Types.ObjectId() };
+      const stored = {
+        _id: new Types.ObjectId(),
+        offer_id: 349,
+        merchant_id: 7349,
+        offer_name: 'Shop',
+        consecutive_mint_failures: 0,
+      };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(isLiveInvolveMintLookup(filter) ? stored : null),
+      );
+      offerModel.findOneAndUpdate = jest.fn().mockReturnValue(query(null));
+      // An empty offer index: the relink finds no replacement, so it never rewrites the row.
+      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+        at: Date.now(),
+        index: new Map(),
+      };
+      return { user, stored };
+    }
+
+    it('createAffiliate > given a page destination the partner refuses > then the brand circuit and the offer row are left unchanged', async () => {
+      const { user } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given the same refusal for a product link > then the brand circuit still counts it, as before', async () => {
+      const { user, stored } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: stored._id },
+        expect.objectContaining({
+          $inc: { consecutive_mint_failures: 1 },
+        }),
+        expect.anything(),
+      );
+    });
+  });
+
   describe('readCachedAffiliateForUser (#3118)', () => {
     // The Shop Now status poll reads this cache; it must refuse what a new
     // mint would refuse, and read nothing when it does.

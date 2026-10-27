@@ -233,6 +233,54 @@ describe('AccesstradeService', () => {
     });
   });
 
+  describe('readCachedDestinationLink (#3054 review)', () => {
+    const req = {
+      userId: '5f9d5510aaaaaaaaaaaaaaaa',
+      offerId: 42,
+      merchantId: 42,
+      targetUrl: 'https://shop.example/',
+    };
+
+    it('given the creative for this member and landing page already exists, then it is read with no creative and no tap written', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=home',
+          destination_url: req.targetUrl,
+        }),
+      );
+      const creative = spyPrivate(service, 'createCustomCreative');
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toEqual({
+        deeplink: 'http://click.at/adv.php?rk=home',
+      });
+      expect(creative).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given no creative for this landing page, then it resolves null and creates nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      const creative = spyPrivate(service, 'createCustomCreative');
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+      expect(creative).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given a creative made for another landing page, then it resolves null rather than handing that link out', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=other',
+          destination_url: 'https://shop.example/other',
+        }),
+      );
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+    });
+  });
+
   describe('createTrackingLink', () => {
     const req = {
       userId: '5f9d5510aaaaaaaaaaaaaaaa',

@@ -222,6 +222,30 @@ describe('InvolveAffiliateProvider', () => {
       );
     });
 
+    it('mintTrackingLink > given a Shop now page destination > then passes the page marker to createAffiliate', async () => {
+      involveService.createAffiliate.mockResolvedValue({
+        deeplink: 'https://track.example/page',
+      });
+
+      await provider.mintTrackingLink({
+        userId: 'user-3',
+        offerId: 1,
+        merchantId: 2,
+        targetUrl: 'https://shop.example/shop/now',
+        shopNowPage: true,
+      });
+
+      expect(involveService.createAffiliate).toHaveBeenCalledWith(
+        {
+          offer_id: 1,
+          merchant_id: 2,
+          deeplink: 'https://shop.example/shop/now',
+        },
+        'user-3',
+        { shopNowPage: true },
+      );
+    });
+
     it('mintTrackingLink > given a doc without a deeplink field > then normalizes to an empty string', async () => {
       involveService.createAffiliate.mockResolvedValue({});
 

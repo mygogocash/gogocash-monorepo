@@ -69,6 +69,12 @@ export interface AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
+    /**
+     * #3054: true when `targetUrl` is the offer's Shop now page. A network keeps
+     * such a mint out of its own failure bookkeeping (Involve's brand mint circuit
+     * and its tracking relink). Absent for every other mint.
+     */
+    shopNowPage?: boolean;
   }): Promise<{ deeplink: string }>;
 
   /**
@@ -94,6 +100,20 @@ export interface AffiliateNetworkProvider {
    * 202, so its mint keeps the plain blocking contract.
    */
   readCachedTrackingLink?(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null>;
+
+  /**
+   * #3054: the same observe-only read as `readCachedTrackingLink`, for the Shop
+   * now page fallback: a member's cached link for a destination, served when a
+   * page mint fails. It is deliberately NOT the poll contract. A provider that
+   * has only this method never answers 202, so its mint keeps the blocking
+   * contract it has today. Returns `null` when nothing is cached.
+   */
+  readCachedDestinationLink?(req: {
     userId: string;
     offerId: number;
     merchantId: number;

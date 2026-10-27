@@ -67,15 +67,20 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
+    shopNowPage?: boolean;
   }): Promise<{ deeplink: string }> {
-    const doc = await this.involveService.createAffiliate(
-      {
-        offer_id: req.offerId,
-        merchant_id: req.merchantId,
-        deeplink: req.targetUrl ?? '',
-      },
-      req.userId,
-    );
+    const input = {
+      offer_id: req.offerId,
+      merchant_id: req.merchantId,
+      deeplink: req.targetUrl ?? '',
+    };
+    // #3054: a page mint is marked, so Involve keeps it out of the brand mint
+    // circuit and the tracking relink. Every other mint is called exactly as before.
+    const doc = req.shopNowPage
+      ? await this.involveService.createAffiliate(input, req.userId, {
+          shopNowPage: true,
+        })
+      : await this.involveService.createAffiliate(input, req.userId);
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
   }
 

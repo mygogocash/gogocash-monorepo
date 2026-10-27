@@ -66,6 +66,19 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
   }
 
+  /**
+   * #3054: the observe-only read the Shop now page fallback uses. It is not the
+   * poll contract, so AccessTrade's mint keeps its blocking contract.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null> {
+    return this.accesstradeService.readCachedDestinationLink(req);
+  }
+
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
     return belongsToTrustedTrackingAuthority(deeplink, [
       offerTrackingLink,

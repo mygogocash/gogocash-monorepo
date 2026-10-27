@@ -106,25 +106,51 @@ picked, or the offer's stored tracking link picked) opens the page:
 
 - A page that passes `checkShopNowUrl` at that mint is the destination. On
   AccessTrade it replaces the member-tag home page (#3111).
-- A page that fails at that mint (its domains, tracking link, source or the
-  #2254 list changed since the save) falls back to the default link, the same as
-  no page. It logs one line per programme per Bangkok day in each API process,
-  with the offer id and the reason. The member is never refused, and no mint
-  answers `SHOP_NOW_PAGE_REFUSED`.
-- A page mint refused with a 4xx that the backup path does not handle, such as
-  Involve's `INVOLVE_MINT_QUOTA_RATIONED` on a cache miss, is retried once with
-  the default destination, which can hit the cached default link. The refused
-  attempt spent no quota and wrote no reservation: the Involve quota is checked
-  before any write. If the retry is refused too, that refusal is the answer, as
-  for any default mint. Partner outages and the codes the backup handles are not
-  retried; the backup takes over as before.
+- A page that fails the check at that mint (its domains, tracking link, source
+  or the #2254 list changed since the save) is not used. The mint takes the
+  default link, as with no page, and logs one line per programme per Bangkok day
+  in each API process, with the offer id and the reason. The member is never
+  refused, and no mint answers `SHOP_NOW_PAGE_REFUSED`.
 - A product link the member picked is unchanged. It is the destination, and the
   page is not used.
-- The status poll reads the same destination the mint wrote.
 
-Backup rule: when the primary partner is down and the backup partner is used
-(#2880), the backup always takes its own default link. It never takes either
-page, its own page included.
+When a page mint fails, the steps run in this order:
+
+1. The member's cached default link is read, observe only: no mint and no tap
+   written. If there is one, it is served and the fallback is logged. This holds
+   for any failure: a timeout, a 5xx, a ledger 503 or a refusal.
+2. Only a definitive refusal goes on, and only while the budget covers it: the
+   time left must be at least the page attempt's own duration and at least
+   300 ms. A definitive refusal is Involve's `PROVIDER_REJECTED`,
+   `PROVIDER_PROGRAM_UNAVAILABLE` or `GOGOSENSE_DEEPLINK_UNAVAILABLE`; AccessTrade's
+   or Optimise's 502 that carries a 4xx upstream status; or a 4xx the backup path
+   does not handle, such as Involve's `INVOLVE_MINT_QUOTA_RATIONED` on a cache
+   miss. The default destination is minted once. If that fails, its error is the
+   answer and goes to the backup decision, as for any default mint.
+3. Otherwise the page mint's error goes to the backup decision, as before.
+
+A partner refusal of the page skips the page for that programme for the rest of
+the Bangkok day, in that API process, and logs the refusal once, with its code.
+The skip also applies to the status poll. Page mints never touch Involve's brand
+mint circuit or its tracking relink: a refused page is not counted toward the
+circuit and does not rewrite the offer row.
+
+Backup rule: the backup partner runs as before, on the error the primary (or its
+default retry) produced. It always takes its own default link and never either
+page, its own page included. With the backup off, a partner refusal of the page
+still gives the member the default link (step 2). A timeout or outage with no
+cached default goes to the backup, as before.
+
+Timeouts: a page mint that times out or fails with a 5xx serves the member's
+cached default link when there is one. A member without one is answered as
+before, by the backup or with the error. A page change turns each member's next
+tap into a cold mint, so the cached default is what keeps existing members
+answered.
+
+Status poll: when the page's own read is still pending, the poll answers with the
+member's cached default link if there is one. So a page mint that is still
+running can be answered with the default link, and a page refusal that settles
+after the response budget still reaches the member's next poll.
 
 Changed pages: a page is a new destination, so no member gets a link minted for
 the old one. The reuse keys include the destination on Involve
@@ -138,14 +164,26 @@ Impact the destination is sent only while the offer allows deep linking
 Re-mint cost: each member who taps a page re-mints once on Involve. A re-mint is
 a cache miss, and it spends Involve's mint quota (`INVOLVE_MINT_QUOTA_CAP`,
 default 1,000, over `INVOLVE_MINT_QUOTA_WINDOW_DAYS`, default 30 days;
-`apps/api/src/involve/involve-mint-quota.policy.ts`). Under rationing a new mint
-can answer 422 `INVOLVE_MINT_QUOTA_RATIONED`. When a default link is cached, the
-retry above serves it; otherwise the member gets that refusal, as for a default
-mint. Expect that load when the switch goes on or a page changes.
+`apps/api/src/involve/involve-mint-quota.policy.ts`). The quota is one pool shared
+by every programme, and it is rationed above 85 %, so a switch-on wave can ration
+new-shop mints everywhere. Under rationing a page mint on a cache miss can answer
+422 `INVOLVE_MINT_QUOTA_RATIONED`; the fallback above serves the cached default
+when there is one, and otherwise the member gets that refusal, as for a default
+mint. Optimise (paced 12 seconds apart per process) and AccessTrade (one new
+creative per member and page) re-mint for every member on a changed page too.
 
-Rollout: turn the switch on only after the read-only audit of stored pages is
-clean. Turning it off stops page mints on the next request, and links already
-minted stay valid.
+Before turning it on, all of these must hold:
+
+1. The read-only audit of stored pages is clean.
+2. One controlled sandbox mint per stored page per network (Involve, AccessTrade
+   and Optimise). For Optimise, check the campaign id and the encoding of the
+   minted link, because a page is sent as the `url` without `pid`.
+3. Involve quota headroom covers the members who hold cached default links on
+   page programmes, checked against `InvolveMintQuotaService.snapshot()`. The
+   switch moves all of them onto new destinations at once.
+
+Turning it off stops page mints on the next request, and links already minted
+stay valid.
 
 ## Related
 

@@ -62,6 +62,24 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
   }
 
+  /**
+   * #3054: the observe-only read the Shop now page fallback uses. It is not the
+   * poll contract, so Optimise's mint keeps its blocking contract.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null> {
+    return this.optimiseService.readCachedDestinationLink({
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      targetUrl: req.targetUrl ?? '',
+    });
+  }
+
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
     return isTrustedOptimiseTrackingLink(deeplink, offerTrackingLink);
   }

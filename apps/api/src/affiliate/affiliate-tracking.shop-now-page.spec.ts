@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Logger,
   ServiceUnavailableException,
@@ -80,6 +81,7 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
     mintTrackingLink: jest.Mock;
     isTrustedTrackingLink: jest.Mock;
     readCachedTrackingLink?: jest.Mock;
+    readCachedDestinationLink?: jest.Mock;
     memberTagNeedsLandingUrl?: boolean;
   };
 
@@ -169,6 +171,7 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
         offerId: 5031,
         merchantId: 103877,
         targetUrl: PAGE,
+        shopNowPage: true,
       });
     });
 
@@ -347,9 +350,9 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
 
       expect(
         provider.readCachedTrackingLink.mock.calls.map(
-          ([input]) => input.targetUrl,
+          ([input]) => input.targetUrl ?? DEFAULT,
         ),
-      ).toEqual([PAGE]);
+      ).toEqual([PAGE, DEFAULT]);
     });
   });
 
@@ -496,7 +499,7 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
       expect(shopNowLogs()).toHaveLength(0);
     });
 
-    it('given the page mint refused with a code the backup partner handles, then the page is not retried with the default and the backup takes over as today', async () => {
+    it('given the partner refuses the page with the backup on, then the default is tried before the backup takes over', async () => {
       process.env[BACKUP_PARTNER_ENABLED_ENV] = '1';
       const primary = providerStub({
         mintTrackingLink: jest.fn().mockRejectedValue(
@@ -540,8 +543,285 @@ describe('AffiliateTrackingService Shop now page on a general mint (#3054)', () 
         deeplink: 'https://tracking.example/backup',
       });
 
-      expect(mintedDestinations(primary)).toEqual([PAGE]);
+      expect(mintedDestinations(primary)).toEqual([PAGE, DEFAULT]);
       expect(mintedDestinations(backup)).toEqual([DEFAULT]);
+    });
+  });
+
+  describe('partner refusal, timeout and poll of the page (#3054 review)', () => {
+    const DEFAULT_LINK = 'https://tracking.example/default-link';
+    const BACKUP_LINK = 'https://tracking.example/backup-link';
+    const involveRequest: CreateTrackingLinkDto = {
+      ...mintRequest,
+      source: 'involve',
+    };
+
+    // The real shape of a definitive refusal on Involve: involve.service.ts maps
+    // a permanent 500 "Something went wrong" to a 502 PROVIDER_REJECTED.
+    function partnerRefusal() {
+      return new BadGatewayException({
+        message:
+          "We couldn't start cashback tracking for this shop. Please try again later.",
+        code: 'PROVIDER_REJECTED',
+        upstreamStatusCode: 500,
+      });
+    }
+
+    // The real shape of an OPTIMISE upstream failure: a 502 carrying the
+    // upstream status, which is 0 when there was no response (a timeout).
+    function optimiseFailure(upstreamStatusCode: number) {
+      return new BadGatewayException({
+        code: 'OPTIMISE_UPSTREAM_ERROR',
+        upstreamStatusCode,
+      });
+    }
+
+    it('given the partner refuses the page and the backup is off, then the member gets the default link', async () => {
+      const provider = providerStub({
+        readCachedTrackingLink: jest.fn().mockResolvedValue(null),
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) throw partnerRefusal();
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+
+      expect(mintedDestinations(provider)).toEqual([PAGE, DEFAULT]);
+      expect(shopNowLogs()).toHaveLength(1);
+      expect(shopNowLogs()[0]).toContain('PROVIDER_REJECTED');
+    });
+
+    it.each([
+      ['a timeout', optimiseFailure(0)],
+      ['a partner refusal', optimiseFailure(403)],
+    ])(
+      'given the page mint fails with %s and the default link is cached, then the cached default is served with no new mint',
+      async (_label, failure) => {
+        const cachedRead = jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) =>
+            targetUrl ? null : { deeplink: DEFAULT_LINK },
+        );
+        const provider = providerStub({
+          readCachedDestinationLink: cachedRead,
+          mintTrackingLink: jest.fn(
+            async ({ targetUrl }: { targetUrl?: string }) => {
+              if (targetUrl) throw failure;
+              return { deeplink: DEFAULT_LINK };
+            },
+          ),
+        });
+        const { service } = build(
+          { 5031: optimiseOffer() },
+          { optimise: provider },
+        );
+
+        await expect(
+          service.mintForUserWithinBudget(mintRequest, userId, 1500),
+        ).resolves.toEqual({ status: 'ready', deeplink: DEFAULT_LINK });
+
+        expect(mintedDestinations(provider)).toEqual([PAGE]);
+        expect(
+          cachedRead.mock.calls.map(([input]) => input.targetUrl ?? DEFAULT),
+        ).toEqual([DEFAULT]);
+      },
+    );
+
+    it('given the poll finds the page still pending and the default link cached, then the poll answers with the cached default', async () => {
+      const provider = providerStub({
+        readCachedTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) =>
+            targetUrl ? null : { deeplink: DEFAULT_LINK },
+        ),
+        // The page mint is still running.
+        mintTrackingLink: jest.fn(() => new Promise<never>(() => undefined)),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(involveRequest, userId, 20),
+      ).resolves.toEqual({ status: 'pending' });
+      await expect(
+        service.readMintStatus(involveRequest, userId),
+      ).resolves.toEqual({ status: 'ready', deeplink: DEFAULT_LINK });
+    });
+
+    it('given the page refusal settles after the budget, then the poll answers with the default link the late retry minted', async () => {
+      let minted = false;
+      let refusePage: (error: unknown) => void = () => undefined;
+      const pageMint = new Promise<never>((_resolve, reject) => {
+        refusePage = reject;
+      });
+      const provider = providerStub({
+        readCachedTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) =>
+            !targetUrl && minted ? { deeplink: DEFAULT_LINK } : null,
+        ),
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) return pageMint;
+            minted = true;
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(involveRequest, userId, 20),
+      ).resolves.toEqual({ status: 'pending' });
+      refusePage(partnerRefusal());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      await expect(
+        service.readMintStatus(involveRequest, userId),
+      ).resolves.toEqual({ status: 'ready', deeplink: DEFAULT_LINK });
+    });
+
+    it('given the partner refused the page today, then the next mint skips the page and the refusal is logged once with its code', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-10-28T10:00:00+07:00'));
+      const provider = providerStub({
+        mintTrackingLink: jest.fn(
+          async ({ targetUrl }: { targetUrl?: string }) => {
+            if (targetUrl) throw partnerRefusal();
+            return { deeplink: DEFAULT_LINK };
+          },
+        ),
+      });
+      const { service } = build(
+        { 5031: optimiseOffer({ source: 'involve' }) },
+        { involve: provider },
+      );
+
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+      expect(mintedDestinations(provider)).toEqual([PAGE, DEFAULT, DEFAULT]);
+      expect(shopNowLogs()).toHaveLength(1);
+      expect(shopNowLogs()[0]).toContain('PROVIDER_REJECTED');
+
+      jest.setSystemTime(new Date('2026-10-29T00:30:00+07:00'));
+      await expect(
+        service.mintForUser(involveRequest, userId),
+      ).resolves.toMatchObject({ deeplink: DEFAULT_LINK });
+      expect(mintedDestinations(provider)).toEqual([
+        PAGE,
+        DEFAULT,
+        DEFAULT,
+        PAGE,
+        DEFAULT,
+      ]);
+    });
+
+    it('given the switch is off, then a partner refusal is answered as before: no page, no default retry, no cache read, and the backup takes over', async () => {
+      restoreEnv(SWITCH, undefined);
+      process.env[BACKUP_PARTNER_ENABLED_ENV] = '1';
+      const cachedRead = jest
+        .fn()
+        .mockResolvedValue({ deeplink: DEFAULT_LINK });
+      const primary = providerStub({
+        readCachedTrackingLink: cachedRead,
+        mintTrackingLink: jest.fn().mockRejectedValue(partnerRefusal()),
+      });
+      const backup = providerStub({
+        mintTrackingLink: jest
+          .fn()
+          .mockResolvedValue({ deeplink: BACKUP_LINK }),
+      });
+      const backupPartners = {
+        findBackup: jest.fn().mockResolvedValue({
+          source: 'optimise',
+          offer_id: 6001,
+          merchant_id: 8001,
+          deeplink: '',
+        }),
+      };
+      const { service } = build(
+        {
+          5031: optimiseOffer({ source: 'involve' }),
+          6001: optimiseOffer({
+            offer_id: 6001,
+            merchant_id: 8001,
+            tracking_link: 'https://tracking.example/c/6001',
+            shop_now_url: 'https://merchant.example/backup-page',
+          }),
+        },
+        { involve: primary, optimise: backup },
+        backupPartners,
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(involveRequest, userId, 1500),
+      ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+
+      expect(mintedDestinations(primary)).toEqual([DEFAULT]);
+      expect(cachedRead).not.toHaveBeenCalled();
+      expect(mintedDestinations(backup)).toEqual([DEFAULT]);
+      expect(shopNowLogs()).toHaveLength(0);
+    });
+
+    it('given a page refusal that took longer than the time left, then no default retry runs and the backup keeps its window', async () => {
+      process.env[BACKUP_PARTNER_ENABLED_ENV] = '1';
+      const primary = providerStub({
+        readCachedTrackingLink: jest.fn().mockResolvedValue(null),
+        mintTrackingLink: jest.fn(({ targetUrl }: { targetUrl?: string }) =>
+          targetUrl
+            ? new Promise((_resolve, reject) => {
+                setTimeout(() => reject(partnerRefusal()), 600);
+              })
+            : Promise.resolve({ deeplink: DEFAULT_LINK }),
+        ),
+      });
+      const backup = providerStub({
+        mintTrackingLink: jest
+          .fn()
+          .mockResolvedValue({ deeplink: BACKUP_LINK }),
+      });
+      const backupPartners = {
+        findBackup: jest.fn().mockResolvedValue({
+          source: 'optimise',
+          offer_id: 6001,
+          merchant_id: 8001,
+          deeplink: '',
+        }),
+      };
+      const { service } = build(
+        {
+          5031: optimiseOffer({ source: 'involve' }),
+          6001: optimiseOffer({
+            offer_id: 6001,
+            merchant_id: 8001,
+            tracking_link: 'https://tracking.example/c/6001',
+            shop_now_url: 'https://merchant.example/backup-page',
+          }),
+        },
+        { involve: primary, optimise: backup },
+        backupPartners,
+      );
+
+      await expect(
+        service.mintForUserWithinBudget(involveRequest, userId, 1000),
+      ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+
+      expect(mintedDestinations(primary)).toEqual([PAGE]);
     });
   });
 });
