@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
 
@@ -47,6 +47,32 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 vi.mock("@/lib/axios/client", () => ({
   fetcher: async () => ({}),
   fetcherPost: async () => ({}),
+}));
+
+const quests = vi.hoisted(() => ({
+  list: [] as unknown[],
+  board: null as unknown,
+  listReads: 0,
+  boardReads: [] as [string, string][],
+}));
+
+vi.mock("@/lib/query/questQueries", () => ({
+  questListQueryKey: ["quest", "list"],
+  questMemberLeaderboardQueryKey: (questId: string, userId: string) => [
+    "quest",
+    questId,
+    "leaderboard",
+    "member",
+    userId,
+  ],
+  fetchAdminQuests: async () => {
+    quests.listReads += 1;
+    return quests.list;
+  },
+  fetchQuestMemberLeaderboard: async (questId: string, userId: string) => {
+    quests.boardReads.push([questId, userId]);
+    return quests.board;
+  },
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -466,5 +492,131 @@ describe("MemberRoute", () => {
     expect(
       screen.queryByRole("heading", { name: "Somchai Jaidee" }),
     ).toBeNull();
+  });
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A live sponsor quest that started a day ago, the live October GGQ that
+ * started two days ago, and last month's closed GGQ. The windows come from
+ * Date.now(), so the test does not depend on the month it runs in.
+ */
+function questFixtures() {
+  const now = Date.now();
+  const at = (days: number) => new Date(now + days * DAY_MS).toISOString();
+  const ggqId = "64d1f0a1b2c3d4e5f6a7b8c1";
+  return {
+    ggqId,
+    list: [
+      {
+        _id: "64d1f0a1b2c3d4e5f6a7b8c2",
+        name: "Shop sponsor",
+        quest_type: "sponsor",
+        status: "open",
+        start_date: at(-1),
+        end_date: at(20),
+      },
+      {
+        _id: ggqId,
+        name: "GGQ October 2026",
+        status: "open",
+        start_date: at(-2),
+        end_date: at(20),
+      },
+      {
+        _id: "64d1f0a1b2c3d4e5f6a7b8c0",
+        name: "GGQ September 2026",
+        status: "close",
+        start_date: at(-40),
+        end_date: at(-10),
+      },
+    ],
+    board: {
+      data_source: "quest_range",
+      quest: {
+        _id: ggqId,
+        start_date: at(-2),
+        end_date: at(20),
+        status: "open",
+      },
+      rewards: [],
+      data: [
+        {
+          rank: 1,
+          user_id: "user-leader",
+          username: "leader",
+          email: "",
+          point: 9000,
+        },
+        {
+          rank: 7,
+          user_id: "user-1",
+          username: "somchai.p",
+          email: "",
+          point: 1240,
+        },
+      ],
+    },
+  };
+}
+
+describe("MemberRoute > Profile details > quest points (#4068)", () => {
+  beforeEach(() => {
+    quests.list = [];
+    quests.board = null;
+    quests.listReads = 0;
+    quests.boardReads = [];
+  });
+
+  it("given a GoGoPass member on Profile details > then the live GGQ's name and this member's points, with the board read once for them", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: { ...ready, gogoPassEnabled: true, routeUserId: "user-1" },
+    };
+    h.search = "section=profile";
+    renderRoute();
+    expect(
+      await screen.findByText("GGQ October 2026 · 1,240 points"),
+    ).toBeTruthy();
+    expect(quests.boardReads).toEqual([[fixtures.ggqId, "user-1"]]);
+  });
+
+  it("given the hub > then the quest list and the board are never read", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: { ...ready, gogoPassEnabled: true, routeUserId: "user-1" },
+    };
+    h.search = "";
+    renderRoute();
+    await act(async () => {});
+    expect(quests.listReads).toBe(0);
+    expect(quests.boardReads).toEqual([]);
+  });
+
+  it("given a MyCashback-only member on Profile details > then neither the quest list nor the board is read", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: {
+        ...ready,
+        gogoPassEnabled: true,
+        myCashbackOnly: true,
+        routeUserId: "user-1",
+      },
+    };
+    h.search = "section=profile";
+    renderRoute();
+    await act(async () => {});
+    expect(quests.listReads).toBe(0);
+    expect(quests.boardReads).toEqual([]);
   });
 });

@@ -544,17 +544,60 @@ describe("member profile as the MemberC board draws it (2A, owner, 25 Oct 2026)"
     ]);
   });
 
-  it("benefits > the tier word in its pill, membership and plan as pills alone, quest points not served yet", () => {
-    const fields = card("Benefits and scoring")?.fields ?? [];
+  it("benefits > the tier word in its pill, membership and plan as pills alone, quest points on the live GGQ (#4068)", () => {
+    const fields =
+      card("Benefits and scoring", {
+        questPoints: {
+          state: "ready",
+          quest: "GGQ October 2026",
+          points: 1240,
+        },
+      })?.fields ?? [];
     expect(fields.map((field) => [field.label, field.value])).toEqual([
       ["Credit score", "712"],
       ["Membership", ""],
       ["Subscription", ""],
-      ["Quest points", "Not available yet"],
+      ["Quest points", "GGQ October 2026 · 1,240 points"],
     ]);
     expect(fields[0]?.pill).toEqual({ label: "Gold", tone: "gold" });
     expect(fields[1]?.pill).toEqual({ label: "GoGoPass Plus", tone: "plus" });
     expect(fields[2]?.pill).toEqual({ label: "Monthly", tone: "neutral" });
+  });
+
+  const questPointsOf = (patch: Partial<MemberSource> = {}) =>
+    card("Benefits and scoring", patch)?.fields.find(
+      (field) => field.label === "Quest points",
+    )?.value;
+
+  it("quest points > … while the read is loading, and when the page passes no read", () => {
+    expect(questPointsOf({ questPoints: { state: "loading" } })).toBe("…");
+    expect(questPointsOf()).toBe("…");
+  });
+
+  it("quest points > Unavailable when the read failed", () => {
+    expect(questPointsOf({ questPoints: { state: "error" } })).toBe(
+      "Unavailable",
+    );
+  });
+
+  it("quest points > No GGQ running outside a GGQ window", () => {
+    expect(questPointsOf({ questPoints: { state: "none" } })).toBe(
+      "No GGQ running",
+    );
+  });
+
+  it("quest points > a MyCashback-only account opened from the MyCashback list reads Not applicable, even with a ready read", () => {
+    expect(
+      questPointsOf({
+        myCashbackOnly: true,
+        fromMyCashback: true,
+        questPoints: {
+          state: "ready",
+          quest: "GGQ October 2026",
+          points: 1240,
+        },
+      }),
+    ).toBe("Not applicable (MyCashback account)");
   });
 
   it("account > dates to the second, the two IDs copyable", () => {

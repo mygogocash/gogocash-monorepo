@@ -40,6 +40,8 @@ import type { StatusTone } from "../ui/statusTones";
 import { isOpenRequest, withdrawBoardPill } from "../withdraw/withdrawModel";
 import type { WithdrawPill } from "../withdraw/withdrawModel";
 
+import { questPointsText, type QuestPointsRead } from "./memberQuestPoints";
+
 /** The current page treats this fullName as "the record was wiped". */
 const DELETED_MEMBER_NAME = "User data deleted";
 
@@ -204,6 +206,11 @@ export type MemberSource = {
   activity: ActivityRead;
   tracking: TrackingRead;
   claims: ClaimsRead;
+  /**
+   * #4068: the member's points on the live GGQ. Only the Profile details
+   * section fills it, the one page that draws it. Absent reads as loading.
+   */
+  questPoints?: QuestPointsRead;
 };
 
 export type HubRow = {
@@ -1107,8 +1114,15 @@ function generalCards(
             })
           : field("Subscription", standing(source.fromMyCashback)),
       );
-      // No read serves a member's quest points yet.
-      fields.push(field("Quest points", "Not available yet"));
+      // #4068: a MyCashback-only account has no GoGoCash user, so no points.
+      fields.push(
+        source.myCashbackOnly
+          ? field("Quest points", standing(source.fromMyCashback))
+          : field(
+              "Quest points",
+              questPointsText(source.questPoints ?? { state: "loading" }),
+            ),
+      );
     }
     cards.push({ title: "Benefits and scoring", fields });
   }

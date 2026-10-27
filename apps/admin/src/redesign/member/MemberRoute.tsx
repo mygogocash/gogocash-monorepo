@@ -19,12 +19,14 @@ import MemberProfilePage from "./MemberProfilePage";
 import MemberReferralsPage from "./MemberReferralsPage";
 import MemberWalletPage from "./MemberWalletPage";
 import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
-import { memberHome, memberLinks } from "./memberLinks";
+import { memberHome, memberLinks, type MemberLinks } from "./memberLinks";
 import {
   buildMemberHub,
   buildMemberProfile,
   memberHeading,
+  type MemberSource,
 } from "./memberModel";
+import { useMemberQuestPoints } from "./useMemberQuestPoints";
 import { useMemberRecord } from "./useMemberRecord";
 
 /** The trail each section page adds after the member's name. */
@@ -93,12 +95,7 @@ function MemberRedesign({
     record.source.creditScoreEnabled || record.source.gogoPassEnabled;
   const links = memberLinks(userId, from, benefits);
   if (section === "profile") {
-    return (
-      <MemberProfilePage
-        model={buildMemberProfile(record.source)}
-        links={links}
-      />
-    );
+    return <MemberProfileSection source={record.source} links={links} />;
   }
   if (section === "wallet") {
     const profile = buildMemberProfile(record.source);
@@ -198,6 +195,27 @@ function MemberRedesign({
       model={buildMemberHub(record.source)}
       links={links}
       sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+    />
+  );
+}
+
+/**
+ * Profile details is the only page that draws the member's quest points
+ * (#4068), so only it reads them: the hub and the other sections never
+ * ask the API to rank a quest board they do not show.
+ */
+function MemberProfileSection({
+  source,
+  links,
+}: {
+  source: MemberSource;
+  links: MemberLinks;
+}) {
+  const questPoints = useMemberQuestPoints(source);
+  return (
+    <MemberProfilePage
+      model={buildMemberProfile({ ...source, questPoints })}
+      links={links}
     />
   );
 }

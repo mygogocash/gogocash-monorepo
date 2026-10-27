@@ -30,6 +30,11 @@ export const questReferralEarningsQueryKey = (questId: string) =>
   ["quest", questId, "referral-earnings"] as const;
 export const questLeaderboardQueryKey = (questId: string) =>
   ["quest", questId, "leaderboard"] as const;
+/** #4068: one member's row. It begins with the board's own key, so a board refresh reaches it. */
+export const questMemberLeaderboardQueryKey = (
+  questId: string,
+  userId: string,
+) => ["quest", questId, "leaderboard", "member", userId] as const;
 export const questEffectiveTasksQueryKey = (questId: string) =>
   ["quest", questId, "effective-tasks"] as const;
 
@@ -97,6 +102,22 @@ export async function fetchQuestLeaderboard(
 ): Promise<QuestLeaderboardResponse> {
   const { data } = await client.get<QuestLeaderboardResponse>(
     `/point/admin-quest/${questId}/leaderboard`,
+  );
+  return data;
+}
+
+/**
+ * #4068, one member's row. The API ranks the whole board, then keeps only that
+ * member's row (#3533), so the caller matches the row by user_id, never by
+ * position.
+ */
+export async function fetchQuestMemberLeaderboard(
+  questId: string,
+  userId: string,
+): Promise<QuestLeaderboardResponse> {
+  const { data } = await client.get<QuestLeaderboardResponse>(
+    `/point/admin-quest/${encodeURIComponent(questId)}/leaderboard`,
+    { params: { userId } },
   );
   return data;
 }
