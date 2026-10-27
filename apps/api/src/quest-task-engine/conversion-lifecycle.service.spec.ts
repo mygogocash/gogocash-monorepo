@@ -1879,6 +1879,21 @@ describe('QuestConversionLifecycleService', () => {
       });
     }
 
+    function lotusApproval(overrides: Record<string, unknown> = {}) {
+      return conversion({
+        offer_name: "Lotus's TH - CPS",
+        merchant_id: 103606,
+        provider_account: 'publisher-th',
+        provider_conversion_id: '880000001',
+        conversion_id: 880000001,
+        adv_sub1: 'LTTH0000000001',
+        adv_sub2: '123a45b67c890d123456ef7g8901h2',
+        adv_sub3: '12345678',
+        conversion_status: 'approved',
+        ...overrides,
+      });
+    }
+
     function tripApproval(overrides: Record<string, unknown> = {}) {
       return conversion({
         offer_name: 'Trip.com - CPS',
@@ -1972,6 +1987,69 @@ describe('QuestConversionLifecycleService', () => {
       const alert = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
       expect(alert).not.toContain('260224GR68U4U3');
       expect(alert).not.toContain('Popular phone case');
+      expect(alert).not.toContain('68bf99fed9667685c1637607');
+    });
+
+    it("pays two Lotus's TH lines of one order", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000002,
+            provider_conversion_id: '880000002',
+            adv_sub3: '23456789',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses the same Lotus's TH order line arriving under a second provider identity", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(lotusApproval({ provider_account: 'default' })),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+            provider_account: 'default',
+          }),
+        }),
+        expect.objectContaining({ session: mocks.session, upsert: true }),
+      );
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        occurrenceId: expect.stringMatching(
+          /^merchant-order-conflict:\d{4}-\d{2}-\d{2}:103606$/,
+        ),
+        vars: expect.objectContaining({
+          shop: "Lotus's TH - CPS",
+          reference: '880000001',
+          occurredAt: expect.any(String),
+        }),
+      });
+      // PDPA: no order number, product code or member in the alert.
+      const alert = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
+      expect(alert).not.toContain('123a45b67c890d123456ef7g8901h2');
+      expect(alert).not.toContain('12345678');
       expect(alert).not.toContain('68bf99fed9667685c1637607');
     });
 

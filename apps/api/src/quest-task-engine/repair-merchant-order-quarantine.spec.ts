@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   MERCHANT_ORDER_IDENTITY_CONFLICT,
   planMerchantOrderQuarantineRepair,
@@ -95,6 +97,44 @@ describe('repair-merchant-order-quarantine (#3093)', () => {
         providerConversionId: '742855124',
         merchantId: 5031,
         strategy: 'shopee_adv_sub1',
+        fence: 'clear',
+        conversion: 'pending',
+        action: 'needs_partner_reread',
+      }),
+    ]);
+  });
+
+  it("marks a parked Lotus's TH sibling line for a partner re-read, not a review", async () => {
+    const sibling = {
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000002',
+      conversion_id: 880000002,
+      merchant_id: 103606,
+      offer_name: "Lotus's TH - CPS",
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '23456789',
+      conversion_status: 'approved',
+    };
+    // The whole-order (v1) claim the old fence made for this order, held by line 880000001.
+    const wholeOrderClaim = `merchant-order:v1:${createHash('sha256')
+      .update('v1\u0000103606\u0000123a45b67c890d123456ef7g8901h2')
+      .digest('hex')}`;
+
+    const plans = await planMerchantOrderQuarantineRepair(
+      [row({}, sibling)],
+      reader([{ ...sibling, conversion_status: 'pending' }], {
+        [wholeOrderClaim]: 'involve:publisher-th:880000001',
+      }),
+    );
+
+    expect(plans).toEqual([
+      expect.objectContaining({
+        quarantineId: 'q-1',
+        providerConversionId: '880000002',
+        merchantId: 103606,
+        strategy: 'adv_sub2_line',
         fence: 'clear',
         conversion: 'pending',
         action: 'needs_partner_reread',

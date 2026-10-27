@@ -107,6 +107,33 @@ Production steps need founder approval. Agents never run them.
    755367943, 763456643, Trip.com 782778421) are now approved or rejected,
    and that no member was credited twice.
 
+## Programmes that report one conversion per order line (27 Oct 2026)
+
+A read-only production count on 27 Oct 2026 found 1,835 pending
+`merchant_order_identity_conflict` rows. 1,527 are the Shopee TH rows this
+runbook was written for, and 1,526 of their conversions are now approved. The
+next largest group was new: 279 Lotus's TH rows, 173 of them still Pending or
+Processing, all parked on 26 Oct.
+
+Lotus's TH reports one conversion per order line. `adv_sub2` is the order
+number (a 30-character token), `adv_sub3` is the product, and one grocery
+order can have 21 lines. The whole-order claim let the first line through and
+parked every other line. HomePro TH, Supersports TH and Big C (TH) use the
+same format, and Shein SEA reports lines under a 16-digit order number.
+
+These programmes now get one claim per order line (the order number plus the
+conversion's own id), as Shopee does (strategy `adv_sub2_line`). The same line
+arriving under a second provider identity is still refused. Every other
+programme keeps the whole-order claim. Add a programme to
+`LINE_ITEM_OFFER_PATTERNS` in `merchant-order-claim.ts` only after a read-only
+check shows that its `adv_sub2` groups are one member's lines with different
+products.
+
+After the fix deploys, the 03:30 (Bangkok) partner re-read, which includes
+every Pending conversion, reads the parked lines again, and the partner's
+approval applies. Then run steps 5 to 8 above for the bookkeeping. Production
+steps still need founder approval.
+
 ## Merchant-order claim audit
 
 `npm run migrate:merchant-order-claims` (dry-run) now expects one claim per

@@ -62,6 +62,7 @@ const MERCHANT_ORDER_MATCH_LABEL: Record<
 > = {
   shopee_adv_sub1: 'Shopee order number and item',
   trip_booking: 'Trip.com booking number',
+  adv_sub2_line: 'Order number and item',
   adv_sub2: 'Order number',
 };
 
@@ -1277,8 +1278,9 @@ export class QuestConversionLifecycleService {
 
     // Protect rows created before the claim collection existed. The exact
     // normalized order is what new admin writes persist; the atomic claim
-    // below closes the race between two new ingresses. Shopee lines skip the
-    // scan: siblings share one order id and must not block each other (#3093).
+    // below closes the race between two new ingresses. Line claims (Shopee and
+    // the line-item programmes) skip the scan: siblings share one order id and
+    // must not block each other (#3093).
     const existingOwnerFilter = merchantOrderExistingOwnerFilter(claim);
     const existingOrder = existingOwnerFilter
       ? ((await this.conversionModel.findOne(

@@ -20,15 +20,16 @@ export const MERCHANT_ORDER_IDENTITY_CONFLICT_REASON =
  * it never carries the order text itself.
  */
 export type MerchantOrderIdentityStrategy =
-  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2';
+  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2' | 'adv_sub2_line';
 
 export type MerchantOrderIdentity = {
   merchantId: number;
   normalizedOrderId: string;
   /**
    * Set when one merchant order legitimately carries several conversions
-   * (Shopee reports one conversion per order line). Each line then reserves
-   * its own claim, so siblings never block each other.
+   * (Shopee and the line-item programmes report one conversion per order
+   * line). Each line then reserves its own claim, so siblings never block
+   * each other.
    */
   lineItemKey: string | null;
   strategy: MerchantOrderIdentityStrategy;
@@ -98,10 +99,31 @@ export function looksLikeMerchantOrderId(value: string): boolean {
   return !/^\d{4}-\d{2}-\d{2}/.test(token);
 }
 
-function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
+/**
+ * Programmes that report one conversion per order LINE under one adv_sub2
+ * order number (#3093, production read 27 Oct 2026). Lotus's TH sends up to
+ * 21 lines per grocery order, each with its own product in adv_sub3, so a
+ * whole-order claim paid the first line and parked the rest. Add a programme
+ * only after a read-only check shows its adv_sub2 groups are one member's
+ * lines with different products.
+ */
+const LINE_ITEM_OFFER_PATTERNS: readonly RegExp[] = [
+  /\blotus/,
+  /\bhomepro\b/,
+  /\bsupersports\b/,
+  /\bbig c\b/,
+  /\bshein sea\b/,
+];
+
+function offerNetwork(
+  offerName: unknown,
+): 'shopee' | 'trip' | 'line_items' | 'other' {
   const name = normalizeToken(offerName).toLowerCase();
   if (name.includes('shopee')) return 'shopee';
   if (name.includes('trip.com')) return 'trip';
+  if (LINE_ITEM_OFFER_PATTERNS.some((pattern) => pattern.test(name))) {
+    return 'line_items';
+  }
   return 'other';
 }
 
@@ -154,7 +176,11 @@ function tripBookingId(conversion: Record<string, unknown>): string | null {
  *   line key. A Shopee row without that pair (a manual entry, another Shopee
  *   programme) falls back to the adv_sub2 rule below.
  * - Trip.com: the booking id from the adv_sub fields; adv_sub2 is the type.
- * - Everyone else: adv_sub2, as before, when it reads as an order number.
+ * - Lotus's TH, HomePro TH, Supersports TH, Big C (TH) and Shein SEA: adv_sub2
+ *   is the order id, plus the conversion's own id as the line key, because
+ *   they report one conversion per order line (#3093).
+ * - Every other programme: adv_sub2, as before, when it reads as an order
+ *   number.
  *
  * Null means no real order number is known. Callers skip the fence rather
  * than claim a product name or booking type, which is what parked 715 Shopee
@@ -204,6 +230,18 @@ export function readMerchantOrder(
       : null;
   }
 
+  if (network === 'line_items') {
+    const orderId = normalizeToken(conversion.adv_sub2);
+    const lineItemKey = lineItemKeyOf(conversion);
+    if (looksLikeMerchantOrderId(orderId) && lineItemKey) {
+      return {
+        normalizedOrderId: orderId,
+        lineItemKey,
+        strategy: 'adv_sub2_line',
+      };
+    }
+  }
+
   const advSub2 = normalizeToken(conversion.adv_sub2);
   if (!looksLikeMerchantOrderId(advSub2)) return null;
   return {
@@ -215,8 +253,9 @@ export function readMerchantOrder(
 
 /**
  * Filter for conversion rows written before the claim collection existed that
- * already hold this merchant order. Null for Shopee lines: siblings share the
- * order id and must not block each other.
+ * already hold this merchant order. Null for line claims (Shopee and the
+ * line-item programmes): siblings share the order id and must not block each
+ * other.
  */
 export function merchantOrderExistingOwnerFilter(
   identity: MerchantOrderIdentity,

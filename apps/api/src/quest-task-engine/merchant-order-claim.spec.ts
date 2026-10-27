@@ -231,6 +231,110 @@ describe('merchant-order claim (#3093)', () => {
     });
   });
 
+  describe('line-item programmes (#3093)', () => {
+    // Synthetic values only: no real order number, product or member.
+    const lotusLine = {
+      offer_name: "Lotus's TH - CPS",
+      merchant_id: 103606,
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000001',
+      conversion_id: 880000001,
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '12345678',
+      conversion_status: 'approved',
+    };
+    const siblingLine = {
+      ...lotusLine,
+      provider_conversion_id: '880000002',
+      conversion_id: 880000002,
+      adv_sub3: '23456789',
+    };
+
+    it("given two lines of one Lotus's order > then each line gets its own v2 claim", () => {
+      const first = merchantOrderClaim(lotusLine);
+      const second = merchantOrderClaim(siblingLine);
+
+      expect(first?.claimId).toMatch(/^merchant-order:v2:/);
+      expect(second?.claimId).toMatch(/^merchant-order:v2:/);
+      expect(first?.claimId).not.toBe(second?.claimId);
+      expect(first).toMatchObject({
+        strategy: 'adv_sub2_line',
+        normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+        lineItemKey: '880000001',
+      });
+      expect(second).toMatchObject({
+        strategy: 'adv_sub2_line',
+        normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+        lineItemKey: '880000002',
+      });
+    });
+
+    it("given the same Lotus's line under a second provider identity > then it resolves to the same claim, so the second cannot pay", () => {
+      const original = merchantOrderClaim(lotusLine);
+      const repeat = merchantOrderClaim({
+        ...lotusLine,
+        provider_account: 'default',
+      });
+
+      expect(repeat?.claimId).toBe(original?.claimId);
+      expect(repeat?.canonicalIdentity).not.toBe(original?.canonicalIdentity);
+    });
+
+    it.each([
+      "Lotus's TH - CPS",
+      'HomePro TH - CPS',
+      'Supersports TH - CPS',
+      'Big C (TH) - CPS',
+      'Shein SEA - CPS',
+    ])(
+      'given an order-shaped adv_sub2 on %s > then the claim is keyed on the line',
+      (offerName) => {
+        expect(
+          resolveMerchantOrderIdentity({ ...lotusLine, offer_name: offerName }),
+        ).toEqual({
+          merchantId: 103606,
+          normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+          lineItemKey: '880000001',
+          strategy: 'adv_sub2_line',
+        });
+      },
+    );
+
+    it.each([
+      'Shein Global - CPS (OLD)',
+      'Agoda - CPS',
+      'Thisshop TH - CPS',
+      'Big Camera TH - CPS',
+    ])(
+      'given an order-shaped adv_sub2 on %s > then the claim stays on the whole order',
+      (offerName) => {
+        expect(
+          resolveMerchantOrderIdentity({ ...lotusLine, offer_name: offerName }),
+        ).toEqual({
+          merchantId: 103606,
+          normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+          lineItemKey: null,
+          strategy: 'adv_sub2',
+        });
+      },
+    );
+
+    it("given a Lotus's row whose adv_sub2 is a product name > then the fence is skipped", () => {
+      expect(
+        merchantOrderClaim({ ...lotusLine, adv_sub2: 'Fresh milk 2L' }),
+      ).toBeNull();
+    });
+
+    it("given a Lotus's line > then no pre-claim owner scan runs, because siblings share the order id", () => {
+      const identity = resolveMerchantOrderIdentity(lotusLine);
+
+      expect(identity).not.toBeNull();
+      expect(merchantOrderExistingOwnerFilter(identity!)).toBeNull();
+    });
+  });
+
   describe('other merchants', () => {
     it('keeps the pre-#3093 claim id for a real adv_sub2 order, so existing claims still fence', () => {
       const claim = merchantOrderClaim({
