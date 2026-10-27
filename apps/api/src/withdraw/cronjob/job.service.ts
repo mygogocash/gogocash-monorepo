@@ -228,11 +228,13 @@ export class JobService {
     private readonly missionOrderModel?: Model<MissionOrderDocument>,
     /**
      * #4157: the ops email for a partner row the never-stored floor skipped
-     * while it names a member. Optional so the test constructions that do not
-     * need it keep working; every module that provides JobService imports
-     * OpsAlertModule, which exports OpsAlertService.
+     * while it names a member. Required in Nest: every module that provides
+     * JobService imports OpsAlertModule, and the route inventory's preview boot
+     * checks constructor dependencies, so a missing import fails CI. The `?`
+     * only keeps hand-built test constructions compiling; for those, a tagged
+     * skip logs status=not_wired.
      */
-    @Optional() private readonly opsAlerts?: OpsAlertService,
+    private readonly opsAlerts?: OpsAlertService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -792,8 +794,10 @@ export class JobService {
       `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
     );
     let consecutiveRowFailures = 0;
-    // #4157: the conversion ids the floor skipped while they name a member.
+    // #4157: the conversion ids the floor skipped while they name a member, and
+    // whether the month was read to its last page.
     const floorTagIds: string[] = [];
+    let finished = false;
     try {
       for (let page = 1; ; page += 1) {
         if (page > limits.maxPages) {
@@ -848,7 +852,9 @@ export class JobService {
                 typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
               )
             ) {
-              floorTagIds.push(String(row.conversion_id));
+              floorTagIds.push(
+                String(row.conversion_id ?? '').trim() || '(no id)',
+              );
               this.logger.warn(
                 `involve_reconciliation_floor_skipped_member_tag cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
               );
@@ -891,8 +897,13 @@ export class JobService {
         }
         if (!response?.data?.nextPage) break;
       }
+      finished = true;
     } finally {
-      await this.alertFloorSkippedMemberTags(cohort, floorTagIds);
+      await this.alertFloorSkippedMemberTags(
+        cohort,
+        floorTagIds,
+        !finished || Boolean(result.truncated),
+      );
     }
     this.logger.log(
       `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_never_stored_before_floor=${result.skippedNeverStoredBeforeFloor} failed_rows=${result.failedRows}`,
@@ -903,14 +914,17 @@ export class JobService {
   /**
    * #4157: one ops email per month per Bangkok day, listing up to
    * FLOOR_ALERT_MAX_IDS of the member-tagged rows the floor skipped. Called from
-   * a finally so a month that fails part-way still reports what it found.
-   * dispatch() never throws. A duplicate means an earlier run today already
-   * claimed this month's email; if that send failed it was logged then, and the
-   * next try is the next Bangkok day the month is read.
+   * a finally so a month that fails part-way still reports what it found;
+   * `partial` (the read threw, or stopped at the page cap or time budget) tells
+   * the reader more rows may follow. dispatch() never throws. A duplicate means
+   * an earlier run today already claimed this month's email; if that send
+   * reached the claim and failed, it was logged then, and the next try is the
+   * next Bangkok day the month is read.
    */
   private async alertFloorSkippedMemberTags(
     cohort: string,
     ids: readonly string[],
+    partial: boolean,
   ): Promise<void> {
     if (ids.length === 0) return;
     if (!this.opsAlerts) {
@@ -931,6 +945,7 @@ export class JobService {
         ...(ids.length > listed.length
           ? { overflowCount: String(ids.length - listed.length) }
           : {}),
+        ...(partial ? { partial: 'yes' } : {}),
         occurredAt: now.toISOString(),
       },
       batchSize: ids.length,

@@ -1065,20 +1065,143 @@ describe('JobService conversion source writes', () => {
     });
 
     it('still emails ops for the rows read before a month fails part-way, and reports the month failed (#4157 tripwire)', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+        const h = harness({
+          pendingCohorts: ['2025-10'],
+          opsAlerts: { dispatch },
+          failingPages: { '2025-10': [2] },
+          pages: {
+            '2025-10': [
+              {
+                nextPage: true,
+                rows: [
+                  {
+                    conversion_id: 801,
+                    conversion_status: 'pending',
+                    aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0801',
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+        });
+
+        // Same as any other month whose partner read fails: recorded, not thrown,
+        // with the partner's own error, not one the alert put in its place.
+        expect(result.failedCohorts).toEqual(['2025-10']);
+        expect(result.cohorts.map((c) => c.cohort)).not.toContain('2025-10');
+        expect(error.mock.calls.map(([message]) => String(message))).toContain(
+          'Failed to reconcile cohort 2025-10: Involve 503',
+        );
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(dispatch).toHaveBeenCalledWith({
+          event: 'ops.conversion.floor_skipped_member_tag',
+          occurrenceId: 'floor_skipped_member_tag:2026-10-21:2025-10',
+          vars: {
+            cohort: '2025-10',
+            count: '1',
+            items: '801',
+            partial: 'yes',
+            occurredAt: '2026-10-20T20:30:00.000Z',
+          },
+          batchSize: 1,
+        });
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it('says the list may be partial when the month stops at the page cap (#4157 tripwire)', async () => {
       const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
       const h = harness({
         pendingCohorts: ['2025-10'],
         opsAlerts: { dispatch },
-        failingPages: { '2025-10': [2] },
+        pages: {
+          '2025-10': Array.from({ length: 3 }, (_, i) => ({
+            nextPage: true,
+            rows: [
+              {
+                conversion_id: 811 + i,
+                conversion_status: 'pending',
+                aff_sub1: `user_id:${String(811 + i).padStart(24, '0')}`,
+              },
+            ],
+          })),
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+        maxPagesPerCohort: 2,
+      });
+
+      expect(result.cohorts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ cohort: '2025-10', truncated: 'page_cap' }),
+        ]),
+      );
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+        count: '2',
+        items: '811, 812',
+        partial: 'yes',
+      });
+    });
+
+    it('lists exactly 20 member-tagged rows with no overflow count (#4157 tripwire)', async () => {
+      const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+      const rows = Array.from({ length: 20 }, (_, i) => ({
+        conversion_id: 721 + i,
+        conversion_status: 'pending',
+        aff_sub1: `user_id:${String(721 + i).padStart(24, '0')}`,
+      }));
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        opsAlerts: { dispatch },
+        pages: { '2025-10': [{ rows }] },
+      });
+
+      await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      const vars = dispatch.mock.calls[0][0].vars;
+      expect(vars.count).toBe('20');
+      expect(vars.items.split(', ')).toHaveLength(20);
+      expect(vars).not.toHaveProperty('overflowCount');
+      expect(vars).not.toHaveProperty('partial');
+    });
+
+    it('lists a tagged row with a blank or missing id as "(no id)", so Rows and the list agree (#4157 tripwire)', async () => {
+      const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        opsAlerts: { dispatch },
         pages: {
           '2025-10': [
             {
-              nextPage: true,
               rows: [
                 {
-                  conversion_id: 801,
+                  conversion_id: '',
                   conversion_status: 'pending',
-                  aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0801',
+                  aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0901',
+                },
+                {
+                  conversion_id: null,
+                  conversion_status: 'pending',
+                  aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0902',
                 },
               ],
             },
@@ -1086,26 +1209,64 @@ describe('JobService conversion source writes', () => {
         },
       });
 
-      const result = await h.service.reconcileInvolveHistoricalCohorts({
+      await h.service.reconcileInvolveHistoricalCohorts({
         monthsBack: 4,
         includeAllPending: true,
       });
 
-      // Same as any other month whose partner read fails: recorded, not thrown.
-      expect(result.failedCohorts).toEqual(['2025-10']);
-      expect(result.cohorts.map((c) => c.cohort)).not.toContain('2025-10');
       expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith({
-        event: 'ops.conversion.floor_skipped_member_tag',
-        occurrenceId: 'floor_skipped_member_tag:2026-10-21:2025-10',
-        vars: {
-          cohort: '2025-10',
-          count: '1',
-          items: '801',
-          occurredAt: '2026-10-20T20:30:00.000Z',
-        },
-        batchSize: 1,
+      expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+        count: '2',
+        items: '(no id), (no id)',
       });
+    });
+
+    it('waits for the ops email before the re-read returns (#4157 tripwire)', async () => {
+      let release: (value: { status: string }) => void = () => undefined;
+      const dispatch = jest.fn(
+        () =>
+          new Promise<{ status: string }>((resolve) => {
+            release = resolve;
+          }),
+      );
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        opsAlerts: { dispatch },
+        pages: {
+          '2025-10': [
+            {
+              rows: [
+                {
+                  conversion_id: 821,
+                  conversion_status: 'pending',
+                  aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa0821',
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      let settled = false;
+      const run = h.service
+        .reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+        })
+        .then((result) => {
+          settled = true;
+          return result;
+        });
+      for (let i = 0; i < 200 && dispatch.mock.calls.length === 0; i += 1) {
+        await Promise.resolve();
+      }
+      for (let i = 0; i < 50; i += 1) await Promise.resolve();
+
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+      release({ status: 'sent' });
+      await run;
+      expect(settled).toBe(true);
     });
 
     it('a re-read never moves a final status back to an open one', async () => {

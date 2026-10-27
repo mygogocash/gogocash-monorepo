@@ -88,6 +88,11 @@ export interface OpsAlertVars {
   readonly userRef?: string;
   /** #4157: the Involve month (`YYYY-MM`) a re-read judged. Never a member. */
   readonly cohort?: string;
+  /**
+   * #4157: set when the re-read stopped before the month's last page, so a list
+   * built from it may be partial.
+   */
+  readonly partial?: string;
   readonly count?: string;
   /**
    * How many distinct BRANDS a batch touches, when that is a different number
@@ -892,15 +897,30 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     label: 'Legacy row named a member (ops)',
     tag: 'Conversions',
     subject: (vars) => {
+      const count = countOf(vars.count);
+      const rows =
+        count === 1
+          ? '1 partner row'
+          : count > 1
+            ? `${count} partner rows`
+            : 'Partner rows';
       const cohort = vars.cohort?.trim();
       return cohort
-        ? `A partner row from ${cohort} skipped by the 2026-01 floor named a member`
-        : 'A partner row skipped by the 2026-01 floor named a member';
+        ? `${rows} from ${cohort} skipped by the 2026-01 floor named a member`
+        : `${rows} skipped by the 2026-01 floor named a member`;
     },
-    lines: () => [
-      'An Involve re-read did not import the row(s) below, because GoGoCash has never stored them and their month is before 2026-01.',
-      "They name a member, which was not expected, so they may be members' orders.",
-    ],
+    // The first line names the list, because the HTML email shows the items
+    // without itemsLabel.
+    lines: (vars) =>
+      countOf(vars.count) === 1
+        ? [
+            'An Involve re-read did not import the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before 2026-01.',
+            "It names a member, which was not expected, so it may be a member's order.",
+          ]
+        : [
+            'An Involve re-read did not import the rows with the Involve conversion IDs listed below, because GoGoCash has never stored them and their month is before 2026-01.',
+            "They name a member, which was not expected, so they may be members' orders.",
+          ],
     rows: (vars) => [
       ...optionalRow('Month', vars.cohort, 1),
       ...optionalRow('Rows', vars.count, 1),
@@ -908,15 +928,24 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Involve conversion IDs:',
-    closingLines: (vars) => [
-      ...(vars.overflowCount?.trim()
-        ? [
-            `${vars.overflowCount.trim()} more are not listed; the API log line involve_reconciliation_floor_skipped_member_tag names every row.`,
-          ]
-        : []),
-      'Check each order on Involve. To import one, open Conversions, enter its Involve conversion ID under Partner sync, and press Sync now.',
-      'Rows counts the run that sent this email. A later run on the same Bangkok day sends no second email.',
-    ],
+    closingLines: (vars) => {
+      const overflow = vars.overflowCount?.trim();
+      return [
+        ...(overflow
+          ? [
+              `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed; the API log line involve_reconciliation_floor_skipped_member_tag names every row.`,
+            ]
+          : []),
+        ...(vars.partial?.trim()
+          ? [
+              "This month's re-read stopped before its last page, so more rows may follow on a later day.",
+            ]
+          : []),
+        // Partner sync looks up one ID per request; IDs joined with | fail.
+        'Check each order on Involve. To import one, open Conversions, enter one Involve conversion ID at a time under Partner sync, and press Sync now.',
+        'Rows counts the run that sent this email. A later run on the same Bangkok day sends no second email.',
+      ];
+    },
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
