@@ -314,26 +314,44 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
-test('api runtime image ships no braces (#3872)', () => {
+test('api image is built without braces (#3872)', () => {
   /*
    * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
    * node_modules only through the app workspace's bundler (metro-file-map ->
    * micromatch) and dev tooling (chokidar); nothing under apps/api imports
-   * braces, micromatch, metro or chokidar. The runtime deletes it the same
-   * surgical way it deletes happy-dom. The .trivyignore.yaml waiver stays for
-   * the repository scan, where the app still needs it.
+   * braces, micromatch, metro or chokidar. The delete must happen in the BUILD
+   * stage, after the build: Railway loses a runtime-stage delete's whiteouts,
+   * so the files come back in the deployed container (see the note above
+   * `COPY --from=build /app/apps/api/src`). The runtime copies node_modules
+   * from the build stage, which is purely additive.
    */
+  // Comments do not run, and a RUN can continue over `\` lines.
+  const instructions = (text) =>
+    text
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+      .replace(/\\\n/g, ' ');
   const source = read('apps/api/Dockerfile');
-  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
-  assert.match(
-    runtime,
-    /rm -rf[^\n]*\.\/node_modules\/braces/,
-    'apps/api runtime must delete node_modules/braces (CVE-2026-93687, no fixed release)',
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  const build = instructions(source.slice(0, runtimeStart));
+  const runtime = instructions(source.slice(runtimeStart));
+  const buildAt = build.indexOf('npm run build -w gogocash-api');
+  const deleteAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  assert.ok(
+    deleteAt > buildAt,
+    'the build stage must delete /app/node_modules/braces, after the build',
   );
   assert.match(
-    runtime,
-    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/braces/,
+    build,
+    /RUN rm -rf[^\n]*\/app\/apps\/api\/node_modules\/braces/,
     'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*node_modules\/braces/,
+    'a runtime-stage delete is lost on Railway; delete in the build stage only',
   );
 });
 

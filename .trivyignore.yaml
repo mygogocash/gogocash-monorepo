@@ -47,9 +47,11 @@ vulnerabilities:
       overflow by a crafted, deeply nested brace pattern. There is no fixed
       release: 3.0.3 is the latest braces version and micromatch (latest)
       still depends on it. Braces runs only inside build and test tooling
-      glob expansion (micromatch/minimatch chains) over developer-controlled
+      glob expansion (micromatch, through metro-file-map, fast-glob and globby,
+      and chokidar) over developer-controlled
       patterns; no member, partner, or network input supplies a brace
-      pattern at runtime. The API runtime image deletes braces (#3872), so
+      pattern at runtime. The API image is built without braces: the build
+      stage deletes it before the runtime copies node_modules (#3872), so
       this entry now covers the repository scan and build tooling only.
       Residual risk accepted: a malicious pattern could
       crash a local or CI tooling process. Re-review by 2026-11-15, or
