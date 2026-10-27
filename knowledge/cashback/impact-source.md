@@ -60,15 +60,18 @@ Rates (#3112): each row stores the partner's percent as the partner's terms
 (`commissions`, for example `[{ "Commission": "35% - 45%" }]`) and a member
 rate (`commission_store`) of the low end of the first percent (or range) the
 payout text states, x (1 - Fee Structure system fee), cut to 2 decimals
-(`memberCeiling` in `apps/api/src/offer/member-rate-rule.ts`). A payout with
-several events is read by its first percent only. A later event's lower rate
-is not seeded, so the member rate can sit above the partner's rate for that
-event; an admin checks such rows against the Impact terms before approval. A
+(`memberCeiling` in `apps/api/src/offer/member-rate-rule.ts`). A payout that
+states a later percent below that first one seeds no member rate, because one
+of its events pays less than the first percent. Six rows today: 12258, 48395,
+48402, 48404, 48791 and 55878. A payout that states an amount first and a
+percent later is read by the percent: 24422 (Preply, `$50.00` subscription and
+`70%` new trials) seeds 49% from the trial line, while its main event pays a
+fixed amount, so an admin checks it against the Impact terms before approval. A
 member rate that cuts to 0, or a payout with no percent (fixed amounts), seeds
-no member rate, so an admin sets one before go-live. Rates are written on
-insert only: a re-run never replaces a rate an admin has reviewed. The dry run
-and `--write-seed` read no database and use the 30% default fee; `--apply`
-reads Fee Structure first and logs the fee it used.
+no member rate. Where no member rate is seeded, an admin sets one before
+go-live. Rates are written on insert only: a re-run never replaces a rate an
+admin has reviewed. The dry run and `--write-seed` read no database and use the
+30% default fee; `--apply` reads Fee Structure first and logs the fee it used.
 
 ## Not this skeleton
 

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { parse } from 'csv-parse/sync';
+
 import {
   DEFAULT_SYSTEM_FEE_PERCENT,
   memberRateCheck,
@@ -234,17 +236,23 @@ describe('impact-offer-seed', () => {
       );
     });
 
-    it('reads a multi-event payout by its first percent (the known limit for 55878 and 48395)', () => {
+    it('seeds no member rate when a later event pays less than the first percent', () => {
       const v2fun = seed(
         'Initial Subscription: 30%\nPurchase Credit: 20%\nRecurring Subscription: 20%\nSign Up: USD0.00',
       );
       expect(v2fun.commissions).toEqual([{ Commission: '30%' }]);
-      expect(v2fun.commission_store).toBe(21);
+      expect(v2fun).not.toHaveProperty('commission_store');
       const mulerun = seed(
         'Subscribe: 50%\nPurchase: 0%\nCreator Post: USD0.00\nSign-up: USD0.00',
       );
       expect(mulerun.commissions).toEqual([{ Commission: '50%' }]);
-      expect(mulerun.commission_store).toBe(35);
+      expect(mulerun).not.toHaveProperty('commission_store');
+    });
+
+    it('keeps the member rate when every later event pays at least the first percent', () => {
+      const offer = seed('Online Sale: 35%-45%\nLead: 35%\nRenewal: 40%');
+      expect(offer.commissions).toEqual([{ Commission: '35% - 45%' }]);
+      expect(offer.commission_store).toBe(24.5);
     });
   });
 
@@ -340,6 +348,31 @@ describe('impact-offer-seed', () => {
           offer_id: row.offer_id,
           status: memberRateCheck(row, DEFAULT_SYSTEM_FEE_PERCENT).status,
         }).toEqual({ offer_id: row.offer_id, status: 'ok' });
+      }
+    });
+
+    it('seeds no member rate on a row whose later event pays less, and pins those rows', () => {
+      const laterLower = (
+        parse(csv, {
+          columns: true,
+          skip_empty_lines: true,
+          trim: true,
+        }) as Record<string, string>[]
+      )
+        .filter((record) => record['Contract Status'] === 'Active')
+        .filter((record) => {
+          const percents = (
+            record['Payout'].match(/\d+(?:\.\d+)?\s*%/g) ?? []
+          ).map((percent) => Number.parseFloat(percent));
+          return percents.length > 1 && Math.min(...percents) < percents[0];
+        })
+        .map((record) => Number(record['Program ID']))
+        .sort((a, b) => a - b);
+      expect(laterLower).toEqual([12258, 48395, 48402, 48404, 48791, 55878]);
+      for (const offerId of laterLower) {
+        const row = committed.find((seeded) => seeded.offer_id === offerId);
+        expect(row?.commissions).toBeDefined();
+        expect(row).not.toHaveProperty('commission_store');
       }
     });
   });

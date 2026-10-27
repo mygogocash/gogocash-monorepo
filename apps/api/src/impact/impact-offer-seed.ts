@@ -18,14 +18,13 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
  * store it), so the member-rate check can compare against it. The member
  * rate (`commission_store`) is the low end of the first percent (or range)
  * the payout text states, x (1 - Fee Structure system fee), cut to 2 decimals
- * by the one server rule (`memberCeiling`). A payout with several events is
- * read by its first percent only, so a later event's lower rate is not
- * seeded, and the member rate can sit above the partner's rate for that
- * event; an admin checks such rows against the Impact terms. For a single
- * range, the low end never promises more than the partner pays on any sale,
- * and the check compares against the top of the range. A rate that cuts to 0,
- * or a payout with no percent, seeds no member rate, so an admin sets one
- * before go-live.
+ * by the one server rule (`memberCeiling`). For a single range, the low end
+ * never promises more than the partner pays on any sale, and the check
+ * compares against the top of the range. A payout that states a later percent
+ * below that first one (one of its events pays less) seeds no member rate,
+ * because the first percent is not the rate for every event; an admin sets one
+ * from the Impact terms before go-live. A rate that cuts to 0, and a payout
+ * with no percent, seed no member rate either.
  */
 
 const IMPACT_TRACKING_HOST_SUFFIXES = IMPACT_TRUSTED_TRACKING_HOSTS;
@@ -133,6 +132,16 @@ export function parseImpactPayoutRate(payoutText: string): {
   };
 }
 
+/**
+ * #3112: true when a percent later in the payout is below the first one. The
+ * seed stores the low end of the first percent as the member rate, so a payout
+ * whose later event pays less gets no member rate.
+ */
+function laterPercentBelow(payoutText: string, firstPercent: number): boolean {
+  const percents = payoutText.match(/\d+(?:\.\d+)?\s*%/g) ?? [];
+  return percents.some((percent) => Number.parseFloat(percent) < firstPercent);
+}
+
 export function buildImpactOfferSeed(
   input: ImpactCsvContract,
   feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
@@ -179,12 +188,14 @@ export function buildImpactOfferSeed(
     offer.merchant_domains = [merchantDomain];
   }
   // #3112: keep the partner's percent so the member-rate check can compare
-  // against it, and seed the member rate by the one server rule, cut. The
-  // rate is the first percent the payout text states (see the module comment).
+  // against it. The member rate is the low end of the first percent, so it is
+  // seeded only when no later percent in the payout is lower (module comment).
   if (rate.isPercent) {
     offer.commissions = [{ Commission: rate.rateLabel }];
     const member = memberCeiling(rate.minRate, feePercent);
-    if (member > 0) offer.commission_store = member;
+    if (member > 0 && !laterPercentBelow(input.payout, rate.minRate)) {
+      offer.commission_store = member;
+    }
   }
   return { ok: true, offer };
 }

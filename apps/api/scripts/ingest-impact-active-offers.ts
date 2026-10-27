@@ -9,9 +9,9 @@
  * #3112: each row stores the partner's percent as the partner's terms
  * (`commissions`) and a member rate (`commission_store`) of the low end of
  * the first percent the payout text states, x (1 - Fee Structure system fee),
- * cut to 2 decimals. A payout with several events is read by its first
- * percent only (see impact-offer-seed.ts). The dry run and --write-seed read
- * no database and use the 30% default fee; --apply reads Fee Structure first
+ * cut to 2 decimals. A payout whose later percent is lower seeds no member
+ * rate (see impact-offer-seed.ts). The dry run and --write-seed read no
+ * database and use the 30% default fee; --apply reads Fee Structure first
  * and logs the fee it used.
  *
  *   npm run ingest:impact-active -- --write-seed
