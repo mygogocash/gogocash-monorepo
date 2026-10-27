@@ -148,6 +148,8 @@ function build(
     partnerPages?: PartnerPage[] | ((page: number) => PartnerPage);
     /** Our stored status per Involve conversion_id. */
     storedStatuses?: Record<number, string>;
+    /** #4157: rows that name an activation we do not hold and no member. */
+    unknownActivation?: number[];
   } = {},
 ) {
   const operations = new FakeStore(
@@ -273,7 +275,18 @@ function build(
   };
   const jobService = new JobService(
     involveService as never,
-    { upsertFromAuthoritativePull } as never,
+    {
+      upsertFromAuthoritativePull,
+      involveRowsWithUnknownActivation: jest.fn(
+        async (rows: Array<Record<string, unknown>>) =>
+          new Set(
+            rows
+              .map((row) => Number(row.conversion_id))
+              .filter((id) => options.unknownActivation?.includes(id))
+              .map(String),
+          ),
+      ),
+    } as never,
     {} as never,
     undefined,
     undefined,
@@ -1472,6 +1485,37 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
       skipped_final: 1,
       transitions: { 'pending→approved': { count: 1 } },
     });
+  });
+
+  it('in an older month, counts never-stored rows with an unknown activation as skipped (#4157)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            { conversion_id: 21, conversion_status: 'pending', payout: 2 },
+            { conversion_id: 22, conversion_status: 'approved', payout: 4 },
+          ],
+        },
+      ],
+      unknownActivation: [21],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2025-11' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      in_lookback: false,
+      new_rows: 1,
+      skipped_unknown_activation: 1,
+    });
+
+    const run = await refresh(ctx, ADMIN, '2025-11');
+    await expect(run()).resolves.toMatchObject({
+      ingested: 1,
+      skipped_unknown_activation: 1,
+    });
+    expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
   });
 
   it('stops the preview at its page cap and says so', async () => {

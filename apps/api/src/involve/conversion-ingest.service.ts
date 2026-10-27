@@ -2818,6 +2818,81 @@ export class ConversionIngestService {
     );
   }
 
+  /**
+   * #4157: the `conversion_id`s of the Involve partner rows that ingest would
+   * hold as `activation_receipt_unresolved` with no member to act for:
+   * `aff_sub2` names an activation we do not hold, and `aff_sub1` names no
+   * stored member. The nightly re-read leaves such never-stored rows in older
+   * months alone, so legacy partner history does not flood the quarantine.
+   * Untagged and guest rows are not in the set: a reviewed claim-attach
+   * (#3103) can still settle them. Without the activation model, ingest does
+   * not check activations, so the set is empty.
+   */
+  async involveRowsWithUnknownActivation(
+    rows: ReadonlyArray<Record<string, unknown>>,
+  ): Promise<Set<string>> {
+    const unknown = new Set<string>();
+    if (!this.activationEventModel) return unknown;
+    const activationIdOf = (row: Record<string, unknown>) => {
+      const affSub2 =
+        typeof row.aff_sub2 === 'string' ? row.aff_sub2.trim() : '';
+      return OBJECT_ID_HEX_24.test(affSub2) ? affSub2.toLowerCase() : null;
+    };
+    const memberIdOf = (row: Record<string, unknown>) =>
+      parseUserIdFromAffSub1(
+        typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
+      )?.toLowerCase() ?? null;
+    const candidates = rows.filter((row) => activationIdOf(row) !== null);
+    if (candidates.length === 0) return unknown;
+
+    const activationIds = [
+      ...new Set(candidates.map((row) => activationIdOf(row)!)),
+    ];
+    const heldActivations = new Set(
+      (
+        await this.activationEventModel
+          .find(
+            {
+              _id: { $in: activationIds.map((id) => new Types.ObjectId(id)) },
+            },
+            { _id: 1 },
+          )
+          .lean<Array<{ _id: unknown }>>()
+          .exec()
+      ).map((row) => String(row._id).toLowerCase()),
+    );
+    const orphans = candidates.filter(
+      (row) => !heldActivations.has(activationIdOf(row)!),
+    );
+    const memberIds = [
+      ...new Set(
+        orphans
+          .map((row) => memberIdOf(row))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const heldMembers = new Set(
+      memberIds.length === 0
+        ? []
+        : (
+            await this.userModel
+              .find(
+                { _id: { $in: memberIds.map((id) => new Types.ObjectId(id)) } },
+                { _id: 1 },
+              )
+              .lean<Array<{ _id: unknown }>>()
+              .exec()
+          ).map((row) => String(row._id).toLowerCase()),
+    );
+    for (const row of orphans) {
+      const memberId = memberIdOf(row);
+      if (memberId === null || !heldMembers.has(memberId)) {
+        unknown.add(String(row.conversion_id));
+      }
+    }
+    return unknown;
+  }
+
   private async recoverPersistedManualAttribution<
     T extends Record<string, unknown>,
   >(payload: T, activationId?: string): Promise<T | null> {

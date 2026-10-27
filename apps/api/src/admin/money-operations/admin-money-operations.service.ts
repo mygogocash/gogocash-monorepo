@@ -1062,6 +1062,7 @@ export class AdminMoneyOperationsService {
           ingested: month?.ingested ?? 0,
           skipped_final: month?.skippedFinal ?? 0,
           skipped_backwards: month?.skippedBackwards ?? 0,
+          skipped_unknown_activation: month?.skippedUnknownActivation ?? 0,
           failed_rows: month?.failedRows ?? 0,
           truncated: month?.truncated ?? null,
           partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),
@@ -1429,6 +1430,7 @@ export class AdminMoneyOperationsService {
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
+    let skippedUnknownActivation = 0;
     const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
     const samples: Array<Record<string, unknown>> = [];
 
@@ -1439,6 +1441,10 @@ export class AdminMoneyOperationsService {
       }
       if (decision === 'skip_final_outside_lookback') {
         skippedFinal += 1;
+        continue;
+      }
+      if (decision === 'skip_unknown_activation_outside_lookback') {
+        skippedUnknownActivation += 1;
         continue;
       }
       const id = String(row.conversion_id ?? '');
@@ -1485,6 +1491,7 @@ export class AdminMoneyOperationsService {
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
+      skipped_unknown_activation: skippedUnknownActivation,
       transitions: Object.fromEntries(
         Object.entries(transitions)
           .sort(([a], [b]) => (a < b ? -1 : 1))

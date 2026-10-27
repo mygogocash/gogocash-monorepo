@@ -91,6 +91,14 @@ describe("moneyOperationsApi (#2889)", () => {
     ).toContain("Involve could not be read");
     expect(
       describeRefreshResult({
+        operation_status: "completed",
+        replayed: false,
+        ingested: 2,
+        skipped_unknown_activation: 40,
+      }),
+    ).toContain("40 legacy rows with no member left alone");
+    expect(
+      describeRefreshResult({
         operation_status: "refused",
         replayed: false,
         reason: "reconciliation_disabled",

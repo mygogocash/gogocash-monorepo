@@ -152,6 +152,11 @@ export type PartnerRefreshSummary = {
   skipped_backwards: number;
   /** Final rows in a month older than the lookback; left alone. */
   skipped_final: number;
+  /**
+   * Never-stored rows in a month older than the lookback that name an
+   * activation we do not hold and no stored member; left alone (#4157).
+   */
+  skipped_unknown_activation?: number;
   transitions: Record<
     string,
     { count: number; payout_by_currency: MoneyAmounts }
@@ -179,6 +184,7 @@ export type PartnerRefreshResult = ApplyResult & {
   ingested?: number;
   skipped_final?: number;
   skipped_backwards?: number;
+  skipped_unknown_activation?: number;
   failed_rows?: number;
   truncated?: "page_cap" | "budget" | null;
   partner_read_failed?: boolean;
@@ -285,6 +291,11 @@ export function describeRefreshResult(result: PartnerRefreshResult): string {
   }
   if (result.skipped_final) {
     parts.push(`${result.skipped_final} final rows left alone`);
+  }
+  if (result.skipped_unknown_activation) {
+    parts.push(
+      `${result.skipped_unknown_activation} legacy rows with no member left alone`,
+    );
   }
   if (result.failed_rows) {
     parts.push(`${result.failed_rows} rows failed and retry tonight`);

@@ -276,7 +276,12 @@ export type InvolveReReadDecision =
   /** Final row in a cohort older than the lookback: not re-read (agreed rule). */
   | 'skip_final_outside_lookback'
   /** The partner row would move a final row back to an open status. */
-  | 'skip_backwards';
+  | 'skip_backwards'
+  /**
+   * #4157: a row we never stored, in a cohort older than the lookback, that
+   * names an activation we do not hold and no stored member (legacy history).
+   */
+  | 'skip_unknown_activation_outside_lookback';
 
 /**
  * Whether one partner row from the re-read goes to the ingest path.
@@ -286,12 +291,18 @@ export type InvolveReReadDecision =
  *   as the ingest normalizer does)
  * @param cohortInLookback whether a final row may be re-read here: its month
  *   is inside the lookback, or (#3110) its own status window is still open
+ * @param unknownActivation #4157: we never stored the row, and it names an
+ *   activation we do not hold and no stored member
  */
 export function decideInvolveReRead(
   storedStatus: unknown,
   partnerStatus: unknown,
   cohortInLookback: boolean,
+  unknownActivation = false,
 ): InvolveReReadDecision {
+  if (unknownActivation && !cohortInLookback) {
+    return 'skip_unknown_activation_outside_lookback';
+  }
   if (!isFinalConversionStatus(storedStatus)) return 'ingest';
   if (!cohortInLookback) return 'skip_final_outside_lookback';
   return movesFinalConversionStatusBackwards(storedStatus, partnerStatus)

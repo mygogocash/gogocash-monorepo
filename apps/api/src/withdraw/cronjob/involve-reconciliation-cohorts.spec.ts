@@ -200,6 +200,21 @@ describe('involve-reconciliation-cohorts (#3098, #3110)', () => {
       }
     });
 
+    it('leaves a never-stored row with an unknown activation alone only outside the lookback (#4157)', () => {
+      expect(decideInvolveReRead(undefined, 'pending', false, true)).toBe(
+        'skip_unknown_activation_outside_lookback',
+      );
+      expect(decideInvolveReRead(undefined, 'approved', false, true)).toBe(
+        'skip_unknown_activation_outside_lookback',
+      );
+      expect(decideInvolveReRead(undefined, 'pending', true, true)).toBe(
+        'ingest',
+      );
+      expect(decideInvolveReRead(undefined, 'pending', false, false)).toBe(
+        'ingest',
+      );
+    });
+
     it('never moves a final row back to an open status', () => {
       for (const stored of ['approved', 'paid', 'rejected', 'reversed']) {
         for (const partner of ['pending', undefined, '', 'processing']) {

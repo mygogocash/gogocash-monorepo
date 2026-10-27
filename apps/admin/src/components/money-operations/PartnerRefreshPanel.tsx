@@ -132,6 +132,12 @@ export default function PartnerRefreshPanel() {
                 {summary.skipped_final}
               </li>
             )}
+            {summary.in_lookback ? null : (
+              <li>
+                Legacy rows with no member left alone (not stored):{" "}
+                {summary.skipped_unknown_activation ?? 0}
+              </li>
+            )}
             <li>
               Would become approved: {summary.newly_approved.count} ·{" "}
               {formatAmounts(summary.newly_approved.payout_by_currency)}

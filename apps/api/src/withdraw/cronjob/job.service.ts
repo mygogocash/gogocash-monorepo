@@ -87,6 +87,11 @@ export type InvolveCohortReconciliation = {
   skippedFinal: number;
   /** Partner rows that would have moved a final row back to open. */
   skippedBackwards: number;
+  /**
+   * #4157: never-stored rows in a month older than the lookback that name an
+   * activation we do not hold and no stored member, left alone.
+   */
+  skippedUnknownActivation: number;
   /** Rows the ingest path threw on; retried by the next run. */
   failedRows: number;
   /** Set when the month stopped early at the page cap or the time budget. */
@@ -517,7 +522,10 @@ export class JobService {
    * A number keeps the old meaning: a fixed recent window of that many months.
    * The nightly cron passes `{ monthsBack: 4, includeAllPending: true }`: the
    * 4-month window first, then older months that still have Pending rows,
-   * where only rows still open locally (or never stored) are passed on.
+   * where only rows still open locally (or never stored) are passed on. A
+   * never-stored row there that names an activation we do not hold and no
+   * stored member is left alone (#4157): it is legacy partner history, and
+   * ingest would only hold it in quarantine.
    *
    * Every write goes through `ConversionIngestService.upsertFromAuthoritativePull`.
    * A partner row that would move a final row back to an open status is not
@@ -713,6 +721,11 @@ export class JobService {
         ? response.data.data
         : [];
       const stored = await this.storedInvolveRows(rows, cohortInLookback);
+      const unknownActivation = await this.unknownActivationRows(
+        rows,
+        stored,
+        cohortInLookback,
+      );
       for (const row of rows) {
         const storedStatus = stored.get(String(row.conversion_id))?.status;
         preview.rows.push({
@@ -722,6 +735,7 @@ export class JobService {
             storedStatus,
             row.conversion_status,
             cohortInLookback,
+            unknownActivation.has(String(row.conversion_id)),
           ),
         });
       }
@@ -753,6 +767,7 @@ export class JobService {
       ingested: 0,
       skippedFinal: 0,
       skippedBackwards: 0,
+      skippedUnknownActivation: 0,
       failedRows: 0,
     };
     this.logger.log(
@@ -788,6 +803,11 @@ export class JobService {
         rows,
         limits.cohortInLookback,
       );
+      const unknownActivation = await this.unknownActivationRows(
+        rows,
+        stored,
+        limits.cohortInLookback,
+      );
       for (const row of rows) {
         const storedRow = stored.get(String(row.conversion_id));
         const statusWindowsAt = limits.statusWindowsAt;
@@ -801,7 +821,12 @@ export class JobService {
                 storedRow?.changedAt,
                 statusWindowsAt,
               )),
+          unknownActivation.has(String(row.conversion_id)),
         );
+        if (decision === 'skip_unknown_activation_outside_lookback') {
+          result.skippedUnknownActivation += 1;
+          continue;
+        }
         if (decision === 'skip_final_outside_lookback') {
           result.skippedFinal += 1;
           continue;
@@ -839,9 +864,24 @@ export class JobService {
       if (!response?.data?.nextPage) break;
     }
     this.logger.log(
-      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} failed_rows=${result.failedRows}`,
+      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_unknown_activation=${result.skippedUnknownActivation} failed_rows=${result.failedRows}`,
     );
     return result;
+  }
+
+  /**
+   * #4157: in a month older than the lookback, the never-stored rows of one
+   * page that name an activation we do not hold and no stored member.
+   */
+  private async unknownActivationRows(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    stored: ReadonlyMap<string, StoredInvolveRow>,
+    cohortInLookback: boolean,
+  ): Promise<Set<string>> {
+    if (cohortInLookback) return new Set();
+    return this.conversionIngestService.involveRowsWithUnknownActivation(
+      rows.filter((row) => !stored.has(String(row.conversion_id))),
+    );
   }
 
   /**

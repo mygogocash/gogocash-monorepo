@@ -359,6 +359,8 @@ describe('JobService conversion source writes', () => {
         pages?: Record<string, Page[]>;
         failingCohorts?: string[];
         failingRows?: number[];
+        /** #4157: rows that name an activation we do not hold and no member. */
+        unknownActivation?: number[];
         onFetch?: () => void;
       } = {},
     ) {
@@ -387,6 +389,16 @@ describe('JobService conversion source writes', () => {
           }
           return null;
         }),
+        involveRowsWithUnknownActivation: jest.fn(
+          async (rows: Row[]) =>
+            new Set(
+              rows
+                .filter((row) =>
+                  setup.unknownActivation?.includes(Number(row.conversion_id)),
+                )
+                .map((row) => String(row.conversion_id)),
+            ),
+        ),
       };
       const stored = setup.stored ?? {};
       const months = (list?: string[]) =>
@@ -556,6 +568,54 @@ describe('JobService conversion source writes', () => {
         ingested: 3,
         skippedFinal: 2,
       });
+    });
+
+    it('in a month older than the window, leaves never-stored rows with an unknown activation alone (#4157)', async () => {
+      const h = harness({
+        pendingCohorts: ['2025-11'],
+        stored: { 301: 'pending' },
+        unknownActivation: [302, 303],
+        pages: {
+          '2025-11': [
+            {
+              rows: [
+                { conversion_id: 301, conversion_status: 'approved' },
+                { conversion_id: 302, conversion_status: 'pending' },
+                { conversion_id: 303, conversion_status: 'approved' },
+                { conversion_id: 304, conversion_status: 'pending' },
+              ],
+            },
+          ],
+          '2026-09': [
+            { rows: [{ conversion_id: 305, conversion_status: 'pending' }] },
+          ],
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      // #3098 stays fixed: the stored Pending row still moves forward, and a
+      // never-stored row with a known owner still comes in.
+      expect(h.ingestedIds()).toEqual([305, 301, 304]);
+      expect(result.cohorts.find((c) => c.cohort === '2025-11')).toMatchObject({
+        ingested: 2,
+        skippedUnknownActivation: 2,
+      });
+      // Only the never-stored rows of the older month are checked.
+      expect(
+        h.conversionIngestService.involveRowsWithUnknownActivation,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        h.conversionIngestService.involveRowsWithUnknownActivation.mock
+          .calls[0][0],
+      ).toEqual([
+        { conversion_id: 302, conversion_status: 'pending' },
+        { conversion_id: 303, conversion_status: 'approved' },
+        { conversion_id: 304, conversion_status: 'pending' },
+      ]);
     });
 
     it('a re-read never moves a final status back to an open one', async () => {
@@ -1148,6 +1208,32 @@ describe('JobService conversion source writes', () => {
         expect(preview.cohortInLookback).toBe(false);
         expect(preview.rows.map((entry) => entry.decision)).toEqual([
           'skip_final_outside_lookback',
+          'ingest',
+        ]);
+      });
+
+      it('reports a never-stored row with an unknown activation as skipped outside the lookback (#4157)', async () => {
+        const h = harness({
+          unknownActivation: [911],
+          pages: {
+            '2025-12': [
+              {
+                rows: [
+                  { conversion_id: 911, conversion_status: 'pending' },
+                  { conversion_id: 912, conversion_status: 'pending' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2025-12', {
+          maxPages: 10,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(preview.rows.map((entry) => entry.decision)).toEqual([
+          'skip_unknown_activation_outside_lookback',
           'ingest',
         ]);
       });
