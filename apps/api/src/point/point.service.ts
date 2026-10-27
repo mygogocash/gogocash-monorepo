@@ -15,6 +15,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { ClientSession, Model, Types } from 'mongoose';
 import { Point } from './schemas/point.schema';
+import { conversionIdForms } from './conversion-id-forms';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
@@ -460,6 +461,35 @@ export class PointService {
       );
     }
     return expected;
+  }
+
+  /**
+   * #3100: true when this member's ledger already holds a purchase credit for
+   * this conversion that this payout did not write. The retired nightly job
+   * credited purchases with no idempotency key, so the writer's own fence cannot
+   * see those rows, and paying again would credit the purchase twice. A credit
+   * that carries this payout's key is the writer's own earlier attempt and does
+   * not count.
+   */
+  async hasOtherPurchaseCredit(
+    userId: string,
+    conversionId: unknown,
+    payoutKey: string,
+  ): Promise<boolean> {
+    // Native collection on purpose: Mongoose casts $in to the schema's Number
+    // type and would drop the text form, which the audit also matches.
+    const found = await this.pointModel.collection.findOne(
+      {
+        user_id: new Types.ObjectId(userId),
+        type: 'add',
+        action: 'purchase',
+        conversion_id: { $in: conversionIdForms(conversionId) },
+        // `$ne` also matches a row with no idempotency_key: the retired job's row.
+        idempotency_key: { $ne: payoutKey },
+      },
+      { projection: { _id: 1 } },
+    );
+    return found !== null;
   }
 
   async addPointsToUser(

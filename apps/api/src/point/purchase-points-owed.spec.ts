@@ -262,7 +262,10 @@ describe('writer parity', () => {
 
   async function award(
     row: Record<string, unknown>,
-    pointService: { addPointsToUser: jest.Mock },
+    pointService: {
+      addPointsToUser: jest.Mock;
+      hasOtherPurchaseCredit: jest.Mock;
+    },
     thbPerUsd: number = RATE,
   ) {
     const state = asNightlyWriterSees(row);
@@ -297,7 +300,11 @@ describe('writer parity', () => {
     'given %s > then the writer pays what the classifier says',
     async (_label, row) => {
       const verdict = payable(classifyOwedPurchase(row, { thbPerUsd: RATE }));
-      const pointService = { addPointsToUser: jest.fn(async () => undefined) };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => undefined),
+        // #3100: nothing in these fixtures is already credited by the retired job.
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
 
       await award(row, pointService);
 
@@ -368,7 +375,11 @@ describe('writer parity', () => {
         payable: false,
         reason,
       });
-      const pointService = { addPointsToUser: jest.fn(async () => undefined) };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => undefined),
+        // #3100: nothing in these fixtures is already credited by the retired job.
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
 
       await expect(award(row, pointService)).rejects.toThrow();
       expect(pointService.addPointsToUser).not.toHaveBeenCalled();

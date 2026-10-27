@@ -80,11 +80,13 @@ function buildPointService(
   pointModelOverrides: Partial<{
     findOneAndUpdate: (...args: unknown[]) => unknown;
     findOne: (...args: unknown[]) => unknown;
+    collection: { findOne: (...args: unknown[]) => unknown };
   }> = {},
 ): PointService {
   const pointModelStub = {
     findOneAndUpdate: jest.fn(),
     findOne: jest.fn(),
+    collection: { findOne: jest.fn() },
     ...pointModelOverrides,
   } as unknown as Model<Point>;
   const analyticsStub = {
@@ -792,6 +794,41 @@ describe('PointService', () => {
       await expect(
         service.removePointsFromUser(USER, -5, 999, 'purchase_reversal', 'k2'),
       ).rejects.toThrow();
+    });
+  });
+
+  describe('hasOtherPurchaseCredit (#3100)', () => {
+    const MEMBER = '507f1f77bcf86cd799439011';
+
+    it('given the ledger holds a purchase credit this payout did not write > then it asks the native collection for both stored forms of the conversion id, skipping this payout key, and resolves true', async () => {
+      const findOne = jest
+        .fn()
+        .mockResolvedValue({ _id: new Types.ObjectId() });
+      const service = buildPointService({ collection: { findOne } });
+
+      await expect(
+        service.hasOtherPurchaseCredit(MEMBER, 123, 'key-1'),
+      ).resolves.toBe(true);
+      expect(findOne).toHaveBeenCalledWith(
+        {
+          user_id: new Types.ObjectId(MEMBER),
+          type: 'add',
+          action: 'purchase',
+          conversion_id: { $in: [123, '123', 123] },
+          idempotency_key: { $ne: 'key-1' },
+        },
+        { projection: { _id: 1 } },
+      );
+    });
+
+    it('given no such purchase credit > then it resolves false', async () => {
+      const service = buildPointService({
+        collection: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.hasOtherPurchaseCredit(MEMBER, 123, 'key-1'),
+      ).resolves.toBe(false);
     });
   });
 

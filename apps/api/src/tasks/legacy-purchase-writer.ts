@@ -59,6 +59,12 @@ interface PointWriter {
     action?: string,
     idempotencyKey?: string,
   ): Promise<unknown>;
+  /** #3100: true when the ledger already credits this purchase under another key. */
+  hasOtherPurchaseCredit(
+    userId: string,
+    conversionId: number,
+    payoutKey: string,
+  ): Promise<boolean>;
 }
 
 function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
@@ -188,6 +194,33 @@ export async function awardReconciledPurchaseConversion(
   const currency = String(conversion.currency || 'THB').toUpperCase();
   if (!['THB', 'USD'].includes(currency)) {
     throw new Error(`Purchase conversion currency ${currency} is unsupported`);
+  }
+  // #3100: the retired job paid this purchase with no idempotency key.
+  if (
+    await dependencies.pointService.hasOtherPurchaseCredit(
+      userId,
+      conversion.conversion_id,
+      payoutKey,
+    )
+  ) {
+    return {
+      payout_key: payoutKey,
+      amount: null,
+      skipped: 'legacy_point_exists',
+    } as const;
+  }
+  // #3100: never price a USD purchase without a usable rate. A missing rate
+  // used to throw and stop the night; a rate of 0 completed the row with 0.
+  if (
+    currency === 'USD' &&
+    !Number.isFinite(conversion.legacy_point_amount) &&
+    !(Number.isFinite(dependencies.thbPerUsd) && dependencies.thbPerUsd > 0)
+  ) {
+    return {
+      payout_key: payoutKey,
+      amount: null,
+      skipped: 'no_usd_rate',
+    } as const;
   }
   let amount = conversion.legacy_point_amount;
   if (!Number.isFinite(amount)) {

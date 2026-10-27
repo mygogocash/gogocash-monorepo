@@ -70,6 +70,7 @@ interface Mocks {
   pointService: {
     getSpacialPointNextRound: jest.Mock;
     addPointsToUser: jest.Mock;
+    hasOtherPurchaseCredit: jest.Mock;
   };
   notifications: { dispatch: jest.Mock };
   questConversionTransitionModel: { find: jest.Mock };
@@ -167,6 +168,8 @@ async function buildService(): Promise<{
   const pointService = {
     getSpacialPointNextRound: jest.fn(),
     addPointsToUser: jest.fn().mockResolvedValue({}),
+    // #3100: the writer asks the ledger before it pays; nothing here is already credited.
+    hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
   };
   const notifications = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),

@@ -337,12 +337,14 @@ describe('purchase-points-owed audit > inside the nightly window', () => {
     expect(summary.inside.points_due).toBe(205);
   });
 
-  it('given refusals other than paid, not_a_purchase and quarantined > then the report carries the do-not-apply warning', async () => {
+  it('given refusals other than paid, not_a_purchase and quarantined > then the report says the nightly job skips and counts them', async () => {
     const { db } = fakeDb(INSIDE, []);
     const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
     const text = formatPurchasePointsOwedReport(summary);
 
-    expect(text).toContain('Do not set PURCHASE_PAYOUT_REPAIR=apply yet');
+    expect(text).toContain(
+      'The nightly job skips and counts them by reason, so they no longer stop other payouts',
+    );
     expect(text).toContain(
       '5 purchase(s) inside the nightly window cannot be paid as stored',
     );
@@ -358,7 +360,7 @@ describe('purchase-points-owed audit > inside the nightly window', () => {
       quarantined: 1,
     });
     expect(formatPurchasePointsOwedReport(summary)).not.toContain(
-      'Do not set PURCHASE_PAYOUT_REPAIR=apply yet',
+      'The nightly job skips and counts them by reason',
     );
   });
 });
@@ -552,7 +554,7 @@ describe("purchase-points-owed audit > the retired job's ledger", () => {
     expect(summary.inside.refused).toEqual({});
   });
 
-  it('given a legacy-paid purchase inside the window > then the report still says not to apply, because the award would pay it again', async () => {
+  it('given a legacy-paid purchase inside the window > then the report counts it as a refusal the nightly job skips', async () => {
     const paid = row({
       conversion_id: 987304,
       provider_conversion_id: 'p-987304',
@@ -561,7 +563,7 @@ describe("purchase-points-owed audit > the retired job's ledger", () => {
     const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
 
     expect(formatPurchasePointsOwedReport(summary)).toContain(
-      'Do not set PURCHASE_PAYOUT_REPAIR=apply yet',
+      'The nightly job skips and counts them by reason',
     );
   });
 

@@ -40,6 +40,7 @@ import {
   purchaseAwardWindow,
   purchasePointsUnpaidFilter,
 } from '../src/point/purchase-payout-repair';
+import { conversionIdForms } from '../src/point/conversion-id-forms';
 import {
   classifyOwedPurchase,
   legacyPointLedgerKey,
@@ -275,20 +276,6 @@ function listRowOf(
 const LEDGER_PAGE_SIZE = 200;
 
 /**
- * The stored forms a conversion id may take. A numeric id is tried as a number
- * and as text, so a ledger row typed either way is still found.
- */
-function conversionIdForms(value: unknown): unknown[] {
-  const text = String(value);
-  const forms: unknown[] = [value, text];
-  const asNumber = Number(text);
-  if (Number.isSafeInteger(asNumber) && String(asNumber) === text) {
-    forms.push(asNumber);
-  }
-  return forms;
-}
-
-/**
  * The retired job's ledger rows for one page of purchases, as keys. One query for
  * the page. `user_id` is the indexed prefix (`point_user_type_v1`), which keeps the
  * query bounded. The rows are checked again here on the fields the old writer set,
@@ -488,7 +475,7 @@ export function formatPurchasePointsOwedReport(
   if (innerRefusals > 0) {
     lines.push(
       '',
-      `Do not set PURCHASE_PAYOUT_REPAIR=apply yet: ${innerRefusals} purchase(s) inside the nightly window cannot be paid as stored, and on today's code one of them can stop the rest of that night's payouts. See docs/runbooks/3100-purchase-points-owed.md.`,
+      `${innerRefusals} purchase(s) inside the nightly window cannot be paid as stored. The nightly job skips and counts them by reason, so they no longer stop other payouts; docs/runbooks/3100-purchase-points-owed.md says who acts on each reason.`,
     );
   }
   return lines.join('\n');
