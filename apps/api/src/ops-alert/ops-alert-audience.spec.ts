@@ -52,6 +52,16 @@ describe('audienceForOpsAlert', () => {
     }
   });
 
+  // #3113, owner decision on the issue (2 Oct 2026): "no backup approver";
+  // "overdue alerts go to the accountant and the owner". The shared ops mailbox
+  // is copied on every alert as well.
+  it('sends the overdue withdrawal alert to super admins and the Accountant (owner decision, 2 Oct 2026)', () => {
+    expect(audienceForOpsAlert('ops.withdrawal.sla_overdue')).toEqual([
+      'superadmin',
+      'accountant',
+    ]);
+  });
+
   it('keeps the Accountant off every alert that is not about withdrawals', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (key.startsWith('ops.withdrawal.')) continue;

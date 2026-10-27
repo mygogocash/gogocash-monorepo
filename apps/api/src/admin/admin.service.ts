@@ -63,6 +63,7 @@ import {
   isReleasedWithdrawStatus,
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
+import { withdrawSlaPauseFields } from 'src/withdraw/withdraw-sla-clock';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   payoutAccountKey,
@@ -1304,6 +1305,14 @@ export class AdminService {
                       : {}),
                   }
                 : {}),
+              // #3113: the 3-day payout clock pauses while the member owes us
+              // bank details. The pause starts and ends with the status.
+              ...withdrawSlaPauseFields({
+                previousStatus,
+                nextStatus,
+                row: existing,
+                now: new Date(),
+              }),
             }),
             { returnDocument: 'after', session },
           )

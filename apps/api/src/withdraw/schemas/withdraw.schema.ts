@@ -401,6 +401,24 @@ export class Withdraw {
    */
   @Prop({ type: Date, required: false })
   return_fixed_at?: Date;
+
+  // 3-working-day payout clock (#3113). Written only through
+  // `withdrawSlaPauseFields`, in the same update as the status change.
+
+  /**
+   * When this row began waiting in `awaiting_payout_details`; null once it
+   * stopped. The clock does not run while the member owes us bank details.
+   */
+  @Prop({ type: Date, required: false })
+  sla_paused_at?: Date | null;
+
+  /**
+   * Thai bank working days spent in `awaiting_payout_details`, summed over
+   * every wait that has ended. Absent on rows that have not finished a wait
+   * since #3113.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  sla_paused_bank_days?: number;
 }
 
 export const WithdrawSchema = SchemaFactory.createForClass(Withdraw);

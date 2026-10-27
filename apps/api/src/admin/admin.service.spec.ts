@@ -1688,6 +1688,155 @@ describe('AdminService', () => {
 
         expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
+
+      describe('SLA clock pause (#3113)', () => {
+        beforeEach(() => {
+          jest.useFakeTimers({ now: new Date('2026-09-10T03:00:00.000Z') });
+        });
+
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        it('given pending -> awaiting_payout_details > then starts the pause at the time of the ask', async () => {
+          const id = new Types.ObjectId().toString();
+          arrangeAskable(id);
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'awaiting_payout_details',
+              payout_correction_fields: ['account_number'],
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.sla_paused_at).toEqual(
+            new Date('2026-09-10T03:00:00.000Z'),
+          );
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+
+        it('given a second ask on a waiting row > then keeps the first pause date', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          const waiting = bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'awaiting_payout_details',
+            sla_paused_at: new Date('2026-09-07T03:00:00.000Z'),
+            payout_correction_fields: ['account_number'],
+          });
+          withdrawModel.findById.mockReturnValue(makeQuery(waiting));
+          withdrawModel.findOneAndUpdate.mockReturnValue(makeQuery(waiting));
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'awaiting_payout_details',
+              payout_correction_fields: ['account_name'],
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.payout_correction_fields).toEqual([
+            'account_name',
+          ]);
+          expect(update.$set).not.toHaveProperty('sla_paused_at');
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+
+        it('given an admin takes the ask back > then ends the pause and adds the days it spent waiting', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          withdrawModel.findById.mockReturnValue(
+            makeQuery(
+              bankWithdraw({
+                _id: id,
+                user_id: ownerId,
+                status: 'awaiting_payout_details',
+                sla_paused_at: new Date('2026-09-07T03:00:00.000Z'),
+                sla_paused_bank_days: 2,
+              }),
+            ),
+          );
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery(
+              bankWithdraw({ _id: id, user_id: ownerId, status: 'pending' }),
+            ),
+          );
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+
+          await service.updateRequestWithdraw(
+            { id, status: 'pending' },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.status).toBe('pending');
+          expect(update.$set.sla_paused_at).toBeNull();
+          expect(update.$set.sla_paused_bank_days).toBe(5);
+        });
+
+        it('given pending -> rejected with a reason > then changes no SLA field', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          withdrawModel.findById.mockReturnValue(
+            makeQuery(bankWithdraw({ _id: id, user_id: ownerId })),
+          );
+          userModel.findOneAndUpdate.mockReturnValue(
+            makeQuery({ _id: ownerId, wallet_frozen: false }),
+          );
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery(
+              bankWithdraw({ _id: id, user_id: ownerId, status: 'rejected' }),
+            ),
+          );
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+          goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+            makeQuery(null),
+          );
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'rejected',
+              rejection_reason: 'Account name does not match the member.',
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.status).toBe('rejected');
+          expect(update.$set).not.toHaveProperty('sla_paused_at');
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+      });
     });
 
     it('given fresh payout evidence > uploads it and approves the pending bank withdrawal', async () => {

@@ -131,27 +131,63 @@ export function addThaiBankWorkingDaysAfter(
   return cursor;
 }
 
-export function thaiBankSlaDueDate(createdAt: Date): string {
+/** A paused-day count as whole, non-negative days. */
+function wholePausedDays(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/**
+ * The due date: the third bank-open day after the request, moved on by the
+ * bank days the request spent waiting for the member's details (#3113).
+ */
+export function thaiBankSlaDueDate(
+  createdAt: Date,
+  pausedBankDays = 0,
+): string {
   const requestYmd = bangkokCalendarDate(createdAt);
   return addThaiBankWorkingDaysAfter(
     requestYmd,
-    THAI_BANK_WITHDRAW_SLA_WORKING_DAYS,
+    THAI_BANK_WITHDRAW_SLA_WORKING_DAYS + wholePausedDays(pausedBankDays),
   );
 }
 
+/** Bank-open days used so far, the paused days left out (#3113). */
 export function thaiBankSlaElapsedWorkingDays(
   createdAt: Date,
   now: Date,
+  pausedBankDays = 0,
 ): number {
-  return countThaiBankOpenDaysAfter(
-    bangkokCalendarDate(createdAt),
-    bangkokCalendarDate(now),
+  return Math.max(
+    0,
+    countThaiBankOpenDaysAfter(
+      bangkokCalendarDate(createdAt),
+      bangkokCalendarDate(now),
+    ) - wholePausedDays(pausedBankDays),
   );
 }
 
-export function thaiBankSlaIsNearlyDue(createdAt: Date, now: Date): boolean {
+export function thaiBankSlaIsNearlyDue(
+  createdAt: Date,
+  now: Date,
+  pausedBankDays = 0,
+): boolean {
   return (
-    thaiBankSlaElapsedWorkingDays(createdAt, now) >=
+    thaiBankSlaElapsedWorkingDays(createdAt, now, pausedBankDays) >=
     THAI_BANK_WITHDRAW_SLA_REMIND_AFTER_WORKING_DAYS
+  );
+}
+
+/**
+ * True once the Bangkok date is after the due date (#3113). A weekend or
+ * holiday after the due date is already overdue: the promise was missed on
+ * the due date.
+ */
+export function thaiBankSlaIsOverdue(
+  createdAt: Date,
+  now: Date,
+  pausedBankDays = 0,
+): boolean {
+  return (
+    bangkokCalendarDate(now) > thaiBankSlaDueDate(createdAt, pausedBankDays)
   );
 }

@@ -26,6 +26,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
+  'ops.withdrawal.sla_overdue',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
@@ -126,6 +127,12 @@ export interface OpsAlertVars {
   readonly occurredAt?: string;
   /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
   readonly dueAt?: string;
+  /**
+   * #3113: Thai bank working days the withdrawal spent waiting for the
+   * member's bank details, already worded (`3 working days`). They do not
+   * count against the 3-working-day promise.
+   */
+  readonly pausedDays?: string;
   /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
@@ -708,12 +715,44 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
       ...optionalRow('Due by', vars.dueAt, 1),
       ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
       ...optionalRow('Method', vars.method, 1),
       ...optionalRow('Withdrawal id', vars.reference, 2),
       ...optionalRow('Member ref', vars.userRef, 2),
     ],
     closingLines: () => [
       'Transfer today so the member is paid inside the 2–3 working-day promise.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3113: the day after the due date, once per withdrawal. The due date
+  // has already moved on by any days spent waiting for the member's bank
+  // details.
+  'ops.withdrawal.sla_overdue': {
+    key: 'ops.withdrawal.sla_overdue',
+    label: 'Withdrawal past 3 Thai bank working days (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Overdue: transfer ${money(vars)} now`,
+    lines: (vars) => [
+      `A pending bank withdrawal has missed the 3 Thai bank working-day promise: ${money(vars)}.`,
+    ],
+    rows: (vars) => [
+      { label: 'To transfer', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Was due by', vars.dueAt, 1),
+      ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'Transfer today. The member was promised the money within 3 Thai bank working days.',
     ],
     cta: (vars) => {
       const id = vars.reference?.trim();

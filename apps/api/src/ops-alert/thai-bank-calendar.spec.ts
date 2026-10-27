@@ -6,6 +6,7 @@ import {
   thaiBankSlaDueDate,
   thaiBankSlaElapsedWorkingDays,
   thaiBankSlaIsNearlyDue,
+  thaiBankSlaIsOverdue,
 } from './thai-bank-calendar';
 
 describe('Thai bank calendar (BOT financial-institution holidays)', () => {
@@ -105,5 +106,79 @@ describe('Thai bank calendar (BOT financial-institution holidays)', () => {
         new Date('2026-09-07T23:00:00.000Z'),
       ),
     ).toBe(2);
+  });
+});
+
+describe('#3113 paused days and overdue', () => {
+  // Bangkok is UTC+7. No Thai bank holiday falls between 6 and 15 Sep 2026.
+  // Sun 6 Sep, 12:00 Bangkok: due Wed 9 Sep, or Mon 14 Sep with 3 paused days.
+  const SUNDAY = new Date('2026-09-06T05:00:40.000Z');
+  // Tue 8 Sep, 10:00 Bangkok: due Fri 11 Sep.
+  const TUESDAY = new Date('2026-09-08T03:00:00.000Z');
+
+  it('given 3 paused bank days > then the due date moves on to Mon 14 Sep', () => {
+    expect(thaiBankSlaDueDate(SUNDAY, 3)).toBe('2026-09-14');
+  });
+
+  it('given no paused days > then the due date stays on Wed 9 Sep', () => {
+    expect(thaiBankSlaDueDate(SUNDAY, 0)).toBe('2026-09-09');
+    expect(thaiBankSlaDueDate(SUNDAY)).toBe('2026-09-09');
+  });
+
+  it('given 3 paused bank days > then the elapsed count leaves them out', () => {
+    // Fri 11 Sep: 5 bank days used, 3 of them paused.
+    expect(
+      thaiBankSlaElapsedWorkingDays(
+        SUNDAY,
+        new Date('2026-09-10T23:00:00.000Z'),
+        3,
+      ),
+    ).toBe(2);
+  });
+
+  it('given more paused days than days used > then the elapsed count is never below zero', () => {
+    expect(
+      thaiBankSlaElapsedWorkingDays(
+        SUNDAY,
+        new Date('2026-09-07T23:00:00.000Z'),
+        9,
+      ),
+    ).toBe(0);
+  });
+
+  it('given an unreadable paused count > then it counts no pause', () => {
+    const now = new Date('2026-09-07T23:00:00.000Z');
+    expect(thaiBankSlaElapsedWorkingDays(SUNDAY, now, -2)).toBe(2);
+    expect(thaiBankSlaElapsedWorkingDays(SUNDAY, now, Number.NaN)).toBe(2);
+  });
+
+  it('given the due date itself > then the row is not overdue yet', () => {
+    expect(
+      thaiBankSlaIsOverdue(TUESDAY, new Date('2026-09-10T23:00:00.000Z')),
+    ).toBe(false);
+  });
+
+  it('given the Saturday after the due date > then the row is overdue', () => {
+    expect(
+      thaiBankSlaIsOverdue(TUESDAY, new Date('2026-09-11T23:00:00.000Z')),
+    ).toBe(true);
+  });
+
+  it('given 3 paused bank days > then overdue starts from the moved due date', () => {
+    expect(
+      thaiBankSlaIsOverdue(SUNDAY, new Date('2026-09-13T23:00:00.000Z'), 3),
+    ).toBe(false);
+    expect(
+      thaiBankSlaIsOverdue(SUNDAY, new Date('2026-09-14T23:00:00.000Z'), 3),
+    ).toBe(true);
+  });
+
+  it('given 3 paused bank days > then the reminder day moves on by them', () => {
+    expect(
+      thaiBankSlaIsNearlyDue(SUNDAY, new Date('2026-09-09T23:00:00.000Z'), 3),
+    ).toBe(false);
+    expect(
+      thaiBankSlaIsNearlyDue(SUNDAY, new Date('2026-09-10T23:00:00.000Z'), 3),
+    ).toBe(true);
   });
 });
