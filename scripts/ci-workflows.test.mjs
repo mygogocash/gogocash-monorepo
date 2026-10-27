@@ -868,11 +868,12 @@ test('ci-gate waits on both app jobs and all three admin jobs, with no serial ad
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);
   const results = gateResultReferences(gate);
-  for (const job of ['app-typecheck', 'app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
     assert.ok(needs.includes(job), `ci-gate must need ${job}`);
     assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
   }
   assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
 });
 
 test('main pushes are never cancelled: concurrency keys on head_ref, falling back to the SHA', () => {
@@ -882,7 +883,6 @@ test('main pushes are never cancelled: concurrency keys on head_ref, falling bac
   // group with cancel-in-progress (Depot changelog, 2026-08-19).
   for (const [workflow, prefix] of [
     [CI, 'ci'],
-    [DEVSECOPS, 'devsecops'],
   ]) {
     assert.match(
       stripComments(read(workflow)),
@@ -893,6 +893,19 @@ test('main pushes are never cancelled: concurrency keys on head_ref, falling bac
       `${workflow} must key concurrency on head_ref || sha and keep cancel-in-progress: true`,
     );
   }
+});
+
+test('devsecops runs one run per lane and commit, and PR runs still cancel their older runs', () => {
+  // github.ref separates main, preview, production and the weekly schedule, so a
+  // preview or production push can never cancel the main provenance check.
+  const devsecops = stripComments(read(DEVSECOPS));
+  assert.match(
+    devsecops,
+    /^concurrency:\n  group: devsecops-\$\{\{ github\.ref \}\}-\$\{\{ github\.head_ref \|\| github\.sha \}\}\n  cancel-in-progress: true$/m,
+    'devsecops must key on github.ref and head_ref || sha, with cancel-in-progress: true',
+  );
+  const group = /^concurrency:\n  group: (.+)\n/m.exec(devsecops)?.[1] ?? '';
+  assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
 });
 
 test('promote re-checks main before every readiness attempt and stops when main moved on', () => {
@@ -907,6 +920,11 @@ test('promote re-checks main before every readiness attempt and stops when main 
   assert.match(check, /git fetch --quiet origin main/, 'the loop must re-fetch main before each attempt');
   assert.match(
     check,
+    /if ! git fetch --quiet origin main; then[\s\S]*?continue/,
+    'a failed fetch must retry instead of failing the promote',
+  );
+  assert.match(
+    check,
     /git rev-parse origin\/main\)" != "\$COMMIT_SHA"/,
     'the loop must compare origin/main with the commit under promotion',
   );
@@ -915,7 +933,11 @@ test('promote re-checks main before every readiness attempt and stops when main 
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
   const app = jobBlock(read(CI), 'app');
-  assert.doesNotMatch(app, /typecheck/, 'the app test job must not run tsc; app-typecheck owns it');
+  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
+  assert.ok(
+    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
+    'the app job must run tsc before the shards, so a failing tsc fails the gate',
+  );
   const steps = app.split(/\n(?=      - )/);
   const shard = steps.find((step) => step.includes('--shard='));
   const merge = steps.find((step) => step.includes('--merge-reports='));
@@ -933,6 +955,50 @@ test('app tests are three shards plus a merge that enforces coverage without the
     /--coverage\b/,
     'test:coverage must carry --coverage, so the merge step runs with coverage',
   );
+});
+
+test('the app merge fails closed: exactly three reports, no continue-on-error, no threshold override', () => {
+  const app = jobBlock(read(CI), 'app');
+  assert.doesNotMatch(app, /continue-on-error/, 'no app step may continue on error');
+  const merge = app.split(/\n(?=      - )/).find((step) => step.includes('--merge-reports='));
+  assert.ok(merge, 'app must merge the shard reports');
+  assert.doesNotMatch(merge, /--coverage\.thresholds/, 'the merge command must not override the thresholds');
+  assert.doesNotMatch(merge, /--coverage\.enabled=false/, 'the merge command must not disable coverage');
+  assert.match(merge, /-eq 3 \]/, 'the merge must refuse unless exactly three reports exist');
+  assert.match(merge, /expected 3 shard reports, found/, 'the refusal must report the count it found');
+  assert.ok(merge.indexOf('-eq 3') < merge.indexOf('--merge-reports='), 'the count check must run before the merge');
+});
+
+test('the shard step clears old reports, waits on every shard, and fails if any shard fails', () => {
+  const app = jobBlock(read(CI), 'app');
+  const shard = app.split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.ok(shard, 'app must run the shard processes');
+  const clear = shard.indexOf('rm -rf apps/app/.vitest-reports');
+  assert.ok(
+    clear > 0 && clear < shard.indexOf('npm run test:coverage'),
+    'old reports must be removed before any shard starts',
+  );
+  assert.match(shard, /for pid in "\$\{pids\[@\]\}"; do\s+wait "\$pid" \|\| failed=1/, 'every shard pid must be waited on');
+  assert.match(shard, /if \[ "\$failed" -ne 0 \]; then[\s\S]*?exit 1/, 'any failed shard must exit 1');
+});
+
+test('VITEST_COVERAGE_SHARD appears once, in the shard step env only', () => {
+  const body = stripComments(read(CI));
+  assert.equal((body.match(/VITEST_COVERAGE_SHARD/g) ?? []).length, 1, 'the env flag must appear exactly once in ci.yml');
+  const shard = jobBlock(read(CI), 'app').split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.match(shard, /^        env:\n          VITEST_COVERAGE_SHARD: "1"$/m, 'the flag must be set in the shard step env');
+});
+
+test('the coverage config skips thresholds only when both the env flag and --shard are present', () => {
+  assert.match(
+    read('apps/app/vitest.coverage.config.ts'),
+    /process\.env\.VITEST_COVERAGE_SHARD === "1" &&\s*process\.argv\.some\(\(a\) => a === "--shard" \|\| a\.startsWith\("--shard="\)\)/,
+    'the skip must need the env flag and a --shard argument',
+  );
+});
+
+test('shard reports stay out of git', () => {
+  assert.match(read('.gitignore'), /^apps\/app\/\.vitest-reports\/$/m, 'the shard report folder must be gitignored');
 });
 
 test('coverage thresholds keep their floors and apply unless a shard runs', () => {

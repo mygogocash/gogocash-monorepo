@@ -206,24 +206,13 @@ jobs:
       # guards as test:cov, with 4 workers for this 8-vCPU runner (test keeps 2).
       - run: npm run test:ci -w gogocash-api
 
-  # The app type check runs beside the test shards instead of in front of them.
-  app-typecheck:
-    name: app · typecheck
-    needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run typecheck -w @gogocash/mobile
-
   # Three shard processes share this runner. Each keeps fileParallelism off and
   # writes its own coverage directory (vitest.coverage.config.ts), so the shared
-  # coverage/.tmp race cannot return. Shards skip the coverage thresholds because
-  # each one sees only a third of the suite; the merge step below enforces them.
+  # coverage/.tmp race cannot return. A shard skips the coverage thresholds only
+  # when it runs with --shard and VITEST_COVERAGE_SHARD=1; the merge step enforces
+  # them on the merged result.
   app:
-    name: app · tests (3 shards + merge)
+    name: app · typecheck + tests (3 shards + merge)
     needs: changes
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
@@ -231,17 +220,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/mobile
       - name: Run app test shards
         env:
           VITEST_COVERAGE_SHARD: "1"
         run: |
           set -uo pipefail
+          # npm runs each shard inside apps/app, so the reports live there. Remove
+          # any stale report first: it must never reach the merge.
+          rm -rf apps/app/.vitest-reports
           pids=()
           for i in 1 2 3; do
             npm run test:coverage -w @gogocash/mobile -- \
               --shard="${i}/3" \
               --reporter=blob \
-              --outputFile=".vitest-reports/blob-${i}.json" \
+              --reporter=dot \
+              --outputFile.blob=".vitest-reports/blob-${i}.json" \
+              --coverage.reporter=text-summary \
               --coverage.reportsDirectory="coverage/shard-${i}" &
             pids+=("$!")
           done
@@ -254,10 +249,15 @@ jobs:
             exit 1
           fi
       # The only step that enforces the coverage thresholds. It has no
-      # VITEST_COVERAGE_SHARD, so the config loads the full thresholds. test:coverage
-      # already passes --coverage, and repeating it makes vitest refuse to start.
+      # VITEST_COVERAGE_SHARD and no --shard, so the config loads the full
+      # thresholds. test:coverage already passes --coverage.
       - name: Merge shard reports and enforce coverage thresholds
-        run: npm run test:coverage -w @gogocash/mobile -- --merge-reports=.vitest-reports
+        run: |
+          set -uo pipefail
+          n=0
+          if [ -d apps/app/.vitest-reports ]; then n=$(ls apps/app/.vitest-reports | wc -l | tr -d ' '); fi
+          [ "$n" -eq 3 ] || { echo "expected 3 shard reports, found $n"; exit 1; }
+          npm run test:coverage -w @gogocash/mobile -- --merge-reports=.vitest-reports
 
   # The admin gates run as three parallel jobs, the way api already does.
   admin-typecheck:
@@ -450,7 +450,6 @@ jobs:
         api-typecheck,
         api-lint,
         api-test,
-        app-typecheck,
         app,
         admin-typecheck,
         admin-lint,
@@ -474,7 +473,6 @@ jobs:
             "${{ needs.api-typecheck.result }}"
             "${{ needs.api-lint.result }}"
             "${{ needs.api-test.result }}"
-            "${{ needs.app-typecheck.result }}"
             "${{ needs.app.result }}"
             "${{ needs.admin-typecheck.result }}"
             "${{ needs.admin-lint.result }}"

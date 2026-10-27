@@ -10,10 +10,13 @@ import { defineConfig } from "vitest/config";
 // Used only by `npm run test:coverage`. Thresholds are calibrated to the
 // measured baseline (ratchet floors) so the gate passes today and blocks
 // regressions.
-// CI runs three coverage shards side by side with VITEST_COVERAGE_SHARD=1 (see
-// .depot/workflows/ci.yml). Each shard sees only a third of the suite, so it skips
-// the thresholds; the merge run and the single-process run enforce them.
-const coverageShard = process.env.VITEST_COVERAGE_SHARD === "1";
+// CI runs three coverage shards side by side (see .depot/workflows/ci.yml). A shard
+// sees only a third of the suite, so it skips the thresholds, but only when BOTH
+// the env flag and a --shard argument are present. A merge run, a plain run or a
+// stray env var can never skip them.
+const coverageShard =
+  process.env.VITEST_COVERAGE_SHARD === "1" &&
+  process.argv.some((a) => a === "--shard" || a.startsWith("--shard="));
 
 export default defineConfig({
   root: __dirname,

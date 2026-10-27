@@ -32,16 +32,16 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api-test / app test shards / admin-test / repo-wide)  | `depot-ubuntu-24.04-8` |
-| Medium (api, app and admin typecheck + lint / mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (api-test / app typecheck + test shards / admin-test / repo-wide) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate)                        | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
 
 - **App tests** run as three shard processes on one `-8` runner. Each shard sets
-  `VITEST_COVERAGE_SHARD=1`, which skips the coverage thresholds. The merge step
+  `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
-  `app · typecheck` job runs beside the shards.
+  `tsc` runs in the same job, before the shards.
 - **API tests** run `npm run test:ci` (4 workers). Local `npm run test` keeps 2.
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node

@@ -98,7 +98,12 @@ jobs:
           for attempt in $(seq 1 40); do
             # Re-check before every attempt. A newer push owns the promote; waiting on
             # this superseded commit (its CI may have been cancelled) is the stall.
-            git fetch --quiet origin main
+            # A failed fetch counts as this attempt and is retried.
+            if ! git fetch --quiet origin main; then
+              echo "fetch failed; retrying"
+              sleep 10
+              continue
+            fi
             if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
               echo "main moved past $COMMIT_SHA while waiting; the newer push's run owns the promote."
               exit 0
