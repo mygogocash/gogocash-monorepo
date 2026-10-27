@@ -85,6 +85,53 @@ describe('Shop now page check (#3054)', () => {
     },
   );
 
+  it('refuses a Lazada affiliate click link, which is a partner short link', () => {
+    expect(
+      checkShopNowUrl('https://c.lazada.co.th/t/c.abc123', lazada),
+    ).toEqual({
+      ok: false,
+      reason: expect.stringContaining('share or short link'),
+    });
+  });
+
+  it('stores the page without its fragment, which only scripts on the page read', () => {
+    expect(checkShopNowUrl(`${productPage}#reviews`, tiktok)).toEqual({
+      ok: true,
+      url: productPage,
+    });
+  });
+
+  it.each([
+    [
+      'as a bare query key',
+      'https://shopee.co.th/x?https%3A%2F%2Finvl.me%2Fclk123',
+    ],
+    [
+      'written with backslashes in a query value',
+      'https://shopee.co.th/universal-link?redir=%5C%5Cinvl.me%2Fclk123',
+    ],
+    [
+      'in a path that also carries a malformed escape',
+      'https://shopee.co.th/r/https%3A%2F%2Finvl.me%2Fclk123/50%-off',
+    ],
+    [
+      'in the path with one slash after the scheme',
+      'https://shopee.co.th/r/https:/invl.me/clk123',
+    ],
+    [
+      'in the path as an encoded protocol-relative link',
+      'https://shopee.co.th/r/%2F%2Finvl.me%2Fclk123',
+    ],
+  ])(
+    'refuses a Shopee link that carries another web link %s',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, shopee)).toEqual({
+        ok: false,
+        reason: expect.stringContaining('Paste the merchant page itself'),
+      });
+    },
+  );
+
   it('accepts a product page on a reviewed merchant domain', () => {
     expect(checkShopNowUrl(productPage, tiktok)).toEqual({
       ok: true,

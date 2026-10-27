@@ -111,7 +111,9 @@ function isShareOrShortLinkHost(hostname: string): boolean {
   if (
     goLinkHostRequiresResolution(host) ||
     TIKTOK_SHARE_HOSTS.has(host) ||
-    host.startsWith('s.lazada.')
+    host.startsWith('s.lazada.') ||
+    // Lazada's affiliate click host: a partner short link like the share hosts.
+    host.startsWith('c.lazada.')
   ) {
     return true;
   }
@@ -147,8 +149,9 @@ function carriesPartnerAttribution(url: URL): boolean {
 const NESTED_LINK_DECODE_PASSES = 3;
 
 function isWebLink(value: string): boolean {
-  // A protocol-relative value (`//host/...`) is followed as a full link too.
-  if (value.startsWith('//')) return true;
+  // A protocol-relative value (`//host/...`) is followed as a full link too, and
+  // browsers read a backslash there as a slash.
+  if (/^[\\/]{2}/.test(value)) return true;
   try {
     const nested = new URL(value);
     return nested.protocol === 'http:' || nested.protocol === 'https:';
@@ -158,8 +161,19 @@ function isWebLink(value: string): boolean {
 }
 
 /**
- * Runs `test` on the text and on each further percent-decoding of it, so a link
- * encoded more than once is still seen.
+ * Decodes only well-formed ASCII escapes (`%2F`, `%3A`, ...). One malformed escape
+ * (`50%-off`) then cannot stop the rest of the text from being read.
+ */
+function decodeAsciiEscapes(text: string): string {
+  return text.replace(/%([0-9a-f]{2})/gi, (escape, hex: string) => {
+    const code = Number.parseInt(hex, 16);
+    return code < 0x80 ? String.fromCharCode(code) : escape;
+  });
+}
+
+/**
+ * Runs `test` on the text and on each further decoding of it, so a link encoded
+ * more than once is still seen.
  */
 function matchesWhenDecoded(
   text: string,
@@ -168,16 +182,22 @@ function matchesWhenDecoded(
   let current = text.trim();
   for (let pass = 0; pass <= NESTED_LINK_DECODE_PASSES; pass += 1) {
     if (test(current)) return true;
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(current).trim();
-    } catch {
-      return false;
-    }
+    const decoded = decodeAsciiEscapes(current).trim();
     if (decoded === current) return false;
     current = decoded;
   }
   return false;
+}
+
+/**
+ * A path that carries another web link: a scheme followed by any slash or
+ * backslash (browsers follow `https:/host` too), or a protocol-relative host.
+ */
+function pathCarriesWebLink(path: string): boolean {
+  return (
+    /https?:[\\/]/i.test(path) ||
+    /[\\/]{2}[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(path)
+  );
 }
 
 /** The fragment as a whole and as parameters, since page scripts can read either. */
@@ -187,14 +207,17 @@ function fragmentValues(url: URL): string[] {
 }
 
 /**
- * A query value or fragment that is itself a web link, or a path that carries
- * one: a redirect wrapping another link, however many times it was encoded.
+ * A query key or value, or the fragment, that is itself a web link, or a path
+ * that carries one: a redirect wrapping another link, however it was encoded.
  */
 function carriesNestedWebLink(url: URL): boolean {
   return (
-    [...url.searchParams.values(), ...fragmentValues(url)].some((value) =>
-      matchesWhenDecoded(value, isWebLink),
-    ) || matchesWhenDecoded(url.pathname, (path) => /https?:\/\//i.test(path))
+    [
+      ...url.searchParams.keys(),
+      ...url.searchParams.values(),
+      ...fragmentValues(url),
+    ].some((value) => matchesWhenDecoded(value, isWebLink)) ||
+    matchesWhenDecoded(url.pathname, pathCarriesWebLink)
   );
 }
 
@@ -249,7 +272,12 @@ export function checkShopNowUrl(
       'The Shop now page must use a domain name, not an IP address.',
     );
   }
-  const canonical = url.toString();
+  // The stored form has no fragment: only scripts on the page read it, so it can
+  // carry nothing the mint needs, and keeping it would keep any link or tag
+  // hidden in it. `url` keeps the fragment so the checks below still see it.
+  const stored = new URL(url.toString());
+  stored.hash = '';
+  const canonical = stored.toString();
   if (!safeTrackingUrlOrNull(canonical)) return refuse(NOT_A_LINK);
   // Checked on the stored form: percent-encoding can grow a pasted Thai slug
   // about nine times over, so the pasted length alone does not bound it.
