@@ -353,8 +353,8 @@ export class OptimiseService {
    *
    * `status` is admin curation, not upstream state, so it rides `$setOnInsert`:
    * newly-seen campaigns seed to pending_review, and a re-sync never reverts an
-   * approve/reject. `type`/`disabled` DO track upstream availability every pass,
-   * matching Involve.
+   * approve/reject. `partner_availability` is seeded on insert only too: a
+   * re-sync never revives a hidden campaign; hiding stays with the sweep below.
    */
   async syncOffers(
     options: CatalogueSyncOptions = {},

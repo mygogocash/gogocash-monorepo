@@ -1803,6 +1803,155 @@ describe('AdminService', () => {
 
         expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
+
+      describe('SLA clock pause (#3113)', () => {
+        beforeEach(() => {
+          jest.useFakeTimers({ now: new Date('2026-09-10T03:00:00.000Z') });
+        });
+
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        it('given pending -> awaiting_payout_details > then starts the pause at the time of the ask', async () => {
+          const id = new Types.ObjectId().toString();
+          arrangeAskable(id);
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'awaiting_payout_details',
+              payout_correction_fields: ['account_number'],
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.sla_paused_at).toEqual(
+            new Date('2026-09-10T03:00:00.000Z'),
+          );
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+
+        it('given a second ask on a waiting row > then keeps the first pause date', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          const waiting = bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'awaiting_payout_details',
+            sla_paused_at: new Date('2026-09-07T03:00:00.000Z'),
+            payout_correction_fields: ['account_number'],
+          });
+          withdrawModel.findById.mockReturnValue(makeQuery(waiting));
+          withdrawModel.findOneAndUpdate.mockReturnValue(makeQuery(waiting));
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'awaiting_payout_details',
+              payout_correction_fields: ['account_name'],
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.payout_correction_fields).toEqual([
+            'account_name',
+          ]);
+          expect(update.$set).not.toHaveProperty('sla_paused_at');
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+
+        it('given an admin takes the ask back > then ends the pause and adds the days it spent waiting', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          withdrawModel.findById.mockReturnValue(
+            makeQuery(
+              bankWithdraw({
+                _id: id,
+                user_id: ownerId,
+                status: 'awaiting_payout_details',
+                sla_paused_at: new Date('2026-09-07T03:00:00.000Z'),
+                sla_paused_bank_days: 2,
+              }),
+            ),
+          );
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery(
+              bankWithdraw({ _id: id, user_id: ownerId, status: 'pending' }),
+            ),
+          );
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+
+          await service.updateRequestWithdraw(
+            { id, status: 'pending' },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.status).toBe('pending');
+          expect(update.$set.sla_paused_at).toBeNull();
+          expect(update.$set.sla_paused_bank_days).toBe(5);
+        });
+
+        it('given pending -> rejected with a reason > then changes no SLA field', async () => {
+          const id = new Types.ObjectId().toString();
+          const ownerId = new Types.ObjectId();
+          withdrawModel.findById.mockReturnValue(
+            makeQuery(bankWithdraw({ _id: id, user_id: ownerId })),
+          );
+          userModel.findOneAndUpdate.mockReturnValue(
+            makeQuery({ _id: ownerId, wallet_frozen: false }),
+          );
+          withdrawModel.findOneAndUpdate.mockReturnValue(
+            makeQuery(
+              bankWithdraw({ _id: id, user_id: ownerId, status: 'rejected' }),
+            ),
+          );
+          withdrawModel.updateMany.mockReturnValue(
+            makeQuery({
+              acknowledged: true,
+              matchedCount: 0,
+              modifiedCount: 0,
+            }),
+          );
+          goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+            makeQuery(null),
+          );
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: 'rejected',
+              rejection_reason: 'Account name does not match the member.',
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          );
+
+          const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.status).toBe('rejected');
+          expect(update.$set).not.toHaveProperty('sla_paused_at');
+          expect(update.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+      });
     });
 
     it('given fresh payout evidence > uploads it and approves the pending bank withdrawal', async () => {
@@ -7079,6 +7228,81 @@ describe('AdminService', () => {
           const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
           expect(persisted.disabled).toBe(false);
           expect(persisted.partner_availability).toBe('available');
+        },
+      );
+
+      // #4108: the un-hide clears the saved hide reason with the hide, so an old
+      // automatic reason cannot make a later admin hide look automatic.
+      const savedHideReason = {
+        partner_hidden_reason: 'partner_dropped',
+        partner_hidden_at: new Date('2026-10-01T00:00:00.000Z'),
+        partner_hidden_by_type: 'system',
+        partner_hidden_by_id: 'catalogue-sync:involve',
+        partner_hidden_by_label: 'Involve catalogue sync',
+      };
+      const clearedHideFields = {
+        partner_availability: 'available',
+        partner_hidden_reason: null,
+        partner_hidden_at: null,
+        partner_hidden_by_type: null,
+        partner_hidden_by_id: null,
+        partner_hidden_by_label: null,
+      };
+
+      it.each(writePaths)(
+        'given a switched-off, hidden row with a saved hide reason, a member rate and a rules record on the %s path > when it is switched on > then the saved reason is cleared with partner_availability (#4108)',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              disabled: true,
+              commission_store: 2.8,
+              ...savedHideReason,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toEqual(expect.objectContaining(clearedHideFields));
+        },
+      );
+
+      it.each(writePaths)(
+        'given a row waiting for review that the partner hid with a saved reason, with a member rate and a rules record, on the %s path > when it is kept on > then the saved reason is cleared with partner_availability (#4108)',
+        async (path) => {
+          takePath(path);
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              ...hiddenByPartner,
+              status: 'pending_review',
+              disabled: false,
+              commission_store: 2.8,
+              ...savedHideReason,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { disabled: false },
+            undefined,
+            actor,
+          );
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toEqual(expect.objectContaining(clearedHideFields));
         },
       );
 

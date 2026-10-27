@@ -170,11 +170,8 @@ export class MultiLinkRateRefreshService {
       // tracking liveness and the mint circuit; like the monthly sync, a rate
       // refresh never revives a link they hid. `max_cap` is payout policy, not
       // a rate: see the class comment.
-      const {
-        partner_availability: _shown,
-        max_cap: _payoutCap,
-        ...patch
-      } = buildManagedAffiliateRefreshPatch(refreshed, now);
+      const { max_cap: _payoutCap, ...patch } =
+        buildManagedAffiliateRefreshPatch(refreshed, now);
       return { patch };
     } catch (error) {
       // Provider adapters keep credentials out of their errors; keep only the

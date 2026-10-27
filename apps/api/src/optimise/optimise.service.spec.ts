@@ -96,7 +96,6 @@ describe('OptimiseService', () => {
           $set: expect.objectContaining({
             source: 'optimise',
             sync_mode: 'managed',
-            partner_availability: 'available',
           }),
           $setOnInsert: expect.objectContaining({
             offer_id: 1001,
@@ -104,9 +103,13 @@ describe('OptimiseService', () => {
             provider_external_id: '1001',
             status: 'pending_review',
             disabled: true,
+            partner_availability: 'available',
           }),
         },
         { upsert: true },
+      );
+      expect(offerModel.updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'partner_availability',
       );
       // Stale sweep records provider availability, never overrides admin disable.
       expect(offerModel.updateMany).toHaveBeenCalledWith(
@@ -118,6 +121,57 @@ describe('OptimiseService', () => {
           }),
         },
       );
+    });
+
+    it('syncOffers > given a hidden campaign listed again > then the upsert leaves it hidden', async () => {
+      const { service, offerModel } = makeService();
+      const stored: Record<string, unknown>[] = [
+        {
+          source: 'optimise',
+          offer_id: 1001,
+          status: 'approved',
+          partner_availability: 'unavailable',
+        },
+      ];
+      // Mongo applies $setOnInsert only when an upsert inserts, so a matched
+      // row keeps whatever availability it already has.
+      offerModel.updateOne.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = stored.find(
+            (candidate) =>
+              candidate.source === filter.source &&
+              candidate.offer_id === filter.offer_id,
+          );
+          if (row) {
+            Object.assign(row, update.$set);
+          } else if (options?.upsert) {
+            stored.push({ ...filter, ...update.$setOnInsert, ...update.$set });
+          }
+          return {};
+        },
+      );
+      jest
+        .spyOn(service, 'fetchCampaignFeed')
+        .mockResolvedValue(
+          feed([
+            { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
+          ]),
+        );
+
+      await service.syncOffers();
+
+      expect(stored[0]).toMatchObject({
+        status: 'approved',
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+      });
     });
 
     // A source-less legacy doc is canonically an Involve offer (offer.schema.ts
@@ -250,15 +304,24 @@ describe('OptimiseService', () => {
 
         await service.syncOffers();
 
+        // The shared hide writes the customer-live rows, then the rest, then the
+        // pre-#3112 sweep (#4108 N1: each hide says whether the row was live).
         const writes = hideWrites(offerModel);
-        expect(writes).toHaveLength(2);
+        expect(writes).toHaveLength(3);
         expect(writes[0][1].$set).toEqual(
           expect.objectContaining({
             partner_hidden_reason: 'partner_dropped',
             partner_hidden_by_id: 'catalogue-sync:optimise',
+            partner_hidden_was_live: true,
           }),
         );
-        expect(writes[1][0]).toEqual({
+        expect(writes[1][1].$set).toEqual(
+          expect.objectContaining({
+            partner_hidden_reason: 'partner_dropped',
+            partner_hidden_was_live: false,
+          }),
+        );
+        expect(writes[2][0]).toEqual({
           source: 'optimise',
           offer_id: { $nin: [1001] },
         });

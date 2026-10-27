@@ -7069,6 +7069,114 @@ describe('WithdrawService', () => {
           ),
         ).rejects.toBeInstanceOf(NotFoundException);
       });
+
+      describe('SLA clock pause (#3113)', () => {
+        beforeEach(() => {
+          jest.useFakeTimers({ now: new Date('2026-09-10T03:00:00.000Z') });
+        });
+
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        it('correctPayoutDetails > given a waiting row with a pause date > then the fix ends the pause and keeps its days', async () => {
+          chainFind([
+            {
+              ...awaitingRow,
+              sla_paused_at: new Date('2026-09-07T03:00:00.000Z'),
+              sla_paused_bank_days: 2,
+            },
+          ]);
+          mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+            exec: jest
+              .fn()
+              .mockResolvedValue({ ...awaitingRow, status: 'pending' }),
+          });
+          mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+            modifiedCount: 1,
+          });
+
+          const result = await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          );
+
+          expect(result.data.updated).toBe(1);
+          const [filter, update] =
+            mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(filter.status).toBe('awaiting_payout_details');
+          expect(filter.amount_net).toBe(97.87);
+          expect(filter.amount_total).toBe(100);
+          expect(filter.user_id.toString()).toBe(VALID_USER_ID);
+          expect(update.$set.status).toBe('pending');
+          expect(update.$set.account_number).toBe('1234567890');
+          expect(update.$set).not.toHaveProperty('amount_net');
+          expect(update.$set).not.toHaveProperty('amount_total');
+          expect(update.$set.payout_correction_previous_account_number).toBe(
+            '0000000001',
+          );
+          expect(update.$set.sla_paused_at).toBeNull();
+          expect(update.$set.sla_paused_bank_days).toBe(5);
+        });
+
+        it('correctPayoutDetails > given a row that began waiting before #3113 > then counts its wait from the ask', async () => {
+          chainFind([
+            {
+              ...awaitingRow,
+              payout_correction_requested_at: new Date(
+                '2026-09-07T03:00:00.000Z',
+              ),
+            },
+          ]);
+          mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+            exec: jest
+              .fn()
+              .mockResolvedValue({ ...awaitingRow, status: 'pending' }),
+          });
+          mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+            modifiedCount: 1,
+          });
+
+          await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          );
+
+          const [, update] = mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+          expect(update.$set.sla_paused_at).toBeNull();
+          expect(update.$set.sla_paused_bank_days).toBe(3);
+        });
+
+        it('correctPayoutDetails > given a main row and its MyCashback half both waiting > then the half gets no SLA field', async () => {
+          const half = {
+            ...awaitingRow,
+            _id: new Types.ObjectId(),
+            parent_withdraw_id: awaitingRow._id,
+            amount_net: 40,
+            amount_total: 40,
+          };
+          chainFind([awaitingRow, half]);
+          mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+            exec: jest
+              .fn()
+              .mockResolvedValue({ ...awaitingRow, status: 'pending' }),
+          });
+          mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+            modifiedCount: 1,
+          });
+
+          await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          );
+
+          expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+          const [, halfUpdate] =
+            mocks.withdrawModel.findOneAndUpdate.mock.calls[1];
+          expect(halfUpdate.$set).not.toHaveProperty('sla_paused_at');
+          expect(halfUpdate.$set).not.toHaveProperty('sla_paused_bank_days');
+        });
+      });
     });
 
     it('updateMethodData > given a duplicate-key race > then returns the stable duplicate conflict', async () => {

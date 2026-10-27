@@ -1,5 +1,7 @@
 import type { ClientSession, Types } from 'mongoose';
 
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
+
 import {
   buildInPlaceInvolveTrackingRelinkPatch,
   findUniqueInvolveTrackingReplacement,
@@ -39,7 +41,8 @@ type OfferWriter = {
  * `mayRevive` (#3825) decides whether the write may also set
  * `partner_availability: 'available'`. When it resolves false the link is still
  * repaired, the row keeps its availability, and the provider id is still
- * claimed. Without it the write is unchanged.
+ * claimed. Without it the write revives the row, as before. Any write that
+ * revives also clears the saved hide reason (#4108).
  */
 export async function relinkMissingInvolveTrackingIdentities(
   offerModel: OfferWriter,
@@ -78,7 +81,16 @@ export async function relinkMissingInvolveTrackingIdentities(
     if (mayRevive && !(await mayRevive(row, patch))) {
       delete set.partner_availability;
     }
-    await offerModel.updateOne({ _id: row._id }, { $set: set }, writeOptions);
+    // A write that revives the row also clears its saved hide reason (#4108).
+    const setFields =
+      set.partner_availability === 'available'
+        ? { ...set, ...PARTNER_HIDDEN_CLEARED }
+        : set;
+    await offerModel.updateOne(
+      { _id: row._id },
+      { $set: setFields },
+      writeOptions,
+    );
     claimedFeedOfferIds.add(patch.provider_offer_id);
   }
   return claimedFeedOfferIds;

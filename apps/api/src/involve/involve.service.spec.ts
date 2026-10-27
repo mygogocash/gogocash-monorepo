@@ -4731,10 +4731,12 @@ describe('InvolveService', () => {
           sync_mode: 'managed',
           currency: 'THB',
           commissions: [{ Commission: '5%' }],
-          partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      // A sync never changes availability on a stored row: it is seeded on
+      // insert only, so a hidden programme stays hidden through a resync.
+      expect(update.$set).not.toHaveProperty('partner_availability');
       // #1331 — tracking_link is admin-owned: seeded on insert, never $set over
       // an existing offer, so a resync cannot revert an operator's manual URL.
       expect(update.$set).not.toHaveProperty('tracking_link');
@@ -4748,6 +4750,7 @@ describe('InvolveService', () => {
           partner_description: 'Partner campaign copy',
           status: 'pending_review',
           disabled: true,
+          partner_availability: 'available',
         }),
       );
       for (const field of [
@@ -5031,8 +5034,10 @@ describe('InvolveService', () => {
       expect(commercialRefresh?.[1].$set).toEqual(
         expect.objectContaining({
           commissions: [{ Hotel: '3.92%' }],
-          partner_availability: 'available',
         }),
+      );
+      expect(commercialRefresh?.[1].$set).not.toHaveProperty(
+        'partner_availability',
       );
       expect(commercialRefresh?.[1].$set).not.toHaveProperty('tracking_link');
     });
@@ -5079,6 +5084,114 @@ describe('InvolveService', () => {
       expect(commercial?.[1].$set).not.toHaveProperty('partner_availability');
       expect(commercial?.[1].$set).not.toHaveProperty('disabled');
       expect(commercial?.[1].$set).not.toHaveProperty('status');
+    });
+
+    it('findAll > given a hidden brand whose Involve id moved > then retargets tracking and keeps the brand hidden', async () => {
+      primeFindAll();
+      const catalogId = new Types.ObjectId();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: catalogId,
+            offer_id: 4216,
+            merchant_id: 103062,
+            offer_name: 'Trip.com - CPS',
+            preview_url: 'https://www.trip.com/index',
+            partner_availability: 'unavailable',
+          },
+        ]),
+      });
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 5103,
+              merchant_id: 103949,
+              offer_name: 'Trip.com - CPS',
+              preview_url: 'https://www.trip.com/index',
+              tracking_link:
+                'https://invl.app/aff_m?offer_id=103949&aff_id=23854&source=ia_api_offer',
+              commissions: [{ Hotel: '3.92%' }],
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      // The relink repairs the link and claims the id, but the sync may not
+      // revive the hidden row: the relink write leaves availability alone.
+      const relink = offerModel.updateOne.mock.calls.find((call: unknown[]) =>
+        (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId),
+      );
+      expect(relink?.[1].$set).toEqual(
+        expect.objectContaining({ provider_offer_id: 5103 }),
+      );
+      expect(relink?.[1].$set).not.toHaveProperty('partner_availability');
+
+      // The claimed write refreshes commercial data on the card and leaves
+      // availability alone, so the brand stays hidden.
+      const commercialRefresh = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          Boolean((call[0] as { $or?: unknown }).$or) &&
+          (call[1] as { $set?: { commissions?: unknown } }).$set?.commissions,
+      );
+      expect(commercialRefresh?.[1].$set).toEqual(
+        expect.objectContaining({ commissions: [{ Hotel: '3.92%' }] }),
+      );
+      expect(commercialRefresh?.[1].$set).not.toHaveProperty(
+        'partner_availability',
+      );
+      // No update call in the sync makes a hidden row live. The missing-from-feed
+      // sweep may hide a programme ('unavailable'), but no write sets 'available'
+      // or 'unknown' (#4108).
+      const revives = [
+        ...offerModel.updateOne.mock.calls,
+        ...offerModel.updateMany.mock.calls,
+      ].filter((call: unknown[]) => {
+        const set = (call[1] as { $set?: { partner_availability?: unknown } })
+          ?.$set;
+        return (
+          set?.partner_availability !== undefined &&
+          set.partner_availability !== 'unavailable'
+        );
+      });
+      expect(revives).toEqual([]);
+    });
+
+    it('findAll > given a programme switched off that the catalogue read does not return > then the upsert writes availability on insert only', async () => {
+      primeFindAll();
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            { offer_id: 1, merchant_id: 77, offer_name: 'Partner campaign' },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      // A switched-off or unapproved row is missing from the catalogue read, so
+      // its id is never claimed and the upsert matches the stored row. Mongo
+      // applies $setOnInsert only on insert, so availability must not be in $set.
+      const upsert = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[2] as { upsert?: boolean } | undefined)?.upsert === true,
+      );
+      expect(upsert?.[1].$set).toEqual(
+        expect.objectContaining({ partner_last_sync_state: 'succeeded' }),
+      );
+      expect(upsert?.[1].$set).not.toHaveProperty('partner_availability');
+      expect(upsert?.[1].$setOnInsert).toEqual(
+        expect.objectContaining({
+          partner_availability: 'available',
+          status: 'pending_review',
+          disabled: true,
+        }),
+      );
     });
 
     it('findAll > given a live brand whose tracking hop is Involve paused > then hides that brand', async () => {

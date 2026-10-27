@@ -11,7 +11,7 @@
 > `cloudbuild.yaml` or `k8s/` directory** today — the Cloud Build / GKE / `gcr.io` /
 > `us-central1` snippets below are generic Google Cloud reference, not a description of
 > wired-up pipeline files. For the paths actually wired up, see
-> [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md) and [`DEPLOY_VERCEL.md`](./DEPLOY_VERCEL.md).
+> [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md).
 
 This guide covers deploying the GoGoCash Admin Dashboard to Google Cloud using multiple deployment options.
 
@@ -76,7 +76,7 @@ export PROJECT_ID=your-project-id
 # Pre-launch surfaces default VISIBLE (only the literal "0" hides). To hide them,
 # pass on Docker builds:
 #   --build-arg NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0 --build-arg NEXT_PUBLIC_ENABLE_GOGOPASS=0
-# On non-Docker hosts (Vercel / App Engine / Cloudflare) set the same two vars as
+# On non-Docker hosts (App Engine / Cloudflare) set the same two vars as
 # BUILD-scope env; on Railway set them as service variables (docs/railway-env-matrix.md).
 docker build -t gcr.io/$PROJECT_ID/gogocash-admin .
 

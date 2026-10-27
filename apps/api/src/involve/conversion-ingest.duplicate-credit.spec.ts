@@ -42,6 +42,7 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
   const conversionModel = {
     findOne: jest.fn(() => queryReturning(null)),
     findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
@@ -317,6 +318,7 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
   const conversionModel = {
     findOne: jest.fn(() => queryReturning(null)),
     findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({

@@ -1,10 +1,13 @@
 import { Types } from 'mongoose';
 
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+
 import {
   AUTO_RETURN_HIDDEN_REASONS,
   auditCatalogueVisibility,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
+  PARTNER_HIDDEN_CLEARED,
   partnerHiddenFields,
   readFeedBaseline,
   recordFeedVerdict,
@@ -185,7 +188,7 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
     };
   }
 
-  it('saves why, who and when on the programmes this run hides, then keeps the old sweep', async () => {
+  it('saves why, who, when and whether it was live on the programmes this run hides, then keeps the old sweep', async () => {
     const live = new Types.ObjectId();
     const off = new Types.ObjectId();
     const model = offerModel([
@@ -205,8 +208,26 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
       { ...filter, partner_availability: { $ne: 'unavailable' } },
       expect.any(String),
     );
-    expect(model.updateMany).toHaveBeenCalledTimes(2);
+    expect(model.updateMany).toHaveBeenCalledTimes(3);
+    // First write: a row still listed that is customer-live when this write
+    // lands (ACTIVE_OFFER_FILTER) is hidden with `partner_hidden_was_live: true`.
     expect(model.updateMany.mock.calls[0]).toEqual([
+      { _id: { $in: [live, off] }, ...ACTIVE_OFFER_FILTER },
+      {
+        $set: {
+          ...patch,
+          partner_hidden_reason: 'partner_dropped',
+          partner_hidden_at: now,
+          partner_hidden_by_type: 'system',
+          partner_hidden_by_id: 'catalogue-sync:optimise',
+          partner_hidden_by_label: 'Optimise catalogue sync',
+          partner_hidden_was_live: true,
+        },
+      },
+    ]);
+    // Second write: only the rows the first write did not hide (still listed,
+    // so not live when it landed) get `partner_hidden_was_live: false`.
+    expect(model.updateMany.mock.calls[1]).toEqual([
       {
         _id: { $in: [live, off] },
         partner_availability: { $ne: 'unavailable' },
@@ -219,10 +240,11 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
           partner_hidden_by_type: 'system',
           partner_hidden_by_id: 'catalogue-sync:optimise',
           partner_hidden_by_label: 'Optimise catalogue sync',
+          partner_hidden_was_live: false,
         },
       },
     ]);
-    expect(model.updateMany.mock.calls[1]).toEqual([filter, { $set: patch }]);
+    expect(model.updateMany.mock.calls[2]).toEqual([filter, { $set: patch }]);
     expect(hidden).toEqual([
       expect.objectContaining({ _id: live, name: 'Shop A', live: true }),
       expect.objectContaining({ _id: off, name: '4', live: false }),
@@ -253,12 +275,13 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
 });
 
 describe('#3112 S1 saved reason and audit', () => {
-  it('builds the five saved-reason fields', () => {
+  it('builds the saved-reason fields, with whether the row was customer-live before the hide', () => {
     expect(
       partnerHiddenFields(
         'link_paused',
         { type: 'admin', id: 'a1', label: 'ops@example.test' },
         now,
+        true,
       ),
     ).toEqual({
       partner_hidden_reason: 'link_paused',
@@ -266,7 +289,61 @@ describe('#3112 S1 saved reason and audit', () => {
       partner_hidden_by_type: 'admin',
       partner_hidden_by_id: 'a1',
       partner_hidden_by_label: 'ops@example.test',
+      partner_hidden_was_live: true,
     });
+  });
+
+  // #4108 N1: the saved marker is cleared by every un-hide, with the other fields.
+  it('clears the was-live marker with the other saved-reason fields', () => {
+    expect(PARTNER_HIDDEN_CLEARED).toEqual(
+      expect.objectContaining({
+        partner_hidden_reason: null,
+        partner_hidden_was_live: null,
+      }),
+    );
+  });
+
+  // #4108 N2: a return is reason-neutral; a return that used the was-live
+  // tolerance is marked unreviewed in its audit metadata.
+  it('words a return without a reason, and marks a return that used the was-live tolerance', async () => {
+    const append = jest.fn().mockResolvedValue(undefined);
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+
+    await auditCatalogueVisibility(
+      { append },
+      {
+        kind: 'returned',
+        reason: 'mint_failures',
+        actor: catalogueSyncActor('involve'),
+        rows: [
+          {
+            _id: a,
+            name: 'A',
+            offer_id: 1,
+            source: 'involve',
+            live: true,
+            unreviewed: true,
+          },
+          { _id: b, name: 'B', offer_id: 2, source: 'involve', live: true },
+        ],
+        now,
+      },
+    );
+
+    expect(append.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        action: 'catalogue.brand_returned',
+        summary: 'Brought A back: it passed the auto-return checks again',
+        metadata: expect.objectContaining({ unreviewed: true }),
+      }),
+    );
+    expect(append.mock.calls[1][0]).toEqual(
+      expect.objectContaining({
+        summary: 'Brought B back: it passed the auto-return checks again',
+        metadata: expect.objectContaining({ unreviewed: false }),
+      }),
+    );
   });
 
   it('only returns hides the partner can answer', () => {

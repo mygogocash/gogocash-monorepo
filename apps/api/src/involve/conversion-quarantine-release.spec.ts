@@ -569,6 +569,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
         };
       }),
       findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     };
     const lifecycle = {
       ingest: jest.fn().mockResolvedValue({ outcome: 'duplicate' }),

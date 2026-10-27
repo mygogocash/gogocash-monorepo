@@ -7,6 +7,11 @@ import {
   AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
   goLiveLinkCanCarryMemberTag,
 } from 'src/affiliate/member-tag';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+  brandMintCircuitState,
+} from 'src/involve/brand-mint-circuit';
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
 import {
@@ -68,12 +73,15 @@ export type AutoReturnReport = {
   wouldReturn: string[];
   /**
    * Listed again but kept hidden this run, and why: `link_unsafe`,
-   * `link_not_shop`, `link_check_off`, `changed_meanwhile`, or the go-live
-   * gate's own code (`CASHBACK_ALLOWED_UNANSWERED`, `MEMBER_RATE_MISSING`,
+   * `link_not_shop`, `link_check_off`, `changed_meanwhile`, `circuit_open`,
+   * `write_failed`, or the go-live gate's own code
+   * (`CASHBACK_ALLOWED_UNANSWERED`, `MEMBER_RATE_MISSING`,
    * `PROGRAMME_RULES_MISSING`, `PROGRAMME_RULES_PROHIBIT_CASHBACK`,
    * `PROGRAMME_RULES_UNREADABLE`, `AFFILIATE_MEMBER_TAG_UNAVAILABLE`).
    */
   kept: { offerId: string; why: string }[];
+  /** The `returned` ids that passed only on the was-live tolerance (#4108 N1). */
+  returnedUnreviewed: string[];
 };
 
 type Candidate = {
@@ -87,7 +95,14 @@ type Candidate = {
   commission_store?: unknown;
   product_type?: unknown;
   partner_hidden_reason?: PartnerHiddenReason | null;
+  partner_hidden_was_live?: boolean | null;
+  consecutive_mint_failures?: number | null;
+  mint_circuit_last_failure_at?: Date | null;
 };
+
+type TrackingHopObservation = Awaited<
+  ReturnType<typeof probeInvolveTrackingHop>
+>;
 
 const LIVE_ROW = {
   source: { $in: ['involve', null] },
@@ -95,6 +110,40 @@ const LIVE_ROW = {
   status: { $nin: ['pending_review', 'rejected'] },
   ...CASHBACK_ALLOWED_CLAUSE,
 };
+
+/**
+ * The mint circuit's hide may be undone only while the circuit is not open:
+ * fewer failures than the threshold (a missing count is none), or half-open,
+ * with the cooldown passed since the last failure. The Mongo twin of
+ * `brandMintCircuitState`; keep the two in step.
+ */
+function mintCircuitNotOpen(now: Date) {
+  return {
+    $or: [
+      {
+        consecutive_mint_failures: {
+          $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        },
+      },
+      { consecutive_mint_failures: null },
+      {
+        mint_circuit_last_failure_at: {
+          $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
+        },
+      },
+    ],
+  };
+}
+
+/** Every saved reason the auto-return can bring a programme back for. */
+const RETURNABLE_REASONS: readonly PartnerHiddenReason[] = [
+  ...AUTO_RETURN_HIDDEN_REASONS,
+  'mint_failures',
+];
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
   const ids = new Set<number>();
@@ -113,10 +162,12 @@ function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
  * Runs after each Involve catalogue sync with that sync's list. A programme
  * comes back only when ALL of these hold:
  *  - it is on and approved (the admin's Live switch was never turned off),
- *    cashback is allowed, and it is hidden with a saved reason the partner
- *    can answer: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`).
- *    A mint-circuit hide, a hide from before #3112 with no saved reason, and
- *    anything an admin switched off never come back here;
+ *    cashback is allowed, and it is hidden with a saved reason the auto-return
+ *    can bring back: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`),
+ *    or a mint-circuit hide (`mint_failures`). Its mint circuit must not be
+ *    open, whatever the reason (#4108). A hide from before #3112 with no saved
+ *    reason, an admin's PATCH hide (which saves none), and anything an admin
+ *    switched off, never come back here;
  *  - the partner's list has it again (its catalogue id or its relinked live id);
  *  - its own tracking link, probed now, reaches the shop (`merchant`), the same
  *    check the admin Unhide button makes;
@@ -124,6 +175,8 @@ function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
  *    (#3737; a legacy row with no answer at all counts as allowed, as it does
  *    for serving), a member rate (#3810), and the programme rules gate (#3829).
  *    A programme that fails one stays hidden and is logged with the gate's code.
+ *    A programme that was customer-live before its hide skips only an unanswered
+ *    cashback question and a missing rules record (#4108 N1); see `goLiveBlock`.
  *
  * Only `partner_availability` and the saved reason change. Rates, payouts,
  * `disabled` and `status` are never written. Off by default
@@ -152,6 +205,7 @@ export class CatalogueAutoReturnService {
       returned: [],
       wouldReturn: [],
       kept: [],
+      returnedUnreviewed: [],
     };
     try {
       await this.run(feedRows, now, report);
@@ -172,23 +226,43 @@ export class CatalogueAutoReturnService {
   ): Promise<void> {
     const ids = feedOfferIds(feedRows);
     if (ids.length === 0) return;
+    const notOpen = mintCircuitNotOpen(now);
     const filter = {
       ...LIVE_ROW,
       partner_availability: 'unavailable',
-      partner_hidden_reason: { $in: [...AUTO_RETURN_HIDDEN_REASONS] },
       tracking_link: { $type: 'string' },
-      $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+      $and: [
+        {
+          $or: [
+            { offer_id: { $in: ids } },
+            { provider_offer_id: { $in: ids } },
+          ],
+        },
+        { partner_hidden_reason: { $in: [...RETURNABLE_REASONS] } },
+        notOpen,
+      ],
     };
-    const candidates = (await this.offerModel
+    const selected = (await this.offerModel
       .find(filter as never)
       .select(
-        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason',
+        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason partner_hidden_was_live consecutive_mint_failures mint_circuit_last_failure_at',
       )
+      // Oldest hop probe first, missing first, before the limit: a row kept
+      // every run cannot starve the rest of the list.
+      .sort({ tracking_hop_probed_at: 1, _id: 1 })
       .limit(AUTO_RETURN_MAX_PER_RUN)
       .lean()
       .exec()) as unknown as Candidate[];
-    report.candidates = candidates.length;
-    if (candidates.length === 0) return;
+    report.candidates = selected.length;
+    if (selected.length === 0) return;
+    // The query already leaves out an open circuit. The same rule is applied to
+    // each row again in memory, so a query that drifts from brandMintCircuitState
+    // cannot return a programme whose circuit is open (#4108).
+    const candidates = selected.filter((row) => {
+      if (brandMintCircuitState(row, now) !== 'open') return true;
+      report.kept.push({ offerId: String(row._id), why: 'circuit_open' });
+      return false;
+    });
 
     if (!isTrackingLivenessProbesEnabled()) {
       // No link check, no return: "its link opens the shop" cannot be shown.
@@ -199,7 +273,11 @@ export class CatalogueAutoReturnService {
       return;
     }
 
-    const returned: { row: Candidate; reason: PartnerHiddenReason }[] = [];
+    const returned: {
+      row: Candidate;
+      reason: PartnerHiddenReason;
+      unreviewed: boolean;
+    }[] = [];
     await mapPool(candidates, TRACKING_HOP_PROBE_CONCURRENCY, async (row) => {
       const offerId = String(row._id);
       const url = safeTrackingUrlOrNull(row.tracking_link);
@@ -218,18 +296,14 @@ export class CatalogueAutoReturnService {
       }
       const observation = await probeInvolveTrackingHop(url);
       if (observation.class !== 'merchant') {
-        report.kept.push({ offerId, why: 'link_not_shop' });
-        if (report.enabled) {
-          await this.offerModel.updateOne(
-            { _id: row._id },
-            { $set: trackingHopPersistFields(observation, now) },
-          );
-        }
+        await this.keepHidden(report, row, 'link_not_shop', observation, now);
         return;
       }
-      const blocked = await this.goLiveBlock(row);
-      if (blocked) {
-        report.kept.push({ offerId, why: blocked });
+      const gate = await this.goLiveBlock(row);
+      if (gate.code) {
+        // The probe ran: its result and time are saved, so a row the go-live
+        // checks keep every run moves behind the rest of the sorted list.
+        await this.keepHidden(report, row, gate.code, observation, now);
         return;
       }
       if (!report.enabled) {
@@ -242,32 +316,53 @@ export class CatalogueAutoReturnService {
         ...LIVE_ROW,
         partner_availability: 'unavailable',
         partner_hidden_reason: reason,
+        // A failure during the probe may have re-opened the circuit: the row
+        // then stays hidden, as a definitive failure re-hides it at once. Every
+        // reason waits for its circuit (#4108).
+        $and: [notOpen],
       };
-      const result = await this.offerModel.updateOne(unchanged as never, {
-        $set: {
-          partner_availability: 'available',
-          ...PARTNER_HIDDEN_CLEARED,
-          ...trackingHopPersistFields(observation, now),
-          ...appliedByFields(AUTO_RETURN_ACTOR, now),
-        },
-      });
-      if ((result?.matchedCount ?? 0) === 0) {
+      let matched: boolean;
+      try {
+        const result = await this.offerModel.updateOne(unchanged as never, {
+          $set: {
+            partner_availability: 'available',
+            ...PARTNER_HIDDEN_CLEARED,
+            ...trackingHopPersistFields(observation, now),
+            ...appliedByFields(AUTO_RETURN_ACTOR, now),
+          },
+        });
+        matched = (result?.matchedCount ?? 0) > 0;
+      } catch (error) {
+        this.logger.warn(
+          `Catalogue auto-return could not show ${offerId}: ${errorMessage(error)}`,
+        );
+        // #4108 N4: the reply may have been lost after the server applied the
+        // write. The row's own state decides: it is returned only if it landed.
+        matched = await this.returnLanded(row._id);
+        if (!matched) {
+          report.kept.push({ offerId, why: 'write_failed' });
+          return;
+        }
+      }
+      if (!matched) {
         report.kept.push({ offerId, why: 'changed_meanwhile' });
         return;
       }
       report.returned.push(offerId);
-      returned.push({ row, reason });
+      if (gate.unreviewed) report.returnedUnreviewed.push(offerId);
+      returned.push({ row, reason, unreviewed: gate.unreviewed });
     });
 
-    for (const reason of AUTO_RETURN_HIDDEN_REASONS) {
+    for (const reason of RETURNABLE_REASONS) {
       const rows: CatalogueVisibilityRow[] = returned
         .filter((entry) => entry.reason === reason)
-        .map(({ row }) => ({
+        .map(({ row, unreviewed }) => ({
           _id: row._id,
           offer_id: row.offer_id,
           source: row.source ?? 'involve',
           name: catalogueRowName(row),
           live: true,
+          unreviewed,
         }));
       await auditCatalogueVisibility(this.adminActivity, {
         kind: 'returned',
@@ -288,14 +383,61 @@ export class CatalogueAutoReturnService {
   }
 
   /**
-   * The go-live gates a fresh go-live would pass, or the code of the first
-   * one that refuses. A rules read that fails keeps the programme hidden.
+   * Keeps a programme hidden for `why`. With the switch on, the probe's result
+   * and time are saved first, so a row kept every run moves behind the rest of
+   * the sorted list (#4108). A failed save is recorded as `write_failed`, and it
+   * never aborts the run.
    */
-  private async goLiveBlock(row: Candidate): Promise<string | null> {
-    if (row.cashback_allowed === null) return CASHBACK_ALLOWED_UNANSWERED;
-    if (!hasMemberRate(row)) return MEMBER_RATE_MISSING;
+  private async keepHidden(
+    report: AutoReturnReport,
+    row: Candidate,
+    why: string,
+    observation: TrackingHopObservation,
+    now: Date,
+  ): Promise<void> {
+    const offerId = String(row._id);
+    if (report.enabled) {
+      try {
+        await this.offerModel.updateOne(
+          { _id: row._id },
+          { $set: trackingHopPersistFields(observation, now) },
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Catalogue auto-return could not save the link check for ${offerId}: ${errorMessage(error)}`,
+        );
+        report.kept.push({ offerId, why: 'write_failed' });
+        return;
+      }
+    }
+    report.kept.push({ offerId, why });
+  }
+
+  /**
+   * The go-live gates a fresh go-live would pass. `code` is the first gate that
+   * refuses, or null when all pass. `unreviewed` is set when a programme that was
+   * customer-live before its hide passed only on the was-live tolerance (#4108
+   * N1): an unanswered cashback question, or a missing rules record. A rules read
+   * that fails keeps the programme hidden.
+   */
+  private async goLiveBlock(
+    row: Candidate,
+  ): Promise<{ code: string | null; unreviewed: boolean }> {
+    const wasLive = row.partner_hidden_was_live === true;
+    const cashbackUnanswered = row.cashback_allowed === null;
+    if (cashbackUnanswered && !wasLive) {
+      return { code: CASHBACK_ALLOWED_UNANSWERED, unreviewed: false };
+    }
+    if (!hasMemberRate(row)) {
+      return { code: MEMBER_RATE_MISSING, unreviewed: false };
+    }
     try {
-      await this.programmeRules.assertGoLiveAllowed(row._id);
+      const { unreviewed } =
+        await this.programmeRules.assertAutoReturnGoLiveAllowed(
+          row._id,
+          wasLive,
+        );
+      return { code: null, unreviewed: cashbackUnanswered || unreviewed };
     } catch (error) {
       if (error instanceof HttpException) {
         const body = error.getResponse();
@@ -303,11 +445,35 @@ export class CatalogueAutoReturnService {
           body && typeof body === 'object'
             ? (body as { code?: unknown }).code
             : undefined;
-        if (typeof code === 'string' && code) return code;
+        if (typeof code === 'string' && code) {
+          return { code, unreviewed: false };
+        }
       }
-      return 'PROGRAMME_RULES_UNREADABLE';
+      return { code: 'PROGRAMME_RULES_UNREADABLE', unreviewed: false };
     }
-    return null;
+  }
+
+  /**
+   * #4108 N4: after a compare-and-set write threw, did it land? It did when the
+   * row is available again and carries this run's stamp. A failed read says no.
+   */
+  private async returnLanded(id: Types.ObjectId): Promise<boolean> {
+    try {
+      const row = (await this.offerModel
+        .findOne({ _id: id })
+        .select('partner_availability tracking_liveness_applied_by_id')
+        .lean()
+        .exec()) as unknown as {
+        partner_availability?: unknown;
+        tracking_liveness_applied_by_id?: unknown;
+      } | null;
+      return (
+        row?.partner_availability === 'available' &&
+        row?.tracking_liveness_applied_by_id === AUTO_RETURN_ACTOR.id
+      );
+    } catch {
+      return false;
+    }
   }
 
   private logSummary(report: AutoReturnReport): void {
@@ -318,11 +484,18 @@ export class CatalogueAutoReturnService {
     const keptText = [...kept.entries()]
       .map(([why, count]) => `${why}=${count}`)
       .join(' ');
-    this.logger.log(
+    const message =
       `Catalogue auto-return (involve, ${report.enabled ? 'on' : 'report-only'}): ` +
-        `candidates=${report.candidates} returned=${report.returned.length} ` +
-        `would_return=${report.wouldReturn.length} kept=${report.kept.length}` +
-        (keptText ? ` (${keptText})` : ''),
-    );
+      `candidates=${report.candidates} returned=${report.returned.length} ` +
+      `returned_unreviewed=${report.returnedUnreviewed.length} ` +
+      `would_return=${report.wouldReturn.length} kept=${report.kept.length}` +
+      (keptText ? ` (${keptText})` : '');
+    // #4108 N4: a row whose write failed is an error, so the summary reaches
+    // whatever watches error lines. The run itself still fails closed.
+    if (kept.has('write_failed')) {
+      this.logger.error(message);
+      return;
+    }
+    this.logger.log(message);
   }
 }

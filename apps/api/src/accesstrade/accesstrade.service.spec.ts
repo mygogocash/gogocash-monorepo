@@ -63,7 +63,6 @@ describe('AccesstradeService', () => {
           $set: expect.objectContaining({
             source: 'accesstrade',
             sync_mode: 'managed',
-            partner_availability: 'available',
           }),
           $setOnInsert: expect.objectContaining({
             offer_id: 42,
@@ -71,10 +70,61 @@ describe('AccesstradeService', () => {
             provider_external_id: '42',
             status: 'pending_review',
             disabled: true,
+            partner_availability: 'available',
           }),
         },
         { upsert: true },
       );
+      expect(offerModel.updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'partner_availability',
+      );
+    });
+
+    it('syncOffers > given a hidden campaign listed again > then the upsert leaves it hidden', async () => {
+      const { service, offerModel } = makeService();
+      const stored: Record<string, unknown>[] = [
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          status: 'approved',
+          partner_availability: 'unavailable',
+        },
+      ];
+      // Mongo applies $setOnInsert only when an upsert inserts, so a matched
+      // row keeps whatever availability it already has.
+      offerModel.updateOne.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = stored.find(
+            (candidate) =>
+              candidate.source === filter.source &&
+              candidate.offer_id === filter.offer_id,
+          );
+          if (row) {
+            Object.assign(row, update.$set);
+          } else if (options?.upsert) {
+            stored.push({ ...filter, ...update.$setOnInsert, ...update.$set });
+          }
+          return {};
+        },
+      );
+      spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+        { id: 42, name: 'Shopee', status: 'RUNNING' },
+      ] as never);
+
+      await service.syncOffers();
+
+      expect(stored[0]).toMatchObject({
+        status: 'approved',
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+      });
     });
 
     // A source-less legacy doc is canonically an Involve offer (offer.schema.ts

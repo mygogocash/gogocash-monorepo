@@ -68,6 +68,22 @@ describe("MintabilityBadge", () => {
     }
   });
 
+  // #4108: a hide is not promised a return. Only a programme hidden for a saved
+  // reason may come back, and only after a sync and its checks; anything else
+  // needs an admin.
+  it("does not promise a return for every hidden programme", () => {
+    render(
+      <MintabilityBadge
+        mintability={{ can_mint: false, reason: "partner_unavailable" }}
+      />,
+    );
+    expect(
+      screen.getByTitle(
+        "Hidden. An Involve programme hidden for a saved reason may come back after a catalogue sync once its link opens the shop and it passes the go-live checks; otherwise an admin must un-hide it.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   // can_mint is authoritative and reason is advisory, so a contradictory
   // payload must follow the boolean: showing a warning on a brand that mints
   // fine is noise, but hiding one on a brand that cannot is the failure this

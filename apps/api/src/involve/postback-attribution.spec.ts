@@ -157,6 +157,18 @@ describe('applyPostbackIntegrityQuarantine', () => {
     expect(result.flag_reason).toBe(FORGED_QUEST_REWARD_NAME_REASON);
   });
 
+  it('given a feed row whose offer_name claims a referral bonus > quarantines it like the quest name (#3484)', () => {
+    // The bonus row is ours: it is fee-exempt and uncapped on withdrawal. A feed
+    // can name any offer, so a row that claims the bonus name is held.
+    const forgedBonus = {
+      ...approved,
+      offer_name: 'referral_bonus_conversion',
+    };
+    const result = applyPostbackIntegrityQuarantine(forgedBonus);
+    expect(result.conversion_status).toBe(QUARANTINE_STATUS);
+    expect(result.flag_reason).toBe('forged_referral_bonus_name');
+  });
+
   it('given a row already quarantined for attribution > does not overwrite the primary reason', () => {
     const already = applyAttributionQuarantine(
       {

@@ -5,6 +5,10 @@ import {
   renderOpsAlertEvent,
   type OpsAlertEventKey,
 } from './ops-alert-event.catalog';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
 import { INVOLVE_NEVER_STORED_FLOOR_COHORT } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 describe('ops alert catalog', () => {
@@ -430,6 +434,86 @@ describe('ops alert catalog', () => {
     });
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
     expect(rendered.text).not.toMatch(/account/i);
+  });
+
+  it('renders the overdue alert with the missed promise, the due date and a deep link', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.sla_overdue', {
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '4 of 3',
+    });
+
+    expect(rendered.subject).toBe('Overdue: transfer 244.00 THB now');
+    expect(rendered.lines[0]).toBe(
+      'A pending bank withdrawal has missed the 3 Thai bank working-day promise: 244.00 THB.',
+    );
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'To transfer',
+      'Requested at',
+      'Was due by',
+      'Working days used',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.rows).toContainEqual({
+      label: 'Was due by',
+      value: '09-09-2026',
+      group: 1,
+    });
+    expect(rendered.rows).toContainEqual({
+      label: 'Working days used',
+      value: '4 of 3',
+      group: 1,
+    });
+    expect(rendered.closingLines).toEqual([
+      'Transfer today. The member was promised the money within 3 Thai bank working days.',
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(rendered.text).not.toMatch(/account/i);
+    // Code points, so this file holds no dash character itself.
+    expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+      /[\u2013\u2014]/,
+    );
+  });
+
+  it('shows the paused days on the day-2 reminder when the clock moved', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.sla_due', {
+      amount: '327.19',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '2 of 3',
+      pausedDays: '3 working days',
+    });
+
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'To transfer',
+      'Requested at',
+      'Due by',
+      'Working days used',
+      'Paused for member details',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.rows).toContainEqual({
+      label: 'Paused for member details',
+      value: '3 working days',
+      group: 1,
+    });
   });
 
   it('drops a CTA whose record id is missing rather than linking to nowhere', () => {
@@ -2016,14 +2100,52 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.text).toContain('comes back by itself');
   });
 
-  it('lists the brands that came back', () => {
+  // #4108: the mint circuit hides a brand the partner kept refusing to make a
+  // link for. It is still listed, and it comes back through the daily checks.
+  it('says why a brand the mint circuit hid is hidden, and how it comes back (#4108)', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      {
+        count: '1',
+        partner: 'Involve Asia',
+        items: 'Shop A',
+        reason: 'mint_failures',
+      },
+    );
+    // #4108 N2: the mint circuit counts refused, timed-out and off-allowlist
+    // links alike, so the copy says the links failed, not that the partner refused.
+    expect(rendered.subject).toBe(
+      '1 brand(s) hidden: shopping links kept failing for Involve Asia',
+    );
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).not.toContain(
+      "no longer in the partner's brand list",
+    );
+    expect(rendered.text).not.toContain('when the partner lists it again');
+    expect(rendered.text).not.toContain('refused to make');
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
+    // The copy states the circuit's numbers as text; changing the circuit
+    // without the copy would email the wrong ones.
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD} times in a row`,
+    );
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_COOLDOWN_MS / 3_600_000}-hour wait`,
+    );
+  });
+
+  it('says the returned brands passed the auto-return checks, not why they were hidden (#4108 N2)', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.catalogue_brands_returned',
       { count: '1', items: 'Double A' },
     );
     expect(rendered.subject).toBe(
-      '1 brand(s) are back: listed again and the link opens the shop',
+      '1 brand(s) are back: they passed the auto-return checks again',
     );
+    expect(rendered.text).not.toContain('dropped or paused');
+    expect(rendered.text).not.toContain('listed again');
     expect(rendered.items).toEqual(['Double A']);
     expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
   });

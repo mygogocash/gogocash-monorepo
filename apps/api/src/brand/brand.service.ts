@@ -79,6 +79,7 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
 import {
   accesstradeLinkRefused,
   assertGoLiveLinkCarriesMemberTag,
@@ -2391,6 +2392,11 @@ export class BrandService {
     }
     if (dto.partner_availability !== undefined) {
       patch.partner_availability = dto.partner_availability;
+      // #4108: every write of availability clears all five saved-reason fields.
+      // A hide then carries no automatic reason, so the auto-return never revives
+      // an admin hide, and a link shown again (or 'unknown', which is live too)
+      // starts with none, as the auto-return leaves it.
+      Object.assign(patch, PARTNER_HIDDEN_CLEARED);
     }
     if (dto.commission_store !== undefined) {
       patch.commission_store = dto.commission_store;
@@ -2552,7 +2558,6 @@ export class BrandService {
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: state,
       partner_last_sync_error: failureCode,
-      ...(state === 'succeeded' ? { partner_availability: 'available' } : {}),
     };
     const activity = this.integrationActivity(
       actor,
@@ -2599,9 +2604,9 @@ export class BrandService {
     return {
       integration_id: String(updated._id),
       source,
-      partner_availability:
-        updated.partner_availability ??
-        (state === 'succeeded' ? 'available' : 'unknown'),
+      // What the row stores after this write. A sync never sets availability,
+      // so a row the partner hid still reports unavailable.
+      partner_availability: updated.partner_availability ?? 'unknown',
       partner_last_synced_at: updated.partner_last_synced_at ?? syncedAt,
       partner_last_sync_state:
         updated.partner_last_sync_state === 'succeeded' ||

@@ -337,6 +337,97 @@ describe('ProgrammeRulesService.assertGoLiveAllowed (#3130 slice D)', () => {
   });
 });
 
+// #4108 N1: the auto-return's gate reads the same state as the admin report and
+// skips only the missing rules record, and only for a programme that was live.
+describe('ProgrammeRulesService.assertAutoReturnGoLiveAllowed (#4108 N1)', () => {
+  const codeOf = (error: unknown) =>
+    (error as ConflictException).getResponse() as { code?: string };
+
+  it('lets a was-live programme with no rules record through, and reports it unreviewed', async () => {
+    const row = offer();
+    const { service } = setup([row]);
+
+    await expect(
+      service.assertAutoReturnGoLiveAllowed(String(row._id), true),
+    ).resolves.toEqual({ unreviewed: true });
+  });
+
+  it('keeps every check for a programme that was not live before its hide', async () => {
+    const row = offer();
+    const { service } = setup([row]);
+
+    const failure = await service
+      .assertAutoReturnGoLiveAllowed(String(row._id), false)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_MISSING');
+  });
+
+  it('refuses a was-live programme whose sync-recorded partner terms prohibit cashback, with no rules record', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(termsRow(PROHIBITING_TEXT));
+
+    const failure = await service
+      .assertAutoReturnGoLiveAllowed(String(row._id), true)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
+  });
+
+  it('refuses a was-live programme whose stored partner text prohibits cashback, with no rules record', async () => {
+    const row = offer({ description: PROHIBITING_TEXT });
+    const { service } = setup([row]);
+
+    const failure = await service
+      .assertAutoReturnGoLiveAllowed(String(row._id), true)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
+  });
+
+  it('refuses a was-live programme whose rules record prohibits cashback', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(
+      operatorRow({
+        cashback: 'prohibited',
+        allowed_methods: [],
+        prohibited_methods: ['cashback'],
+      }),
+    );
+
+    const failure = await service
+      .assertAutoReturnGoLiveAllowed(String(row._id), true)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
+  });
+
+  it('passes a was-live programme whose recorded rules allow cashback, not reported unreviewed', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(operatorRow());
+
+    await expect(
+      service.assertAutoReturnGoLiveAllowed(row._id, true),
+    ).resolves.toEqual({ unreviewed: false });
+  });
+
+  it('fails closed when the records cannot be read, even for a was-live programme', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.findOne.mockImplementation(() => {
+      throw new Error('db down');
+    });
+
+    await expect(
+      service.assertAutoReturnGoLiveAllowed(row._id, true),
+    ).rejects.toThrow('db down');
+  });
+});
+
 describe('ProgrammeRulesService.recordPartnerTerms (#3130 slice D)', () => {
   it('baselines first-seen terms silently, even with the alert on', async () => {
     process.env[PROGRAMME_RULES_ALERT_ENABLED_ENV] = '1';

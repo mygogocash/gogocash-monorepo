@@ -166,5 +166,61 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
         'available',
       );
     });
+
+    // #4108 L2: a write that revives the row clears the saved hide reason with it.
+    it('given mayRevive resolves true > then the same write clears the saved hide reason', async () => {
+      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      await relinkMissingInvolveTrackingIdentities(
+        { updateOne },
+        [hiddenRow],
+        liveFeed,
+        new Date('2026-08-22T00:00:00.000Z'),
+        undefined,
+        jest.fn().mockResolvedValue(true),
+      );
+      expect(updateOne.mock.calls[0][1].$set).toEqual(
+        expect.objectContaining({
+          partner_availability: 'available',
+          partner_hidden_reason: null,
+          partner_hidden_at: null,
+          partner_hidden_by_type: null,
+          partner_hidden_by_id: null,
+          partner_hidden_by_label: null,
+        }),
+      );
+    });
+
+    it('given no mayRevive > then the same write clears the saved hide reason with the revive', async () => {
+      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      await relinkMissingInvolveTrackingIdentities(
+        { updateOne },
+        [hiddenRow],
+        liveFeed,
+        new Date('2026-08-22T00:00:00.000Z'),
+      );
+      expect(updateOne.mock.calls[0][1].$set).toEqual(
+        expect.objectContaining({
+          partner_availability: 'available',
+          partner_hidden_reason: null,
+          partner_hidden_by_label: null,
+        }),
+      );
+    });
+
+    // Guard: a write that keeps the row hidden leaves its saved reason alone.
+    it('given mayRevive resolves false > then the saved hide reason is left as it is', async () => {
+      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      await relinkMissingInvolveTrackingIdentities(
+        { updateOne },
+        [hiddenRow],
+        liveFeed,
+        new Date('2026-08-22T00:00:00.000Z'),
+        undefined,
+        jest.fn().mockResolvedValue(false),
+      );
+      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'partner_hidden_reason',
+      );
+    });
   });
 });

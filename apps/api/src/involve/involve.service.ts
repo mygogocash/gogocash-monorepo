@@ -37,7 +37,6 @@ import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
-  brandMintCircuitState,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
   mintOfferLookupAvailabilityFilter,
@@ -98,11 +97,11 @@ import {
   keepStoredPayoutCap,
   missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
-  availableAffiliateSyncPatch,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
   auditCatalogueVisibility,
+  catalogueRowName,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
   isFeedRefused,
@@ -110,6 +109,7 @@ import {
   readFeedBaseline,
   recordFeedVerdict,
   shortListVerdict,
+  wasServing,
   type CatalogueVisibilityRow,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
@@ -171,13 +171,6 @@ const MINT_CIRCUIT_ACTOR = {
   id: 'mint-circuit:involve',
   label: 'Involve mint circuit',
 };
-
-function omitAvailabilityRevive(
-  update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
-) {
-  const { partner_availability: _availability, ...restSet } = update.$set;
-  return { $set: restSet, $setOnInsert: update.$setOnInsert };
-}
 
 export class InvolveConversionSyncError extends Error {
   readonly code: string;
@@ -2321,6 +2314,12 @@ export class InvolveService implements OnModuleInit {
     let updated: {
       consecutive_mint_failures?: number;
       tracking_liveness_skip_auto_hide?: boolean;
+      offer_id?: number;
+      offer_name?: string;
+      offer_name_display?: string;
+      status?: string;
+      disabled?: boolean;
+      cashback_allowed?: boolean | null;
     } | null = null;
     try {
       updated = await this.offerModel
@@ -2333,7 +2332,7 @@ export class InvolveService implements OnModuleInit {
           {
             returnDocument: 'after',
             projection:
-              'consecutive_mint_failures tracking_liveness_skip_auto_hide',
+              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display status disabled cashback_allowed',
           },
         )
         .lean();
@@ -2350,6 +2349,10 @@ export class InvolveService implements OnModuleInit {
     ) {
       return;
     }
+    // #4108 N1: whether the programme was serving before this hide, read from
+    // the counter write's snapshot. The same test decides the marker, the audit
+    // flag and the ops email below.
+    const live = wasServing(updated);
     // #3112 S1: the hide saves why, but only on a row not hidden already,
     // so an older hide keeps its own reason and date. A row already hidden
     // gets the same write as before.
@@ -2363,7 +2366,12 @@ export class InvolveService implements OnModuleInit {
         {
           $set: {
             ...unavailableAffiliateSyncPatch(now),
-            ...partnerHiddenFields('mint_failures', MINT_CIRCUIT_ACTOR, now),
+            ...partnerHiddenFields(
+              'mint_failures',
+              MINT_CIRCUIT_ACTOR,
+              now,
+              live,
+            ),
           },
         },
       )
@@ -2373,9 +2381,26 @@ export class InvolveService implements OnModuleInit {
         kind: 'hidden',
         reason: 'mint_failures',
         actor: MINT_CIRCUIT_ACTOR,
-        rows: [{ _id: offerObjectId, name: String(offerObjectId) }],
+        rows: [{ _id: offerObjectId, name: catalogueRowName(updated), live }],
         now,
       });
+      // #4108 M1: ops hears of a circuit hide as it hears of a sweep hide. The
+      // write above hid a row that was not unavailable, and the snapshot says
+      // whether it was serving. The helper's own switch decides the send, and it
+      // never throws, so a failed email cannot fail this mint. Not awaited: a
+      // member's mint must not wait on an ops email. #4108 N3: the hide time is
+      // the occurrence, so each circuit hide emails once.
+      if (live) {
+        void dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+          kind: 'hidden',
+          source: 'involve',
+          programmeIds: [String(offerObjectId)],
+          names: [catalogueRowName(updated)],
+          reason: 'mint_failures',
+          now,
+          occurredAt: now,
+        });
+      }
       return;
     }
     await this.offerModel
@@ -2389,6 +2414,10 @@ export class InvolveService implements OnModuleInit {
       .catch(() => undefined);
   }
 
+  /**
+   * Resets the circuit only. A mint never writes availability, so a row the
+   * circuit hid stays hidden after a success.
+   */
   private async recordBrandMintCircuitSuccess(
     offerObjectId: Types.ObjectId | undefined,
   ): Promise<void> {
@@ -2397,12 +2426,7 @@ export class InvolveService implements OnModuleInit {
     await this.offerModel
       .updateOne(
         { _id: offerObjectId },
-        {
-          $set: {
-            ...brandMintSuccessCircuitSet(now),
-            ...availableAffiliateSyncPatch(now),
-          },
-        },
+        { $set: brandMintSuccessCircuitSet(now) },
       )
       .catch(() => undefined);
   }
@@ -2424,11 +2448,11 @@ export class InvolveService implements OnModuleInit {
           // #2874: a programme the partner forbids cashback on falls through
           // to the "not available" refusal below, like a disabled row.
           ...CASHBACK_ALLOWED_CLAUSE,
-          // Circuit-hidden rows must still load so half-open can recover and
-          // clear partner_availability. Browse stays on ACTIVE_OFFER_FILTER.
+          // A mint_failures hide loads once the circuit has tripped, so a
+          // half-open trial can run. Any other hide stays unloadable.
           ...mintOfferLookupAvailabilityFilter(),
         },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at partner_availability',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
       )
       .lean<{
         _id?: Types.ObjectId;
@@ -2441,7 +2465,6 @@ export class InvolveService implements OnModuleInit {
         provider_merchant_id?: number;
         consecutive_mint_failures?: number;
         mint_circuit_last_failure_at?: Date | null;
-        partner_availability?: string;
       } | null>();
     if (!storedOffer) {
       // #2156 — a delisted/disabled row must not mint under the caller's
@@ -2465,20 +2488,8 @@ export class InvolveService implements OnModuleInit {
       }
     }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
-    // Half-open: put the card back in browse before the recovery mint so a
-    // success (or a later member retry) is not stranded behind unavailable.
-    if (
-      storedOffer?._id &&
-      storedOffer.partner_availability === 'unavailable' &&
-      brandMintCircuitState(storedOffer, new Date()) === 'half_open'
-    ) {
-      await this.offerModel
-        .updateOne(
-          { _id: storedOffer._id },
-          { $set: availableAffiliateSyncPatch(new Date()) },
-        )
-        .catch(() => undefined);
-    }
+    // A half-open trial mints on the row as it stands. Nothing here changes
+    // its availability.
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
       offer_id: liveIds?.offer_id ?? identity.offer_id,
@@ -3278,8 +3289,12 @@ export class InvolveService implements OnModuleInit {
       ...index.values(),
     ]);
     if (!replacement) return null;
-    const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement);
-    if (!patch) return null;
+    const built = buildInPlaceInvolveTrackingRelinkPatch(replacement);
+    if (!built) return null;
+    // The link is repaired and the id claimed, but a mint never revives the
+    // row. The shared builder also sets availability for the gated admin
+    // relink, so it is dropped at this call site only.
+    const { partner_availability: _availability, ...patch } = built;
     await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
     return {
       provider_offer_id: patch.provider_offer_id,
@@ -3692,25 +3707,15 @@ export class InvolveService implements OnModuleInit {
         }>
       >();
 
-    const catalogUnavailableIds = new Set<number>();
-    for (const row of catalog) {
-      if (row.partner_availability !== 'unavailable') continue;
-      const catalogId = Number(row.offer_id);
-      if (Number.isFinite(catalogId) && catalogId > 0) {
-        catalogUnavailableIds.add(catalogId);
-      }
-      const bound = Number(row.provider_offer_id);
-      if (Number.isFinite(bound) && bound > 0) {
-        catalogUnavailableIds.add(bound);
-      }
-    }
-
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
       this.offerModel,
       catalog,
       feedRows,
       now,
       session,
+      // A sync never revives a hidden row. The relink still repairs the link and
+      // claims the id, but leaves availability alone.
+      async () => false,
     );
 
     const ids: number[] = [];
@@ -3728,11 +3733,6 @@ export class InvolveService implements OnModuleInit {
         ? keepStoredPayoutCap(built)
         : built;
       ids.push(offerId);
-      const keepUnavailable =
-        !claimedFeedOfferIds.has(offerId) && catalogUnavailableIds.has(offerId);
-      const nextUpdate = keepUnavailable
-        ? omitAvailabilityRevive(update)
-        : update;
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
         await this.offerModel.updateOne(
@@ -3740,14 +3740,14 @@ export class InvolveService implements OnModuleInit {
             source: { $in: ['involve', null] },
             $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
           },
-          { $set: nextUpdate.$set },
+          { $set: update.$set },
           writeOptions,
         );
         continue;
       }
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        nextUpdate,
+        update,
         { upsert: true, ...writeOptions },
       );
     }
@@ -3784,8 +3784,8 @@ export class InvolveService implements OnModuleInit {
   /**
    * Involve can still list a campaign while the tracking hop is a pause
    * interstitial. Mark those catalog cards unavailable so Shop Now cannot
-   * send a member there. Never unhides — feed presence already revived
-   * live campaigns, and unavailable rows stay down unless this run relinked.
+   * send a member there. Never unhides: a sync no longer revives a hidden row,
+   * and `CatalogueAutoReturnService` is the automatic way back.
    */
   private async hidePausedInvolveTrackingHops() {
     if (!isTrackingLivenessProbesEnabled()) return;
@@ -3827,7 +3827,6 @@ export class InvolveService implements OnModuleInit {
         actor,
         activity: this.adminActivity,
         label: name,
-        wasLive: true,
       });
       if (persist.hidden) {
         hidden += 1;

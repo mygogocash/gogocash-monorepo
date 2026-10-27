@@ -42,7 +42,7 @@ reasons, not product reasons.
 - New `EXPO_PUBLIC_ENABLE_*`: Dockerfile ARG + eas.json pins
   (`gogocash-feature-flags`).
 
-CI job: `CI / app · typecheck + tests`. Pre-push runs the same path filter
+CI job: `CI / app · typecheck + tests (3 shards + merge)`. Pre-push runs the same path filter
 when `apps/app/` changes.
 
 ## E2E vs unit

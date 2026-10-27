@@ -9,6 +9,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
   const conversionModel = {
     findOne: jest.fn(() => queryReturning(null)),
     findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({

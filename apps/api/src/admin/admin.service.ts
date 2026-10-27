@@ -67,6 +67,7 @@ import {
   isReleasedWithdrawStatus,
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
+import { withdrawSlaPauseFields } from 'src/withdraw/withdraw-sla-clock';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   payoutAccountKey,
@@ -220,6 +221,7 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
 import {
   accesstradeLinkRefused,
   assertGoLiveLinkCarriesMemberTag,
@@ -456,6 +458,8 @@ function resolveAdminOfferLifecyclePatch(
       : '';
   if (currentAvailability === 'unavailable' && (switchesOn || approves)) {
     patch.partner_availability = 'available';
+    // #4108: the saved hide reason goes with the un-hide, as the auto-return clears it.
+    Object.assign(patch, PARTNER_HIDDEN_CLEARED);
   }
   const existingOfferName =
     typeof offer.offer_name === 'string' ? offer.offer_name.trim() : '';
@@ -1309,6 +1313,14 @@ export class AdminService {
                         : {}),
                     }
                   : {}),
+                // #3113: the 3-day payout clock pauses while the member owes us
+                // bank details. The pause starts and ends with the status.
+                ...withdrawSlaPauseFields({
+                  previousStatus,
+                  nextStatus,
+                  row: existing,
+                  now: new Date(),
+                }),
               }),
               // #3473: an ask starts a new payout-details clock (see the
               // expiry job). A return is not an ask of this clock.

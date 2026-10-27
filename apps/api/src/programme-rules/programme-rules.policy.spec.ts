@@ -4,6 +4,7 @@ import {
   PROGRAMME_RULES_MISSING,
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
   programmeKeyOf,
+  programmeRulesAutoReturnGate,
   programmeRulesGoLiveBlock,
   programmeRulesStatus,
   storedPartnerTermsText,
@@ -147,5 +148,79 @@ describe('programmeRulesStatus', () => {
       terms_changed_since_check: false,
       prohibits_cashback: false,
     });
+  });
+});
+
+// #4108 N1 (founder decision, 27 Oct): an automatic return of a programme that
+// was live before its automatic hide skips only the missing rules record. Every
+// other refusal of the go-live gate still applies.
+describe('programmeRulesAutoReturnGate (#4108 N1)', () => {
+  const NO_OPERATOR = { operator: null, partnerTerms: null };
+
+  it('lets a programme that was live before its hide through with no rules record, and marks it tolerated', () => {
+    expect(programmeRulesAutoReturnGate(NO_OPERATOR, true)).toEqual({
+      block: null,
+      toleratedMissing: true,
+    });
+    expect(
+      programmeRulesAutoReturnGate(
+        { operator: null, partnerTerms: { ...TERMS, cashback: 'allowed' } },
+        true,
+      ),
+    ).toEqual({ block: null, toleratedMissing: true });
+  });
+
+  it('keeps every check for a programme that was not live before its hide', () => {
+    expect(programmeRulesAutoReturnGate(NO_OPERATOR, false)).toEqual({
+      block: expect.objectContaining({ code: PROGRAMME_RULES_MISSING }),
+      toleratedMissing: false,
+    });
+  });
+
+  it('still refuses a was-live programme whose partner terms prohibit cashback, with no rules record', () => {
+    expect(
+      programmeRulesAutoReturnGate(
+        { operator: null, partnerTerms: TERMS },
+        true,
+      ),
+    ).toEqual({
+      block: expect.objectContaining({
+        code: PROGRAMME_RULES_PROHIBIT_CASHBACK,
+      }),
+      toleratedMissing: false,
+    });
+  });
+
+  it('still refuses a was-live programme whose rules record prohibits cashback', () => {
+    expect(
+      programmeRulesAutoReturnGate(
+        {
+          operator: { ...OPERATOR, cashback: 'prohibited' },
+          partnerTerms: null,
+        },
+        true,
+      ).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
+  });
+
+  it('lets a was-live programme whose record fits the current terms through, not tolerated', () => {
+    expect(
+      programmeRulesAutoReturnGate(
+        { operator: OPERATOR, partnerTerms: TERMS },
+        true,
+      ),
+    ).toEqual({ block: null, toleratedMissing: false });
+  });
+
+  it('still refuses a was-live programme whose terms changed and now prohibit cashback', () => {
+    expect(
+      programmeRulesAutoReturnGate(
+        {
+          operator: OPERATOR,
+          partnerTerms: { ...TERMS, terms_hash: 'b'.repeat(64) },
+        },
+        true,
+      ).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
   });
 });

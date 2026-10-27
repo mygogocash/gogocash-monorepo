@@ -20,6 +20,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
           return Promise.resolve(payload);
         },
       ),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     };
     const offerModel = {
       findOne: jest.fn(() => ({

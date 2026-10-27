@@ -86,6 +86,7 @@ import {
   reservedWithdrawStatusMongoMatch,
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
+import { withdrawSlaPauseFields } from './withdraw-sla-clock';
 import {
   type WithdrawLedgerSums,
   groupWithdrawLedgerByCurrency,
@@ -6522,6 +6523,16 @@ export class WithdrawService {
                 payout_correction_previous_account_number: previousNumber,
                 payout_correction_previous_account_name: previousName,
                 payout_correction_previous_bank_name: previousBank,
+                // #3113: the member's fix ends the pause on the 3-day payout
+                // clock. Main rows only: a MyCashback half has no clock.
+                ...(row.parent_withdraw_id
+                  ? {}
+                  : withdrawSlaPauseFields({
+                      previousStatus: row.status,
+                      nextStatus: 'pending',
+                      row,
+                      now: new Date(),
+                    })),
               }),
               { returnDocument: 'after', session },
             )

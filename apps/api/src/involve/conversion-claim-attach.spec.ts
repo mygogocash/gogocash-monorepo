@@ -571,6 +571,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     const conversionModel = {
       findOne: jest.fn(() => queryReturning(stored)),
       findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     };
     const lifecycle = {
       ingest: jest.fn().mockResolvedValue({ outcome: 'duplicate' }),

@@ -2513,6 +2513,106 @@ describe('BrandService', () => {
       },
     );
 
+    // #4108: showing a link clears its saved hide reason, and hiding one never
+    // keeps an automatic reason, so the auto-return cannot revive an admin hide.
+    it('updateIntegration > given partner_availability available on a link with a saved hide reason > then clears that reason with the other hide fields (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > given partner_availability unavailable on a link a stale partner_dropped reason still marks > then clears all five saved-reason fields, so the admin hide is not auto-returned (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'unavailable' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'unavailable',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
     it('updateIntegration > AccessTrade integration that stores an AccessTrade link, switched on (#3808) > still saves it', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
@@ -3659,9 +3759,10 @@ describe('BrandService', () => {
           partner_availability: 'unknown',
         }),
       );
+      // The success write sets no availability, so the stored value is unchanged.
       offerModel.findOneAndUpdate.mockResolvedValue({
         _id: integrationId,
-        partner_availability: 'available',
+        partner_availability: 'unknown',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
         partner_last_sync_error: null,
@@ -3676,6 +3777,7 @@ describe('BrandService', () => {
         expect.objectContaining({
           integration_id: String(integrationId),
           source: 'optimise',
+          partner_availability: 'unknown',
           partner_last_sync_state: 'succeeded',
           partner_last_sync_error: null,
           // #1331 — a managed refresh reports commissions/rates only; the
@@ -3693,10 +3795,10 @@ describe('BrandService', () => {
       expect(update.$set).toEqual(
         expect.objectContaining({
           commissions: [{ commission: '7%' }],
-          partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      expect(update.$set).not.toHaveProperty('partner_availability');
       // #1331 — the partner's canonical link is fenced out of a refresh $set.
       expect(update.$set).not.toHaveProperty('tracking_link');
       for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
@@ -3755,6 +3857,94 @@ describe('BrandService', () => {
           partner_last_sync_error: 'provider_not_configured',
         }),
       );
+    });
+
+    it('syncIntegration > given the integration row is hidden > then the success write does not revive it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+          partner_availability: 'unavailable',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          commissions: [{ commission: '7%' }],
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+      expect(update.$set).not.toHaveProperty('partner_availability');
+    });
+
+    it('syncIntegration > given the saved row carries no availability > then reports unknown rather than available', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unknown',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('partner_availability');
     });
   });
 
@@ -4341,7 +4531,18 @@ describe('BrandService', () => {
       );
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
-        { $set: { partner_availability: 'available' } },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
+          },
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });
@@ -4380,7 +4581,18 @@ describe('BrandService', () => {
       expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
-        { $set: { partner_availability: 'available' } },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
+          },
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });

@@ -60,6 +60,7 @@ function build(
       captured.push(doc);
       return { exec: () => Promise.resolve(doc) };
     }),
+    updateOne: jest.fn(() => Promise.resolve({ acknowledged: true })),
   };
   // A regular Involve offer: no manual-offer binding for this programme.
   const offerModel = {

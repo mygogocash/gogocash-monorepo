@@ -87,6 +87,8 @@ apps/app/public/_md/
 .DS_Store
 *.log
 coverage/
+# Shard reports from an npm -w sharded run in apps/app (CI writes them on the runner).
+apps/app/.vitest-reports/
 test-results/
 **/test-results/
 .idea/

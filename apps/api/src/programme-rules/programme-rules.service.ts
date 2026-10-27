@@ -34,6 +34,7 @@ import {
 import {
   PROGRAMME_RULES_RECHECK_AFTER_DAYS,
   programmeKeyOf,
+  programmeRulesAutoReturnGate,
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
   programmeRulesStatus,
@@ -169,6 +170,25 @@ export class ProgrammeRulesService {
     const { state } = await this.stateFor(offer);
     const block = programmeRulesGoLiveBlock(state);
     if (block) throw programmeRulesConflict(block);
+  }
+
+  /**
+   * #4108 N1: the go-live gate for an automatic return. It reads the state the
+   * admin report reads (`stateFor`) and applies `programmeRulesAutoReturnGate`.
+   * Refuses with the same 409 as `assertGoLiveAllowed`; resolves `unreviewed:
+   * true` when a was-live programme passed on the missing-record tolerance. A
+   * read failure propagates, so the gate fails closed.
+   */
+  async assertAutoReturnGoLiveAllowed(
+    offerId: unknown,
+    wasLive: boolean,
+  ): Promise<{ unreviewed: boolean }> {
+    const offer = await this.loadOffer(offerId);
+    if (!offer) return { unreviewed: false }; // The caller's own write answers 404.
+    const { state } = await this.stateFor(offer);
+    const gate = programmeRulesAutoReturnGate(state, wasLive);
+    if (gate.block) throw programmeRulesConflict(gate.block);
+    return { unreviewed: gate.toleratedMissing };
   }
 
   // --- admin: one programme ---

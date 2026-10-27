@@ -12,8 +12,12 @@ on:
     - cron: "0 4 * * 1"
   workflow_dispatch:
 
+# One run per lane and commit: github.ref separates main, preview, production and
+# the weekly schedule, so a preview or production push cannot cancel the main
+# provenance check. PR runs cancel superseded runs of their branch; pushes key on
+# the commit SHA, so they are never cancelled.
 concurrency:
-  group: devsecops-${{ github.ref }}
+  group: devsecops-${{ github.ref }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
 permissions:

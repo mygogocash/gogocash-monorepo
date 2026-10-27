@@ -26,6 +26,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
+  'ops.withdrawal.sla_overdue',
   'ops.withdrawal.payout_details_expired',
   'ops.withdrawal.payout_details_expiry_blocked',
   'ops.withdrawal.payout_details_notice_undelivered',
@@ -137,6 +138,12 @@ export interface OpsAlertVars {
    * payout-details deadline (#3473).
    */
   readonly dueAt?: string;
+  /**
+   * #3113: Thai bank working days the withdrawal spent waiting for the
+   * member's bank details, already worded (`3 working days`). They do not
+   * count against the 3-working-day promise.
+   */
+  readonly pausedDays?: string;
   /**
    * #3473: why an automated payout-details expiry stopped on this request, in
    * plain words. Never a member's name or contact.
@@ -733,6 +740,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
       ...optionalRow('Due by', vars.dueAt, 1),
       ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
       ...optionalRow('Method', vars.method, 1),
       ...optionalRow('Withdrawal id', vars.reference, 2),
       ...optionalRow('Member ref', vars.userRef, 2),
@@ -816,6 +824,37 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'If it is still waiting, the next daily run looks at it again.',
       'Open the request to see its current state.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3113: the day after the due date, once per withdrawal. The due date
+  // has already moved on by any days spent waiting for the member's bank
+  // details.
+  'ops.withdrawal.sla_overdue': {
+    key: 'ops.withdrawal.sla_overdue',
+    label: 'Withdrawal past 3 Thai bank working days (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Overdue: transfer ${money(vars)} now`,
+    lines: (vars) => [
+      `A pending bank withdrawal has missed the 3 Thai bank working-day promise: ${money(vars)}.`,
+    ],
+    rows: (vars) => [
+      { label: 'To transfer', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Was due by', vars.dueAt, 1),
+      ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'Transfer today. The member was promised the money within 3 Thai bank working days.',
     ],
     cta: (vars) => {
       const id = vars.reference?.trim();
@@ -1652,21 +1691,33 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     key: 'ops.affiliate.catalogue_brands_hidden',
     label: 'Brands hidden because the partner stopped listing them (ops)',
     tag: 'Catalog',
+    // #4108: the mint circuit hides a brand whose shopping links kept failing.
+    // It is still listed, so the "no longer listed" copy is wrong for it. The
+    // failures may be the partner's or our own allowlist refusing its host (N2),
+    // so the copy names the links, not the partner.
     subject: (vars) => {
       const count = vars.count?.trim();
       const partner = vars.partner?.trim() || 'the partner';
+      const why =
+        vars.reason === 'mint_failures'
+          ? `shopping links kept failing for ${partner}`
+          : `no longer listed by ${partner}`;
       return count
-        ? `${count} brand(s) hidden: no longer listed by ${partner}`
-        : `Brands hidden: no longer listed by ${partner}`;
+        ? `${count} brand(s) hidden: ${why}`
+        : `Brands hidden: ${why}`;
     },
-    lines: () => [
-      "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
+    lines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'Shopping links for these brands failed 10 times in a row, so they are hidden from members. Nothing was switched off or deleted.'
+        : "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Brands:',
     footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
-    closingLines: () => [
-      'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+    closingLines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'A brand comes back by itself after a 6-hour wait, at the next catalogue run, once it is still listed and its link opens the shop. A brand whose rules or partner terms prohibit cashback, or with no member rate, stays hidden until an admin acts.'
+        : 'A brand comes back by itself when the partner lists it again and its link opens the shop.',
     ],
     cta: () => ({
       label: 'Open tracking health',
@@ -1677,14 +1728,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     key: 'ops.affiliate.catalogue_brands_returned',
     label: 'Hidden brands brought back (ops)',
     tag: 'Catalog',
+    // #4108 N2: a return passes the auto-return checks whatever hid the brand, so
+    // the copy does not say why it was hidden.
     subject: (vars) => {
       const count = vars.count?.trim();
       return count
-        ? `${count} brand(s) are back: listed again and the link opens the shop`
-        : 'Brands are back: listed again and the link opens the shop';
+        ? `${count} brand(s) are back: they passed the auto-return checks again`
+        : 'Brands are back: they passed the auto-return checks again';
     },
     lines: () => [
-      'These brands were hidden because the partner dropped or paused them. The partner lists them again and their link opens the shop, so members can see them again.',
+      'These brands passed the auto-return checks again, so members can see them again.',
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Brands:',

@@ -65,6 +65,10 @@ const AUDIENCE_BY_EVENT: Record<
     'approver',
     'accountant',
   ],
+  // #3113, owner decision on the issue (2 Oct 2026): no backup approver;
+  // overdue alerts go to the accountant and the owner. The shared ops mailbox
+  // is copied on every alert as well.
+  'ops.withdrawal.sla_overdue': ['superadmin', 'accountant'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],
