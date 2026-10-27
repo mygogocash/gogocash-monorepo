@@ -616,7 +616,7 @@ describe('BrandPagesService', () => {
       expect(page.info.top_brands).toBe(true);
     });
 
-    it('given Lazada TH with two live links > then the page suggests the higher rate, reads the rate-check fields, and saves nothing', async () => {
+    it('given Lazada TH with an Involve link and an AccessTrade link > then no link is suggested because their rates cannot be compared, the rate-check fields are read, and nothing is saved', async () => {
       useOffers((o) =>
         String(o._id) === String(LAZ_AT)
           ? {
@@ -633,12 +633,21 @@ describe('BrandPagesService', () => {
       expect(page.link_suggestions).toHaveLength(1);
       expect(page.link_suggestions[0]).toMatchObject({
         country: 'TH',
-        suggested_offer_id: String(LAZ_AT),
+        suggested_offer_id: null,
         current_main_offer_id: null,
         matches_main: false,
-        reason: 'highest_rate',
+        reason: 'rates_not_comparable',
         rates_comparable: false,
       });
+      expect(
+        page.link_suggestions[0].candidates.map((c) => [
+          c.offer_id,
+          c.eligible,
+        ]),
+      ).toEqual([
+        [String(LAZ_AT), true],
+        [String(LAZ_INV), true],
+      ]);
       expect(page.link_suggestions[0].candidates[0].warnings).toEqual([
         'rate_check_failed',
       ]);
@@ -646,6 +655,62 @@ describe('BrandPagesService', () => {
       const projection = calls[calls.length - 1]?.[1] as string;
       expect(projection).toContain('partner_last_sync_state');
       expect(projection).toContain('consecutive_mint_failures');
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    });
+
+    it('given a TH link whose Cashback % is 0 but whose product-type row shows 6.66% (#3129) > then the page suggests it at the rate the app shows, loads the rows for this page only, and returns no row data', async () => {
+      useOffers((o) =>
+        String(o._id) === String(NEW)
+          ? {
+              cashback_allowed: true,
+              partner_availability: 'available',
+              commission_store: 0,
+              product_type: [
+                {
+                  name: 'All products',
+                  commission_info: '6.66',
+                  deeplink: 'https://invl.us/raw-row',
+                },
+              ],
+            }
+          : { cashback_allowed: true },
+      );
+
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+
+      expect(page.link_suggestions[0]).toMatchObject({
+        country: 'TH',
+        suggested_offer_id: String(NEW),
+        current_main_offer_id: String(CPS),
+        matches_main: false,
+        reason: 'highest_rate',
+        rates_comparable: true,
+      });
+      expect(
+        page.link_suggestions[0].candidates.find(
+          (c) => c.offer_id === String(NEW),
+        ),
+      ).toMatchObject({
+        eligible: true,
+        excluded_reason: null,
+        rate: 6.66,
+        member_rate: '6.66%',
+      });
+      // What stays the same: the stored pick, the customer rate and the row.
+      expect(
+        page.programmes.find((p) => p.offer_id === String(NEW))?.highest_rate,
+      ).toBeNull();
+      expect(page.main_link?.offer_id).toBe(String(CPS));
+      expect(page.customer_rate).toBe(0.29);
+      expect(JSON.stringify(page.link_suggestions)).not.toMatch(
+        /invl\.us|commission_info/,
+      );
+      const calls = offerModel.find.mock.calls;
+      const projection = String(calls[calls.length - 1]?.[1]).split(' ');
+      expect(projection).toContain('product_type');
       expect(brandModel.updateOne).not.toHaveBeenCalled();
       expect(offerModel.updateMany).not.toHaveBeenCalled();
       expect(adminService.updateOffer).not.toHaveBeenCalled();
@@ -825,6 +890,13 @@ describe('BrandPagesService', () => {
       expect(projection).not.toContain('partner_last_sync_state');
     });
 
+    it('given the brands list > then product-type rows are not loaded for every offer', async () => {
+      await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      const projection = String(offerModel.find.mock.calls[0]?.[1]).split(' ');
+      expect(projection).not.toContain('product_type');
+    });
+
     it('given a brand with no programme in that country > then it is not found', async () => {
       await expect(
         service.get(String(LAZADA), 'SG', HQ_ACCESS),
@@ -1000,6 +1072,21 @@ describe('BrandPagesService', () => {
         added: added.$literal as Array<Record<string, unknown>>,
       };
     };
+
+    beforeEach(() => {
+      // #2879 S1: Make main link needs "Partner allows cashback" answered. These
+      // cases pick answered programmes unless they set their own answer.
+      offerModel.find.mockImplementation(
+        (filter: { brand_id?: Types.ObjectId }) =>
+          lean(
+            OFFERS.filter(
+              (o) =>
+                !filter?.brand_id ||
+                String(o.brand_id) === String(filter.brand_id),
+            ).map((o) => ({ cashback_allowed: true, ...o })),
+          ),
+      );
+    });
 
     it('given a live programme > then it is stored as the main link for that country in one write, and logged', async () => {
       await service.setMainLink(
@@ -1290,7 +1377,7 @@ describe('BrandPagesService', () => {
     });
 
     it('given no main link yet and both programmes already in Top Brands > then choosing one leaves Top Brands on it alone', async () => {
-      useOffers(lazadaBothTopBrands);
+      useOffers((o) => ({ cashback_allowed: true, ...lazadaBothTopBrands(o) }));
 
       await service.setMainLink(
         String(LAZADA),
@@ -1304,6 +1391,40 @@ describe('BrandPagesService', () => {
         [String(LAZ_INV), { extra_store: false }, HQ_ACCESS],
       ]);
     });
+
+    it.each<[string, object]>([
+      ['null (a new partner row)', { cashback_allowed: null }],
+      ['missing (a row from before the question)', {}],
+    ])(
+      'given a live programme whose "Partner allows cashback" is %s > then it cannot be the main link: 409 CASHBACK_ALLOWED_UNANSWERED, and nothing is saved, moved or logged',
+      async (_label, answer) => {
+        // Both Lazada links are in Top Brands, so a Top Brands move would show.
+        useOffers((o) =>
+          String(o.brand_id) === String(LAZADA)
+            ? {
+                extra_store: true,
+                ...(String(o._id) === String(LAZ_AT)
+                  ? answer
+                  : { cashback_allowed: true }),
+              }
+            : { cashback_allowed: true },
+        );
+
+        const failure = await service
+          .setMainLink(String(LAZADA), 'TH', String(LAZ_AT), HQ_ACCESS, ACTOR)
+          .catch((e: unknown) => e);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getStatus()).toBe(409);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'CASHBACK_ALLOWED_UNANSWERED',
+          message: expect.stringMatching(/Partner allows cashback/),
+        });
+        expect(brandModel.updateOne).not.toHaveBeenCalled();
+        expect(adminService.updateOffer).not.toHaveBeenCalled();
+        expect(activity.append).not.toHaveBeenCalled();
+      },
+    );
 
     it('given an admin limited to Singapore > then a Thai main link is refused', async () => {
       await expect(

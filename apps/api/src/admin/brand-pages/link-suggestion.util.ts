@@ -7,24 +7,33 @@
  * Owner rule (26 Sep 2026): best = the partner's main rate; when two rates are
  * within 0.1 point, the shorter total approval (tracking + confirm days) wins.
  *
- * No "main rate" field exists yet, so the rate used here is each link's Max %
- * (`commission_store`, the "Highest rate" the brand page already shows). It can
- * include category or boosted rates, and partners report it in different units,
- * which is why the page says so and marks mixed-partner comparisons.
+ * No "main rate" field exists yet (#2879 S2), so the rate used here is the
+ * member rate the app shows (#3129, `memberCashbackRate`): `commission_store`
+ * above 0, else the best product-type row. It can still include category or
+ * boosted rates.
  *
  * A link can be suggested only when customers could be sent through it today
  * and an admin has signed off on it: live in that country (which already rules
  * out `cashback_allowed: false`, #2874), "Partner allows cashback" answered Yes
  * (#3112: a missing or null answer is left out, although serving still treats
- * it as allowed), a member rate (`commission_store` above 0, the headline the
- * member-rate rule reads), taps below the mint circuit threshold, and not
- * reported missing by the partner at the last rate check.
+ * it as allowed), a member rate the app shows, taps below the mint circuit
+ * threshold, and not reported missing by the partner at the last rate check.
+ *
+ * Rates are ranked only when they can be compared: every usable link from one
+ * partner, each with a single percent. Partners report rates in different units
+ * (#2879), and a fixed amount has no percent. Otherwise nothing is suggested
+ * (`rates_not_comparable`), so an automatic pick (#3883) can never switch on
+ * such a comparison.
  *
  * "Brand" here is the Brand record (the brand page's grouping), because the
  * suggestion sits next to the main-link pick stored on that record.
  */
 import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from 'src/involve/brand-mint-circuit';
 import { isCashbackAllowedAnswered } from 'src/offer/cashback-allowed';
+import {
+  memberCashbackPercent,
+  memberCashbackRate,
+} from 'src/offer/member-cashback-rate';
 
 import type { ProgrammeView } from './brand-page.util';
 
@@ -40,6 +49,12 @@ const EPSILON = 1e-9;
 export type LinkHealth = {
   /** `true`/`false` once an admin answered; `null` or absent when not (#3112). */
   cashback_allowed?: unknown;
+  /**
+   * The member-rate fields the app reads (#3129). The brand page's projection
+   * carries `commission_store`; `product_type` comes with LINK_HEALTH_FIELDS.
+   */
+  commission_store?: unknown;
+  product_type?: unknown;
   partner_last_synced_at?: Date | string | null;
   partner_last_sync_state?: string | null;
   partner_last_sync_error?: string | null;
@@ -49,7 +64,9 @@ export type LinkHealth = {
 
 /**
  * Offer fields `LinkHealth` reads beyond the brand page's own projection
- * (which already carries `cashback_allowed`); loaded for the brand page only.
+ * (which already carries `cashback_allowed` and `commission_store`). Loaded for
+ * the brand page only, never for the Brands list. `product_type` holds the
+ * member-rate rows (#3129); the response never carries them.
  */
 export const LINK_HEALTH_FIELDS = [
   'partner_last_synced_at',
@@ -57,6 +74,7 @@ export const LINK_HEALTH_FIELDS = [
   'partner_last_sync_error',
   'consecutive_mint_failures',
   'mint_circuit_last_failure_at',
+  'product_type',
 ].join(' ');
 
 export type ExcludedReason =
@@ -75,14 +93,21 @@ export type SuggestionReason =
   | 'close_call_shorter_approval'
   | 'tie'
   | 'only_eligible_link'
-  | 'no_eligible_link';
+  | 'no_eligible_link'
+  | 'rates_not_comparable';
 
 export type SuggestionCandidate = {
   offer_id: string;
   name: string;
   partner: string;
   source: string;
+  /**
+   * The member rate as a percent, for ranking (#3129). Null when the link has
+   * no member rate, or it is a fixed amount, which has no single percent.
+   */
   rate: number | null;
+  /** The member rate exactly as the app shows it ("6.66%", "USD 6.37"), or null. */
+  member_rate: string | null;
   total_approval_days: number;
   approval_is_default: boolean;
   eligible: boolean;
@@ -105,7 +130,10 @@ export type LinkSuggestion = {
   current_main_offer_id: string | null;
   matches_main: boolean;
   reason: SuggestionReason;
-  /** False when the eligible links come from different partners. */
+  /**
+   * False when the eligible links cannot be ranked: several partners, or a link
+   * with no single percent (a fixed amount). Then nothing is suggested.
+   */
   rates_comparable: boolean;
   /** Suggested first, then the other eligible links, then the left-out ones. */
   candidates: SuggestionCandidate[];
@@ -131,6 +159,8 @@ function candidate(
   const state = checkState(health);
   const error = health.partner_last_sync_error ?? null;
   const failures = Math.max(0, Number(health.consecutive_mint_failures) || 0);
+  // The member rate the app shows (#3129): the figure customers see.
+  const shown = memberCashbackRate(health);
 
   let excluded: ExcludedReason | null = null;
   // The partner's terms (#2874) before the Live switch: KOL 5030 never wins.
@@ -139,9 +169,9 @@ function candidate(
   // #3112: only a link an admin answered Yes for. `false` is caught above.
   else if (!isCashbackAllowedAnswered(health.cashback_allowed))
     excluded = 'cashback_unanswered';
-  // `highest_rate` is `commission_store` above 0: the member rate customers
-  // see. Without it the app falls back to the partner's full rate.
-  else if (link.highest_rate == null) excluded = 'no_member_rate';
+  // The gate follows the member rate the app shows (#3129). With none, the app
+  // shows no figure at all, so the link is left out.
+  else if (shown == null) excluded = 'no_member_rate';
   else if (failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD)
     excluded = 'taps_failing';
   else if (
@@ -162,7 +192,8 @@ function candidate(
     name: link.name,
     partner: link.partner,
     source: link.source,
-    rate: link.highest_rate,
+    rate: memberCashbackPercent(health),
+    member_rate: shown,
     total_approval_days: link.total_approval_days,
     approval_is_default: link.approval_is_default,
     eligible: excluded === null,
@@ -200,12 +231,20 @@ export function suggestMainLink(input: {
   const all = input.links.map((l) => candidate(l, input.healthOf(l.offer_id)));
   const eligible = all.filter((c) => c.eligible).sort(byRate);
   const excluded = all.filter((c) => !c.eligible).sort(byName);
+  // Rates rank only when they can be compared: one partner, each with a single
+  // percent. Units differ (#2879), and a fixed amount has no percent (#3883).
+  const comparable =
+    eligible.length <= 1 ||
+    (new Set(eligible.map((c) => c.source)).size === 1 &&
+      eligible.every((c) => c.rate != null));
 
   let winner: SuggestionCandidate | null = null;
   let reason: SuggestionReason = 'no_eligible_link';
   if (eligible.length === 1) {
     winner = eligible[0];
     reason = 'only_eligible_link';
+  } else if (eligible.length > 1 && !comparable) {
+    reason = 'rates_not_comparable';
   } else if (eligible.length > 1) {
     const top = eligible[0].rate ?? 0;
     const close = eligible
@@ -236,7 +275,7 @@ export function suggestMainLink(input: {
     current_main_offer_id: input.currentMainId,
     matches_main: !!winner && winner.offer_id === input.currentMainId,
     reason,
-    rates_comparable: new Set(eligible.map((c) => c.source)).size <= 1,
+    rates_comparable: comparable,
     candidates: [...(winner ? [winner] : []), ...rest, ...excluded],
   };
 }

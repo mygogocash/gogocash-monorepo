@@ -11,6 +11,10 @@ import { Model, Types } from 'mongoose';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
 import {
+  CASHBACK_ALLOWED_UNANSWERED,
+  isCashbackAllowedAnswered,
+} from 'src/offer/cashback-allowed';
+import {
   normalizeOfferDisplayTags,
   parseOfferDisplayTagsField,
 } from 'src/offer/offer-display-tags.util';
@@ -441,6 +445,7 @@ export class BrandPagesService {
   /**
    * On a country tab the pick is for that country. On the All tab it is the
    * brand-wide pick: it replaces the country picks wherever that link works.
+   * The programme must be live, with "Partner allows cashback" answered Yes.
    */
   async setMainLink(
     brandId: string,
@@ -471,6 +476,18 @@ export class BrandPagesService {
       throw new ConflictException(
         'Only a live programme can be the main link. Switch it on first.',
       );
+    }
+    // #3127 rule A2 (#2879 S1): "Partner allows cashback" is required before a
+    // programme is the main link, as the suggestion already requires. A missing
+    // answer (a row from before the question) counts as unanswered. Picks
+    // already stored are not touched.
+    if (!isCashbackAllowedAnswered(target.cashback_allowed)) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: CASHBACK_ALLOWED_UNANSWERED,
+        message:
+          'Answer "Partner allows cashback" (Yes or No) on this programme before it can be the main link.',
+      });
     }
 
     const affected =

@@ -668,7 +668,7 @@ describe("BrandCountryPageClient", () => {
           current_main_offer_id: null,
           matches_main: false,
           reason: "close_call_shorter_approval",
-          rates_comparable: false,
+          rates_comparable: true,
           candidates: [
             candidate({}),
             candidate({
@@ -692,6 +692,30 @@ describe("BrandCountryPageClient", () => {
               eligible: false,
               excluded_reason: "not_live",
             }),
+          ],
+        },
+      ],
+    };
+
+    const LAZADA_NOT_COMPARABLE: BrandPageView = {
+      ...LAZADA,
+      link_suggestions: [
+        {
+          country: "TH",
+          suggested_offer_id: null,
+          current_main_offer_id: null,
+          matches_main: false,
+          reason: "rates_not_comparable",
+          rates_comparable: false,
+          candidates: [
+            candidate({
+              offer_id: "o-cps-l",
+              name: "Lazada - CPS",
+              partner: "AccessTrade",
+              source: "accesstrade",
+              rate: 2.4,
+            }),
+            candidate({}),
           ],
         },
       ],
@@ -733,15 +757,68 @@ describe("BrandCountryPageClient", () => {
       expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
     });
 
-    it("given links from different partners > then it warns the rates may not compare", async () => {
-      mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
+    it("given links whose rates cannot be compared (two partners) > then no link is named, the reason and the partner warning show, and the help names the member rate", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA_NOT_COMPARABLE);
       renderPage("b-lazada");
       const panel = await suggestionPanel();
 
+      expect(panel.getByText(/No link is suggested/)).toBeInTheDocument();
       expect(
         panel.getByText(/partners report rates differently/i),
       ).toBeInTheDocument();
-      expect(panel.getByText(/highest rate \(Max %\)/)).toBeInTheDocument();
+      expect(panel.getByText(/member rate the app shows/)).toBeInTheDocument();
+      expect(panel.queryByText(/Nothing changes until/)).toBeNull();
+      expect(panel.queryByText(/highest rate \(Max %\)/)).toBeNull();
+      expect(
+        within(await programmeRow("Lazada Talent (TH)")).queryByText(
+          "Suggested",
+        ),
+      ).toBeNull();
+      expect(
+        within(await programmeRow("Lazada - CPS")).queryByText("Suggested"),
+      ).toBeNull();
+      expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
+    });
+
+    it("given the only usable link pays a fixed amount > then the panel shows the amount the app shows, not a dash", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        link_suggestions: [
+          {
+            country: "TH",
+            suggested_offer_id: "o-talent",
+            current_main_offer_id: null,
+            matches_main: false,
+            reason: "only_eligible_link",
+            rates_comparable: true,
+            candidates: [
+              candidate({ rate: null, member_rate: "USD 6.37" }),
+              candidate({
+                offer_id: "o-cps-l",
+                name: "Lazada - CPS",
+                eligible: false,
+                excluded_reason: "not_live",
+              }),
+            ],
+          },
+        ],
+      });
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+      const talent = within(
+        panel
+          .getByText("Lazada Talent (TH)", {
+            selector: "[data-candidate-name]",
+          })
+          .closest("[data-candidate]") as HTMLElement,
+      );
+
+      expect(
+        panel.getByText(/\(Involve Asia\) · USD 6\.37 · 75 days approval/),
+      ).toBeInTheDocument();
+      expect(
+        talent.getByText(/Involve Asia · USD 6\.37 ·/),
+      ).toBeInTheDocument();
     });
 
     it("given compared links > then each shows whether it was left out, and its rate check and failed taps", async () => {
