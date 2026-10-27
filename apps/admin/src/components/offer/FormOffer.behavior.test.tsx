@@ -843,6 +843,7 @@ describe("FormOffer behavior", () => {
     const page = trackingInput("offer_shop_now_url");
     if (!page) throw new Error("Expected the Shop now page input to render");
     expect(page).toHaveValue(saved);
+    expect(page).toHaveAccessibleName("Shop Now page");
 
     fireEvent.change(page, {
       target: { value: "https://merchant.example/view/product/42" },
@@ -896,6 +897,95 @@ describe("FormOffer behavior", () => {
 
     expect(await tracking.findByText(reason)).toBeInTheDocument();
     expect(page).toHaveAccessibleDescription(reason);
+    // The refusal moves focus to the field it names.
+    expect(page).toHaveFocus();
+  });
+
+  // #3054: checkShopNowUrl refuses every page on a manual programme,
+  // so the field and its summary row are not offered there.
+  it("hides the Shop now page on a manual programme, and an untouched save sends none", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), { ...offer(), source: "manual" }));
+
+    const tracking = within(section("offer-section-tracking"));
+    expect(tracking.queryByText("Shop Now page")).toBeNull();
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    expect(trackingInput("offer_shop_now_url")).toBeNull();
+    expect(tracking.queryByText("Shop Now page (optional)")).toBeNull();
+
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("shop_now_url")).toBeNull();
+  });
+
+  // #3054: once a save succeeds, the page it saved stays on show but
+  // is not sent again, so a later save in the same editor does not re-check it.
+  it("does not send the Shop now page again on a later untouched save", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    const saved = "https://merchant.example/view/product/42";
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(page, { target: { value: saved } });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    expect(trackingInput("offer_shop_now_url")).toHaveValue(saved);
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const again = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(again.get("shop_now_url")).toBeNull();
+  });
+
+  // #3054: a paste over the 2048-character cap is refused by the DTO
+  // before the service runs, with no code. Its message goes beside the field.
+  it("shows an over-long Shop now link's message beside the field, not in the banner", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const message =
+      "shop_now_url must be shorter than or equal to 2048 characters";
+    // The sanitised filter joins the validator's messages into one string.
+    mocks.patch.mockRejectedValueOnce({
+      status: 400,
+      data: { statusCode: 400, message, path: "/admin/update-offer/offer-1" },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(page, {
+      target: { value: `https://merchant.example/${"a".repeat(2100)}` },
+    });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+
+    expect(await tracking.findByText(message)).toBeInTheDocument();
+    expect(page).toHaveAccessibleDescription(message);
+    expect(tracking.getAllByText(message)).toHaveLength(1);
   });
 
   // #1203 / #1204 — product-type rows only differ by rate; tracking is brand-

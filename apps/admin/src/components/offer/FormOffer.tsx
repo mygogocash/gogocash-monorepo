@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchBestResponse } from "@/components/commission/CommissionManagementClient";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import NoData from "@/components/common/NoData";
@@ -197,14 +197,23 @@ function FieldLabel({
 }
 
 /**
- * #3054: the API's refusal of a Shop now page, or null for any other failure.
- * The API client rejects with the response, so the body sits on `data`.
+ * #3054: the save's refusal of the Shop now page, or null for any other failure.
+ * The API client rejects with the response, so the body sits on `data`. The
+ * service refuses a page with SHOP_NOW_PAGE_REFUSED. The DTO's own checks, such
+ * as the 2048-character cap, answer 400 with no code, and their message names
+ * the field, so that message is matched by its field name.
  */
-function shopNowPageRefusal(err: unknown): string | null {
-  const body = (err as { data?: { code?: unknown } } | null)?.data;
-  return body?.code === "SHOP_NOW_PAGE_REFUSED"
-    ? getApiErrorMessage(err)
-    : null;
+function shopNowUrlFieldError(err: unknown): string | null {
+  const response = err as {
+    status?: unknown;
+    data?: { code?: unknown };
+  } | null;
+  if (response?.data?.code === "SHOP_NOW_PAGE_REFUSED") {
+    return getApiErrorMessage(err);
+  }
+  if (response?.status !== 400) return null;
+  const message = getApiErrorMessage(err, "");
+  return /\bshop_now_url\b/.test(message) ? message : null;
 }
 
 const OFFER_FORM_SECTION_SCROLL_CLASS = "scroll-mt-24";
@@ -669,15 +678,38 @@ const FormOffer = ({
       ? merchantDomainsOverride.value
       : (offer?.merchant_domains ?? []).join(", ");
 
-  // #3054: same offerId-scoped override as the merchant domains above.
+  // #3054: the same offerId-scoped shape as the merchant domains above. The
+  // override is set only by an unsaved edit, so it doubles as the "edited since
+  // the last save" flag: a successful save clears it. `shopNowUrlSaved` keeps the
+  // page a save returned on show until the parent refetches.
   const [shopNowUrlOverride, setShopNowUrlOverride] = useState<{
     offerId: string;
     value: string;
   } | null>(null);
+  const [shopNowUrlSaved, setShopNowUrlSaved] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const savedShopNowUrl =
+    shopNowUrlSaved && offer && shopNowUrlSaved.offerId === offer._id
+      ? shopNowUrlSaved.value
+      : (offer?.shop_now_url ?? "");
   const shopNowUrlDraft =
     shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
       ? shopNowUrlOverride.value
-      : (offer?.shop_now_url ?? "");
+      : savedShopNowUrl;
+  // The edited-since-the-last-save flag for this offer: the only state a save
+  // sends the page from.
+  const shopNowUrlEdited = Boolean(
+    shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id,
+  );
+  // #3054: checkShopNowUrl refuses every page on a manual programme.
+  // A row with no `source` is Involve, so only "manual" is left out. A page that
+  // is already saved stays on show, so it can still be cleared.
+  const shopNowApplies =
+    offer?.source !== "manual" || savedShopNowUrl.trim() !== "";
+  // Where the Shop now field sits, so a refused save can move focus to it.
+  const shopNowFieldRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
@@ -1424,10 +1456,11 @@ const FormOffer = ({
       if (merchantDomainsOverride !== null) {
         fd.append("merchant_domains", merchantDomainsDraft);
       }
-      // #3054: sent only when edited, so this save never wipes a page it did
-      // not touch. An empty value clears it (the API stores null).
+      // #3054: sent only when edited since the last save, so this save never
+      // wipes a page it did not touch. An empty value clears it (the API stores
+      // null).
       const shopNowUrl = shopNowUrlDraft.trim();
-      if (shopNowUrlOverride !== null) {
+      if (shopNowUrlEdited) {
         fd.append("shop_now_url", shopNowUrl);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
@@ -1455,26 +1488,32 @@ const FormOffer = ({
       setAffiliateUrlOverride(
         raw && offer ? { offerId: offer._id, value: raw } : null,
       );
+      // Same pattern shop_now_url had before its edited flag was split out
+      // (#3054): this override stays set after a save, so a later save in this
+      // mount sends merchant_domains again. Left as it is.
       setMerchantDomainsOverride(
         merchantDomainsOverride !== null && offer
           ? { offerId: offer._id, value: merchantDomainsDraft }
           : null,
       );
-      setShopNowUrlOverride(
-        shopNowUrlOverride !== null && offer
-          ? { offerId: offer._id, value: shopNowUrl }
-          : null,
-      );
+      // #3054: a save that sent the page clears the edited flag and keeps the
+      // page on show, so a later untouched save does not send it again.
+      if (shopNowUrlEdited && offer) {
+        setShopNowUrlSaved({ offerId: offer._id, value: shopNowUrl });
+      }
+      setShopNowUrlOverride(null);
       setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
     } catch (err) {
       devError("Failed to update partner info:", err);
-      // #3054: a Shop now refusal names that field, so it shows beside it.
-      const shopNowRefusal = shopNowPageRefusal(err);
-      if (shopNowRefusal !== null) {
-        setShopNowUrlError(shopNowRefusal);
+      // #3054: a refused Shop now page shows beside its field, and focus moves to
+      // that field, including for a 400 that names the field.
+      const shopNowError = shopNowUrlFieldError(err);
+      if (shopNowError !== null) {
+        setShopNowUrlError(shopNowError);
+        shopNowFieldRef.current?.querySelector("input")?.focus();
         return;
       }
       // Surface the API's actual message. The hardcoded string here is exactly
@@ -5038,31 +5077,34 @@ const FormOffer = ({
                     )}
                   </div>
                 </div>
-                <div>
-                  <FieldLabel
-                    label="Shop Now page (optional)"
-                    description="Must be a page on the merchant's own website. Partner, share and short links are refused."
-                  />
-                  <Input
-                    type="url"
-                    id="offer-shop-now-url"
-                    name="offer_shop_now_url"
-                    placeholder="https://…"
-                    value={shopNowUrlDraft}
-                    onChange={(e) => {
-                      setShopNowUrlError(null);
-                      setShopNowUrlOverride(
-                        offer
-                          ? { offerId: offer._id, value: e.target.value }
-                          : null,
-                      );
-                    }}
-                    error={Boolean(shopNowUrlError)}
-                    hint={shopNowUrlError ?? undefined}
-                    disabled={isLoading}
-                    autoComplete="off"
-                  />
-                </div>
+                {shopNowApplies && (
+                  <div ref={shopNowFieldRef}>
+                    <FieldLabel
+                      label="Shop Now page (optional)"
+                      description="Must be a page on the merchant's own website. Partner, share and short links are refused."
+                    />
+                    <Input
+                      type="url"
+                      id="offer-shop-now-url"
+                      name="offer_shop_now_url"
+                      ariaLabel="Shop Now page"
+                      placeholder="https://…"
+                      value={shopNowUrlDraft}
+                      onChange={(e) => {
+                        setShopNowUrlError(null);
+                        setShopNowUrlOverride(
+                          offer
+                            ? { offerId: offer._id, value: e.target.value }
+                            : null,
+                        );
+                      }}
+                      error={Boolean(shopNowUrlError)}
+                      hint={shopNowUrlError ?? undefined}
+                      disabled={isLoading}
+                      autoComplete="off"
+                    />
+                  </div>
+                )}
                 <div>
                   <FieldLabel
                     label="GoGoCash app tracking link"
@@ -5133,14 +5175,16 @@ const FormOffer = ({
                     {merchantDomainsDraft.trim() ? merchantDomainsDraft : "—"}
                   </p>
                 </div>
-                <div>
-                  <p className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
-                    Shop Now page
-                  </p>
-                  <p className="text-head-sm mt-0.5 break-all text-gray-900 dark:text-white">
-                    {shopNowUrlDraft.trim() ? shopNowUrlDraft : "—"}
-                  </p>
-                </div>
+                {shopNowApplies && (
+                  <div>
+                    <p className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+                      Shop Now page
+                    </p>
+                    <p className="text-head-sm mt-0.5 break-all text-gray-900 dark:text-white">
+                      {shopNowUrlDraft.trim() ? shopNowUrlDraft : "—"}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                     GoGoCash app tracking link

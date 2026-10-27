@@ -27,10 +27,10 @@ import {
  * parameters, and at most 2048 characters once stored. It must also be a link
  * that can be judged as written: not a partner tracking link on any network,
  * not a share or short link, not a link carrying partner click or attribution
- * parameters, and not a redirect wrapping another web link. It is not a
- * hash-routed page either, since the stored page has no fragment. It is also
- * refused on the #2254 device-blocked campaign when the link is a Shopee product
- * page.
+ * parameters, and not a redirect wrapping another web link. A hash route is
+ * refused only on the site root, where the page sits in the fragment. On a page
+ * path the fragment is dropped with the rest. It is also refused on the #2254
+ * device-blocked campaign when the link is a Shopee product page.
  *
  * Nothing here mints. The Shop now page is only saved and checked; no mint path
  * reads it yet.
@@ -237,6 +237,11 @@ const IMPACT_CLICK_PATH_REFUSAL =
 const HASH_ROUTE_REFUSAL =
   "This page lives after the # in the link, which is not stored. Paste the page's own link.";
 
+/** A route a hash router reads from the fragment: `/product/1` or `!/product/1`. */
+function isHashRouteFragment(fragment: string): boolean {
+  return /^!?\//.test(fragment);
+}
+
 /** Checks a pasted Shop now page and returns the stored (canonical) form. */
 export function checkShopNowUrl(
   raw: string,
@@ -276,11 +281,14 @@ export function checkShopNowUrl(
       'The Shop now page must use a domain name, not an IP address.',
     );
   }
-  // A hash-routed page (`#/product/1`, `#!/product/1`) keeps its page in the
-  // fragment, which the stored form drops, so it would save as the site root.
-  // Read after decoding too, so an encoded route (`#%2Fproduct`) is caught.
+  // A hash route on the site root (`https://brand.com/#/product/1`) keeps its
+  // page in the fragment, which the stored form drops, so it would save as the
+  // root. On a page path the page is in the path, and the fragment is dropped
+  // with the rest. Read after decoding too, so an encoded route (`#%2Fproduct`)
+  // is caught.
   if (
-    matchesWhenDecoded(url.hash.slice(1), (fragment) => /^!?\//.test(fragment))
+    (url.pathname === '/' || url.pathname === '') &&
+    matchesWhenDecoded(url.hash.slice(1), isHashRouteFragment)
   ) {
     return refuse(HASH_ROUTE_REFUSAL);
   }

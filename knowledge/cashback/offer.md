@@ -65,8 +65,10 @@ Global fallback when offer has no `max_cap`: `FeeRate.max_cap` in
 `shop_now_url` is an optional, admin-set page on the offer's reviewed
 `merchant_domains`. It is saved through the admin update-offer API. The classic
 offer form edits it under Info from partner, after Merchant website domains. The
-form sends it only when the admin changes it, and a refused save shows the reason
-beside the field. It is checked and stored only. Nothing mints from it yet: a
+form sends it only when the admin has changed it since the last save, and a
+refused save shows the reason beside the field. On a manual programme the field
+is not offered unless the programme already holds a page, because the rule
+refuses every page there. It is checked and stored only. Nothing mints from it yet: a
 later slice will send it to the network for a general mint, behind a flag that
 stays off until the read-only audit of stored pages is clean.
 
@@ -74,7 +76,7 @@ stays off until the read-only audit of stored pages is clean.
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Any page on a reviewed domain, on any path. The host rule is the mint's own: the domain or a subdomain of it, and the merchant-owned short domains listed for it | `belongsToAuthoritativeHost`, `apps/api/src/affiliate/merchant-authorities.ts`                                           |
 | https only, no credentials, no port other than the default, no `aff_sub` parameters, no IP address as the host, at most 2048 characters once stored, and stored without its fragment              | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
-| Refused when the page is hash-routed: a fragment that starts with `/` or `!/`, such as `#/product/1`, because the stored page drops its fragment and would save as the site root. A plain fragment such as `#reviews` is accepted and dropped | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts` |
+| Refused when the page is a hash route on the site root: a fragment that starts with `/` or `!/` (also percent-encoded), such as `#/product/1`, because the stored page drops its fragment and would save as the site root. On any other page path the fragment is dropped, so `/men/1-1-hummingbird.html#/1-size-s/8-color-white` is stored as `/men/1-1-hummingbird.html`. A plain fragment such as `#reviews` is accepted and dropped | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts` |
 | Refused on every row, whatever its source, when the link is a partner tracking link (Involve, AccessTrade, Impact, Optimise)                                     | `isPartnerTrackingLink`, which reads the host lists in `apps/api/src/affiliate/tracking-link-authority.ts`               |
 | Refused when the link is a share or short link (a leading `www.` ignored): Shopee `s.shopee.*` and `shp.ee`, TikTok `vt.tiktok.com` and `vm.tiktok.com`, Lazada `s.lazada.*` and its affiliate click host `c.lazada.*`, and every merchant-owned alias     | `checkShopNowUrl` (reuses `goLinkHostRequiresResolution`)                                                                |
 | Refused when a query key or value, the fragment or the path carries another http(s) link (also when encoded more than once, written with backslashes or one slash, or next to a malformed escape), or when the link carries Shopee `utm_source=an_*`, `af_siteid`, `pid=affiliates`, Impact `irclickid`, or Lazada `laz_trackid`, `exlaz` or `mkttid`      | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
