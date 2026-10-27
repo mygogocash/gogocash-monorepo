@@ -16,12 +16,16 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
  * Rates (#3112): the partner's percent is kept as the partner's terms
  * (`commissions`, one `{ Commission }` row, as bulk attach and manual create
  * store it), so the member-rate check can compare against it. The member
- * rate (`commission_store`) is the partner's minimum percent x (1 - Fee
- * Structure system fee), cut to 2 decimals by the one server rule
- * (`memberCeiling`). The minimum never promises more than the partner pays
- * on every sale; the check compares against the top of a range. A rate that
- * cuts to 0, or a payout with no percent, seeds no member rate, so an admin
- * sets one before go-live.
+ * rate (`commission_store`) is the low end of the first percent (or range)
+ * the payout text states, x (1 - Fee Structure system fee), cut to 2 decimals
+ * by the one server rule (`memberCeiling`). A payout with several events is
+ * read by its first percent only, so a later event's lower rate is not
+ * seeded, and the member rate can sit above the partner's rate for that
+ * event; an admin checks such rows against the Impact terms. For a single
+ * range, the low end never promises more than the partner pays on any sale,
+ * and the check compares against the top of the range. A rate that cuts to 0,
+ * or a payout with no percent, seeds no member rate, so an admin sets one
+ * before go-live.
  */
 
 const IMPACT_TRACKING_HOST_SUFFIXES = IMPACT_TRUSTED_TRACKING_HOSTS;
@@ -175,7 +179,8 @@ export function buildImpactOfferSeed(
     offer.merchant_domains = [merchantDomain];
   }
   // #3112: keep the partner's percent so the member-rate check can compare
-  // against it, and seed the member rate by the one server rule, cut.
+  // against it, and seed the member rate by the one server rule, cut. The
+  // rate is the first percent the payout text states (see the module comment).
   if (rate.isPercent) {
     offer.commissions = [{ Commission: rate.rateLabel }];
     const member = memberCeiling(rate.minRate, feePercent);

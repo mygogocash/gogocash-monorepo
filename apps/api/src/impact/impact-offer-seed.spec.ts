@@ -233,6 +233,19 @@ describe('impact-offer-seed', () => {
         26.25,
       );
     });
+
+    it('reads a multi-event payout by its first percent (the known limit for 55878 and 48395)', () => {
+      const v2fun = seed(
+        'Initial Subscription: 30%\nPurchase Credit: 20%\nRecurring Subscription: 20%\nSign Up: USD0.00',
+      );
+      expect(v2fun.commissions).toEqual([{ Commission: '30%' }]);
+      expect(v2fun.commission_store).toBe(21);
+      const mulerun = seed(
+        'Subscribe: 50%\nPurchase: 0%\nCreator Post: USD0.00\nSign-up: USD0.00',
+      );
+      expect(mulerun.commissions).toEqual([{ Commission: '50%' }]);
+      expect(mulerun.commission_store).toBe(35);
+    });
   });
 
   describe('impactSeedUpsert (#3112)', () => {

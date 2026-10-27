@@ -7,10 +7,12 @@
  * Re-runs never overwrite status, disabled, a rate, or an existing tracking_link.
  *
  * #3112: each row stores the partner's percent as the partner's terms
- * (`commissions`) and a member rate (`commission_store`) of the partner's
- * minimum percent x (1 - Fee Structure system fee), cut to 2 decimals. The
- * dry run and --write-seed read no database and use the 30% default fee;
- * --apply reads Fee Structure first and logs the fee it used.
+ * (`commissions`) and a member rate (`commission_store`) of the low end of
+ * the first percent the payout text states, x (1 - Fee Structure system fee),
+ * cut to 2 decimals. A payout with several events is read by its first
+ * percent only (see impact-offer-seed.ts). The dry run and --write-seed read
+ * no database and use the 30% default fee; --apply reads Fee Structure first
+ * and logs the fee it used.
  *
  *   npm run ingest:impact-active -- --write-seed
  *   MONGO_URI='…' npm run ingest:impact-active:dry
@@ -86,7 +88,7 @@ async function main(): Promise<void> {
         }, {}),
         sample: offers[0] ?? null,
         memberRate: {
-          rule: 'partner minimum percent x (1 - fee), cut to 2 decimals (#3112)',
+          rule: 'low end of the first percent x (1 - fee), cut to 2 decimals (#3112)',
           feePercent: DEFAULT_SYSTEM_FEE_PERCENT,
           feeSource:
             'default: the dry run reads no database; --apply reads Fee Structure first',
