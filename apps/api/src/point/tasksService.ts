@@ -43,6 +43,10 @@ import {
   unsettledBonusFilter,
   REFERRAL_DISPATCH_SWEEP_LIMIT,
 } from './referral-bonus-sweep';
+import {
+  referralBonusSettleMode,
+  settleReferralBonuses,
+} from './referral-bonus-settle';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -380,11 +384,40 @@ export class TasksService {
     );
 
     await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+    /*
+     * #3484 S2a: the settle step, right after the sweep. It is off unless the
+     * stack owns the crons and REFERRAL_BONUS_SETTLE_ENABLED is set (see
+     * referral-bonus-settle.ts). A failed bonus is loud, like a failed purchase,
+     * and only after every other bonus has been settled.
+     */
+    const settleMode = referralBonusSettleMode({
+      cronEnabled: isLegacyCronEnabled(),
+      setting: process.env.REFERRAL_BONUS_SETTLE_ENABLED,
+    });
+    const settle = await settleReferralBonuses(
+      {
+        conversionModel: this.conversionModel,
+        referralPayoutModel: this.referralPayoutModel,
+        notify: buildReferralBonusNotifyHook(this.notifications),
+        logger: this.logger,
+      },
+      { mode: settleMode, now },
+    );
+    if (settleMode !== 'off') {
+      this.logger.log(
+        `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} held=${settle.held} lost=${settle.lost} failed=${settle.failed} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
+      );
+    }
     if (tally.failed > 0 || repairErrors > 0) {
       // Still loud: the flow health record and GET /point/save-points see a
       // failure, but only after every other purchase that night was paid.
       throw new Error(
         `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
+      );
+    }
+    if (settle.failed > 0) {
+      throw new Error(
+        `Referral bonus settle: ${settle.failed} bonus(es) could not be settled; see the log lines above.`,
       );
     }
   }

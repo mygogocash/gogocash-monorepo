@@ -56,3 +56,24 @@ export function partnerPaidConversionMongoMatch(): Record<string, unknown> {
     ],
   };
 }
+
+/**
+ * The `partner_status` word to keep when a legacy `paid` row is folded to
+ * `approved` (#3484 S1 review L7), or null when the fold writes none. Only an
+ * Involve or no-source row carries the partner's paid word (decision D), and only
+ * a stored `paid` spelling, in any case or padding, is that word. `Approved`
+ * writes nothing, because that spelling never said paid.
+ */
+export function partnerPaidWordToKeep(
+  row: Record<string, unknown>,
+): { partner_status: 'paid' } | null {
+  const source = row.source;
+  if (source !== undefined && source !== null && source !== 'involve') {
+    return null;
+  }
+  const status = row.conversion_status;
+  if (typeof status !== 'string' || status.trim().toLowerCase() !== 'paid') {
+    return null;
+  }
+  return { partner_status: 'paid' };
+}

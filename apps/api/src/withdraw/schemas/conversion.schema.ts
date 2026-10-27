@@ -400,6 +400,24 @@ export class Conversion {
   referral_bonus_source_conversion_id?: number;
 
   /**
+   * #3484 S2a: when a minted bonus was promoted to withdrawable by the settle
+   * step (`referral-bonus-settle.ts`). Written in the same compare-and-set that
+   * moves the bonus from `pending` to `approved`. Declared because the schema is
+   * strict: without a @Prop the write is dropped silently.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_settled_at?: Date;
+
+  /**
+   * #3484 S2a: why a pending bonus was voided. The settle step writes it with the
+   * compare-and-set to `rejected`, and the value is the friend's own rejected
+   * status word (`source_rejected`, `source_reversed`, and so on). Declared
+   * because the schema is strict.
+   */
+  @Prop({ type: String, required: false })
+  referral_bonus_void_reason?: string;
+
+  /**
    * Whether this purchase still owes its buyer's INVITER a referral bonus.
    *
    * Set to 'pending' in the same write that completes the purchase, BEFORE the

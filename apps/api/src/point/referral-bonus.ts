@@ -99,10 +99,22 @@ export function calculateReferralBonusPoints(
  * the referrer at most once (enforced by the partial-unique index on
  * Point.idempotency_key and the referralpayouts audit collection).
  */
+const REFERRAL_BONUS_KEY_PREFIX = 'referral:bonus:v1:source:';
+
 export function referralBonusPayoutKey(sourcePayoutKey: string): string {
   const normalized = String(sourcePayoutKey ?? '').trim();
   if (!normalized) {
     throw new Error('Referral bonus requires a source payout key');
   }
-  return `referral:bonus:v1:source:${normalized}`;
+  return `${REFERRAL_BONUS_KEY_PREFIX}${normalized}`;
+}
+
+/**
+ * The friend's purchase payout key a bonus key was derived from, or null when
+ * the key is not a bonus key. The inverse of `referralBonusPayoutKey` (#3484 S2a).
+ */
+export function referralBonusSourcePayoutKey(bonusKey: string): string | null {
+  if (!bonusKey.startsWith(REFERRAL_BONUS_KEY_PREFIX)) return null;
+  const sourceKey = bonusKey.slice(REFERRAL_BONUS_KEY_PREFIX.length);
+  return sourceKey === '' ? null : sourceKey;
 }

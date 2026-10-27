@@ -47,6 +47,7 @@ import {
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
+import { partnerPaidWordToKeep } from 'src/common/partner-paid';
 import {
   canonicalConversionAddress,
   type CanonicalConversionAddress,
@@ -200,6 +201,20 @@ export class TasksService {
       if (!fresh) {
         skippedChangedUnderfoot.push(String(candidate._id));
         continue;
+      }
+
+      // #3484 S1 review L7. The fold below erases the word `paid`, so an Involve
+      // or no-source row keeps it. Written first, while the row still reads paid,
+      // and the upsert strips the field, so it can only be written this way.
+      const paidWord = partnerPaidWordToKeep(fresh);
+      if (paidWord !== null) {
+        await this.conversionModel.updateOne(
+          {
+            _id: candidate._id,
+            conversion_status: fresh.conversion_status as string,
+          },
+          { $set: paidWord },
+        );
       }
 
       const sourcePayload = { ...fresh };

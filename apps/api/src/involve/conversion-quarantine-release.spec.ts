@@ -247,6 +247,23 @@ describe('releaseQuarantinedAttribution', () => {
     },
   );
 
+  /*
+   * #3484 S1 review L6. A held row can carry a forged referral-bonus name behind
+   * a releasable reason. The release replays it into the lifecycle, so it must
+   * run the same integrity guard the claim-attach runs.
+   */
+  it('refuses a held row forged to read as a referral bonus, with integrity_hold, before any lifecycle write', async () => {
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      offer_name: 'referral_bonus_conversion',
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'integrity_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
   it('refuses a row that is not quarantined', async () => {
     const { service } = build({
       ...QUARANTINED_ROW,

@@ -3,6 +3,7 @@ import {
   promisedConfirmDays,
 } from './overdue-confirmation.service';
 import { OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV } from './partner-order-notice';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-10-07T00:00:00.000Z');
@@ -153,6 +154,7 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
     });
     expect(conversionFind).toHaveBeenCalledWith({
       conversion_status: 'pending',
+      offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
       datetime_conversion: { $type: 'date', $lte: daysAgo(1) },
     });
     expect(dispatch).toHaveBeenCalledWith({
@@ -174,6 +176,22 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
     expect(conversionWrites.updateOne).not.toHaveBeenCalled();
     expect(conversionWrites.updateMany).not.toHaveBeenCalled();
     expect(conversionWrites.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('asks the database to leave minted referral bonus rows out of the pending list (#3484 S2a)', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+    const { service, conversionFind } = harness([]);
+
+    await service.sweepAndAlert(NOW);
+
+    // A bonus is minted pending and has no shop, so it would read as an
+    // overdue partner order. The query is what keeps it out.
+    expect(conversionFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_status: 'pending',
+        offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
+      }),
+    );
   });
 
   it('uses the longest window when one partner offer id has several catalogue rows', async () => {

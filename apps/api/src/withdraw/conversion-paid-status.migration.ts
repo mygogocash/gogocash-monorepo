@@ -2,6 +2,7 @@ import {
   anomalousApprovedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
+import { partnerPaidWordToKeep } from 'src/common/partner-paid';
 import {
   canonicalConversionAddress,
   type CanonicalConversionAddress,
@@ -349,9 +350,16 @@ export async function migrateConversionPaidStatus(
 
     const result = await collection.updateOne(
       // Pinned to the observed bytes — if anything moved this row since the
-      // scan, this matches nothing and the row is left alone.
+      // scan, this matches nothing and the row is left alone. A legacy paid
+      // Involve or no-source row keeps the paid word in the same write (#3484
+      // S1 review L7), so the fold does not erase it.
       { _id: row._id, conversion_status: previousStatus },
-      { $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS } },
+      {
+        $set: {
+          conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS,
+          ...partnerPaidWordToKeep(row),
+        },
+      },
     );
     if (result.modifiedCount > 0) {
       affected.push({ _id: String(row._id), previous_status: previousStatus });

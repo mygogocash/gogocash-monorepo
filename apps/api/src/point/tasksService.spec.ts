@@ -439,9 +439,45 @@ describe('Point TasksService legacy purchase writer', () => {
     );
   });
 
+  describe('the referral bonus settle step (#3484 S2a)', () => {
+    const original = process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+    afterEach(() => {
+      if (original === undefined)
+        delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+      else process.env.REFERRAL_BONUS_SETTLE_ENABLED = original;
+    });
+
+    it('runs in the nightly pass and reads the pending minted bonuses', async () => {
+      process.env.REFERRAL_BONUS_SETTLE_ENABLED = 'dry-run';
+      Object.assign(service as object, {
+        referralProgramme: {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+          }),
+        },
+      });
+
+      await service.handleCron();
+
+      const settleRead = conversionModel.find.mock.calls.find(
+        ([filter]: any[]) =>
+          filter?.offer_name === 'referral_bonus_conversion' &&
+          filter?.conversion_status === 'pending',
+      );
+      expect(settleRead).toBeDefined();
+    });
+  });
+
   describe('referral bonus wiring (friend stamped eligible at sign-up, #3101)', () => {
     const original = process.env.REFERRAL_BONUS_ENABLED;
+    // Minted before the #3484 cut-over, so the bonus is written approved here.
+    beforeEach(() =>
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-27T12:00:00+07:00')),
+    );
     afterEach(() => {
+      jest.useRealTimers();
       if (original === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
       else process.env.REFERRAL_BONUS_ENABLED = original;
     });

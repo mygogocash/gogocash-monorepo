@@ -9,6 +9,7 @@ import {
 } from 'src/offer/tracking-period.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { OpsAlertService } from './ops-alert.service';
 import {
   bangkokDayKey,
@@ -106,6 +107,9 @@ export class OverdueConfirmationService {
       const pending = (await this.conversionModel
         .find({
           conversion_status: 'pending',
+          // A minted referral bonus waits as pending for its friend's order. It
+          // has no shop, so it is not a partner order to chase (#3484 S2a).
+          offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
           datetime_conversion: {
             $type: 'date',
             $lte: new Date(now.getTime() - MIN_WINDOW_DAYS * DAY_MS),

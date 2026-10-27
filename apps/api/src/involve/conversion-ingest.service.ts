@@ -532,6 +532,9 @@ export type QuarantineReleaseRefusal =
   | 'wrong_flag_reason'
   | 'original_status_missing'
   | 'original_status_not_releasable'
+  // #3484 S1 review L6 — the restored row would be quarantined again by the same
+  // integrity guard the claim-attach runs (a forged quest or referral-bonus name).
+  | 'integrity_hold'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
 
@@ -3095,6 +3098,21 @@ export class ConversionIngestService {
         reason: 'original_status_not_releasable',
         restored_status: originalStatus,
       };
+    }
+
+    /*
+     * The integrity guard the claim-attach runs (#3484 S1 review L6). A held row
+     * can carry a forged offer name behind a releasable reason, and the release
+     * replays it straight into the lifecycle, so the guard runs on the status it
+     * would restore. A row the guard would quarantine again is refused.
+     */
+    const restored = applyPostbackIntegrityQuarantine({
+      ...stored,
+      conversion_status: originalStatus,
+      flag_reason: undefined,
+    });
+    if (restored.conversion_status === QUARANTINE_STATUS) {
+      return { released: false, reason: 'integrity_hold' };
     }
 
     const now = release.now ?? new Date();

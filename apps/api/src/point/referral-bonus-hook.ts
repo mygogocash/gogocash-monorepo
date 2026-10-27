@@ -86,6 +86,21 @@ export async function resolveReferralBonusPercent(
 }
 
 /**
+ * #3484 S2a: the partner-paid cut-over, the deploy day in Asia/Bangkok. A bonus
+ * minted at or after this instant is written `pending` and waits until the
+ * friend's order is partner-paid (`referral-bonus-settle.ts`). A bonus minted
+ * earlier keeps the approved status it was minted with.
+ */
+const REFERRAL_BONUS_PARTNER_PAID_FROM = new Date('2026-10-28T00:00:00+07:00');
+
+/** The status a bonus is minted with, decided by its mint time alone. */
+function referralBonusMintStatus(mintedAt: Date): 'pending' | 'approved' {
+  return mintedAt.getTime() >= REFERRAL_BONUS_PARTNER_PAID_FROM.getTime()
+    ? 'pending'
+    : 'approved';
+}
+
+/**
  * Mints the inviter's bonus as real cashback in their wallet.
  *
  * A conversion, not a Point row: cash and points are different systems here —
@@ -100,6 +115,7 @@ export async function resolveReferralBonusPercent(
 async function creditReferrerCash(
   conversionModel: Pick<Model<Conversion>, 'updateOne'>,
   credit: ReferrerCashCredit,
+  mintedAt: Date,
 ): Promise<void> {
   const referrerId = new Types.ObjectId(credit.referrerUserId);
   await conversionModel.updateOne(
@@ -114,8 +130,8 @@ async function creditReferrerCash(
         merchant_id: 0,
         user_id: referrerId,
         aff_sub1: `user_id:${credit.referrerUserId}`,
-        conversion_status: 'approved',
-        datetime_conversion: new Date(),
+        conversion_status: referralBonusMintStatus(mintedAt),
+        datetime_conversion: mintedAt,
         currency: credit.currency,
         payout: credit.amount,
         sale_amount: 0,
@@ -349,6 +365,12 @@ export function buildReferralBonusHook(deps: {
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
   return async (input: ReferralBonusHookInput) => {
     /*
+     * The mint time of this attempt. One clock read decides both the status the
+     * row is written with and whether the inviter is told at mint (#3484 S2a).
+     */
+    const mintedAt = new Date();
+
+    /*
      * The emergency hold, the "pay later" button (#2598, kept by #3101). The
      * only stored setting that stops a payout for a friend who qualified at
      * sign-up, and it stops it without settling: 'disabled' keeps the
@@ -452,16 +474,23 @@ export function buildReferralBonusHook(deps: {
           deps.referralPayoutModel.countDocuments({
             referee_id: new Types.ObjectId(refereeId),
             source_conversion_id: { $ne: excludeConversionId },
+            // A voided payout frees its slot in the friend's ten (#3484 S2a).
+            voided_at: null,
           }),
         creditReferrerCash: (credit) =>
-          creditReferrerCash(deps.conversionModel, credit),
+          creditReferrerCash(deps.conversionModel, credit, mintedAt),
         referralPayoutModel: deps.referralPayoutModel,
       },
     );
 
     // Swallowed on failure: the bonus is already credited and audited, so mail
     // must not turn a successful payout into a retried one.
-    if (deps.notify && result.status === 'paid') {
+    // A bonus minted pending is announced when it is promoted, not here (#3484 S2a).
+    if (
+      deps.notify &&
+      result.status === 'paid' &&
+      referralBonusMintStatus(mintedAt) === 'approved'
+    ) {
       try {
         await deps.notify({
           userId: result.referrerId,

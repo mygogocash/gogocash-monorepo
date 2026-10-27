@@ -409,6 +409,77 @@ describe('TasksService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    /*
+     * #3484 S1 review L7. The fold to `approved` erases the only record that the
+     * partner said paid, so an Involve or no-source row keeps the word `paid`.
+     * The word is written before the fold, while the row still reads `paid`.
+     * AccessTrade never counts as paid, so its row gets no word.
+     */
+    it('given a legacy paid Involve or no-source row > then it keeps the paid word, written before the fold', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        {
+          _id: 'involve-paid',
+          conversion_id: 51,
+          source: 'involve',
+          conversion_status: 'paid',
+        },
+        { _id: 'no-source-paid', conversion_id: 52, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[0]),
+        })
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[1]),
+        });
+
+      await service.changeConversionPaid();
+
+      expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'involve-paid', conversion_status: 'paid' },
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'no-source-paid', conversion_status: 'paid' },
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(
+        mocks.conversionModel.updateOne.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mocks.conversionIngestService.upsertConversion.mock
+          .invocationCallOrder[0],
+      );
+    });
+
+    it('given a legacy paid AccessTrade row > then no paid word is written, because AccessTrade never counts as paid', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        {
+          _id: 'accesstrade-paid',
+          conversion_id: 53,
+          source: 'accesstrade',
+          conversion_status: 'paid',
+        },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions[0]),
+      });
+
+      await service.changeConversionPaid();
+
+      expect(mocks.conversionModel.updateOne).not.toHaveBeenCalledWith(
+        expect.anything(),
+        { $set: { partner_status: 'paid' } },
+      );
+    });
+
     /**
      * A postback can reverse a row to `rejected` mid-sweep. Replaying the
      * snapshot payload with `authoritative: true` would force it back to
