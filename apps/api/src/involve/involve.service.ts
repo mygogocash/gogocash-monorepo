@@ -3711,6 +3711,9 @@ export class InvolveService implements OnModuleInit {
       feedRows,
       now,
       session,
+      // A sync never revives a hidden row. The relink still repairs the link and
+      // claims the id, but leaves availability alone.
+      async () => false,
     );
 
     const ids: number[] = [];
@@ -3784,8 +3787,8 @@ export class InvolveService implements OnModuleInit {
   /**
    * Involve can still list a campaign while the tracking hop is a pause
    * interstitial. Mark those catalog cards unavailable so Shop Now cannot
-   * send a member there. Never unhides — feed presence already revived
-   * live campaigns, and unavailable rows stay down unless this run relinked.
+   * send a member there. Never unhides: a sync no longer revives a hidden row,
+   * and `CatalogueAutoReturnService` is the automatic way back.
    */
   private async hidePausedInvolveTrackingHops() {
     if (!isTrackingLivenessProbesEnabled()) return;

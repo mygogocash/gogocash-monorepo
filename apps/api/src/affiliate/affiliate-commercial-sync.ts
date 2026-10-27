@@ -317,7 +317,6 @@ export function buildManagedAffiliateSyncUpdate(
       // normalization, not a presentation or curation mutation.
       source,
       sync_mode: 'managed',
-      partner_availability: 'available',
       partner_last_synced_at: now,
       partner_last_sync_state: 'succeeded',
       partner_last_sync_error: null,
@@ -329,6 +328,10 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      // Seeded on insert only. A resync never changes availability, so a hidden
+      // programme stays hidden; a new one is born available but is not
+      // customer-live, because it is also pending_review and disabled.
+      partner_availability: 'available',
       // #3112: no default. Null = nobody has answered "Partner allows
       // cashback"; the admin API refuses to approve or switch the row on
       // until it is answered (see offer/cashback-allowed.ts).
@@ -408,7 +411,8 @@ export function seedOnlyPartnerPreviewUrl(
 /**
  * Builds a commercial-only patch for one existing, verified integration. This
  * intentionally has no identity or $setOnInsert behavior: an admin refresh
- * must never discover, attach, approve, or re-home a campaign.
+ * must never discover, attach, approve, or re-home a campaign. It carries no
+ * availability either, so a refresh cannot revive a hidden programme.
  */
 export function buildManagedAffiliateRefreshPatch(
   mapped: Record<string, unknown>,
@@ -416,7 +420,6 @@ export function buildManagedAffiliateRefreshPatch(
 ): Record<string, unknown> {
   return {
     ...commercialFields(mapped),
-    partner_availability: 'available' as const,
     partner_last_synced_at: now,
     partner_last_sync_state: 'succeeded' as const,
     partner_last_sync_error: null,

@@ -42,10 +42,13 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         sync_mode: 'managed',
         currency: 'THB',
         commissions: [{ commission: '5%' }],
-        partner_availability: 'available',
         partner_last_synced_at: syncedAt,
       }),
     );
+    // Availability is seeded on insert only: a resync never revives a hidden
+    // programme. A new row is still born available, and is not customer-live
+    // because it is also pending_review + disabled.
+    expect(update?.$set).not.toHaveProperty('partner_availability');
     // #1331 — tracking_link is admin-owned: the feed seeds it on first
     // discovery ($setOnInsert) and never $set-s it over an existing offer.
     expect(update?.$set).not.toHaveProperty('tracking_link');
@@ -59,6 +62,7 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         partner_description: 'Partner campaign copy',
         status: 'pending_review',
         disabled: true,
+        partner_availability: 'available',
       }),
     );
     // Insert-only country seed from the row's own feed value (M2: one shared
@@ -342,11 +346,12 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     expect(patch).toEqual(
       expect.objectContaining({
         commissions: [{ commission: '7%' }],
-        partner_availability: 'available',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
       }),
     );
+    // A refresh of an attached integration can never revive a hidden programme.
+    expect(patch).not.toHaveProperty('partner_availability');
     // #1331 — refreshing an ATTACHED integration pulls fresh commercial terms
     // (commissions, rates) but never rewrites the admin-owned tracking URL;
     // only insert-time discovery seeds it.

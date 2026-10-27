@@ -3659,9 +3659,10 @@ describe('BrandService', () => {
           partner_availability: 'unknown',
         }),
       );
+      // The success write sets no availability, so the stored value is unchanged.
       offerModel.findOneAndUpdate.mockResolvedValue({
         _id: integrationId,
-        partner_availability: 'available',
+        partner_availability: 'unknown',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
         partner_last_sync_error: null,
@@ -3676,6 +3677,7 @@ describe('BrandService', () => {
         expect.objectContaining({
           integration_id: String(integrationId),
           source: 'optimise',
+          partner_availability: 'unknown',
           partner_last_sync_state: 'succeeded',
           partner_last_sync_error: null,
           // #1331 — a managed refresh reports commissions/rates only; the
@@ -3693,10 +3695,10 @@ describe('BrandService', () => {
       expect(update.$set).toEqual(
         expect.objectContaining({
           commissions: [{ commission: '7%' }],
-          partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      expect(update.$set).not.toHaveProperty('partner_availability');
       // #1331 — the partner's canonical link is fenced out of a refresh $set.
       expect(update.$set).not.toHaveProperty('tracking_link');
       for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
@@ -3755,6 +3757,94 @@ describe('BrandService', () => {
           partner_last_sync_error: 'provider_not_configured',
         }),
       );
+    });
+
+    it('syncIntegration > given the integration row is hidden > then the success write does not revive it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+          partner_availability: 'unavailable',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          commissions: [{ commission: '7%' }],
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+      expect(update.$set).not.toHaveProperty('partner_availability');
+    });
+
+    it('syncIntegration > given the saved row carries no availability > then reports unknown rather than available', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unknown',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('partner_availability');
     });
   });
 

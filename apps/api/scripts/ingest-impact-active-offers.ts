@@ -51,7 +51,6 @@ async function applySeeds(
         $set: {
           source: 'impact',
           sync_mode: 'managed',
-          partner_availability: 'available',
           partner_last_synced_at: new Date(),
           partner_last_sync_state: 'succeeded',
           partner_last_sync_error: null,
@@ -64,6 +63,8 @@ async function applySeeds(
           provider_external_id: String(offer.offer_id),
           status: 'pending_review',
           disabled: true,
+          // Seeded on insert only, so a re-run never revives a hidden programme.
+          partner_availability: 'available',
           // #3112: "Partner allows cashback" starts unanswered.
           cashback_allowed: null,
           tracking_link: offer.tracking_link,

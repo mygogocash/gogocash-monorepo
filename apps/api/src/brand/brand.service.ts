@@ -2552,7 +2552,6 @@ export class BrandService {
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: state,
       partner_last_sync_error: failureCode,
-      ...(state === 'succeeded' ? { partner_availability: 'available' } : {}),
     };
     const activity = this.integrationActivity(
       actor,
@@ -2599,9 +2598,9 @@ export class BrandService {
     return {
       integration_id: String(updated._id),
       source,
-      partner_availability:
-        updated.partner_availability ??
-        (state === 'succeeded' ? 'available' : 'unknown'),
+      // What the row stores after this write. A sync never sets availability,
+      // so a row the partner hid still reports unavailable.
+      partner_availability: updated.partner_availability ?? 'unknown',
       partner_last_synced_at: updated.partner_last_synced_at ?? syncedAt,
       partner_last_sync_state:
         updated.partner_last_sync_state === 'succeeded' ||
