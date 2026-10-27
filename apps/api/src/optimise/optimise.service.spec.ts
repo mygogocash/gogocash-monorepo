@@ -304,15 +304,24 @@ describe('OptimiseService', () => {
 
         await service.syncOffers();
 
+        // The shared hide writes the customer-live rows, then the rest, then the
+        // pre-#3112 sweep (#4108 N1: each hide says whether the row was live).
         const writes = hideWrites(offerModel);
-        expect(writes).toHaveLength(2);
+        expect(writes).toHaveLength(3);
         expect(writes[0][1].$set).toEqual(
           expect.objectContaining({
             partner_hidden_reason: 'partner_dropped',
             partner_hidden_by_id: 'catalogue-sync:optimise',
+            partner_hidden_was_live: true,
           }),
         );
-        expect(writes[1][0]).toEqual({
+        expect(writes[1][1].$set).toEqual(
+          expect.objectContaining({
+            partner_hidden_reason: 'partner_dropped',
+            partner_hidden_was_live: false,
+          }),
+        );
+        expect(writes[2][0]).toEqual({
           source: 'optimise',
           offer_id: { $nin: [1001] },
         });

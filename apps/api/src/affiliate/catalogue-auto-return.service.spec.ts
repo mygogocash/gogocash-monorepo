@@ -2,6 +2,14 @@ import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { probeInvolveTrackingHop } from 'src/involve/involve-tracking-hop';
+import {
+  programmeRulesAutoReturnGate,
+  programmeRulesConflict,
+  programmeRulesGoLiveBlock,
+  type OperatorRules,
+  type PartnerTermsReading,
+  type ProgrammeRulesState,
+} from 'src/programme-rules/programme-rules.policy';
 
 import {
   AUTO_RETURN_MAX_PER_RUN,
@@ -42,7 +50,59 @@ function hiddenRow(overrides: Row = {}): Row {
   };
 }
 
-function setup(rows: Row[], options: { rulesError?: unknown } = {}) {
+/** A rules record that allows cashback: the state a live programme usually has. */
+const OPERATOR_ALLOWS: OperatorRules = {
+  sequence: 1,
+  cashback: 'allowed',
+  allowed_methods: ['cashback'],
+  prohibited_methods: [],
+  source_url: 'https://app.involve.asia/publisher/offers/3317',
+  checked_on: new Date('2026-10-20T00:00:00Z'),
+  recorded_at: new Date('2026-10-20T03:00:00Z'),
+  recorded_by_label: 'ops',
+  note: null,
+  against_terms_hash: null,
+};
+const ALLOWED: ProgrammeRulesState = {
+  operator: OPERATOR_ALLOWS,
+  partnerTerms: null,
+};
+const NO_RULES: ProgrammeRulesState = { operator: null, partnerTerms: null };
+const PROHIBITING_TERMS: PartnerTermsReading = {
+  from: 'sync',
+  terms_hash: 'a'.repeat(64),
+  cashback: 'prohibited',
+  allowed_methods: [],
+  prohibited_methods: ['cashback'],
+  parse_status: 'parsed',
+  seen_at: now,
+  sequence: 1,
+};
+
+/** Enough of a Mongoose query for the one re-read the auto-return makes. */
+function chainOf(doc: Row | null) {
+  const q = {
+    select: jest.fn(() => q),
+    lean: jest.fn(() => q),
+    exec: jest.fn().mockResolvedValue(doc),
+  };
+  return q;
+}
+
+/**
+ * `rules` is the programme-rules state both gates read. The strict gate is the
+ * one the auto-return used before #4108 N1; the was-live gate applies the
+ * tolerance from the policy, as the real service does.
+ */
+function setup(
+  rows: Row[],
+  options: {
+    rulesError?: unknown;
+    rules?: ProgrammeRulesState;
+    /** What the re-read after a write that threw finds (#4108 N4). */
+    landed?: Row | null;
+  } = {},
+) {
   const query = {
     select: jest.fn(() => query),
     sort: jest.fn(() => query),
@@ -53,13 +113,24 @@ function setup(rows: Row[], options: { rulesError?: unknown } = {}) {
   const offerModel = {
     find: jest.fn(() => query),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    findOne: jest.fn(() => chainOf(options.landed ?? null)),
   };
+  const state = options.rules ?? ALLOWED;
   const programmeRules = {
-    assertGoLiveAllowed: jest.fn(() =>
-      options.rulesError
-        ? Promise.reject(options.rulesError)
-        : Promise.resolve(),
-    ),
+    assertGoLiveAllowed: jest.fn(() => {
+      if (options.rulesError) return Promise.reject(options.rulesError);
+      const block = programmeRulesGoLiveBlock(state);
+      return block
+        ? Promise.reject(programmeRulesConflict(block))
+        : Promise.resolve();
+    }),
+    assertAutoReturnGoLiveAllowed: jest.fn((_id: unknown, wasLive: boolean) => {
+      if (options.rulesError) return Promise.reject(options.rulesError);
+      const gate = programmeRulesAutoReturnGate(state, wasLive);
+      return gate.block
+        ? Promise.reject(programmeRulesConflict(gate.block))
+        : Promise.resolve({ unreviewed: gate.toleratedMissing });
+    }),
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
@@ -633,6 +704,236 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     expect(report.kept).toEqual([]);
     expect(report.returned).toEqual([String(row._id)]);
     expect(returnWrites(offerModel)).toHaveLength(1);
+  });
+
+  // #4108 N1 (founder decision, 27 Oct): a programme that was customer-live before
+  // its automatic hide skips only the missing rules record and the unanswered
+  // cashback question. Any refusal the data gives still keeps it hidden, and a
+  // programme that was not live keeps every check.
+  describe('#4108 N1 was-live tolerance', () => {
+    beforeEach(() => {
+      process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    });
+
+    it('returns a was-live programme with no rules record and no cashback answer, audited unreviewed', async () => {
+      const row = hiddenRow({
+        partner_hidden_was_live: true,
+        cashback_allowed: null,
+      });
+      const { service, offerModel, adminActivity } = setup([row], {
+        rules: NO_RULES,
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept).toEqual([]);
+      expect(report.returned).toEqual([String(row._id)]);
+      expect(returnWrites(offerModel)).toHaveLength(1);
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'catalogue.brand_returned',
+          entity_id: String(row._id),
+          metadata: expect.objectContaining({
+            reason: 'partner_dropped',
+            unreviewed: true,
+          }),
+        }),
+      );
+    });
+
+    it('returns a was-live programme with no rules record when its cashback answer is in, audited unreviewed', async () => {
+      const row = hiddenRow({ partner_hidden_was_live: true });
+      const { service, offerModel, adminActivity } = setup([row], {
+        rules: NO_RULES,
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.returned).toEqual([String(row._id)]);
+      expect(returnWrites(offerModel)).toHaveLength(1);
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ unreviewed: true }),
+        }),
+      );
+    });
+
+    it('audits a return that needed no tolerance as not unreviewed', async () => {
+      const row = hiddenRow({ partner_hidden_was_live: true });
+      const { service, adminActivity } = setup([row]);
+
+      await service.returnRelistedInvolve(feed, now);
+
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ unreviewed: false }),
+        }),
+      );
+    });
+
+    it('keeps a was-live programme whose partner terms prohibit cashback, even with no rules record', async () => {
+      const row = hiddenRow({
+        partner_hidden_was_live: true,
+        cashback_allowed: null,
+      });
+      const { service, offerModel, adminActivity } = setup([row], {
+        rules: { operator: null, partnerTerms: PROHIBITING_TERMS },
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept).toEqual([
+        {
+          offerId: String(row._id),
+          why: 'PROGRAMME_RULES_PROHIBIT_CASHBACK',
+        },
+      ]);
+      expect(returnWrites(offerModel)).toHaveLength(0);
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('keeps a was-live programme whose own rules record prohibits cashback', async () => {
+      const row = hiddenRow({ partner_hidden_was_live: true });
+      const { service, offerModel } = setup([row], {
+        rules: {
+          operator: {
+            ...OPERATOR_ALLOWS,
+            cashback: 'prohibited',
+            allowed_methods: [],
+            prohibited_methods: ['cashback'],
+          },
+          partnerTerms: null,
+        },
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept[0].why).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
+      expect(returnWrites(offerModel)).toHaveLength(0);
+    });
+
+    it('keeps a was-live programme with no member rate, before any rules check', async () => {
+      const row = hiddenRow({
+        partner_hidden_was_live: true,
+        cashback_allowed: null,
+        commission_store: '0',
+      });
+      const { service, offerModel } = setup([row], { rules: NO_RULES });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept[0].why).toBe('MEMBER_RATE_MISSING');
+      expect(returnWrites(offerModel)).toHaveLength(0);
+    });
+
+    it('keeps a was-live programme whose rules state cannot be read', async () => {
+      const row = hiddenRow({ partner_hidden_was_live: true });
+      const { service, offerModel } = setup([row], {
+        rulesError: new Error('mongo down'),
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept[0].why).toBe('PROGRAMME_RULES_UNREADABLE');
+      expect(returnWrites(offerModel)).toHaveLength(0);
+    });
+
+    it('keeps a programme that was not live before its hide with no rules record (strict)', async () => {
+      const row = hiddenRow({ cashback_allowed: true });
+      const { service, offerModel, adminActivity } = setup([row], {
+        rules: NO_RULES,
+      });
+
+      const report = await service.returnRelistedInvolve(feed, now);
+
+      expect(report.kept).toEqual([
+        { offerId: String(row._id), why: 'PROGRAMME_RULES_MISSING' },
+      ]);
+      expect(returnWrites(offerModel)).toHaveLength(0);
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('counts the returns that used the tolerance in the run log', async () => {
+      const row = hiddenRow({ partner_hidden_was_live: true });
+      const { service } = setup([row], { rules: NO_RULES });
+      const log = jest.spyOn(service['logger'], 'log');
+
+      await service.returnRelistedInvolve(feed, now);
+
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('returned=1 returned_unreviewed=1'),
+      );
+    });
+  });
+
+  // #4108 N4: a compare-and-set write that threw may still have landed. The
+  // re-read decides whether the row was returned or failed.
+  it('counts a return whose write threw but landed as returned, audited and emailed', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const row = hiddenRow();
+    const { service, offerModel, adminActivity, opsAlerts } = setup([row], {
+      landed: {
+        partner_availability: 'available',
+        tracking_liveness_applied_by_id: 'catalogue-auto-return:involve',
+      },
+    });
+    offerModel.updateOne.mockRejectedValueOnce(new Error('reply lost'));
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(offerModel.findOne).toHaveBeenCalledWith({ _id: row._id });
+    expect(report.kept).toEqual([]);
+    expect(report.returned).toEqual([String(row._id)]);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'catalogue.brand_returned',
+        entity_id: String(row._id),
+      }),
+    );
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_brands_returned',
+        batchSize: 1,
+      }),
+    );
+  });
+
+  it('keeps a write that threw and did not land as write_failed', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow();
+    const { service, offerModel, adminActivity } = setup([row], {
+      landed: { partner_availability: 'unavailable' },
+    });
+    offerModel.updateOne.mockRejectedValueOnce(new Error('write timed out'));
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([
+      { offerId: String(row._id), why: 'write_failed' },
+    ]);
+    expect(report.returned).toEqual([]);
+    expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('logs the run summary at error level when a row ends write_failed', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow();
+    const { service, offerModel } = setup([row], {
+      landed: { partner_availability: 'unavailable' },
+    });
+    offerModel.updateOne.mockRejectedValueOnce(new Error('write timed out'));
+    const error = jest.spyOn(service['logger'], 'error');
+    const log = jest.spyOn(service['logger'], 'log');
+
+    await service.returnRelistedInvolve(feed, now);
+
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('write_failed=1'),
+    );
+    expect(log).not.toHaveBeenCalledWith(
+      expect.stringContaining('Catalogue auto-return'),
+    );
   });
 
   it('never throws', async () => {

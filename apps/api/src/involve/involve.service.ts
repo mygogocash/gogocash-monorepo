@@ -2349,6 +2349,10 @@ export class InvolveService implements OnModuleInit {
     ) {
       return;
     }
+    // #4108 N1: whether the programme was serving before this hide, read from
+    // the counter write's snapshot. The same test decides the marker, the audit
+    // flag and the ops email below.
+    const live = wasServing(updated);
     // #3112 S1: the hide saves why, but only on a row not hidden already,
     // so an older hide keeps its own reason and date. A row already hidden
     // gets the same write as before.
@@ -2362,7 +2366,12 @@ export class InvolveService implements OnModuleInit {
         {
           $set: {
             ...unavailableAffiliateSyncPatch(now),
-            ...partnerHiddenFields('mint_failures', MINT_CIRCUIT_ACTOR, now),
+            ...partnerHiddenFields(
+              'mint_failures',
+              MINT_CIRCUIT_ACTOR,
+              now,
+              live,
+            ),
           },
         },
       )
@@ -2372,15 +2381,16 @@ export class InvolveService implements OnModuleInit {
         kind: 'hidden',
         reason: 'mint_failures',
         actor: MINT_CIRCUIT_ACTOR,
-        rows: [{ _id: offerObjectId, name: String(offerObjectId) }],
+        rows: [{ _id: offerObjectId, name: catalogueRowName(updated), live }],
         now,
       });
       // #4108 M1: ops hears of a circuit hide as it hears of a sweep hide. The
       // write above hid a row that was not unavailable, and the snapshot says
       // whether it was serving. The helper's own switch decides the send, and it
       // never throws, so a failed email cannot fail this mint. Not awaited: a
-      // member's mint must not wait on an ops email.
-      if (wasServing(updated)) {
+      // member's mint must not wait on an ops email. #4108 N3: the hide time is
+      // the occurrence, so each circuit hide emails once.
+      if (live) {
         void dispatchCatalogueVisibilityAlert(this.opsAlerts, {
           kind: 'hidden',
           source: 'involve',
@@ -2388,6 +2398,7 @@ export class InvolveService implements OnModuleInit {
           names: [catalogueRowName(updated)],
           reason: 'mint_failures',
           now,
+          occurredAt: now,
         });
       }
       return;
@@ -3816,7 +3827,6 @@ export class InvolveService implements OnModuleInit {
         actor,
         activity: this.adminActivity,
         label: name,
-        wasLive: true,
       });
       if (persist.hidden) {
         hidden += 1;

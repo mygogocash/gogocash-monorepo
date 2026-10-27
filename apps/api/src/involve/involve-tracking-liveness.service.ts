@@ -654,7 +654,6 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         actor,
         activity: this.adminActivity,
         label: this.offerLabel(row),
-        wasLive: true,
       });
       this.logProbe(row, observation, persist.hidden, actor);
       if (persist.hidden) {

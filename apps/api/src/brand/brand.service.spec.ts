@@ -4539,6 +4539,8 @@ describe('BrandService', () => {
             partner_hidden_by_type: null,
             partner_hidden_by_id: null,
             partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
           },
         },
         { returnDocument: 'after', runValidators: true },
@@ -4587,6 +4589,8 @@ describe('BrandService', () => {
             partner_hidden_by_type: null,
             partner_hidden_by_id: null,
             partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
           },
         },
         { returnDocument: 'after', runValidators: true },

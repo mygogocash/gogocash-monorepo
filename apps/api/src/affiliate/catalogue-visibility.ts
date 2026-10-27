@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 
 import type { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
@@ -57,11 +58,16 @@ export const AUTO_RETURN_HIDDEN_REASONS: readonly PartnerHiddenReason[] = [
   'link_paused',
 ];
 
-/** The five saved-reason fields, written with the hide itself. */
+/**
+ * The saved-reason fields, written with the hide itself. `wasLive` is whether
+ * the row was customer-live (`ACTIVE_OFFER_FILTER`) just before this hide (#4108
+ * N1): the auto-return tolerates a missing rules record only for `true`.
+ */
 export function partnerHiddenFields(
   reason: PartnerHiddenReason,
   actor: CatalogueActor,
   now: Date,
+  wasLive: boolean,
 ): Record<string, unknown> {
   return {
     partner_hidden_reason: reason,
@@ -69,16 +75,18 @@ export function partnerHiddenFields(
     partner_hidden_by_type: actor.type,
     partner_hidden_by_id: actor.id.slice(0, 128),
     partner_hidden_by_label: actor.label.slice(0, 320),
+    partner_hidden_was_live: wasLive,
   };
 }
 
-/** Clears the saved reason when a programme comes back. */
+/** Clears the saved reason, and the was-live marker, when a programme comes back. */
 export const PARTNER_HIDDEN_CLEARED = {
   partner_hidden_reason: null,
   partner_hidden_at: null,
   partner_hidden_by_type: null,
   partner_hidden_by_id: null,
   partner_hidden_by_label: null,
+  partner_hidden_was_live: null,
 } as const;
 
 /** Plain-words reason for emails and the audit trail. */
@@ -249,6 +257,11 @@ export type CatalogueVisibilityRow = {
    * allowed). Absent when the caller did not load those fields.
    */
   live?: boolean;
+  /**
+   * A return that passed only because the was-live tolerance skipped the
+   * missing rules record or the unanswered cashback question (#4108 N1).
+   */
+  unreviewed?: boolean;
 };
 
 type SweepCandidate = {
@@ -289,13 +302,18 @@ export function wasServing(
  * Hides the programmes `filter` matches (the sync's missing-from-feed rule),
  * saving why on the ones this run hides.
  *
- * Two writes, in this order:
- *  1. rows not hidden yet get `patch` plus the saved reason, so the reason
- *     and its date describe this hide and never overwrite an older one;
- *  2. every matched row gets `patch` alone, exactly as before #3112, so a
+ * Three writes, in this order:
+ *  1. rows still listed that are customer-live when the write lands
+ *     (`ACTIVE_OFFER_FILTER`) get `patch` plus the saved reason, marked
+ *     `partner_hidden_was_live: true`, so the reason and its date describe this
+ *     hide and never overwrite an older one;
+ *  2. the other rows still listed, which were not live when step 1 landed, get
+ *     the same write marked `partner_hidden_was_live: false`. A row that turns
+ *     live between the two steps is marked false: the strict side (#4108 N1);
+ *  3. every matched row gets `patch` alone, exactly as before #3112, so a
  *     row already hidden keeps its sync stamp fresh and its original reason.
  *
- * Returns the rows step 1 hid, for the audit trail and the email.
+ * Returns the rows steps 1 and 2 could hide, for the audit trail and the email.
  */
 export async function hideProgrammesMissingFromFeed(input: {
   offerModel: Model<any>;
@@ -317,15 +335,33 @@ export async function hideProgrammesMissingFromFeed(input: {
     .lean()) as SweepCandidate[] | undefined;
   const rows = Array.isArray(newlyHidden) ? newlyHidden : [];
   if (rows.length > 0) {
+    const ids = rows.map((row) => row._id);
     await input.offerModel.updateMany(
-      {
-        _id: { $in: rows.map((row) => row._id) },
-        partner_availability: { $ne: 'unavailable' },
-      },
+      { _id: { $in: ids }, ...ACTIVE_OFFER_FILTER },
       {
         $set: {
           ...input.patch,
-          ...partnerHiddenFields('partner_dropped', input.actor, input.now),
+          ...partnerHiddenFields(
+            'partner_dropped',
+            input.actor,
+            input.now,
+            true,
+          ),
+        },
+      },
+      ...extra,
+    );
+    await input.offerModel.updateMany(
+      { _id: { $in: ids }, partner_availability: { $ne: 'unavailable' } },
+      {
+        $set: {
+          ...input.patch,
+          ...partnerHiddenFields(
+            'partner_dropped',
+            input.actor,
+            input.now,
+            false,
+          ),
         },
       },
       ...extra,
@@ -382,10 +418,12 @@ export async function auditCatalogueVisibility(
       ? 'catalogue.brand_hidden'
       : 'catalogue.brand_returned';
   for (const row of input.rows) {
+    // A return is worded without its reason: the auto-return brings back a
+    // programme for any saved reason, so "lists it again" would be wrong (#4108 N2).
     const summary =
       input.kind === 'hidden'
         ? `Hid ${row.name}: ${hiddenReasonLabel(input.reason)}`
-        : `Brought ${row.name} back: the partner lists it again and its link opens the shop`;
+        : `Brought ${row.name} back: it passed the auto-return checks again`;
     try {
       await activity.append({
         actor_type: input.actor.type,
@@ -401,6 +439,9 @@ export async function auditCatalogueVisibility(
           source: row.source ?? 'involve',
           offer_id: row.offer_id ?? null,
           was_live: row.live ?? null,
+          ...(input.kind === 'returned'
+            ? { unreviewed: row.unreviewed === true }
+            : {}),
         },
       });
     } catch (error) {

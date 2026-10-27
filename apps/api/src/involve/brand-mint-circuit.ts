@@ -6,10 +6,13 @@ import { UnprocessableEntityException } from '@nestjs/common';
  * Ten consecutive failures is past a blip (SHEIN sat at 0/31). One success
  * closes the circuit. The circuit hides the row as `mint_failures`. Once the
  * cooldown has passed the circuit is no longer open, and the catalogue
- * auto-return brings the row back (#4108): daily at 05:00 Asia/Bangkok when
- * `CATALOGUE_DAILY_RUN_ENABLED=1`, otherwise after the monthly sync or an admin
- * Sync now. The first mint after that is the half-open trial. A mint never
- * un-hides a row.
+ * auto-return may bring the row back (#4108). It does so only when
+ * `CATALOGUE_AUTO_RETURN_ENABLED=1`, the partner still lists the row, its link
+ * opens the shop and it passes the go-live checks. It runs daily at 05:00
+ * Asia/Bangkok when `CATALOGUE_DAILY_RUN_ENABLED=1`, otherwise after the monthly
+ * sync or an admin Sync now. A half-open trial may already have run on the
+ * hidden row before that, because the mint lookup loads it once the cooldown has
+ * passed. A mint never un-hides a row.
  */
 export const BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD = 10;
 export const BRAND_MINT_CIRCUIT_COOLDOWN_MS = 6 * 60 * 60 * 1000;

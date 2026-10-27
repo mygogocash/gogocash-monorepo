@@ -116,6 +116,8 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'partner_hidden_by_type',
   'partner_hidden_by_id',
   'partner_hidden_by_label',
+  // #4108 N1: whether the row was live before its hide, written by the hide too.
+  'partner_hidden_was_live',
 ] as const;
 
 /**

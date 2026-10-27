@@ -212,6 +212,40 @@ export function programmeRulesConflict(
   });
 }
 
+/**
+ * #4108 N1 (founder decision, 27 Oct): the go-live gate an automatic return
+ * answers. A programme that was customer-live just before its automatic hide
+ * skips only the check it has not filled in yet: no operator record
+ * (`PROGRAMME_RULES_MISSING`). Partner terms that prohibit cashback still block,
+ * with or without an operator record, and so does every other refusal. A
+ * programme that was not live before its hide keeps every check.
+ * `toleratedMissing` is true when that skip was the reason it passed.
+ */
+export function programmeRulesAutoReturnGate(
+  state: ProgrammeRulesState,
+  wasLive: boolean,
+  now: Date = new Date(),
+): { block: ProgrammeRulesBlock | null; toleratedMissing: boolean } {
+  const block = programmeRulesGoLiveBlock(state);
+  if (!block) return { block: null, toleratedMissing: false };
+  if (!wasLive || block.code !== PROGRAMME_RULES_MISSING) {
+    return { block, toleratedMissing: false };
+  }
+  // No operator record: the partner's own terms still decide, read as the admin
+  // report reads them (`prohibits_cashback`).
+  if (programmeRulesStatus(state, now).prohibits_cashback) {
+    return {
+      block: {
+        code: PROGRAMME_RULES_PROHIBIT_CASHBACK,
+        message:
+          "The partner's terms prohibit cashback, so this programme cannot go live.",
+      },
+      toleratedMissing: false,
+    };
+  }
+  return { block: null, toleratedMissing: true };
+}
+
 export type ProgrammeRulesStatus = {
   has_rules: boolean;
   /** The operator's answer, or `unknown` when there is no record. */

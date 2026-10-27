@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
@@ -204,11 +206,14 @@ describe('InvolveService.findAll: #3112 S1 short-list guard', () => {
 
     await service.findAll();
 
+    // Three writes: the customer-live rows are hidden first (marked live), the
+    // rest of the rows the sweep matched are hidden next (marked not live), and
+    // the pre-#3112 sweep then runs as before. #4108 N1.
     const writes = hideWrites(offerModel);
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
     expect(writes[0][0]).toEqual({
       _id: { $in: [hiddenId] },
-      partner_availability: { $ne: 'unavailable' },
+      ...ACTIVE_OFFER_FILTER,
     });
     expect(writes[0][1].$set).toEqual(
       expect.objectContaining({
@@ -217,16 +222,27 @@ describe('InvolveService.findAll: #3112 S1 short-list guard', () => {
         partner_hidden_at: expect.any(Date),
         partner_hidden_by_type: 'system',
         partner_hidden_by_id: 'catalogue-sync:involve',
+        partner_hidden_was_live: true,
+      }),
+    );
+    expect(writes[1][0]).toEqual({
+      _id: { $in: [hiddenId] },
+      partner_availability: { $ne: 'unavailable' },
+    });
+    expect(writes[1][1].$set).toEqual(
+      expect.objectContaining({
+        partner_hidden_reason: 'partner_dropped',
+        partner_hidden_was_live: false,
       }),
     );
     // The pre-#3112 sweep is unchanged for every row it matches.
-    expect(writes[1][0]).toEqual({
+    expect(writes[2][0]).toEqual({
       source: { $in: ['involve', null] },
       offer_id: { $nin: [1, 2] },
       $nor: [{ provider_offer_id: { $in: [1, 2] } }],
       tracking_liveness_skip_auto_hide: { $ne: true },
     });
-    expect(writes[1][1].$set).not.toHaveProperty('partner_hidden_reason');
+    expect(writes[2][1].$set).not.toHaveProperty('partner_hidden_reason');
 
     expect(feedBaselines.updateOne).toHaveBeenCalledWith(
       { _id: 'involve' },
@@ -371,6 +387,7 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
         partner_availability: 'unavailable',
         partner_hidden_reason: 'mint_failures',
         partner_hidden_by_id: 'mint-circuit:involve',
+        partner_hidden_was_live: true,
       }),
     );
     expect(adminActivity.append).toHaveBeenCalledWith(
@@ -378,6 +395,28 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
         action: 'catalogue.brand_hidden',
         entity_id: String(id),
         metadata: expect.objectContaining({ reason: 'mint_failures' }),
+      }),
+    );
+  });
+
+  // #4108 N1: a circuit hide of a programme that was not serving before it is
+  // not live, so the auto-return keeps every check for it. The audit names the
+  // programme, not its ObjectId (#4108 N2).
+  it('marks a circuit hide of a programme that was not serving as not live, and audits it by name', async () => {
+    const id = new Types.ObjectId();
+    const { record, offerModel, adminActivity } = circuitSetup(1, {
+      offer_name_display: 'Shop X',
+      disabled: true,
+    });
+
+    await record(id);
+
+    const [, update] = offerModel.updateOne.mock.calls[0];
+    expect(update.$set.partner_hidden_was_live).toBe(false);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_id: String(id),
+        summary: 'Hid Shop X: shopping links kept failing to generate',
       }),
     );
   });

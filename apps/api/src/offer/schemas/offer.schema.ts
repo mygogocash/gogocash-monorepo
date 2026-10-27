@@ -412,6 +412,15 @@ export class Offer {
   @Prop({ type: String, required: false, maxlength: 320 })
   partner_hidden_by_label?: string | null;
 
+  /**
+   * #4108 N1: whether the row was customer-live (`ACTIVE_OFFER_FILTER`) just
+   * before its automatic hide. Every automatic hide writes it with the fields
+   * above, and the un-hide clears it. The auto-return tolerates a missing rules
+   * record and an unanswered cashback question only when this is `true`.
+   */
+  @Prop({ type: Boolean, required: false })
+  partner_hidden_was_live?: boolean;
+
   @Prop({
     type: String,
     required: false,

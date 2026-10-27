@@ -2032,15 +2032,20 @@ describe('#3112 catalogue visibility alerts', () => {
         reason: 'mint_failures',
       },
     );
+    // #4108 N2: the mint circuit counts refused, timed-out and off-allowlist
+    // links alike, so the copy says the links failed, not that the partner refused.
     expect(rendered.subject).toBe(
-      '1 brand(s) hidden: Involve Asia kept refusing to make shopping links',
+      '1 brand(s) hidden: shopping links kept failing for Involve Asia',
     );
     expect(rendered.text).toContain('Nothing was switched off or deleted.');
     expect(rendered.text).not.toContain(
       "no longer in the partner's brand list",
     );
     expect(rendered.text).not.toContain('when the partner lists it again');
-    expect(rendered.text).toContain('passes the go-live checks');
+    expect(rendered.text).not.toContain('refused to make');
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
     // The copy states the circuit's numbers as text; changing the circuit
     // without the copy would email the wrong ones.
     expect(rendered.text).toContain(
@@ -2051,14 +2056,16 @@ describe('#3112 catalogue visibility alerts', () => {
     );
   });
 
-  it('lists the brands that came back', () => {
+  it('says the returned brands passed the auto-return checks, not why they were hidden (#4108 N2)', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.catalogue_brands_returned',
       { count: '1', items: 'Double A' },
     );
     expect(rendered.subject).toBe(
-      '1 brand(s) are back: listed again and the link opens the shop',
+      '1 brand(s) are back: they passed the auto-return checks again',
     );
+    expect(rendered.text).not.toContain('dropped or paused');
+    expect(rendered.text).not.toContain('listed again');
     expect(rendered.items).toEqual(['Double A']);
     expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
   });
