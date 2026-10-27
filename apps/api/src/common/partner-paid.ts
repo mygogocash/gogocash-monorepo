@@ -2,6 +2,10 @@
  * #3484 S1: the partner's own status word, and the one predicate that reads it
  * (the partner-paid signal). The ingest that writes the word and the settle step
  * that will read it share this module, so both agree on what counts as paid.
+ *
+ * `partner_status` is the LAST word the ingest accepted, not the latest: an
+ * out-of-order `approved` can follow `paid`. The paid signal is
+ * `partner_paid_at`, which is set once and never moves.
  */
 
 /** A partner status word the ingest recorded, and the network that sent it. */
@@ -20,7 +24,7 @@ export function partnerStatusWord(value: unknown): string | undefined {
 
 /**
  * True only when Involve's own word says the order is paid: the timestamp the
- * ingest set on the first Involve `paid` read, the latest recorded word reading
+ * ingest set on the first Involve `paid` read, the last accepted word reading
  * `paid`, or a legacy row still stored as `paid`. Only Involve rows and rows
  * without a source count. AccessTrade `success` or `paid` and Optimise
  * `validated` never count (decision D). The current `conversion_status` is not

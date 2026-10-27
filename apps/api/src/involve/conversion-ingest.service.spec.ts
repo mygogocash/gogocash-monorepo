@@ -728,7 +728,7 @@ describe('ConversionIngestService', () => {
       expect(conversionModel.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
           conversion_id: 999,
-          partner_paid_at: { $exists: false },
+          partner_paid_at: null,
         }),
         { $set: { partner_paid_at: expect.any(Date) } },
       );

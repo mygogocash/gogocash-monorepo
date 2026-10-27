@@ -2275,9 +2275,6 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
-      if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
-        await this.recordPartnerStatus(priced, partner);
-      }
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2329,6 +2326,13 @@ export class ConversionIngestService {
           );
         }
       }
+      // #3484 M1: the partner word goes last, so a failed write cannot skip the
+      // stamps and observations above it. It stays fatal: the error reaches the
+      // caller, and the provider's re-send comes back `duplicate`, which writes
+      // the word.
+      if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
+        await this.recordPartnerStatus(priced, partner);
+      }
       return sideEffectPayload;
     }
 
@@ -2343,9 +2347,6 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
-    if (partner) {
-      await this.recordPartnerStatus(priced, partner);
-    }
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
@@ -2364,6 +2365,10 @@ export class ConversionIngestService {
             : undefined,
       });
     }
+    // #3484 M1: last, as in the lifecycle branch above.
+    if (partner) {
+      await this.recordPartnerStatus(priced, partner);
+    }
     return priced;
   }
 
@@ -2372,7 +2377,8 @@ export class ConversionIngestService {
    * the first time an Involve word reads `paid`. Runs only after a write that
    * kept the notice (applied, legacy_applied, duplicate). The conversion_status
    * guard means a held row takes no word until it is released. The paid time is
-   * written only while absent, so no later read can move it.
+   * written only while absent or null, so no later read can move it. A bare
+   * `null` filter matches a missing or a null field, as Mongo does.
    */
   private async recordPartnerStatus(
     stored: Record<string, unknown>,
@@ -2390,7 +2396,7 @@ export class ConversionIngestService {
     );
     if (involve && partner.word === 'paid') {
       await this.conversionModel.updateOne(
-        { ...identity, partner_paid_at: { $exists: false } } as never,
+        { ...identity, partner_paid_at: null } as never,
         { $set: { partner_paid_at: new Date() } },
       );
     }

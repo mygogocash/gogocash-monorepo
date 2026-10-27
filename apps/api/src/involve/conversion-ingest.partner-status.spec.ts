@@ -14,11 +14,12 @@ type Doc = Record<string, unknown>;
 
 const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const CONVERSION_ID = 900001;
-const PAID_EVERY_TIME = { $exists: false };
+const NO_PAID_TIME_YET = null;
 const INVOLVE_SOURCE = { $in: ['involve', null] };
 
 // The operators the ingest writes use, with MongoDB's semantics: `$in` holding
-// null matches a missing or null field; `$ne: null` matches a present field.
+// null, and a bare null, match a missing or null field; `$ne: null` matches a
+// present field.
 function matches(doc: Doc, filter: Doc): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === '$or') {
@@ -49,8 +50,20 @@ function matches(doc: Doc, filter: Doc): boolean {
         }
       });
     }
-    return value === condition;
+    return condition === null
+      ? value === undefined || value === null
+      : value === condition;
   });
+}
+
+// Applies an update to one row the way the database would: the filter must
+// match the row, and a matched update applies its `$set`.
+function storeUpdateOne(row: Doc) {
+  return async (filter: Doc, update: { $set: Doc }) => {
+    const found = matches(row, filter);
+    if (found) Object.assign(row, update.$set);
+    return { matchedCount: found ? 1 : 0, modifiedCount: found ? 1 : 0 };
+  };
 }
 
 describe('conversion ingest > partner status (#3484 S1)', () => {
@@ -77,10 +90,10 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
   };
   const lifecycle = { ingest: jest.fn() };
 
-  function makeService(): ConversionIngestService {
+  function makeService(offers: unknown = offerModel): ConversionIngestService {
     return new ConversionIngestService(
       conversionModel as never,
-      offerModel as never,
+      offers as never,
       deeplinkModel as never,
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
@@ -127,6 +140,10 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     conversionModel.updateOne
       .mockReset()
       .mockResolvedValue({ acknowledged: true });
+    conversionModel.findOne
+      .mockReset()
+      .mockImplementation(() => queryReturning(null));
+    conversionModel.findOneAndUpdate.mockReset();
     lifecycle.ingest
       .mockReset()
       .mockResolvedValue({ outcome: 'applied', transition_version: 1 });
@@ -155,7 +172,7 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     expect(conversionModel.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({
         conversion_id: CONVERSION_ID,
-        partner_paid_at: PAID_EVERY_TIME,
+        partner_paid_at: NO_PAID_TIME_YET,
       }),
       { $set: { partner_paid_at: expect.any(Date) } },
     );
@@ -261,7 +278,7 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     expect(conversionModel.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({
         conversion_id: CONVERSION_ID,
-        partner_paid_at: PAID_EVERY_TIME,
+        partner_paid_at: NO_PAID_TIME_YET,
       }),
       { $set: { partner_paid_at: expect.any(Date) } },
     );
@@ -331,5 +348,227 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
         flag_reason: 'forged_referral_bonus_name',
       }),
     );
+  });
+
+  it.each(['stale', 'quarantined', 'ignored_regression', 'excluded_synthetic'])(
+    'a lifecycle outcome of %s writes no partner word (#3484 M2a)',
+    async (outcome) => {
+      lifecycle.ingest.mockResolvedValue({ outcome, transition_version: 1 });
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'paid' }),
+        POSTBACK,
+        { network: 'involve', word: 'paid' },
+      );
+
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a row held in quarantine takes no partner word and no paid time (#3484 M2b)', async () => {
+    const row: Doc = {
+      conversion_id: CONVERSION_ID,
+      source: 'involve',
+      conversion_status: 'quarantined',
+    };
+    conversionModel.updateOne.mockImplementation(storeUpdateOne(row));
+
+    await makeService().upsertConversion(
+      involveRow({ conversion_status: 'paid' }),
+      POSTBACK,
+      { network: 'involve', word: 'paid' },
+    );
+
+    expect(row).not.toHaveProperty('partner_status');
+    expect(row).not.toHaveProperty('partner_paid_at');
+  });
+
+  it('an Involve postback sends its query word through the lifecycle outcome gate (#3484 M2c)', async () => {
+    conversionModel.findOne.mockImplementation(() =>
+      queryReturning({ conversion_status: 'pending' }),
+    );
+    // A manual-binding lookup finds nothing, as it does for a plain Involve offer.
+    const offers = {
+      findOne: (filter: Doc) => ({
+        select: () => ({
+          lean: async () =>
+            filter.source === 'manual' ? null : { merchant_id: 77 },
+        }),
+      }),
+    };
+
+    await makeService(offers).upsertFromPostback({
+      conversion_id: String(CONVERSION_ID),
+      offer_id: '10',
+      status: 'paid',
+      aff_sub: `user_id:${USER_ID}`,
+      payout: '170',
+      sale_amount: '1200',
+    });
+
+    expect(ingested().conversion_status).toBe('approved');
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_id: CONVERSION_ID,
+        partner_status: { $ne: 'paid' },
+      }),
+      { $set: { partner_status: 'paid' } },
+    );
+  });
+
+  it('the word write only reaches a row that is not quarantined (#3484 M2d)', async () => {
+    await makeService().upsertConversion(
+      involveRow({ conversion_status: 'paid' }),
+      POSTBACK,
+      { network: 'involve', word: 'paid' },
+    );
+
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ conversion_status: { $ne: 'quarantined' } }),
+      { $set: { partner_status: 'paid' } },
+    );
+  });
+
+  it('stamps the paid time on a row that stores it as null (#3484 L2)', async () => {
+    const row: Doc = {
+      conversion_id: CONVERSION_ID,
+      source: 'involve',
+      conversion_status: 'approved',
+      partner_paid_at: null,
+    };
+    conversionModel.updateOne.mockImplementation(storeUpdateOne(row));
+
+    await makeService().upsertConversion(
+      involveRow({ conversion_status: 'paid' }),
+      POSTBACK,
+      { network: 'involve', word: 'paid' },
+    );
+
+    expect(row.partner_paid_at).toBeInstanceOf(Date);
+  });
+
+  describe('a rejected partner word write (#3484 M1)', () => {
+    const WORD_REJECTED = 'partner word write rejected';
+    const previousEnv = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+    const OFFER = {
+      offer_id: 42,
+      source: 'involve',
+      max_cap: 50,
+      commission_store: 2.94,
+    };
+    let row: Doc;
+    let offers: Record<string, jest.Mock>;
+    let feeRateModel: Record<string, jest.Mock>;
+    let sponsor: Record<string, jest.Mock>;
+    let provisional: Record<string, jest.Mock>;
+
+    beforeEach(() => {
+      process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = '2026-10-01T00:00:00.000Z';
+      row = {};
+      // The stored row exists once the write has inserted it, as in the database.
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning(row._id === undefined ? null : { ...row }),
+      );
+      offers = {
+        find: jest.fn(() => ({ lean: async () => [{ ...OFFER }] })),
+        findOne: jest.fn(() => ({
+          select: () => ({ lean: async () => null }),
+          lean: async () => null,
+        })),
+      };
+      feeRateModel = {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ system: 30, max_cap: 1000 }),
+        })),
+      };
+      sponsor = { observeConversion: jest.fn().mockResolvedValue(undefined) };
+      provisional = {
+        enabledForIngestion: jest.fn(() => true),
+        enqueuePersistedConversion: jest.fn().mockResolvedValue(undefined),
+      };
+    });
+
+    afterEach(() => {
+      if (previousEnv === undefined) {
+        delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+      } else {
+        process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = previousEnv;
+      }
+    });
+
+    // The constructor arguments after the lifecycle service, in order: analytics,
+    // notifications, activation events, provisional score, sponsor observer, tap
+    // linker, partner notices, rejection reasons, fee rate.
+    function makeFullService(withLifecycle: boolean): ConversionIngestService {
+      return new ConversionIngestService(
+        conversionModel as never,
+        offers as never,
+        deeplinkModel as never,
+        userModel as never,
+        (withLifecycle ? lifecycle : undefined) as never,
+        undefined,
+        undefined,
+        undefined,
+        provisional as never,
+        sponsor as never,
+        undefined,
+        undefined,
+        undefined,
+        feeRateModel as never,
+      );
+    }
+
+    // Only the partner-word write fails; every other write lands in `row`.
+    function rejectWordWrite() {
+      const apply = storeUpdateOne(row);
+      return async (filter: Doc, update: { $set: Doc }) => {
+        if ('partner_status' in update.$set) throw new Error(WORD_REJECTED);
+        return apply(filter, update);
+      };
+    }
+
+    const purchase = () =>
+      involveRow({ offer_id: 42, conversion_status: 'paid' });
+
+    it('the lifecycle branch finishes the upsize snapshot, the purchase terms, the score and the sponsor observation first', async () => {
+      lifecycle.ingest.mockImplementation(async (payload: Doc) => {
+        Object.assign(row, { _id: 'row-1', createdAt: new Date() }, payload);
+        return { outcome: 'applied', transition_version: 1 };
+      });
+      conversionModel.updateOne.mockImplementation(rejectWordWrite());
+
+      await expect(
+        makeFullService(true).upsertConversion(purchase(), POSTBACK, {
+          network: 'involve',
+          word: 'paid',
+        }),
+      ).rejects.toThrow(WORD_REJECTED);
+
+      expect(row).toHaveProperty('upsize_snapshot_at');
+      expect(row).toHaveProperty('terms_fee_percent', 30);
+      expect(sponsor.observeConversion).toHaveBeenCalledTimes(1);
+      expect(provisional.enqueuePersistedConversion).toHaveBeenCalledTimes(1);
+    });
+
+    it('the direct-write branch finishes the upsize snapshot, the purchase terms and the score first', async () => {
+      conversionModel.findOneAndUpdate.mockImplementation(
+        async (_filter: Doc, write: Doc) => {
+          Object.assign(row, { _id: 'row-1', createdAt: new Date() }, write);
+          return row;
+        },
+      );
+      conversionModel.updateOne.mockImplementation(rejectWordWrite());
+
+      await expect(
+        makeFullService(false).upsertConversion(purchase(), POSTBACK, {
+          network: 'involve',
+          word: 'paid',
+        }),
+      ).rejects.toThrow(WORD_REJECTED);
+
+      expect(row).toHaveProperty('upsize_snapshot_at');
+      expect(row).toHaveProperty('terms_fee_percent', 30);
+      expect(provisional.enqueuePersistedConversion).toHaveBeenCalledTimes(1);
+    });
   });
 });

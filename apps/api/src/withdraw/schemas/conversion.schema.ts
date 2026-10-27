@@ -167,17 +167,19 @@ export class Conversion {
   /**
    * #3484: the partner's own status word, trimmed and lower-cased, as it arrived
    * BEFORE the paid -> approved fold, so `paid` survives in a row whose
-   * `conversion_status` reads `approved`. Written by ingest only; a feed cannot
-   * set it. Declared because the schema is strict: without a @Prop the write is
-   * dropped silently. No index.
+   * `conversion_status` reads `approved`. It is the LAST word the ingest
+   * accepted, not the latest: an out-of-order `approved` can follow `paid` and
+   * replace it. The paid signal is `partner_paid_at`, which never moves. Written
+   * by ingest only; a feed cannot set it. Declared because the schema is strict:
+   * without a @Prop the write is dropped silently. No index.
    */
   @Prop({ type: String, required: false })
   partner_status?: string;
 
   /**
    * #3484: when an Involve partner word first read `paid`. Set once by a guarded
-   * write (only while absent), so a later read never clears or moves it. Read
-   * through `isPartnerPaidConversion`. No index.
+   * write (only while absent or null), so a later read never clears or moves it.
+   * Read through `isPartnerPaidConversion`. No index.
    */
   @Prop({ type: Date, required: false })
   partner_paid_at?: Date;
