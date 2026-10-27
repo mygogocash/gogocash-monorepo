@@ -145,7 +145,10 @@ selected by the nightly award scan, so it is not a payment risk today.
      replays.
 
      While payouts are stopped, do not call `GET /point/save-points`. That route runs
-     the award loop and pays `ready` rows shopped in the last 10 days.
+     the same award loop and pays every row still stamped `ready` inside the job's
+     window: 90 days from approval while `PURCHASE_PAYOUT_REPAIR` is `dry` or `apply`
+     (the purchase date for rows with no approval date), or the last 10 days of
+     purchases when it is unset or `CRON_ENABLED=false`.
 
    Credits already made stay; the ledger has no reversal for them.
 
