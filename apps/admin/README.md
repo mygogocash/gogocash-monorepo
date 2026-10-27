@@ -636,11 +636,10 @@ interface Pagination { page, limit, total, totalPages }
 ## Deployment
 
 This app lives in a monorepo (`apps/admin`). The wired-up paths are a Docker image
-for Cloud Run, Firebase (App Hosting or static export), and Vercel. See the dedicated
-guides for step-by-step instructions:
+for Cloud Run and Firebase (App Hosting or static export). See the dedicated guides
+for step-by-step instructions:
 
 - [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md) — Firebase App Hosting (frontend + mock API) or static export.
-- [`DEPLOY_VERCEL.md`](./DEPLOY_VERCEL.md) — Vercel deploy.
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — general Google Cloud notes.
 
 ### Docker → Cloud Run
