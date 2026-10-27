@@ -2053,6 +2053,87 @@ describe('QuestConversionLifecycleService', () => {
       expect(alert).not.toContain('68bf99fed9667685c1637607');
     });
 
+    it("pays two Lotus's TH lines of one order with different products on the legacy path", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000002,
+            provider_conversion_id: '880000002',
+            adv_sub3: '23456789',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("refuses a re-issue of a Lotus's TH line under a new conversion id on the legacy path", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000003,
+            provider_conversion_id: '880000003',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it("refuses a Lotus's TH line when an admin entered the same order by hand", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      // Answers only the manual-row lookup of the line-item programmes. The
+      // legacy `$exists` lookup must get null, or it fails for another reason.
+      mocks.conversionModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          Promise.resolve(
+            (filter.provider_conversion_id as { $regex?: string } | undefined)
+              ?.$regex === '^admin-order:'
+              ? {
+                  provider_conversion_id: 'admin-order:abc',
+                  provider_account: 'default',
+                  source: 'involve',
+                  conversion_id: -1,
+                  merchant_id: 103606,
+                  adv_sub2: '123a45b67c890d123456ef7g8901h2',
+                }
+              : null,
+          ),
+      );
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    });
+
     it('pays two Trip.com bookings of the same type', async () => {
       const mocks = makeService();
       useClaimStore(mocks);

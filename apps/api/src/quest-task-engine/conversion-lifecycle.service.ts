@@ -1278,9 +1278,10 @@ export class QuestConversionLifecycleService {
 
     // Protect rows created before the claim collection existed. The exact
     // normalized order is what new admin writes persist; the atomic claim
-    // below closes the race between two new ingresses. Line claims (Shopee and
-    // the line-item programmes) skip the scan: siblings share one order id and
-    // must not block each other (#3093).
+    // below closes the race between two new ingresses. Line claims skip the
+    // scan, because siblings share one order id and must not block each other
+    // (#3093). Line-item programmes still look for a manual admin row of the
+    // same order.
     const existingOwnerFilter = merchantOrderExistingOwnerFilter(claim);
     const existingOrder = existingOwnerFilter
       ? ((await this.conversionModel.findOne(

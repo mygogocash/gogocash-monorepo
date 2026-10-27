@@ -22,8 +22,9 @@ order per network:
   claim id is unchanged, so every existing claim still fences.
 
 When no real order number is known, the fence is skipped instead of claiming a
-product name. A true repeat (the same order line, or the same booking, under a
-second provider identity or a manual entry) is still refused.
+product name. A true repeat (the same order line or booking under a second
+provider identity, or a partner record of an order an admin entered by hand) is
+still refused.
 
 Every refusal now writes a log line
 `merchant_order_identity_conflict source=… provider_conversion_id=… merchant_id=… strategy=…`
@@ -115,28 +116,46 @@ runbook was written for, and 1,526 of their conversions are now approved. The
 next largest group was new: 279 Lotus's TH rows, 173 of them still Pending or
 Processing, all parked on 26 Oct.
 
-Lotus's TH reports one conversion per order line. `adv_sub2` is the order
-number (a 30-character token), `adv_sub3` is the product, and one grocery
-order can have 21 lines. The whole-order claim let the first line through and
-parked every other line. HomePro TH, Supersports TH and Big C (TH) use the
-same format, and Shein SEA reports lines under a 16-digit order number.
+Lotus's TH reports one conversion per order line. `adv_sub2` is the order number
+(a 30-character token), `adv_sub3` is the product, and one grocery order can
+have 21 lines. The whole-order claim let the first line through and parked every
+other line. Shein SEA reports lines the same way under a 16-digit order number,
+and Big C (TH) under a 30-character token.
 
-These programmes now get one claim per order line (the order number plus the
-conversion's own id), as Shopee does (strategy `adv_sub2_line`). The same line
-arriving under a second provider identity is still refused. Every other
-programme keeps the whole-order claim. Add a programme to
-`LINE_ITEM_OFFER_PATTERNS` in `merchant-order-claim.ts` only after a read-only
-check shows that its `adv_sub2` groups are one member's lines with different
-products.
+These three programmes are listed by Involve merchant id in
+`LINE_ITEM_MERCHANT_IDS` (103606, 103889, 103962). Each order line gets its own
+claim, keyed on the order number plus the line's product (`adv_sub3`), or on the
+conversion's own id when no product is sent (strategy `adv_sub2_line`). So
+sibling lines with different products pass. The same line arriving under a
+second provider identity, or re-issued under a new conversion id with the same
+product, is refused. A partner line of an order an admin entered by hand is also
+refused. Every other programme keeps the whole-order claim. Add an id only after
+a read-only check shows that its multi-conversion orders each belong to one
+member and never repeat a product.
 
-After the fix deploys, the 03:30 (Bangkok) partner re-read, which includes
-every Pending conversion, reads the parked lines again, and the partner's
-approval applies. Then run steps 5 to 8 above for the bookkeeping. Production
-steps still need founder approval.
+Read-only checks on 27 Oct: every parked Lotus's line has sibling lines with
+other products, and none matches a stored line's order and product. The 7
+parked Shein SEA rows carry no product and are keyed by their own id.
+
+After the fix deploys, the 03:30 (Bangkok) partner re-read reads the parked
+lines again, and the partner's approval applies. It re-reads every Pending
+conversion of the last four months, plus at most six older Pending months per
+run within a 30-minute budget. It runs only while `CRON_ENABLED` and
+`INVOLVE_RECONCILIATION_ENABLED` are not `false`. For older rows, use
+`npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --dry-run --from=<YYYY-MM> --to=<YYYY-MM>`,
+then the founder-approved `--apply --confirm`. Then run steps 5 to 8 above for
+the bookkeeping. Production steps still need founder approval.
+
+Lines approved before this change hold only the old whole-order claim (57 for
+Lotus's) or none. Production's ingest finds an Involve row by its conversion
+id, so that does not allow a second payment there. Before the task-v2 journal or
+a named Involve account goes live for these programmes, backfill their line
+claims with the claim audit below (dry run, then a reviewed apply).
 
 ## Merchant-order claim audit
 
 `npm run migrate:merchant-order-claims` (dry-run) now expects one claim per
-Shopee order line, so it reports missing claims and `ready: false` until its
-own reviewed apply. That only gates manual conversion intake
-(`CONVERSION_MERCHANT_ORDER_CLAIMS_READY`); ingestion writes claims as it goes.
+order line for Shopee and the line-item programmes, so it reports missing
+claims and `ready: false` until its own reviewed apply. That only gates manual
+conversion intake (`CONVERSION_MERCHANT_ORDER_CLAIMS_READY`); ingestion writes
+claims as it goes.
