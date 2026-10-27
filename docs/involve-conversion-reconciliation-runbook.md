@@ -93,12 +93,15 @@ MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts
 
 In a month older than the 4-month window, apply re-reads only rows that are still open in GoGoCash (Pending or held) or that GoGoCash has never stored; Confirmed and Rejected rows there are left alone. In every month, a partner row that would move a Confirmed or Rejected row back to Pending is not applied. If the output lists `deferredCohorts`, the per-run limits left those months for later; re-run with `--from/--to` for them.
 
+**Never-stored floor (#4157):** in every month, a partner row GoGoCash has never stored is applied only from 2026-01 on. The partner's history before then belongs to the legacy programmes, and none of it names a member. The apply result counts these rows as `skippedNeverStoredBeforeFloor`. The dry run audits GoGoCash's own rows only, so it cannot show how many partner rows the floor will skip. To import one specific older row, use `PATCH /admin/update-conversion/:id` (an approver with `conversion:manage`), which syncs that row whatever its month.
+
 ---
 
 ### 3.3. Automated Daily Cron (`TasksService.handleHistoricalReconciliation`)
 
 - **Schedule:** Runs every day at 03:30 AM Asia/Bangkok (`0 30 3 * * *`).
 - **Scope (#3098):** Always re-pulls the last 4 calendar months. Also re-pulls older months that still have at least one **Pending** Involve conversion: Pending is re-read until final, however old. In those older months only rows still open in GoGoCash (or never stored) are re-read; Confirmed/Rejected rows older than 4 months are not.
+- **Never-stored floor (#4157):** a row GoGoCash has never stored is imported only from 2026-01 on, in every month, including the open-claim months below. A skipped row that carries a member tag (`aff_sub1` `user_id:<id>`) logs `involve_reconciliation_floor_skipped_member_tag`; that is not expected, so investigate any occurrence and import the row with `PATCH /admin/update-conversion/:id`.
 - **Statuses only move forward:** a partner row that would move a Confirmed or Rejected row back to Pending is not applied (`involve_reconciliation_backwards_ignored` log line).
 - **Same rule for every partner notice (#3107):** the conversion lifecycle refuses any postback, pull or replay that would move an approved, paid or rejected row back to an open status (pending, processing or a hold). Nothing on the conversion changes. Each refusal logs `status_regression_ignored` (source, provider conversion id, from, to, adapter) and is recorded once in `quest_conversion_quarantine` with `reason: status_regression_ignored` and `status: dismissed`. Admin and break-glass writes are not partner notices and are not judged by this rule.
 - **Per-run limits:** at most 6 older Pending months per run (rotating by day, so every month is reached within a few nights), at most 500 pages of 100 rows per month, and a 30-minute budget for the older months, checked before each page. Months left over are logged as `involve_reconciliation_deferred`. A failed month or row is logged and retried the next night; it never ends the run.

@@ -81,6 +81,17 @@ describe("moneyOperationsApi (#2889)", () => {
     ).toBe(
       "Refreshed: 6 rows passed on · 1 skipped (would move backwards). Logged in activity.",
     );
+    // #4157: rows held back by the never-stored floor are named, not hidden.
+    expect(
+      describeRefreshResult({
+        operation_status: "completed",
+        replayed: false,
+        ingested: 1,
+        skipped_never_stored_before_floor: 7990,
+      }),
+    ).toBe(
+      "Refreshed: 1 rows passed on · 7990 never-stored rows before 2026-01 not imported. Logged in activity.",
+    );
     expect(
       describeRefreshResult({
         operation_status: "completed",

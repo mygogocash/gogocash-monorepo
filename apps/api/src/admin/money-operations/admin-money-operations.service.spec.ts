@@ -1634,6 +1634,27 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
   });
 
+  it('before the floor month, the apply reports the never-stored rows it did not import (#4157)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            { conversion_id: 31, conversion_status: 'approved' },
+            { conversion_id: 32, conversion_status: 'approved' },
+          ],
+        },
+      ],
+      storedStatuses: { 32: 'pending' },
+    });
+    const run = await refresh(ctx, ADMIN, '2025-10');
+    await expect(run()).resolves.toMatchObject({
+      ingested: 1,
+      skipped_final: 0,
+      skipped_never_stored_before_floor: 1,
+    });
+    expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a failed partner read instead of claiming the month was refreshed', async () => {
     const ctx = build({ partnerPages, storedStatuses });
     const run = await refresh(ctx);

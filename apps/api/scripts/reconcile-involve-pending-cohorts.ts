@@ -19,7 +19,8 @@
  *     months: Confirmed changed in 30 days, Rejected in 90, open claims
  *   - `--months=N` (or no flag) -> fixed recent window (legacy)
  * Months older than the 4-month window only re-read rows still Pending (or
- * never stored), within the same per-run limits as the nightly cron.
+ * never stored), within the same per-run limits as the nightly cron. A row
+ * never stored is passed on only from 2026-01 on, in every month (#4157).
  *
  * Usage:
  *   # Preview only (writes nothing):

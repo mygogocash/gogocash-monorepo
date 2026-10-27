@@ -132,6 +132,12 @@ export default function PartnerRefreshPanel() {
                 {summary.skipped_final}
               </li>
             )}
+            {summary.skipped_never_stored_before_floor ? (
+              <li>
+                Not imported (never stored, before 2026-01):{" "}
+                {summary.skipped_never_stored_before_floor}
+              </li>
+            ) : null}
             <li>
               Would become approved: {summary.newly_approved.count} ·{" "}
               {formatAmounts(summary.newly_approved.payout_by_currency)}
@@ -178,7 +184,7 @@ export default function PartnerRefreshPanel() {
             <ConfirmMoneyOperation
               previewToken={preview?.preview_token}
               confirmLabel={`Apply refresh for ${summary.cohort}`}
-              effect={`Re-reads Involve for ${summary.cohort} and moves stored statuses forward. Approved conversions become withdrawable. A row that would move backwards is skipped.`}
+              effect={`Re-reads Involve for ${summary.cohort} and moves stored statuses forward. Approved conversions become withdrawable. A row that would move backwards is skipped, and a row GoGoCash has never stored is imported only from 2026-01 on.`}
               disabled={!summary.enabled}
               disabledReason="Involve reconciliation is switched off on this server."
               onConfirm={(fields) =>

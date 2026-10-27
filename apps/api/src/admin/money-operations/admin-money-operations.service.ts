@@ -990,6 +990,7 @@ export class AdminMoneyOperationsService {
       note: [
         'Statuses are what Involve reports now.',
         'Statuses only move forward: a partner row that would move a final row back to open is skipped.',
+        'A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157).',
         'Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.',
       ].join(' '),
     };

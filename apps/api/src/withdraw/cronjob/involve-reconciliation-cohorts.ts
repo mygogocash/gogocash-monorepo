@@ -35,10 +35,12 @@ export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
 
 /**
  * #4157: the first month in which a partner row we have never stored is
- * imported. The partner's Pending history before it belongs to the legacy
- * programmes (conversion dates September 2025 to early January 2026). None of
- * it names a member, and importing it quarantined 32,874 rows between 23 and
- * 27 Oct 2026.
+ * imported, whatever its status. The partner's history before it belongs to
+ * the legacy programmes (conversion dates September 2025 to early January
+ * 2026). None of it names a member, and importing it quarantined 32,874 rows
+ * between 23 and 27 Oct 2026. The floor is a month, so never-stored legacy
+ * rows dated 1 to 7 January 2026 can still come in; a floor on the row's own
+ * date would exclude them.
  */
 export const INVOLVE_NEVER_STORED_FLOOR_COHORT = '2026-01';
 

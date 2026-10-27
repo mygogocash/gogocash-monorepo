@@ -152,6 +152,8 @@ export type PartnerRefreshSummary = {
   skipped_backwards: number;
   /** Final rows in a month older than the lookback; left alone. */
   skipped_final: number;
+  /** #4157: rows never stored, in a month before 2026-01; not imported. */
+  skipped_never_stored_before_floor?: number;
   transitions: Record<
     string,
     { count: number; payout_by_currency: MoneyAmounts }
@@ -179,6 +181,7 @@ export type PartnerRefreshResult = ApplyResult & {
   ingested?: number;
   skipped_final?: number;
   skipped_backwards?: number;
+  skipped_never_stored_before_floor?: number;
   failed_rows?: number;
   truncated?: "page_cap" | "budget" | null;
   partner_read_failed?: boolean;
@@ -285,6 +288,11 @@ export function describeRefreshResult(result: PartnerRefreshResult): string {
   }
   if (result.skipped_final) {
     parts.push(`${result.skipped_final} final rows left alone`);
+  }
+  if (result.skipped_never_stored_before_floor) {
+    parts.push(
+      `${result.skipped_never_stored_before_floor} never-stored rows before 2026-01 not imported`,
+    );
   }
   if (result.failed_rows) {
     parts.push(`${result.failed_rows} rows failed and retry tonight`);
