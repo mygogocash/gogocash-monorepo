@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { DataWithdrawsList } from "@/types/api";
+
 import { isSettledWithdrawStatus } from "./withdrawStatusFilter";
 import {
   PAYOUT_DETAILS_EXPIRED_EXPLANATION,
@@ -138,5 +140,14 @@ describe("withdrawStatusLabel (#3473)", () => {
     expect(PAYOUT_DETAILS_EXPIRED_EXPLANATION).toBe(
       "Ended automatically: the member did not update their bank details within 15 days. The full amount is back in their balance.",
     );
+  });
+});
+
+describe("the rejection code is typed from the contracts (#3473)", () => {
+  it("refuses a code the contracts list does not carry", () => {
+    type Code = DataWithdrawsList["rejection_code"];
+    // @ts-expect-error a code outside the contracts list must not typecheck
+    const notAContractCode: Code = "payout_details_expird";
+    expect(notAContractCode).toBe("payout_details_expird");
   });
 });

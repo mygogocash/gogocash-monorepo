@@ -11,6 +11,7 @@ import {
   putTransactionFlag,
 } from "@/lib/api/adminModulesApi";
 import type { Transaction } from "@/types/adminModules";
+import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
 import { ControlButton } from "@/components/ui/control/Control";
 import { Modal } from "@/components/ui/modal";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
@@ -106,7 +107,7 @@ export default function TransactionsManagement() {
                   subtitle={t.id}
                   status={
                     <span className="text-sm text-gray-800 capitalize dark:text-gray-200">
-                      {t.status}
+                      {withdrawStatusLabel(t.status, t.rejection_code)}
                     </span>
                   }
                   facts={[
@@ -154,7 +155,9 @@ export default function TransactionsManagement() {
                         {t.cashbackEarned}
                       </td>
                       <td className="px-3 py-2 capitalize">{t.type}</td>
-                      <td className="px-3 py-2 capitalize">{t.status}</td>
+                      <td className="px-3 py-2 capitalize">
+                        {withdrawStatusLabel(t.status, t.rejection_code)}
+                      </td>
                       <td className="px-3 py-2">
                         <ControlButton
                           role="secondary"

@@ -1,4 +1,8 @@
 import client from "@/lib/axios/client";
+import {
+  isWithdrawRejectionCode,
+  type WithdrawRejectionCode,
+} from "@gogocash/contracts";
 
 /**
  * #3132 — one admin search box (`GET /admin/universal-search?q=`): a member,
@@ -62,6 +66,8 @@ export type UniversalSearchTap = {
 export type UniversalSearchPayout = {
   _id: string;
   status?: string;
+  /** Why the system ended the payout, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
   amount_net?: number;
   currency?: string;
   market?: string;
@@ -200,6 +206,9 @@ function mapPayout(value: unknown): UniversalSearchPayout | null {
   return {
     _id: value._id,
     status: asString(value.status),
+    rejection_code: isWithdrawRejectionCode(value.rejection_code)
+      ? value.rejection_code
+      : undefined,
     amount_net: asNumber(value.amount_net),
     currency: asString(value.currency),
     market: asString(value.market),

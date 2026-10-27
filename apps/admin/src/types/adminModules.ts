@@ -1,5 +1,7 @@
 /** Shared admin platform module types (mock-backed until real APIs ship). */
 
+import type { WithdrawRejectionCode } from "@gogocash/contracts";
+
 export type CreditTier = "bronze" | "silver" | "gold" | "platinum";
 
 export interface CreditScore {
@@ -329,6 +331,8 @@ export interface Transaction {
   metadata: Record<string, unknown>;
   isFlagged: boolean;
   flagReason: string | null;
+  /** Why the system ended a withdrawal, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
 }
 
 export type DiscoverSectionType =

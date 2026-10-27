@@ -17,6 +17,7 @@ import {
 } from "@/lib/conversionStatus";
 import { formatDateTime } from "@/lib/dateFormat";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
+import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
 import { canonicalWithdrawStatus } from "@gogocash/contracts";
 import type { DataConversion, DataWithdrawsList } from "@/types/api";
 import { useSession } from "next-auth/react";
@@ -67,6 +68,16 @@ export function withdrawalStatusColor(status: unknown): ActivityBadgeColor {
   if (isSettledWithdrawStatus(status)) return "success";
   if (canonicalWithdrawStatus(status) === "pending") return "warning";
   return "error";
+}
+
+/**
+ * The word a withdrawal row shows. A request the expiry job ended reads
+ * "Expired"; every other status keeps its stored word (#3473).
+ */
+export function withdrawalStatusText(
+  data: Pick<DataWithdrawsList, "status" | "rejection_code">,
+): string {
+  return withdrawStatusLabel(data.status, data.rejection_code) || "—";
 }
 
 export default function RecentActivity() {
@@ -283,7 +294,7 @@ export default function RecentActivity() {
                         size="sm"
                         color={withdrawalStatusColor(item.data.status)}
                       >
-                        {item.data.status || "—"}
+                        {withdrawalStatusText(item.data)}
                       </Badge>
                     </TableCell>
                   </TableRow>

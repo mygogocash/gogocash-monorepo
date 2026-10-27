@@ -84,3 +84,42 @@ describe("TransactionsManagement list layout", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 });
+
+describe("TransactionsManagement withdrawal status (#3473)", () => {
+  it("given an ended withdrawal > then it reads Expired, and another rejection still reads rejected", async () => {
+    setViewport(1280);
+    api.getTransactions.mockResolvedValue({
+      data: [
+        {
+          id: "w-expired",
+          userName: "Somchai",
+          merchantName: "",
+          amount: 500,
+          cashbackEarned: 0,
+          type: "withdrawal",
+          status: "rejected",
+          rejection_code: "payout_details_expired",
+        },
+        {
+          id: "w-rejected",
+          userName: "Nok",
+          merchantName: "",
+          amount: 500,
+          cashbackEarned: 0,
+          type: "withdrawal",
+          status: "rejected",
+        },
+      ],
+      page: 1,
+      totalPages: 1,
+      total: 2,
+      limit: 12,
+    });
+    renderTable();
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    });
+    expect(screen.getAllByText("rejected").length).toBeGreaterThan(0);
+  });
+});

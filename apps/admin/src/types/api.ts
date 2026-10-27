@@ -1,5 +1,6 @@
 import type { Permission } from "@/lib/rbac/permissions";
 import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
+import type { WithdrawRejectionCode } from "@gogocash/contracts";
 
 // API Types
 export interface LoginRequest {
@@ -1375,7 +1376,7 @@ export interface DataWithdrawsList {
   /** The admin's reason, on a rejected request. */
   rejection_reason?: string;
   /** Why the system ended the request, when it did (#3473). */
-  rejection_code?: string;
+  rejection_code?: WithdrawRejectionCode;
   /**
    * #3113 — set when the bank sent a confirmed transfer back. Reason and
    * evidence are admin-only: the API returns them on the admin list only.

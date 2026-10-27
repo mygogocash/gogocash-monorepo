@@ -10,6 +10,7 @@
  * plain functions with plain tests.
  */
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
+import type { WithdrawRejectionCode } from "@gogocash/contracts";
 
 /**
  * Which wallet a withdrawal was requested against: MyCashback or GoGoCash.
@@ -66,7 +67,8 @@ export function withdrawStatusTextClass(status: unknown): string {
 }
 
 /** The rejection code the payout-details expiry job writes (#3473). */
-const PAYOUT_DETAILS_EXPIRED_CODE = "payout_details_expired";
+const PAYOUT_DETAILS_EXPIRED_CODE: WithdrawRejectionCode =
+  "payout_details_expired";
 
 /**
  * The one line an operator reads on a request the expiry job ended (#3473). No

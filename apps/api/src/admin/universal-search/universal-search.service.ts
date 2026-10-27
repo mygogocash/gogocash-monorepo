@@ -5,6 +5,10 @@ import { Model, Types } from 'mongoose';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
+  isWithdrawRejectionCode,
+  type WithdrawRejectionCode,
+} from 'src/withdraw/withdraw-rejection-code';
+import {
   mongoFilter,
   mongoIn,
   mongoNumberOrTextIn,
@@ -128,6 +132,8 @@ export type UniversalSearchTap = {
 export type UniversalSearchPayout = {
   _id: string;
   status?: string;
+  /** Why the system ended the payout, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
   amount_net?: number;
   currency?: string;
   market?: string;
@@ -689,6 +695,7 @@ const PAYOUT_PROJECTION = {
   _id: 1,
   user_id: 1,
   status: 1,
+  rejection_code: 1,
   amount_net: 1,
   currency: 1,
   market: 1,
@@ -891,6 +898,9 @@ function toPayout(row: Row): Seeded<UniversalSearchPayout> {
     hit: {
       _id: hexId(row._id) ?? '',
       status: text(row.status),
+      rejection_code: isWithdrawRejectionCode(row.rejection_code)
+        ? row.rejection_code
+        : undefined,
       amount_net:
         typeof row.amount_net === 'number' ? row.amount_net : undefined,
       currency: text(row.currency),

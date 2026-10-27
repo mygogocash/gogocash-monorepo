@@ -78,6 +78,76 @@ describe('TransactionsService', () => {
     );
   });
 
+  it('carries a withdrawal rejection code through the list, so the page can say Expired (#3473)', async () => {
+    withdrawModel.exec.mockResolvedValueOnce([
+      {
+        _id: 'w-expired',
+        user_id: 'u1',
+        amount_total: 500,
+        currency: 'THB',
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+        createdAt: new Date('2026-09-01T00:00:00.000Z'),
+      },
+      {
+        _id: 'w-rejected',
+        user_id: 'u1',
+        amount_total: 500,
+        currency: 'THB',
+        status: 'rejected',
+        createdAt: new Date('2026-09-01T00:00:00.000Z'),
+      },
+    ]);
+
+    const res = await service.findAll({ type: 'withdrawal' });
+    const byId = new Map(res.data.map((t) => [t._id, t]));
+
+    expect(byId.get('w-expired')).toMatchObject({
+      status: 'rejected',
+      rejection_code: 'payout_details_expired',
+    });
+    expect(byId.get('w-rejected')?.rejection_code).toBeUndefined();
+  });
+
+  it('exports an ended withdrawal as Expired, and every other rejection as rejected (#3473)', async () => {
+    jest.spyOn(service, 'findAll').mockResolvedValue({
+      data: [
+        {
+          _id: 'w-expired',
+          type: 'withdrawal',
+          user_id: 'u1',
+          amount: 500,
+          currency: 'THB',
+          status: 'rejected',
+          rejection_code: 'payout_details_expired',
+          date: '2026-09-01T00:00:00.000Z',
+          flagged: false,
+        },
+        {
+          _id: 'w-rejected',
+          type: 'withdrawal',
+          user_id: 'u1',
+          amount: 500,
+          currency: 'THB',
+          status: 'rejected',
+          date: '2026-09-02T00:00:00.000Z',
+          flagged: false,
+        },
+      ],
+    } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
+
+    const [expired, rejected] = (await service.exportCsv({}))
+      .split('\n')
+      .slice(1);
+
+    expect(expired).toBe(
+      'w-expired,withdrawal,u1,500,THB,Expired,2026-09-01T00:00:00.000Z,,false',
+    );
+    expect(rejected).toBe(
+      'w-rejected,withdrawal,u1,500,THB,rejected,2026-09-02T00:00:00.000Z,,false',
+    );
+  });
+
   /*
    * Offer names come from affiliate feeds and admin input. A spreadsheet runs a
    * cell that begins with =, +, -, @, tab or CR as a formula, so such a cell is

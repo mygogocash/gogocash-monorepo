@@ -404,6 +404,26 @@ describe('UniversalSearchService (#3132)', () => {
     });
   });
 
+  describe('ended payout on the partner record (#3473)', () => {
+    it('projects the rejection code and carries it on the payout, so ops search can say Expired', async () => {
+      const { service, models, data } = setup();
+      data.withdraws[0].status = 'rejected';
+      data.withdraws[0].rejection_code = 'payout_details_expired';
+
+      const result = await service.search('763322654', {}, HQ_ACCESS);
+
+      // The fake model records each projection without applying it, so the
+      // projection itself is asserted, not only the mapped row.
+      expect(models.withdraw.calls.map((call) => call.select)).toContainEqual(
+        expect.objectContaining({ rejection_code: 1 }),
+      );
+      expect(result.chains[0].payouts[0]).toMatchObject({
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      });
+    });
+  });
+
   describe('partner record ids past 15 digits (#3110)', () => {
     it('finds a 52-bit Optimise or AccessTrade id as a partner record', async () => {
       const { service, models } = setup({

@@ -64,6 +64,48 @@ describe("universalSearch (#3132)", () => {
     expect(hasUniversalResults(result)).toBe(true);
   });
 
+  it("keeps the rejection code of an ended payout, and drops a code it does not know (#3473)", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [
+          {
+            member: null,
+            member_missing: true,
+            matched_by: ["order_number"],
+            conversions: [],
+            claims: [],
+            taps: [],
+            payouts: [
+              {
+                _id: "w1",
+                status: "rejected",
+                rejection_code: "payout_details_expired",
+                amount_net: 80,
+                currency: "THB",
+              },
+              {
+                _id: "w2",
+                status: "rejected",
+                rejection_code: "not_a_code",
+                amount_net: 3,
+                currency: "THB",
+              },
+            ],
+          },
+        ],
+        truncated: false,
+      },
+    });
+
+    const result = await universalSearch("LZD-1");
+
+    const [ended, unknown] = result.chains[0].payouts;
+    expect(ended?.rejection_code).toBe("payout_details_expired");
+    expect(unknown?.rejection_code).toBeUndefined();
+  });
+
   it("encodes the query instead of building the URL from raw text", async () => {
     vi.mocked(client.get).mockResolvedValue({ data: {} });
 

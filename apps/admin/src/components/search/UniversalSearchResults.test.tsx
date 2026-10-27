@@ -81,6 +81,46 @@ describe("UniversalSearchResults (#3132)", () => {
     ).toBeInTheDocument();
   });
 
+  it("says Expired on a payout the expiry job ended, and never says rejected for it", async () => {
+    searchMock.mockResolvedValue({
+      query: "LZD-555",
+      searched_as: ["order_number"],
+      chains: [
+        {
+          member: {
+            _id: memberId,
+            username: "shopper",
+            email: "s***@example.com",
+            mobile: "***5678",
+            market: "TH",
+          },
+          member_missing: false,
+          matched_by: ["order_number"],
+          conversions: [],
+          claims: [],
+          taps: [],
+          payouts: [
+            {
+              _id: payoutId,
+              status: "rejected",
+              rejection_code: "payout_details_expired",
+              amount_net: 80,
+              currency: "THB",
+            },
+          ],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+    });
+
+    render(<UniversalSearchResults query=" LZD-555 " />);
+
+    expect(await screen.findByText(/Expired/)).toBeInTheDocument();
+    expect(screen.queryByText(/rejected/)).not.toBeInTheDocument();
+  });
+
   it("explains what can be searched when nothing matched", async () => {
     searchMock.mockResolvedValue({
       query: "shopper",

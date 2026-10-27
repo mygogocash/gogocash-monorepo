@@ -12,6 +12,10 @@ import {
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { csvCell } from 'src/common/csv-cell';
 import {
+  PAYOUT_DETAILS_EXPIRED_REJECTION_CODE,
+  type WithdrawRejectionCode,
+} from 'src/withdraw/withdraw-rejection-code';
+import {
   requireObjectId,
   mongoSetUpdate,
   requireOneOf,
@@ -36,6 +40,25 @@ export interface UnifiedTransaction {
   date: string;
   offer_name?: string;
   flagged: boolean;
+  /** Why the system ended a withdrawal, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
+}
+
+/**
+ * The status word the Transactions export prints. An ended withdrawal reads
+ * "Expired", the word the admin pages show for it (#3473).
+ */
+function exportStatus(t: UnifiedTransaction): string {
+  const status = String(t.status ?? '')
+    .trim()
+    .toLowerCase();
+  if (
+    status === 'rejected' &&
+    t.rejection_code === PAYOUT_DETAILS_EXPIRED_REJECTION_CODE
+  ) {
+    return 'Expired';
+  }
+  return t.status;
 }
 
 @Injectable()
@@ -185,7 +208,7 @@ export class TransactionsService {
         t.user_id,
         t.amount,
         t.currency,
-        t.status,
+        exportStatus(t),
         t.date,
         t.offer_name ?? '',
         t.flagged,
@@ -368,6 +391,7 @@ export class TransactionsService {
       status: w.status ?? '',
       date: w.createdAt?.toISOString?.() ?? String(w.createdAt ?? ''),
       flagged: w.flagged ?? false,
+      rejection_code: w.rejection_code,
     };
   }
 }

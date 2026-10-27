@@ -9,6 +9,7 @@ import {
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
 import {
   claimSearchHref,
   conversionSearchHref,
@@ -273,7 +274,12 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
               >
                 {payout.amount_net ?? "—"} {payout.currency ?? ""}
               </Link>
-              <Detail parts={[payout.status, formatDate(payout.created_at)]} />
+              <Detail
+                parts={[
+                  withdrawStatusLabel(payout.status, payout.rejection_code),
+                  formatDate(payout.created_at),
+                ]}
+              />
             </li>
           ))}
         </HitList>
