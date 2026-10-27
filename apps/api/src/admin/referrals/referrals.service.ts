@@ -1147,7 +1147,9 @@ export class ReferralsService {
       ),
       inviterId
         ? this.userModel
-            .findById(inviterId)
+            // The inviter can live in another market. An admin who cannot see
+            // that market gets no header rather than the inviter's name.
+            .findOne(mergeMarketScope({ _id: inviterId }, access.countrySet))
             .select('username')
             .lean()
             .exec()
