@@ -572,4 +572,29 @@ describe('notification copy catalog > payout-details requests (#3473)', () => {
       expect(rendered.text).toContain('ref-7');
     }
   });
+
+  it('deadline > given the Vietnamese copy > then the day is the latest day the member can act, in both lines', () => {
+    const rendered = renderNotificationCopy(
+      'withdrawal.payout_details_requested',
+      DUE_VARS,
+      'vi',
+    );
+
+    expect(rendered.subject).toContain('chậm nhất vào ngày 9 thg 11, 2026');
+    expect(rendered.text).toContain('chậm nhất vào ngày 9 thg 11, 2026');
+    expect(rendered.text).not.toContain('trước ngày');
+  });
+
+  it('deadline > given the Thai copy > then the amount line names the money being paid out', () => {
+    const rendered = renderNotificationCopy(
+      'withdrawal.payout_details_requested',
+      DUE_VARS,
+      'th',
+    );
+
+    expect(rendered.text).toContain(
+      'ก่อนที่เราจะโอนเงินที่ถอน 1,250.00 THB ให้คุณ',
+    );
+    expect(rendered.text).not.toContain('ก่อนที่จะโอนเงินถอน');
+  });
 });

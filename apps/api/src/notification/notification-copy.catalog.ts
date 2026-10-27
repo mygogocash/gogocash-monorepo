@@ -389,7 +389,7 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => {
       const due = thDueDay(vars);
       return [
-        `เรายังต้องใช้ข้อมูลบัญชีธนาคารที่อัปเดตแล้ว ก่อนที่จะโอนเงินถอน ${thMoney(vars)} ของคุณ`,
+        `เรายังต้องใช้ข้อมูลบัญชีธนาคารที่อัปเดตแล้ว ก่อนที่เราจะโอนเงินที่ถอน ${thMoney(vars)} ให้คุณ`,
         due
           ? `โปรดอัปเดตข้อมูลในแอป GoGoCash ภายในวันที่ ${due}`
           : 'โปรดอัปเดตข้อมูลในแอป GoGoCash ภายใน 15 วัน',
@@ -540,7 +540,7 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: (vars) => {
       const due = viDueDay(vars);
       return due
-        ? `Cập nhật thông tin ngân hàng trước ngày ${due}`
+        ? `Cập nhật thông tin ngân hàng chậm nhất vào ngày ${due}`
         : 'Cập nhật thông tin ngân hàng cho khoản rút tiền của bạn';
     },
     lines: (vars) => {
@@ -548,7 +548,7 @@ const vi: Partial<NotificationLocaleCopy> = {
       return [
         `Chúng tôi cần thông tin ngân hàng đã được cập nhật trước khi chuyển khoản rút ${viMoney(vars)} của bạn.`,
         due
-          ? `Hãy cập nhật trong ứng dụng GoGoCash trước ngày ${due}.`
+          ? `Hãy cập nhật trong ứng dụng GoGoCash chậm nhất vào ngày ${due}.`
           : 'Hãy cập nhật trong ứng dụng GoGoCash trong vòng 15 ngày.',
         'Trong thời gian này, số tiền vẫn được giữ cho yêu cầu rút tiền này, nên không thể rút trùng.',
         'Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí rút tiền, sẽ được hoàn vào số dư GoGoCash của bạn.',

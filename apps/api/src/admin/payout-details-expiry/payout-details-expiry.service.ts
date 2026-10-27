@@ -2,13 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types, type ClientSession } from 'mongoose';
 
-import { NotificationService } from 'src/notification/notification.service';
-import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import {
-  bangkokCalendarDate,
-  formatBangkokDate,
-} from 'src/ops-alert/thai-bank-calendar';
-import { bangkokDayKey } from 'src/utils/bangkok-day';
+  NotificationService,
+  type NotificationDispatchStatus,
+} from 'src/notification/notification.service';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { User } from 'src/user/schemas/user.schema';
+import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
@@ -29,6 +29,8 @@ import {
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { releaseWithdrawReservation } from '../withdraw-reservation-release';
 import {
+  NOTICE_TOLERANCE_MS,
+  PAYOUT_CORRECTION_WINDOW_MS,
   canExpireOnDeadline,
   isNoticeLate,
   payoutDeadlineFrom,
@@ -44,11 +46,27 @@ const PAYOUT_DETAILS_EXPIRY_ACTOR_ID = 'system:payout-details-expiry';
  */
 const BATCH_LIMIT = 500;
 
+/** How many ids an ops digest lists before it counts the rest (#3473). */
+const DIGEST_LIST_LIMIT = 20;
+
 export interface PayoutDetailsExpirySweepResult {
   /** Deadlines stamped this tick (dry run: how many would be). */
   readonly stamped: number;
-  /** Deadline notices sent this tick (dry run: how many would be). */
+  /**
+   * Deadline notices the member was sent this tick (dry run: how many would be
+   * attempted).
+   */
   readonly noticed: number;
+  /**
+   * Deadline notices that did not go out: the send failed, or the notice was
+   * already claimed. Dry run: 0, because a dry run sends nothing.
+   */
+  readonly notice_failed: number;
+  /**
+   * Deadline notices skipped because the member has no verified email or no
+   * account. Dry run: every awaiting request whose member has no verified email.
+   */
+  readonly notice_no_channel: number;
   /** Requests ended this tick (dry run: how many would be). */
   readonly expired: number;
   /** Requests the expiry guard refused: their notice was too late. */
@@ -61,10 +79,41 @@ export interface PayoutDetailsExpirySweepResult {
 
 type Counts = { -readonly [K in keyof PayoutDetailsExpirySweepResult]: number };
 
+/** How a deadline notice ended. `error`: the row could not be saved (#3473). */
+type NoticeOutcome = NotificationDispatchStatus | 'error';
+
+type UndeliveredOutcome = Exclude<NoticeOutcome, 'sent'>;
+
+/**
+ * The plain words an ops digest uses for each notice that did not go out. The
+ * key order is the order the digest lists them in.
+ */
+const UNDELIVERED_TEXT: Readonly<Record<UndeliveredOutcome, string>> = {
+  failed: 'send failed',
+  skipped_no_verified_email: 'no verified email',
+  skipped_unknown_user: 'member not found',
+  skipped_opted_out: 'opted out of email',
+  skipped_duplicate: 'already claimed',
+  error: 'database error',
+};
+
+/** What one tick found that ops should hear about: one digest of each kind. */
+interface TickFindings {
+  /** Requests that ended this tick. */
+  readonly ended: string[];
+  /** Deadline notices that did not go out this tick, and why. */
+  readonly undelivered: Array<{
+    readonly id: string;
+    readonly outcome: UndeliveredOutcome;
+  }>;
+}
+
 /** The fields of a withdrawal row this job reads, as Mongo returns them. */
 interface PayoutRow {
   _id: Types.ObjectId;
   user_id?: Types.ObjectId;
+  status?: string;
+  rejection_code?: string;
   currency?: string;
   method?: string;
   amount_total?: number;
@@ -76,13 +125,18 @@ interface PayoutRow {
 }
 
 type BlockedReason =
-  'companion_reserved' | 'companion_mismatch' | 'release_failed';
+  | 'companion_reserved'
+  | 'companion_mismatch'
+  | 'release_failed'
+  | 'notice_not_on_time';
 
 /** Member-free wording for the ops alert. */
 const BLOCKED_TEXT: Record<BlockedReason, string> = {
   companion_reserved: 'A MyCashback half is still reserved in another state.',
   companion_mismatch: 'A MyCashback half could not be moved with the request.',
   release_failed: 'The reservation could not be released; nothing was changed.',
+  notice_not_on_time:
+    'The deadline notice did not go out 15 days before the deadline, so the request was left open.',
 };
 
 /** Thrown inside the expiry transaction, so the whole request rolls back. */
@@ -99,7 +153,6 @@ type ExpiryWrite =
       readonly kind: 'expired';
       readonly ended: PayoutRow;
       readonly companionAmountTotal: number;
-      readonly movedCompanions: number;
     };
 
 const STAMP_FILTER = {
@@ -107,6 +160,43 @@ const STAMP_FILTER = {
   method: 'bank_transfer',
   parent_withdraw_id: null,
 };
+
+/**
+ * The expiry guard as a Mongo filter, for the dry run's count. It must agree
+ * with `canExpireOnDeadline`, which still gates every real write.
+ */
+const GUARD_PASSES: Record<string, unknown> = {
+  payout_correction_noticed_at: { $ne: null },
+  $expr: {
+    $gte: [
+      '$payout_correction_expires_at',
+      {
+        $add: [
+          '$payout_correction_noticed_at',
+          PAYOUT_CORRECTION_WINDOW_MS - NOTICE_TOLERANCE_MS,
+        ],
+      },
+    ],
+  },
+};
+
+/**
+ * The deadline a notice sent at `noticeTime` carries: 15 days on, moved to the
+ * end of that Bangkok day, so the day the notice states is the last day the
+ * member can answer on (#3473 M1).
+ */
+function deadlineFor(noticeTime: Date): Date {
+  return nextBangkokDayStart(payoutDeadlineFrom(noticeTime));
+}
+
+/** The first ids an ops digest lists, joined, and how many it leaves out. */
+function listedIds(ids: readonly string[]): {
+  items: string;
+  overflow: number;
+} {
+  const listed = ids.slice(0, DIGEST_LIST_LIMIT);
+  return { items: listed.join(', '), overflow: ids.length - listed.length };
+}
 
 function rejectionReasonFor(requestedAt: Date | null): string {
   return requestedAt
@@ -146,19 +236,25 @@ function noticeRecord(
  * each open request with a deadline, and a notice tells the member the date.
  *
  * Three passes per tick, in this order:
- *  1. Stamp. An open request with no deadline gets now + 15 days, then its
- *     deadline notice. A new ask is stamped at the next daily tick, so its
- *     deadline is at most a day later than ask + 15 days. The stamp and the
- *     notice are written in the same pass, so the notice is never more than a
- *     dispatch away from the stamp the expiry guard checks.
- *  2. Retry. A stamped request whose notice did not go out is noticed again. If
- *     its stamp is more than a minute old, the deadline restarts from now first,
- *     so the member always gets 15 days from the notice.
+ *  1. Stamp. An open request with no deadline gets one, then its deadline notice.
+ *     The deadline is 15 days from the tick, moved to the end of that Bangkok
+ *     day, so the day the notice states is the last day the member can answer
+ *     on. A new ask is stamped at the next daily tick, so its deadline is at most
+ *     a day later than ask + 15 days. The stamp and the notice are written in the
+ *     same pass, so the notice is never more than a dispatch away from the stamp
+ *     the expiry guard checks.
+ *  2. Retry. A stamped request whose notice did not go out is noticed again on
+ *     the next daily tick. Its deadline restarts from that tick first, so the
+ *     notice that goes out starts the 15 days. A request already attempted this
+ *     tick is not retried in the same tick.
  *  3. Expire. A request past its deadline, whose notice passes the expiry guard,
  *     is rejected with `rejection_code: payout_details_expired` and released by
  *     the same helper the admin reject uses. A request the member fixed, an
  *     admin acted on, or a re-ask moved is skipped. A request that cannot be
  *     ended is left reserved, and ops is alerted once per request per day.
+ *
+ * Ops hears about a tick once per kind, not once per request: one digest of the
+ * deadline notices that did not go out, and one digest of the requests ended.
  *
  * MONEY. Every write is a compare-and-set on the state the row was read in,
  * and each ending is one transaction. The job never moves money itself: a
@@ -176,6 +272,7 @@ export class PayoutDetailsExpiryService {
     private readonly withdrawFeeCouponRedemptionModel: Model<WithdrawFeeCouponRedemption>,
     @InjectModel(WithdrawFeeCoupon.name)
     private readonly withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
     private readonly notifications: NotificationService,
@@ -197,27 +294,44 @@ export class PayoutDetailsExpiryService {
     const counts: Counts = {
       stamped: 0,
       noticed: 0,
+      notice_failed: 0,
+      notice_no_channel: 0,
       expired: 0,
       refused: 0,
       blocked: 0,
       skipped: 0,
     };
-    await this.stampPass(now, counts);
-    await this.retryNoticePass(now, counts);
-    await this.expirePass(now, counts);
+    const findings: TickFindings = { ended: [], undelivered: [] };
+    try {
+      const attempted = await this.stampPass(now, counts, findings);
+      await this.retryNoticePass(now, counts, findings, attempted);
+      await this.expirePass(now, counts, findings);
+    } finally {
+      // Sent even when a later read fails: a notice that did not go out is news
+      // to ops whatever happened after it. Neither digest can throw.
+      await this.alertUndelivered(findings.undelivered, now);
+      await this.alertEnded(findings.ended, now);
+    }
     return counts;
   }
 
-  private async stampPass(now: Date, counts: Counts): Promise<void> {
+  /** Returns the ids whose deadline notice was attempted this tick. */
+  private async stampPass(
+    now: Date,
+    counts: Counts,
+    findings: TickFindings,
+  ): Promise<Set<string>> {
+    const attempted = new Set<string>();
     const rows = await this.findRows(
       { ...STAMP_FILTER, payout_correction_expires_at: null },
       { createdAt: 1 },
     );
-    if (rows.length === 0) return;
+    if (rows.length === 0) return attempted;
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
+      const id = String(row._id);
       try {
-        const expiresAt = payoutDeadlineFrom(now);
+        const expiresAt = deadlineFor(now);
         const stamp = await this.withdrawModel
           .updateOne(
             {
@@ -236,17 +350,29 @@ export class PayoutDetailsExpiryService {
           continue;
         }
         counts.stamped += 1;
-        await this.sendDeadlineNotice(row, expiresAt, now, companionTotals);
-        counts.noticed += 1;
+        attempted.add(id);
+        this.recordNotice(
+          await this.sendDeadlineNotice(row, expiresAt, companionTotals),
+          id,
+          counts,
+          findings,
+        );
       } catch (error) {
         this.logger.error(
           `Payout-details expiry: a deadline could not be stamped (${errorName(error)}).`,
         );
+        this.recordNotice('error', id, counts, findings);
       }
     }
+    return attempted;
   }
 
-  private async retryNoticePass(now: Date, counts: Counts): Promise<void> {
+  private async retryNoticePass(
+    now: Date,
+    counts: Counts,
+    findings: TickFindings,
+    attempted: ReadonlySet<string>,
+  ): Promise<void> {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
@@ -258,12 +384,16 @@ export class PayoutDetailsExpiryService {
     if (rows.length === 0) return;
     const companionTotals = await this.liveCompanionTotals(rows);
     for (const row of rows) {
+      const id = String(row._id);
+      // Stamped and attempted this tick already: the same notice would be a
+      // duplicate of the one just sent or claimed.
+      if (attempted.has(id)) continue;
       try {
         let expiresAt = row.payout_correction_expires_at as Date;
         if (isNoticeLate(expiresAt, now)) {
           // Stamped long ago and never noticed: restart the clock now, so the
           // notice and the deadline are the same moment and the guard holds.
-          const restarted = payoutDeadlineFrom(now);
+          const restarted = deadlineFor(now);
           const restamp = await this.withdrawModel
             .updateOne(
               {
@@ -284,17 +414,26 @@ export class PayoutDetailsExpiryService {
           }
           expiresAt = restarted;
         }
-        await this.sendDeadlineNotice(row, expiresAt, now, companionTotals);
-        counts.noticed += 1;
+        this.recordNotice(
+          await this.sendDeadlineNotice(row, expiresAt, companionTotals),
+          id,
+          counts,
+          findings,
+        );
       } catch (error) {
         this.logger.error(
           `Payout-details expiry: a deadline notice could not be sent (${errorName(error)}).`,
         );
+        this.recordNotice('error', id, counts, findings);
       }
     }
   }
 
-  private async expirePass(now: Date, counts: Counts): Promise<void> {
+  private async expirePass(
+    now: Date,
+    counts: Counts,
+    findings: TickFindings,
+  ): Promise<void> {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
@@ -308,11 +447,17 @@ export class PayoutDetailsExpiryService {
       if (!canExpireOnDeadline(row)) {
         counts.refused += 1;
         this.logger.warn(
-          'Payout-details expiry refused a request: its notice is not 15 days before its deadline.',
+          `Payout-details expiry refused request ${String(row._id)}: its notice is not 15 days before its deadline.`,
+        );
+        await this.alertBlocked(
+          row,
+          now,
+          companionTotals,
+          'notice_not_on_time',
         );
         continue;
       }
-      const outcome = await this.expireOne(row, now, companionTotals);
+      const outcome = await this.expireOne(row, now, companionTotals, findings);
       counts[outcome] += 1;
     }
   }
@@ -325,6 +470,7 @@ export class PayoutDetailsExpiryService {
     row: PayoutRow,
     now: Date,
     companionTotals: ReadonlyMap<string, number>,
+    findings: TickFindings,
   ): Promise<'expired' | 'skipped' | 'blocked'> {
     const id = row._id;
     const requestedAt = row.payout_correction_requested_at ?? null;
@@ -351,7 +497,7 @@ export class PayoutDetailsExpiryService {
                 rejection_reason: rejectionReasonFor(requestedAt),
               },
             },
-            { returnDocument: 'after', session },
+            { returnDocument: 'after', runValidators: true, session },
           )
           .exec()) as unknown as PayoutRow | null;
         // The member fixed it, an admin acted, or a re-ask moved the clock.
@@ -446,45 +592,80 @@ export class PayoutDetailsExpiryService {
           session,
         );
 
-        return {
-          kind: 'expired',
-          ended,
-          companionAmountTotal,
-          movedCompanions: awaitingCompanions,
-        };
+        return { kind: 'expired', ended, companionAmountTotal };
       });
     } catch (error) {
-      const reason: BlockedReason =
-        error instanceof PayoutDetailsExpiryBlockedError
-          ? error.reason
-          : 'release_failed';
-      this.logger.error(
-        `Payout-details expiry: one request could not be ended (${reason}, ${errorName(error)}).`,
-      );
-      await this.alertBlocked(row, now, companionTotals, reason);
-      return 'blocked';
+      // The commit may have landed though the driver raised. The primary says
+      // which it was, before the ending is reported as blocked (#3473 L2).
+      const committed = await this.endedInCommit(id, expiresAt);
+      if (!committed) {
+        const reason: BlockedReason =
+          error instanceof PayoutDetailsExpiryBlockedError
+            ? error.reason
+            : 'release_failed';
+        this.logger.error(
+          `Payout-details expiry: one request could not be ended (${reason}, ${errorName(error)}).`,
+        );
+        await this.alertBlocked(row, now, companionTotals, reason);
+        return 'blocked';
+      }
+      write = {
+        kind: 'expired',
+        ended: committed,
+        companionAmountTotal: companionTotals.get(String(id)) ?? 0,
+      };
     } finally {
       await session?.endSession();
     }
 
     if (write.kind !== 'expired') return 'skipped';
-    await this.announceExpired(
-      write.ended,
-      requestedAt,
-      expiresAt,
-      write.companionAmountTotal,
-    );
+    findings.ended.push(String(id));
+    await this.announceExpired(write.ended, write.companionAmountTotal);
     return 'expired';
   }
 
   /**
-   * The member's notice and the ops alert, after the commit. Neither can change
-   * the outcome: the request has already ended, so a failed send is logged.
+   * The request as the primary holds it, if the expiry did commit: rejected with
+   * the code, on the deadline that was read. Null otherwise, and when the read
+   * itself fails, so the caller reports the ending as blocked.
+   */
+  private async endedInCommit(
+    id: Types.ObjectId,
+    expiresAt: Date,
+  ): Promise<PayoutRow | null> {
+    try {
+      const current = (await this.withdrawModel
+        .findById(id)
+        .read('primary')
+        .lean()
+        .exec()) as unknown as PayoutRow | null;
+      if (
+        !current ||
+        current.status !== 'rejected' ||
+        current.rejection_code !== PAYOUT_DETAILS_EXPIRED_REJECTION_CODE
+      ) {
+        return null;
+      }
+      if (
+        current.payout_correction_expires_at?.getTime() !== expiresAt.getTime()
+      ) {
+        return null;
+      }
+      return current;
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: the primary re-read failed (${errorName(error)}).`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The member's expiry notice, after the commit. The request has already ended,
+   * so a failed send is logged and changes nothing else.
    */
   private async announceExpired(
     ended: PayoutRow,
-    requestedAt: Date | null,
-    expiresAt: Date,
     companionAmountTotal: number,
   ): Promise<void> {
     const amount = bankTransferPayoutAmount(
@@ -507,31 +688,12 @@ export class PayoutDetailsExpiryService {
         `Payout-details expiry: the member notice failed (${errorName(error)}).`,
       );
     }
-    try {
-      await this.opsAlerts.dispatch({
-        event: 'ops.withdrawal.payout_details_expired',
-        occurrenceId: String(ended._id),
-        vars: {
-          amount: amount.toFixed(2),
-          currency: String(ended.currency ?? ''),
-          method: String(ended.method ?? 'bank_transfer'),
-          reference: String(ended._id),
-          userRef: String(ended.user_id ?? '').slice(-6),
-          occurredAt: requestedAt?.toISOString(),
-          dueAt: formatBangkokDate(bangkokCalendarDate(expiresAt)),
-        },
-      });
-    } catch (error) {
-      this.logger.error(
-        `Payout-details expiry: the ops alert failed (${errorName(error)}).`,
-      );
-    }
   }
 
   /**
-   * One ops alert per request per Bangkok day while its ending is blocked. The
-   * day is in the occurrence id, so a retry the same day is a duplicate for the
-   * ops ledger and the next day alerts again.
+   * One ops alert per request per Bangkok day while its ending is blocked, or
+   * its expiry was refused. The day is in the occurrence id, so a retry the same
+   * day is a duplicate for the ops ledger and the next day alerts again.
    */
   private async alertBlocked(
     row: PayoutRow,
@@ -564,71 +726,230 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
+   * One digest a tick of the requests that ended. The occurrence is the Bangkok
+   * day, so a second run the same day does not send it again.
+   */
+  private async alertEnded(
+    endedIds: readonly string[],
+    now: Date,
+  ): Promise<void> {
+    if (endedIds.length === 0) return;
+    const { items, overflow } = listedIds(endedIds);
+    try {
+      await this.opsAlerts.dispatch({
+        event: 'ops.withdrawal.payout_details_expired',
+        occurrenceId: bangkokDayKey(now),
+        batchSize: endedIds.length,
+        vars: {
+          count: String(endedIds.length),
+          items,
+          ...(overflow > 0 ? { overflowCount: String(overflow) } : {}),
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: the ended-requests alert failed (${errorName(error)}).`,
+      );
+    }
+  }
+
+  /**
+   * One digest a tick of the deadline notices that did not go out. The requests
+   * stay open: a request ends only after a deadline notice has gone out, and the
+   * notice is tried again at the next daily run. The occurrence is the Bangkok
+   * day, so a second run the same day does not send it again.
+   */
+  private async alertUndelivered(
+    undelivered: TickFindings['undelivered'],
+    now: Date,
+  ): Promise<void> {
+    if (undelivered.length === 0) return;
+    const tally = new Map<UndeliveredOutcome, number>();
+    for (const { outcome } of undelivered) {
+      tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
+    }
+    const outcomes = (Object.keys(UNDELIVERED_TEXT) as UndeliveredOutcome[])
+      .filter((outcome) => tally.has(outcome))
+      .map((outcome) => `${UNDELIVERED_TEXT[outcome]}: ${tally.get(outcome)}`)
+      .join(', ');
+    const { items, overflow } = listedIds(undelivered.map((entry) => entry.id));
+    try {
+      await this.opsAlerts.dispatch({
+        event: 'ops.withdrawal.payout_details_notice_undelivered',
+        occurrenceId: bangkokDayKey(now),
+        batchSize: undelivered.length,
+        vars: {
+          count: String(undelivered.length),
+          outcomes,
+          items,
+          ...(overflow > 0 ? { overflowCount: String(overflow) } : {}),
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: the undelivered-notice alert failed (${errorName(error)}).`,
+      );
+    }
+  }
+
+  /**
+   * Counts one deadline notice's outcome. A notice that did not go out is listed
+   * for the tick's digest.
+   */
+  private recordNotice(
+    outcome: NoticeOutcome,
+    id: string,
+    counts: Counts,
+    findings: TickFindings,
+  ): void {
+    if (outcome === 'sent') {
+      counts.noticed += 1;
+      return;
+    }
+    if (
+      outcome === 'skipped_no_verified_email' ||
+      outcome === 'skipped_unknown_user' ||
+      outcome === 'skipped_opted_out'
+    ) {
+      counts.notice_no_channel += 1;
+    } else {
+      counts.notice_failed += 1;
+    }
+    findings.undelivered.push({ id, outcome });
+  }
+
+  /**
    * The deadline notice. The occurrence is the request and its deadline, so a
    * later re-ask with a new deadline can notify again, and a retry of the same
-   * deadline is a duplicate. The notice is recorded only after it is sent.
+   * deadline is a duplicate. The notice is recorded only when the dispatch reports
+   * `sent`, and the time recorded is taken after the send, so the expiry guard
+   * compares the moment the member was told. Returns the dispatch outcome.
    */
   private async sendDeadlineNotice(
     row: PayoutRow,
     expiresAt: Date,
-    now: Date,
     companionTotals: ReadonlyMap<string, number>,
-  ): Promise<void> {
+  ): Promise<NotificationDispatchStatus> {
     const base = withdrawalNotificationInput(
       'withdrawal.payout_details_requested',
       noticeRecord(row, companionTotals),
     );
-    const dueAt = expiresAt.toISOString();
-    await this.notifications.dispatch({
-      ...base,
-      occurrenceId: `${String(row._id)}:${dueAt}`,
-      vars: { ...base.vars, dueAt },
-    });
-    await this.withdrawModel
-      .updateOne(
-        {
-          _id: row._id,
-          status: AWAITING_PAYOUT_DETAILS,
-          method: 'bank_transfer',
-          payout_correction_expires_at: expiresAt,
-          payout_correction_requested_at:
-            row.payout_correction_requested_at ?? null,
-        },
-        { $set: { payout_correction_noticed_at: now } },
-      )
-      .exec();
+    // The notice names the last instant of the stated day, so the day it shows
+    // is the last day the request can still be answered on.
+    const dueAt = new Date(expiresAt.getTime() - 1).toISOString();
+    let status: NotificationDispatchStatus;
+    try {
+      ({ status } = await this.notifications.dispatch({
+        ...base,
+        occurrenceId: `${String(row._id)}:${dueAt}`,
+        vars: { ...base.vars, dueAt },
+      }));
+    } catch (error) {
+      // dispatch never throws by contract. If it did, the notice did not go out.
+      this.logger.error(
+        `Payout-details expiry: a deadline notice threw (${errorName(error)}).`,
+      );
+      return 'failed';
+    }
+    if (status !== 'sent') return status;
+    try {
+      await this.withdrawModel
+        .updateOne(
+          {
+            _id: row._id,
+            status: AWAITING_PAYOUT_DETAILS,
+            method: 'bank_transfer',
+            payout_correction_expires_at: expiresAt,
+            payout_correction_requested_at:
+              row.payout_correction_requested_at ?? null,
+          },
+          { $set: { payout_correction_noticed_at: new Date() } },
+        )
+        .exec();
+    } catch (error) {
+      // The member was told; only the record failed. The next daily run restamps
+      // the request and sends again, so nothing is lost.
+      this.logger.error(
+        `Payout-details expiry: a sent deadline notice was not recorded (${errorName(error)}).`,
+      );
+    }
+    return 'sent';
   }
 
   /**
-   * Dry run: the same selections, counted, with nothing written or sent.
-   * `expired` counts only requests the guard would let end.
+   * Dry run: the same selections, counted over the whole backlog, with nothing
+   * written or sent. `expired` counts only requests the guard would let end.
    */
   private async countOnly(now: Date): Promise<PayoutDetailsExpirySweepResult> {
-    const stamp = await this.findRows(
-      { ...STAMP_FILTER, payout_correction_expires_at: null },
-      { createdAt: 1 },
-    );
-    const retry = await this.findRows(
-      {
-        ...STAMP_FILTER,
-        payout_correction_expires_at: { $ne: null },
-        payout_correction_noticed_at: null,
-      },
-      { payout_correction_expires_at: 1 },
-    );
-    const due = await this.findRows(
-      { ...STAMP_FILTER, payout_correction_expires_at: { $lte: now } },
-      { payout_correction_expires_at: 1 },
-    );
-    const expired = due.filter(canExpireOnDeadline).length;
+    const stamp = await this.count({
+      ...STAMP_FILTER,
+      payout_correction_expires_at: null,
+    });
+    const retry = await this.count({
+      ...STAMP_FILTER,
+      payout_correction_expires_at: { $ne: null },
+      payout_correction_noticed_at: null,
+    });
+    const due = await this.count({
+      ...STAMP_FILTER,
+      payout_correction_expires_at: { $lte: now },
+    });
+    const expired = await this.count({
+      ...STAMP_FILTER,
+      payout_correction_expires_at: { $lte: now },
+      ...GUARD_PASSES,
+    });
     return {
-      stamped: stamp.length,
-      noticed: stamp.length + retry.length,
+      stamped: stamp,
+      noticed: stamp + retry,
+      notice_failed: 0,
+      notice_no_channel: await this.countAwaitingWithoutVerifiedEmail(),
       expired,
-      refused: due.length - expired,
+      refused: due - expired,
       blocked: 0,
       skipped: 0,
     };
+  }
+
+  /**
+   * Awaiting requests whose member has no verified email, decided the way the
+   * notice dispatch decides it: a verified account with a non-blank address. A
+   * request with no account on file counts too.
+   */
+  private async countAwaitingWithoutVerifiedEmail(): Promise<number> {
+    const byMember = (await this.withdrawModel
+      .aggregate([
+        { $match: STAMP_FILTER },
+        { $group: { _id: '$user_id', requests: { $sum: 1 } } },
+      ])
+      .exec()) as Array<{ _id: Types.ObjectId | null; requests: number }>;
+    const members = byMember
+      .map((group) => group._id)
+      .filter((id): id is Types.ObjectId => id !== null);
+    const verified = new Set<string>();
+    if (members.length > 0) {
+      const accounts = (await this.userModel
+        .find({ _id: { $in: members }, email_verified: true })
+        .select({ email: 1 })
+        .lean()
+        .exec()) as unknown as Array<{ _id: Types.ObjectId; email?: string }>;
+      for (const account of accounts) {
+        if (String(account.email ?? '').trim() !== '') {
+          verified.add(String(account._id));
+        }
+      }
+    }
+    return byMember.reduce(
+      (total, group) =>
+        group._id !== null && verified.has(String(group._id))
+          ? total
+          : total + group.requests,
+      0,
+    );
+  }
+
+  private count(filter: Record<string, unknown>): Promise<number> {
+    return this.withdrawModel.countDocuments(filter).exec();
   }
 
   private findRows(

@@ -1,16 +1,20 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { renderNotificationCopy } from 'src/notification/notification-copy.catalog';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 
+import { canExpireOnDeadline } from './payout-details-expiry';
 import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,14 +22,33 @@ const NOW = new Date('2026-11-09T03:10:00.000Z');
 const WINDOW_MS = 15 * DAY_MS;
 const AWAITING = 'awaiting_payout_details';
 const EXPIRY_ACTOR = 'system:payout-details-expiry';
+/**
+ * A notice sent at NOW is due at the end of the Bangkok day 15 days on: 25 Nov
+ * 00:00 Bangkok (#3473 M1). The day the notice states is 24 Nov.
+ */
+const DEADLINE = new Date('2026-11-24T17:00:00.000Z');
+/** The notice's `dueAt`: the last instant of the stated day. */
+const LAST_INSTANT = new Date(DEADLINE.getTime() - 1);
 
-/** A chainable Mongoose query stand-in that resolves to `value`. */
+/**
+ * A chainable Mongoose query stand-in that resolves to `value`. `limit` caps an
+ * array result, as the database does.
+ */
 function query(value: unknown) {
   const q: Record<string, unknown> = {};
-  for (const method of ['sort', 'limit', 'select', 'session', 'lean']) {
+  let cap: number | undefined;
+  q.limit = jest.fn((n: number) => {
+    cap = n;
+    return q;
+  });
+  for (const method of ['sort', 'select', 'session', 'lean', 'read']) {
     q[method] = jest.fn().mockReturnValue(q);
   }
-  q.exec = jest.fn().mockResolvedValue(value);
+  q.exec = jest
+    .fn()
+    .mockResolvedValue(
+      Array.isArray(value) && cap !== undefined ? value.slice(0, cap) : value,
+    );
   return q;
 }
 
@@ -49,6 +72,7 @@ function awaitingRow(overrides: Record<string, unknown> = {}) {
 describe('PayoutDetailsExpiryService (#3473)', () => {
   let service: PayoutDetailsExpiryService;
   let withdrawModel: Record<string, jest.Mock>;
+  let userModel: { find: jest.Mock };
   let goGoPassModel: Record<string, jest.Mock>;
   let couponRedemptionModel: Record<string, jest.Mock>;
   let couponModel: Record<string, jest.Mock>;
@@ -65,6 +89,27 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
   let companionsByParent: Map<string, unknown[]>;
   let casResultById: Map<string, unknown>;
   let redemptionByWithdraw: Map<string, unknown>;
+  let rereadById: Map<string, unknown>;
+  let awaitingByMember: unknown[];
+  let verifiedMembers: unknown[];
+
+  /** What the dry run's countDocuments answers, from the rows a find would return. */
+  function countFor(filter: Record<string, any>): number {
+    if ('$expr' in filter) {
+      return expireRows.filter((row) =>
+        canExpireOnDeadline(row as Parameters<typeof canExpireOnDeadline>[0]),
+      ).length;
+    }
+    const expires = filter.payout_correction_expires_at;
+    if (expires === null) return stampRows.length;
+    if (expires && typeof expires === 'object' && '$lte' in expires) {
+      return expireRows.length;
+    }
+    if (expires && typeof expires === 'object' && '$ne' in expires) {
+      return retryRows.length;
+    }
+    throw new Error(`unrouted count: ${JSON.stringify(Object.keys(filter))}`);
+  }
 
   beforeEach(async () => {
     stampRows = [];
@@ -73,6 +118,9 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     companionsByParent = new Map();
     casResultById = new Map();
     redemptionByWithdraw = new Map();
+    rereadById = new Map();
+    awaitingByMember = [];
+    verifiedMembers = [];
 
     withdrawModel = {
       find: jest.fn((filter: Record<string, any>) => {
@@ -108,7 +156,15 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       findOneAndUpdate: jest.fn((filter: Record<string, any>) =>
         query(casResultById.get(String(filter._id)) ?? null),
       ),
+      findById: jest.fn((id: Types.ObjectId) =>
+        query(rereadById.get(String(id)) ?? null),
+      ),
+      countDocuments: jest.fn((filter: Record<string, any>) => ({
+        exec: jest.fn().mockResolvedValue(countFor(filter)),
+      })),
+      aggregate: jest.fn(() => query(awaitingByMember)),
     };
+    userModel = { find: jest.fn(() => query(verifiedMembers)) };
     goGoPassModel = {
       findOneAndDelete: jest.fn(() => query(null)),
     };
@@ -147,6 +203,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           provide: getModelToken(WithdrawFeeCoupon.name),
           useValue: couponModel,
         },
+        { provide: getModelToken(User.name), useValue: userModel },
         { provide: getConnectionToken(), useValue: connection },
         { provide: AdminActivityService, useValue: adminActivity },
         { provide: NotificationService, useValue: notifications },
@@ -157,8 +214,8 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     service = moduleRef.get(PayoutDetailsExpiryService);
   });
 
-  // The 15-day deadline for a row stamped at NOW.
-  const deadline = () => new Date(NOW.getTime() + WINDOW_MS);
+  // The deadline for a row stamped at NOW.
+  const deadline = () => DEADLINE;
 
   describe('stamp pass', () => {
     it('given an awaiting request with no deadline > then it gets now + 15 days and one deadline notice', async () => {
@@ -184,9 +241,9 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
         expect.objectContaining({
           event: 'withdrawal.payout_details_requested',
           userId: String(row.user_id),
-          occurrenceId: `${String(row._id)}:${deadline().toISOString()}`,
+          occurrenceId: `${String(row._id)}:${LAST_INSTANT.toISOString()}`,
           vars: expect.objectContaining({
-            dueAt: deadline().toISOString(),
+            dueAt: LAST_INSTANT.toISOString(),
             currency: 'THB',
             reference: String(row._id),
           }),
@@ -196,7 +253,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(withdrawModel.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
         notifications.dispatch.mock.invocationCallOrder[0],
       );
-      // The notice is recorded against that same deadline.
+      // The notice is recorded against that same deadline, once it has gone out.
       expect(withdrawModel.updateOne).toHaveBeenLastCalledWith(
         {
           _id: row._id,
@@ -205,7 +262,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           payout_correction_expires_at: deadline(),
           payout_correction_requested_at: row.payout_correction_requested_at,
         },
-        { $set: { payout_correction_noticed_at: NOW } },
+        { $set: { payout_correction_noticed_at: expect.any(Date) } },
       );
     });
 
@@ -281,10 +338,9 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
 
   describe('retry pass for stamped requests whose notice did not go out', () => {
     it('given a fresh stamp with no notice yet > then it is noticed on its own deadline, not re-stamped', async () => {
-      const stampedAt = new Date(NOW.getTime() - 30 * 1000);
-      const expiresAt = new Date(stampedAt.getTime() + WINDOW_MS);
+      // Stamped 30 seconds before NOW, so its deadline is the same DEADLINE.
       const row = awaitingRow({
-        payout_correction_expires_at: expiresAt,
+        payout_correction_expires_at: DEADLINE,
         payout_correction_noticed_at: null,
       });
       retryRows = [row];
@@ -298,7 +354,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       );
       expect(notifications.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
-          vars: expect.objectContaining({ dueAt: expiresAt.toISOString() }),
+          vars: expect.objectContaining({ dueAt: LAST_INSTANT.toISOString() }),
         }),
       );
     });
@@ -329,8 +385,8 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       );
       expect(notifications.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
-          occurrenceId: `${String(row._id)}:${deadline().toISOString()}`,
-          vars: expect.objectContaining({ dueAt: deadline().toISOString() }),
+          occurrenceId: `${String(row._id)}:${LAST_INSTANT.toISOString()}`,
+          vars: expect.objectContaining({ dueAt: LAST_INSTANT.toISOString() }),
         }),
       );
     });
@@ -358,6 +414,8 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(result).toEqual({
         stamped: 1,
         noticed: 2,
+        notice_failed: 0,
+        notice_no_channel: 0,
         expired: 1,
         refused: 0,
         blocked: 0,
@@ -452,7 +510,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
             rejection_reason: expect.stringContaining('within 15 days'),
           }),
         },
-        { returnDocument: 'after', session },
+        { returnDocument: 'after', runValidators: true, session },
       );
       // Released exactly once: the GoGoPass slot is claimed, and the fee coupon
       // redemption is claimed and its inventory unit restored.
@@ -514,18 +572,14 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(notifications.dispatch).not.toHaveBeenCalledWith(
         expect.objectContaining({ event: 'withdrawal.rejected' }),
       );
-      // Ops hears about it once, with no member contact in it.
+      // Ops hears about the day's endings once, as one digest with no member
+      // contact in it.
       expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
       expect(opsAlerts.dispatch).toHaveBeenCalledWith({
         event: 'ops.withdrawal.payout_details_expired',
-        occurrenceId: String(row._id),
-        vars: expect.objectContaining({
-          amount: '490.00',
-          currency: 'THB',
-          reference: String(row._id),
-          occurredAt: askedAt.toISOString(),
-          dueAt: expect.any(String),
-        }),
+        occurrenceId: '2026-11-09',
+        batchSize: 1,
+        vars: { count: '1', items: String(row._id) },
       });
     });
 
@@ -766,6 +820,506 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
 
       expect(result).toMatchObject({ expired: 0, blocked: 1 });
       expect(goGoPassModel.findOneAndDelete).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deadline notices that did not go out (H1, L1)', () => {
+    it('given the notice fails > then no noticed_at is written, the request is counted, and ops gets one digest', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      notifications.dispatch.mockResolvedValueOnce({ status: 'failed' });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        stamped: 1,
+        noticed: 0,
+        notice_failed: 1,
+        notice_no_channel: 0,
+      });
+      // Only the stamp is written: a notice that did not go out is never recorded.
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.withdrawal.payout_details_notice_undelivered',
+        occurrenceId: '2026-11-09',
+        batchSize: 1,
+        vars: {
+          count: '1',
+          outcomes: 'send failed: 1',
+          items: String(row._id),
+        },
+      });
+    });
+
+    it('given the member has no verified email > then the notice counts as no channel, and the request is not ended', async () => {
+      stampRows = [awaitingRow()];
+      notifications.dispatch.mockResolvedValueOnce({
+        status: 'skipped_no_verified_email',
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        noticed: 0,
+        notice_failed: 0,
+        notice_no_channel: 1,
+        expired: 0,
+      });
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ outcomes: 'no verified email: 1' }),
+        }),
+      );
+    });
+
+    it('given a notice that failed in the stamp pass > then the same tick does not send it again', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      // The retry pass reads the stamped row back as still unnoticed.
+      retryRows = [
+        {
+          ...row,
+          payout_correction_expires_at: DEADLINE,
+          payout_correction_noticed_at: null,
+        },
+      ];
+      notifications.dispatch.mockResolvedValueOnce({ status: 'failed' });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        stamped: 1,
+        noticed: 0,
+        notice_failed: 1,
+      });
+    });
+
+    it('given a failed notice > then the next tick restarts the deadline from then, and the notice that goes out starts the clock', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      notifications.dispatch.mockResolvedValueOnce({ status: 'failed' });
+
+      await service.sweep({ apply: true, now: NOW });
+
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+
+      // The next day the row is still stamped and unnoticed, so the retry pass
+      // restamps it from that day and sends the notice.
+      const nextDay = new Date(NOW.getTime() + DAY_MS);
+      const restarted = new Date('2026-11-25T17:00:00.000Z');
+      stampRows = [];
+      retryRows = [
+        {
+          ...row,
+          payout_correction_expires_at: DEADLINE,
+          payout_correction_noticed_at: null,
+        },
+      ];
+      withdrawModel.updateOne.mockClear();
+      notifications.dispatch.mockClear();
+      notifications.dispatch.mockResolvedValueOnce({ status: 'sent' });
+
+      const result = await service.sweep({ apply: true, now: nextDay });
+
+      expect(result).toMatchObject({ noticed: 1, notice_failed: 0 });
+      expect(withdrawModel.updateOne).toHaveBeenNthCalledWith(
+        1,
+        {
+          _id: row._id,
+          status: AWAITING,
+          method: 'bank_transfer',
+          payout_correction_expires_at: DEADLINE,
+          payout_correction_noticed_at: null,
+          payout_correction_requested_at: row.payout_correction_requested_at,
+        },
+        { $set: { payout_correction_expires_at: restarted } },
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          occurrenceId: `${String(row._id)}:${new Date(restarted.getTime() - 1).toISOString()}`,
+        }),
+      );
+      expect(withdrawModel.updateOne).toHaveBeenLastCalledWith(
+        {
+          _id: row._id,
+          status: AWAITING,
+          method: 'bank_transfer',
+          payout_correction_expires_at: restarted,
+          payout_correction_requested_at: row.payout_correction_requested_at,
+        },
+        { $set: { payout_correction_noticed_at: expect.any(Date) } },
+      );
+    });
+
+    it('given a notice that was sent > then noticed_at is taken after the send, not at the tick start', async () => {
+      // A tick a day in the past, so the time of the send cannot equal it.
+      const tick = new Date(Date.now() - DAY_MS);
+      stampRows = [awaitingRow()];
+      const before = Date.now();
+
+      await service.sweep({ apply: true, now: tick });
+
+      const after = Date.now();
+      const writes = withdrawModel.updateOne.mock.calls;
+      const noticed = writes[writes.length - 1][1].$set
+        .payout_correction_noticed_at as Date;
+      expect(noticed.getTime()).toBeGreaterThanOrEqual(before);
+      expect(noticed.getTime()).toBeLessThanOrEqual(after);
+    });
+
+    it('given every notice goes out > then no undelivered digest is raised', async () => {
+      stampRows = [awaitingRow(), awaitingRow()];
+
+      await service.sweep({ apply: true, now: NOW });
+
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a read fails after a notice did not go out > then ops still gets the digest for it, and the tick still reports the failure', async () => {
+      const row = awaitingRow();
+      stampRows = [row];
+      notifications.dispatch.mockResolvedValueOnce({ status: 'failed' });
+      const realFind = withdrawModel.find;
+      // The retry pass's read fails after the stamp pass has already failed to send.
+      withdrawModel.find = jest.fn((filter: Record<string, any>) => {
+        if (filter.payout_correction_expires_at?.$ne !== undefined) {
+          throw new Error('read failed');
+        }
+        return realFind(filter);
+      });
+
+      await expect(service.sweep({ apply: true, now: NOW })).rejects.toThrow(
+        'read failed',
+      );
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({ items: String(row._id) }),
+        }),
+      );
+    });
+  });
+
+  describe('deadline day (M1)', () => {
+    it('given a deadline notice > then the deadline is the end of the stated Bangkok day, and the day shown is the one before the first tick that may end the request', async () => {
+      stampRows = [awaitingRow()];
+
+      await service.sweep({ apply: true, now: NOW });
+
+      const notice = notifications.dispatch.mock.calls[0][0];
+      const expiresAt = withdrawModel.updateOne.mock.calls[0][1].$set
+        .payout_correction_expires_at as Date;
+      expect(expiresAt.toISOString()).toBe('2026-11-24T17:00:00.000Z');
+      // The notice carries the last instant of the stated day: 24 Nov in Bangkok.
+      expect(notice.vars.dueAt).toBe('2026-11-24T16:59:59.999Z');
+      expect(bangkokDayKey(new Date(notice.vars.dueAt))).toBe('2026-11-24');
+      // 06:10 on 24 Nov Bangkok is still before the deadline. 06:10 on 25 Nov
+      // Bangkok is the first daily tick allowed to end the request.
+      expect(new Date('2026-11-23T23:10:00.000Z').getTime()).toBeLessThan(
+        expiresAt.getTime(),
+      );
+      expect(
+        new Date('2026-11-24T23:10:00.000Z').getTime(),
+      ).toBeGreaterThanOrEqual(expiresAt.getTime());
+      // Each locale shows that same day.
+      const shown = (locale: 'en' | 'th' | 'vi') =>
+        renderNotificationCopy(
+          'withdrawal.payout_details_requested',
+          notice.vars,
+          locale,
+        ).text;
+      expect(shown('en')).toContain('24 Nov 2026');
+      expect(shown('th')).toContain('24 พ.ย. 2569');
+      expect(shown('vi')).toContain('24 thg 11, 2026');
+    });
+  });
+
+  describe('one digest per tick (L5)', () => {
+    const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+    const noticedAt = new Date(dueAt.getTime() - WINDOW_MS);
+
+    it('given two requests end on one tick > then ops gets one digest for the Bangkok day, listing both ids', async () => {
+      const first = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      const second = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      expireRows = [first, second];
+      casResultById.set(String(first._id), { ...first, status: 'rejected' });
+      casResultById.set(String(second._id), { ...second, status: 'rejected' });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ expired: 2, blocked: 0 });
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.withdrawal.payout_details_expired',
+        occurrenceId: '2026-11-09',
+        batchSize: 2,
+        vars: {
+          count: '2',
+          items: `${String(first._id)}, ${String(second._id)}`,
+        },
+      });
+    });
+
+    it('given 23 requests end on one tick > then the digest lists 20 ids and says 3 more are not listed', async () => {
+      const rows = Array.from({ length: 23 }, () =>
+        awaitingRow({
+          payout_correction_expires_at: dueAt,
+          payout_correction_noticed_at: noticedAt,
+        }),
+      );
+      expireRows = rows;
+      for (const row of rows) {
+        casResultById.set(String(row._id), { ...row, status: 'rejected' });
+      }
+
+      await service.sweep({ apply: true, now: NOW });
+
+      const digests = opsAlerts.dispatch.mock.calls.filter(
+        ([input]) => input.event === 'ops.withdrawal.payout_details_expired',
+      );
+      expect(digests).toHaveLength(1);
+      expect(digests[0][0].vars).toEqual({
+        count: '23',
+        items: rows
+          .slice(0, 20)
+          .map((row) => String(row._id))
+          .join(', '),
+        overflowCount: '3',
+      });
+    });
+
+    it('given 22 notices not sent on one tick > then ops gets one digest, listing 20 ids with the overflow count', async () => {
+      const rows = Array.from({ length: 22 }, () => awaitingRow());
+      stampRows = rows;
+      notifications.dispatch.mockResolvedValue({ status: 'failed' });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        stamped: 22,
+        noticed: 0,
+        notice_failed: 22,
+      });
+      const digests = opsAlerts.dispatch.mock.calls.filter(
+        ([input]) =>
+          input.event === 'ops.withdrawal.payout_details_notice_undelivered',
+      );
+      expect(digests).toHaveLength(1);
+      expect(digests[0][0]).toEqual({
+        event: 'ops.withdrawal.payout_details_notice_undelivered',
+        occurrenceId: '2026-11-09',
+        batchSize: 22,
+        vars: {
+          count: '22',
+          outcomes: 'send failed: 22',
+          items: rows
+            .slice(0, 20)
+            .map((row) => String(row._id))
+            .join(', '),
+          overflowCount: '2',
+        },
+      });
+    });
+
+    it('given notices that failed and members with no verified email > then the digest counts each outcome', async () => {
+      stampRows = [awaitingRow(), awaitingRow(), awaitingRow()];
+      notifications.dispatch
+        .mockResolvedValueOnce({ status: 'failed' })
+        .mockResolvedValueOnce({ status: 'skipped_no_verified_email' })
+        .mockResolvedValueOnce({ status: 'failed' });
+
+      await service.sweep({ apply: true, now: NOW });
+
+      const digests = opsAlerts.dispatch.mock.calls.filter(
+        ([input]) =>
+          input.event === 'ops.withdrawal.payout_details_notice_undelivered',
+      );
+      expect(digests).toHaveLength(1);
+      expect(digests[0][0].vars).toMatchObject({
+        count: '3',
+        outcomes: 'send failed: 2, no verified email: 1',
+      });
+    });
+
+    it('given undelivered notices on two ticks of one Bangkok day > then both digests name that day, and the next day names another', async () => {
+      notifications.dispatch.mockResolvedValue({ status: 'failed' });
+      for (const tick of [
+        NOW,
+        new Date(NOW.getTime() + 2 * 60 * 60 * 1000),
+        new Date(NOW.getTime() + DAY_MS),
+      ]) {
+        stampRows = [awaitingRow()];
+        await service.sweep({ apply: true, now: tick });
+      }
+
+      const occurrences = opsAlerts.dispatch.mock.calls
+        .filter(
+          ([input]) =>
+            input.event === 'ops.withdrawal.payout_details_notice_undelivered',
+        )
+        .map(([input]) => input.occurrenceId);
+      expect(occurrences).toEqual(['2026-11-09', '2026-11-09', '2026-11-10']);
+    });
+
+    it('given requests ended on two ticks of one Bangkok day > then both digests name that day, and the next day names another', async () => {
+      for (const tick of [
+        NOW,
+        new Date(NOW.getTime() + 2 * 60 * 60 * 1000),
+        new Date(NOW.getTime() + DAY_MS),
+      ]) {
+        const row = awaitingRow({
+          payout_correction_expires_at: dueAt,
+          payout_correction_noticed_at: noticedAt,
+        });
+        expireRows = [row];
+        casResultById.set(String(row._id), { ...row, status: 'rejected' });
+        await service.sweep({ apply: true, now: tick });
+      }
+
+      const occurrences = opsAlerts.dispatch.mock.calls
+        .filter(
+          ([input]) => input.event === 'ops.withdrawal.payout_details_expired',
+        )
+        .map(([input]) => input.occurrenceId);
+      expect(occurrences).toEqual(['2026-11-09', '2026-11-09', '2026-11-10']);
+    });
+  });
+
+  describe('an expiry the driver could not confirm (L2) and refusals (L3)', () => {
+    const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+    const noticedAt = new Date(dueAt.getTime() - WINDOW_MS);
+
+    it('given the commit landed though the driver raised > then the member is told it expired, it counts as expired, and ops is not told it is blocked', async () => {
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      expireRows = [row];
+      session.withTransaction.mockRejectedValueOnce(
+        new ConflictException('conflict'),
+      );
+      const reread = query({
+        ...row,
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      });
+      withdrawModel.findById.mockReturnValueOnce(reread);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ expired: 1, blocked: 0 });
+      expect(withdrawModel.findById).toHaveBeenCalledWith(row._id);
+      expect(reread.read).toHaveBeenCalledWith('primary');
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_expired',
+          occurrenceId: String(row._id),
+        }),
+      );
+      expect(opsAlerts.dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_expiry_blocked',
+        }),
+      );
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_expired',
+          vars: { count: '1', items: String(row._id) },
+        }),
+      );
+    });
+
+    it('given the re-read finds the request moved on to another deadline > then it is blocked, as before', async () => {
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      expireRows = [row];
+      session.withTransaction.mockRejectedValueOnce(
+        new ConflictException('conflict'),
+      );
+      withdrawModel.findById.mockReturnValueOnce(
+        query({
+          ...row,
+          status: 'rejected',
+          rejection_code: 'payout_details_expired',
+          payout_correction_expires_at: new Date(dueAt.getTime() + 1000),
+        }),
+      );
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ expired: 0, blocked: 1 });
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_expiry_blocked',
+        }),
+      );
+    });
+
+    it('given a request the guard refuses > then its id is logged and ops is alerted once for the day', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const row = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: new Date(dueAt.getTime() - 10 * DAY_MS),
+      });
+      expireRows = [row];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ expired: 0, refused: 1 });
+      expect(
+        warn.mock.calls.some(([message]) =>
+          String(message).includes(String(row._id)),
+        ),
+      ).toBe(true);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.withdrawal.payout_details_expiry_blocked',
+        occurrenceId: `${String(row._id)}:2026-11-09`,
+        vars: expect.objectContaining({
+          reference: String(row._id),
+          blockedReason: expect.stringContaining('notice'),
+        }),
+      });
+      warn.mockRestore();
+    });
+  });
+
+  describe('dry run totals (L4)', () => {
+    it('given more than 500 awaiting requests > then the dry run reports the true totals and the requests whose member has no verified email', async () => {
+      stampRows = Array.from({ length: 600 }, () => awaitingRow());
+      const unverified = new Types.ObjectId();
+      const verified = new Types.ObjectId();
+      awaitingByMember = [
+        { _id: unverified, requests: 4 },
+        { _id: verified, requests: 2 },
+        { _id: null, requests: 1 },
+      ];
+      verifiedMembers = [{ _id: verified, email: 'member@example.com' }];
+
+      const result = await service.sweep({ apply: false, now: NOW });
+
+      expect(result).toMatchObject({
+        stamped: 600,
+        noticed: 600,
+        notice_failed: 0,
+        notice_no_channel: 5,
+      });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
     });
   });

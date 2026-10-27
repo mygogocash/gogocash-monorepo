@@ -52,12 +52,14 @@ describe('audienceForOpsAlert', () => {
     }
   });
 
-  // #3473: the payout-details expiry alerts go to the same people as the other
-  // withdrawal alerts: a request ending, and an ending that could not run.
-  it('sends the payout-details expiry alerts to the same tiers as the other withdrawal alerts', () => {
+  // #3473: the payout-details alerts go to the same people as the other
+  // withdrawal alerts: requests ending, an ending that could not run, and
+  // deadline notices that did not go out.
+  it('sends the payout-details alerts to the same tiers as the other withdrawal alerts', () => {
     for (const key of [
       'ops.withdrawal.payout_details_expired',
       'ops.withdrawal.payout_details_expiry_blocked',
+      'ops.withdrawal.payout_details_notice_undelivered',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual([
         'superadmin',

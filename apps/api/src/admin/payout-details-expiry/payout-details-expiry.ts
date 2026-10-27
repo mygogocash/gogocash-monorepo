@@ -22,8 +22,10 @@ export function payoutDetailsExpiryMode(
 }
 
 /**
- * The deadline runs 15 days from the stamp. Bangkok has no daylight saving, so
- * that is 15 Bangkok calendar days at the same time of day.
+ * The window runs 15 days from the notice. The deadline is then moved to the end
+ * of that Bangkok day (#3473 M1), so the day the notice states is the last day
+ * the member can answer on. Bangkok has no daylight saving, so the window is
+ * exactly 15 x 24 h.
  */
 export const PAYOUT_CORRECTION_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
 
@@ -31,7 +33,7 @@ export const PAYOUT_CORRECTION_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
  * A notice may trail its stamp by this much (the time the dispatch takes) and
  * still count as on time for the expiry guard.
  */
-const NOTICE_TOLERANCE_MS = 60 * 1000;
+export const NOTICE_TOLERANCE_MS = 60 * 1000;
 
 export function payoutDeadlineFrom(at: Date): Date {
   return new Date(at.getTime() + PAYOUT_CORRECTION_WINDOW_MS);

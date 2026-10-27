@@ -119,4 +119,32 @@ describe('payout-details expiry (#3473) pure rules', () => {
       ).toBe(true);
     });
   });
+
+  // #3473 M1: the deadline is the end of the stated Bangkok day. These pin that
+  // the expiry guard and the stale-stamp check still hold for that deadline.
+  describe('the end-of-day deadline (M1)', () => {
+    // A notice at the 06:10 daily tick on 10 Nov 2026 Bangkok. The deadline is
+    // 00:00 on 26 Nov Bangkok, so the stated day is 25 Nov.
+    const noticed = new Date('2026-11-09T23:10:00.000Z');
+    const deadline = new Date('2026-11-25T17:00:00.000Z');
+
+    it('given a notice at the tick and the end-of-day deadline > then the row may expire, with a margin over the guard', () => {
+      expect(
+        canExpireOnDeadline({
+          payout_correction_noticed_at: noticed,
+          payout_correction_expires_at: deadline,
+        }),
+      ).toBe(true);
+    });
+
+    it('given a retry in the same tick > then the notice is on time, so the deadline is kept', () => {
+      expect(isNoticeLate(deadline, noticed)).toBe(false);
+    });
+
+    it('given a retry on the next daily tick > then the notice is late, so the deadline restarts', () => {
+      expect(isNoticeLate(deadline, new Date(noticed.getTime() + DAY_MS))).toBe(
+        true,
+      );
+    });
+  });
 });

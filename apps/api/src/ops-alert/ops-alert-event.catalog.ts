@@ -28,6 +28,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.sla_due',
   'ops.withdrawal.payout_details_expired',
   'ops.withdrawal.payout_details_expiry_blocked',
+  'ops.withdrawal.payout_details_notice_undelivered',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
@@ -106,6 +107,11 @@ export interface OpsAlertVars {
   /** Pre-truncated, comma-joined names for a batch alert. */
   /** How many records a capped digest could not list. Only when truly trimmed. */
   readonly overflowCount?: string;
+  /**
+   * #3473: how a digest of deadline notices that did not go out splits by reason,
+   * in plain words, e.g. "send failed: 2, no verified email: 1".
+   */
+  readonly outcomes?: string;
   /** Which service reported, e.g. the scheduler owner's name. Never a member. */
   readonly machine?: string;
   /** The shop or partner programme a single record belongs to. Never a member. */
@@ -405,6 +411,15 @@ const SIGN_OFF = [
 function countOf(value?: string): number {
   const parsed = Number(value?.trim() ?? '');
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** The line that says how many records a capped digest did not list, if any. */
+function digestOverflow(vars: OpsAlertVars): readonly string[] {
+  const overflow = vars.overflowCount?.trim();
+  if (!overflow) return [];
+  return [
+    `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed.`,
+  ];
 }
 
 /**
@@ -732,34 +747,52 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         : undefined;
     },
   },
-  // #3473: a request ended at its payout-details deadline. The money is back in
-  // the member's balance, so the team has nothing to transfer.
+  // #3473: the requests that ended at their payout-details deadline on this
+  // Bangkok day, one digest a tick. Their money is back in the balances, so the
+  // team has nothing to transfer.
   'ops.withdrawal.payout_details_expired': {
     key: 'ops.withdrawal.payout_details_expired',
-    label: 'Withdrawal ended without payout details (ops)',
+    label: 'Withdrawals ended without payout details (ops)',
     tag: 'Withdrawals',
-    subject: (vars) =>
-      `Withdrawal ended without updated bank details: ${money(vars)}`,
-    lines: (vars) => [
-      `A withdrawal waiting for updated bank details passed its deadline and has ended. ${money(vars)} is back in the member's balance.`,
-    ],
-    rows: (vars) => [
-      { label: 'Amount returned to balance', value: money(vars), group: 1 },
-      ...optionalRow('Asked at', bangkokDateTime(vars.occurredAt), 1),
-      ...optionalRow('Deadline', vars.dueAt, 1),
-      ...optionalRow('Method', vars.method, 1),
-      ...optionalRow('Withdrawal id', vars.reference, 2),
-      ...optionalRow('Member ref', vars.userRef, 2),
-    ],
-    closingLines: () => [
-      'The member has been sent the expiry notice where a channel is available. No transfer is needed.',
-    ],
-    cta: (vars) => {
-      const id = vars.reference?.trim();
-      return id
-        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
-        : undefined;
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} withdrawal(s) ended without updated bank details`
+        : 'Withdrawals ended without updated bank details';
     },
+    lines: () => [
+      "Withdrawals waiting for updated bank details passed their deadline and have ended. The full amounts are back in the members' balances.",
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'The members have been sent the expiry notice where a channel is available. No transfer is needed.',
+    ],
+  },
+  // #3473: deadline notices that did not go out on this Bangkok day, one digest a
+  // tick. Their requests stay open: a request ends only after its deadline notice
+  // has gone out, and the notice is tried again at the next daily run.
+  'ops.withdrawal.payout_details_notice_undelivered': {
+    key: 'ops.withdrawal.payout_details_notice_undelivered',
+    label: 'Payout-details deadline notice not delivered (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} payout-details notice(s) not delivered`
+        : 'Payout-details notices not delivered';
+    },
+    lines: () => [
+      'Withdrawals waiting for updated bank details did not get their deadline notice today.',
+    ],
+    rows: (vars) => optionalRow('Why not sent', vars.outcomes, 1),
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'These requests stay open. A request ends only after its deadline notice has gone out, and the notice is tried again at the next daily run.',
+    ],
   },
   // #3473: the expiry could not run for this request (a release failed, or a
   // MyCashback half is still reserved elsewhere). It stays reserved and the

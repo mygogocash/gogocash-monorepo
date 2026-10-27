@@ -2136,50 +2136,55 @@ describe('#3112 catalogue visibility alerts', () => {
  * could not run. Both are internal mail, so no member contact data goes in.
  */
 describe('ops.withdrawal.payout_details_expired (#3473)', () => {
-  it('given an expired request > then it says the money is back, names the deadline, and links to the withdrawal', () => {
+  it("given the day's endings > then it says how many ended, that the money is back, and lists the withdrawal ids", () => {
     const rendered = renderOpsAlertEvent(
       'ops.withdrawal.payout_details_expired',
       {
-        amount: '1,250.00',
-        currency: 'THB',
-        method: 'bank_transfer',
-        reference: '6a9cf37806b605463f5437b1',
-        userRef: '1d2c38',
-        // 07:22 UTC is 14:22 in Bangkok.
-        occurredAt: '2026-10-20T07:22:00.000Z',
-        dueAt: '04-11-2026',
+        count: '2',
+        items: 'aaa111, bbb222',
       },
     );
 
     expect(rendered.subject).toBe(
-      'Withdrawal ended without updated bank details: 1,250.00 THB',
+      '2 withdrawal(s) ended without updated bank details',
     );
-    expect(rendered.rows?.map((r) => r.label)).toEqual([
-      'Amount returned to balance',
-      'Asked at',
-      'Deadline',
-      'Method',
-      'Withdrawal id',
-      'Member ref',
-    ]);
-    expect(rendered.rows?.find((r) => r.label === 'Asked at')?.value).toBe(
-      '20-10-2026 (14:22)',
-    );
-    expect(rendered.cta).toEqual({
-      label: 'Open withdrawal',
-      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
-    });
+    expect(rendered.lines.join(' ')).toContain("back in the members' balances");
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 
-  it('given an expired request with no deadline on file > then the rows read without an empty Deadline line', () => {
+  it('given more ids than the digest lists > then it says how many more are not listed', () => {
     const rendered = renderOpsAlertEvent(
       'ops.withdrawal.payout_details_expired',
-      { amount: '10.00', currency: 'THB' },
+      {
+        count: '23',
+        items: 'aaa111, bbb222',
+        overflowCount: '3',
+      },
     );
 
-    expect(rendered.rows?.map((r) => r.label)).not.toContain('Deadline');
-    expect(rendered.text).not.toMatch(/undefined|null|NaN/);
+    expect(rendered.text).toContain('3 more are not listed');
+  });
+});
+
+describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
+  it('given deadline notices that were not sent > then it says how many, why, lists the ids, and that the requests stay open', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_notice_undelivered',
+      {
+        count: '2',
+        outcomes: 'send failed: 1, no verified email: 1',
+        items: 'aaa111, bbb222',
+      },
+    );
+
+    expect(rendered.subject).toBe('2 payout-details notice(s) not delivered');
+    expect(rendered.rows?.find((r) => r.label === 'Why not sent')?.value).toBe(
+      'send failed: 1, no verified email: 1',
+    );
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
+    expect(rendered.text).toContain('stay open');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });
 

@@ -59,6 +59,12 @@ const AUDIENCE_BY_EVENT: Record<
     'approver',
     'accountant',
   ],
+  // #3473: deadline notices that did not go out. The same people again.
+  'ops.withdrawal.payout_details_notice_undelivered': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],

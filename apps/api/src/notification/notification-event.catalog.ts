@@ -83,10 +83,12 @@ export interface NotificationEventVars {
    */
   readonly inviterReward?: string;
   /**
-   * `withdrawal.payout_details_requested` only: the ISO-8601 instant the
-   * payout-details deadline falls on. The one exception to "pre-formatted": each
-   * locale's copy formats it as a day on the Bangkok calendar, in that locale's
-   * member date format, so the stored value is the same for every reader.
+   * `withdrawal.payout_details_requested` only: the last ISO-8601 instant the
+   * member can still answer on, which is the payout-details deadline less 1 ms
+   * (#3473 M1), so the day it falls on is the stated day. The one exception to
+   * "pre-formatted": each locale's copy formats it as a day on the Bangkok
+   * calendar, in that locale's member date format, so the stored value is the
+   * same for every reader.
    */
   readonly dueAt?: string;
 }
