@@ -46,7 +46,10 @@ import {
 import { maskTail } from 'src/user/mycashback-backfill-claims';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { INVOLVE_RECONCILIATION_BOUNDS } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
+import {
+  INVOLVE_NEVER_STORED_FLOOR_COHORT,
+  INVOLVE_RECONCILIATION_BOUNDS,
+} from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 import {
   involveCohortRange,
   JobService,
@@ -980,6 +983,7 @@ export class AdminMoneyOperationsService {
       cohort_before: cohortBefore,
       ...diff,
       in_lookback: read.cohortInLookback,
+      never_stored_floor_cohort: INVOLVE_NEVER_STORED_FLOOR_COHORT,
       pages_read: read.pagesRead,
       truncated: read.truncated === 'page_cap',
       bounds: {
@@ -990,7 +994,7 @@ export class AdminMoneyOperationsService {
       note: [
         'Statuses are what Involve reports now.',
         'Statuses only move forward: a partner row that would move a final row back to open is skipped.',
-        'A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157).',
+        `A partner row GoGoCash has never stored is imported only from ${INVOLVE_NEVER_STORED_FLOOR_COHORT} on (#4157).`,
         'Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.',
       ].join(' '),
     };
@@ -1065,6 +1069,7 @@ export class AdminMoneyOperationsService {
           skipped_backwards: month?.skippedBackwards ?? 0,
           skipped_never_stored_before_floor:
             month?.skippedNeverStoredBeforeFloor ?? 0,
+          never_stored_floor_cohort: INVOLVE_NEVER_STORED_FLOOR_COHORT,
           failed_rows: month?.failedRows ?? 0,
           truncated: month?.truncated ?? null,
           partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),

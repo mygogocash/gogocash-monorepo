@@ -152,8 +152,10 @@ export type PartnerRefreshSummary = {
   skipped_backwards: number;
   /** Final rows in a month older than the lookback; left alone. */
   skipped_final: number;
-  /** #4157: rows never stored, in a month before 2026-01; not imported. */
+  /** #4157: rows never stored, in a month before the floor; not imported. */
   skipped_never_stored_before_floor?: number;
+  /** #4157: the first month a never-stored row is imported, e.g. "2026-01". */
+  never_stored_floor_cohort?: string;
   transitions: Record<
     string,
     { count: number; payout_by_currency: MoneyAmounts }
@@ -182,6 +184,7 @@ export type PartnerRefreshResult = ApplyResult & {
   skipped_final?: number;
   skipped_backwards?: number;
   skipped_never_stored_before_floor?: number;
+  never_stored_floor_cohort?: string;
   failed_rows?: number;
   truncated?: "page_cap" | "budget" | null;
   partner_read_failed?: boolean;
@@ -291,7 +294,7 @@ export function describeRefreshResult(result: PartnerRefreshResult): string {
   }
   if (result.skipped_never_stored_before_floor) {
     parts.push(
-      `${result.skipped_never_stored_before_floor} never-stored rows before 2026-01 not imported`,
+      `${result.skipped_never_stored_before_floor} never-stored rows before ${result.never_stored_floor_cohort ?? "the floor month"} not imported`,
     );
   }
   if (result.failed_rows) {

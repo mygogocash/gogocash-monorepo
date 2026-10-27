@@ -1477,10 +1477,12 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
       ADMIN,
       HQ_ACCESS,
     );
+    expect(preview.summary.note).toContain('only from 2026-01 on');
     expect(preview.summary).toMatchObject({
       partner_rows: 2,
       new_rows: 0,
       skipped_never_stored_before_floor: 1,
+      never_stored_floor_cohort: '2026-01',
       transitions: {
         'pending→approved': { count: 1, payout_by_currency: { THB: '2' } },
       },
@@ -1651,6 +1653,7 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
       ingested: 1,
       skipped_final: 0,
       skipped_never_stored_before_floor: 1,
+      never_stored_floor_cohort: '2026-01',
     });
     expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
   });

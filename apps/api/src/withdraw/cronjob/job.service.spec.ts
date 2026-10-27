@@ -646,6 +646,35 @@ describe('JobService conversion source writes', () => {
       });
     });
 
+    it('never matches a blank partner id to a stored row, even one with id 0 (#4157)', async () => {
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        stored: { 0: 'pending' },
+        pages: {
+          '2025-10': [
+            {
+              rows: [
+                { conversion_id: '', conversion_status: 'approved' },
+                { conversion_id: null, conversion_status: 'approved' },
+              ],
+            },
+          ],
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      // Number('') and Number(null) are 0; a blank id must not borrow row 0.
+      expect(h.ingestedIds()).toEqual([]);
+      expect(result.cohorts.find((c) => c.cohort === '2025-10')).toMatchObject({
+        ingested: 0,
+        skippedNeverStoredBeforeFloor: 2,
+      });
+    });
+
     it('without the Conversion model, never floors a row it could not look up (#4157)', async () => {
       const row = { conversion_id: 331, conversion_status: 'pending' };
       const involveService = {
@@ -1351,6 +1380,29 @@ describe('JobService conversion source writes', () => {
           [401, 'ingest'],
           [402, 'skip_never_stored_before_floor'],
         ]);
+      });
+
+      it('finds a held row whose partner id arrives as text, like the re-read (#4157)', async () => {
+        const h = harness({
+          stored: { 411: 'pending' },
+          pages: {
+            '2025-11': [
+              {
+                rows: [
+                  { conversion_id: ' 411', conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2025-11', {
+          maxPages: 10,
+        });
+
+        expect(
+          preview.rows.map((entry) => [entry.storedStatus, entry.decision]),
+        ).toEqual([['pending', 'ingest']]);
       });
 
       it('stops at its page cap and says so', async () => {

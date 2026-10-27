@@ -179,10 +179,12 @@ type StoredInvolveRow = { status: unknown; changedAt: unknown };
 /**
  * The stored-row map key for an Involve `conversion_id`: the same `Number()`
  * the lookup query uses, so a partner id sent as `" 123"` or `"123.0"` still
- * finds our row. #4157 skips a row it believes we have never stored.
+ * finds our row. #4157 skips a row it believes we have never stored. A blank
+ * id gets a key no stored row has: `Number('')` and `Number(null)` are 0.
  */
 function storedRowKey(conversionId: unknown): string {
-  return String(Number(conversionId));
+  const text = String(conversionId ?? '').trim();
+  return text === '' ? '' : String(Number(text));
 }
 
 function errorMessage(err: unknown): string {
