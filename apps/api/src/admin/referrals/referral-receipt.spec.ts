@@ -36,6 +36,94 @@ describe('buildReferralReceipt > totals (#3106)', () => {
   });
 });
 
+/*
+ * #3484 S2b: each line shows the state of its bonus row. Only a paid line has a
+ * paid date, and only paid lines are totalled, because the receipt is opened to
+ * check what was paid.
+ */
+describe('buildReferralReceipt > given bonuses in each state (#3484 S2b)', () => {
+  const SETTLED = new Date('2026-10-30T02:00:00.000Z');
+  const bonuses = new Map([
+    [
+      'paid-key',
+      { conversion_status: 'approved', referral_bonus_settled_at: SETTLED },
+    ],
+    ['waiting-key', { conversion_status: 'pending' }],
+    ['voided-key', { conversion_status: 'rejected' }],
+  ]);
+  const lines = () =>
+    buildReferralReceipt(
+      [
+        payout({
+          idempotency_key: 'paid-key',
+          source_conversion_id: 1,
+          bonus_amount: 42,
+        }),
+        payout({
+          idempotency_key: 'waiting-key',
+          source_conversion_id: 2,
+          bonus_amount: 20,
+        }),
+        payout({
+          idempotency_key: 'voided-key',
+          source_conversion_id: 3,
+          bonus_amount: 9,
+        }),
+      ],
+      bonuses,
+    ).lines;
+
+  it('dates a paid line from its settlement, not from the mint', () => {
+    const paid = lines().find((line) => line.conversion_id === '1');
+
+    expect(paid).toMatchObject({
+      state: 'paid',
+      paid_at: SETTLED.toISOString(),
+    });
+  });
+
+  it('shows a waiting line as pending, with no paid date', () => {
+    const waiting = lines().find((line) => line.conversion_id === '2');
+
+    expect(waiting).toMatchObject({ state: 'pending', paid_at: null });
+  });
+
+  it('shows a voided line as voided, with no paid date', () => {
+    const voided = lines().find((line) => line.conversion_id === '3');
+
+    expect(voided).toMatchObject({ state: 'voided', paid_at: null });
+  });
+
+  it('totals only the paid lines, in the conversions, the earned and the friend received', () => {
+    const out = buildReferralReceipt(
+      [
+        payout({
+          idempotency_key: 'paid-key',
+          source_conversion_id: 1,
+          bonus_amount: 42,
+        }),
+        payout({
+          idempotency_key: 'waiting-key',
+          source_conversion_id: 2,
+          bonus_amount: 20,
+        }),
+        payout({
+          idempotency_key: 'voided-key',
+          source_conversion_id: 3,
+          bonus_amount: 9,
+        }),
+      ],
+      bonuses,
+    );
+
+    expect(out.totals).toEqual({
+      conversions: 1,
+      friend_received: 280,
+      earned: 42,
+    });
+  });
+});
+
 describe('buildReferralReceipt', () => {
   it('given no payouts > then the receipt is empty and every total is zero', () => {
     const out = buildReferralReceipt([]);
@@ -54,6 +142,7 @@ describe('buildReferralReceipt', () => {
     expect(out.lines).toEqual([
       {
         conversion_id: '4419023',
+        state: 'paid',
         paid_at: '2026-09-08T02:00:00.000Z',
         friend_received: 280,
         percent: 15,

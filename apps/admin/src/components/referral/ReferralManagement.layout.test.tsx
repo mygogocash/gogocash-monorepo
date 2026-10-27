@@ -95,6 +95,7 @@ const NOK = {
   createdAt: "2026-07-01T00:00:00.000Z",
   conversions: 3,
   earned: 96,
+  pending: 0,
 };
 
 function page(rows: (typeof NOK)[] = [NOK], maxConversions = 10) {
@@ -201,6 +202,21 @@ describe("ReferralManagement list layout", () => {
     expect(within(row).getByText("THB")).toBeInTheDocument();
   });
 
+  /*
+   * #3484 S2b: a bonus still waiting for the partner is said beside the earned
+   * figure, in the same cell, so the operator sees both and never reads the
+   * waiting one as paid.
+   */
+  it("given a bonus still waiting for the partner > then Earn says how much is pending beside the earned one", async () => {
+    setViewport(1280);
+    api.getReferrals.mockResolvedValue(
+      page([{ ...NOK, earned: 96, pending: 25.5 }]),
+    );
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("THB · 25.5 pending")).toBeInTheDocument();
+  });
+
   it("given a friend who has earned nothing > then Earn is a dash, not a zero", async () => {
     api.getReferrals.mockResolvedValue(
       page([{ ...NOK, conversions: 0, earned: 0 }]),
@@ -280,8 +296,8 @@ describe("ReferralManagement CSV export", () => {
     ];
     expect(filename).toBe("referrals.csv");
     expect(csv.split("\r\n")).toEqual([
-      "inviter,inviterId,friend,friendId,createdAt,conversions,earned_THB",
-      '\'@SUM(1+1),u-1,"Nok, Jr",u-2,2026-07-01T00:00:00.000Z,3,96',
+      "inviter,inviterId,friend,friendId,createdAt,conversions,earned_THB,pending_THB",
+      '\'@SUM(1+1),u-1,"Nok, Jr",u-2,2026-07-01T00:00:00.000Z,3,96,0',
     ]);
   });
 });

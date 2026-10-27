@@ -51,6 +51,8 @@ function chain(result: unknown) {
 function makeService(
   userModel: Record<string, unknown>,
   payouts: unknown[] = [],
+  /** The bonus rows behind the payouts, by payout key (#3484 S2b). */
+  bonusRows: unknown[] = [],
 ) {
   return new ReferralsService(
     userModel as never,
@@ -60,6 +62,11 @@ function makeService(
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { find: jest.fn().mockReturnValue(chain(bonusRows)) } as never,
   );
 }
 
@@ -225,6 +232,7 @@ describe('one member referral summary', () => {
     expect(result.totals).toEqual({
       conversions: 3,
       earned: 128,
+      pending: 0,
       friends: 2,
     });
   });
@@ -234,6 +242,95 @@ describe('one member referral summary', () => {
    * given a skip or a limit. Asserting the arithmetic alone would still pass if
    * someone paged the totals query and the fixture happened to fit on one page.
    */
+  /*
+   * #3484 S2b: the totals' earned counts only the bonuses that were paid. A bonus
+   * still waiting for the partner is reported beside it as pending.
+   */
+  it('totals only the paid bonuses as earned, and reports the waiting ones as pending', async () => {
+    const userModel = userModelFor({
+      viewed: { _id: INVITER, market: 'TH', username: 'charlie_lee_3' },
+      friends: [
+        { _id: FRIEND_A, username: 'a' },
+        { _id: FRIEND_B, username: 'b' },
+      ],
+    });
+    const service = makeService(
+      userModel,
+      [
+        { bonus_amount: 32, referee_id: FRIEND_A, idempotency_key: 'key-paid' },
+        {
+          bonus_amount: 64,
+          referee_id: FRIEND_B,
+          idempotency_key: 'key-waiting',
+        },
+      ],
+      [
+        {
+          referral_bonus_payout_key: 'key-paid',
+          conversion_status: 'approved',
+        },
+        {
+          referral_bonus_payout_key: 'key-waiting',
+          conversion_status: 'pending',
+        },
+      ],
+    );
+
+    const result = await service.getUserSummary(INVITER, {}, HQ_ACCESS);
+
+    expect(result.totals).toEqual({
+      conversions: 2,
+      earned: 32,
+      pending: 64,
+      friends: 2,
+    });
+  });
+
+  /*
+   * #3484 S2b: a voided bonus frees its slot, so it is no part of the conversions
+   * total. A waiting one still holds its slot.
+   */
+  it('counts a voided bonus out of the slots in the totals', async () => {
+    const userModel = userModelFor({
+      viewed: { _id: INVITER, market: 'TH', username: 'charlie_lee_3' },
+      friends: [
+        { _id: FRIEND_A, username: 'a' },
+        { _id: FRIEND_B, username: 'b' },
+      ],
+    });
+    const service = makeService(
+      userModel,
+      [
+        { bonus_amount: 32, referee_id: FRIEND_A, idempotency_key: 'key-paid' },
+        {
+          bonus_amount: 64,
+          referee_id: FRIEND_B,
+          idempotency_key: 'key-voided',
+        },
+      ],
+      [
+        {
+          referral_bonus_payout_key: 'key-paid',
+          conversion_status: 'approved',
+        },
+        {
+          referral_bonus_payout_key: 'key-voided',
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+        },
+      ],
+    );
+
+    const result = await service.getUserSummary(INVITER, {}, HQ_ACCESS);
+
+    expect(result.totals).toEqual({
+      conversions: 1,
+      earned: 32,
+      pending: 0,
+      friends: 2,
+    });
+  });
+
   it('reads the totals from a query with no page applied', async () => {
     const userModel = userModelFor({
       viewed: { _id: INVITER, market: 'TH', username: 'charlie_lee_3' },
@@ -437,6 +534,48 @@ describe('the friends filters on one member page (#4067)', () => {
     },
   );
 
+  /*
+   * #3484 S2b: the friend's ten is read from the slots. A voided bonus frees its
+   * slot, so a friend whose only purchase was voided is in no band, while a waiting
+   * one still holds its slot.
+   */
+  it("a voided bonus frees the friend's band slot, and a waiting one holds it", async () => {
+    const userModel = userModelFor({ viewed: null, friends: FRIENDS });
+    const service = makeService(
+      userModel,
+      [
+        {
+          bonus_amount: 10,
+          referee_id: FRIEND_B,
+          idempotency_key: 'key-voided',
+        },
+        {
+          bonus_amount: 10,
+          referee_id: FRIEND_C,
+          idempotency_key: 'key-waiting',
+        },
+      ],
+      [
+        {
+          referral_bonus_payout_key: 'key-voided',
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+        },
+        {
+          referral_bonus_payout_key: 'key-waiting',
+          conversion_status: 'pending',
+        },
+      ],
+    );
+
+    await service.findAll(
+      { inviter_id: INVITER, conversions: 'under_limit' },
+      HQ_ACCESS,
+    );
+
+    expect(pageFilterOf(userModel)._id.$in.map(String)).toEqual([FRIEND_C]);
+  });
+
   it('refuses a band it does not know, and the band without one member', async () => {
     const service = makeService(
       userModelFor({ viewed: null, friends: FRIENDS }),
@@ -468,7 +607,12 @@ describe('the friends filters on one member page (#4067)', () => {
       FRIEND_C,
       FRIEND_D,
     ]);
-    expect(result.totals).toEqual({ friends: 4, conversions: 24, earned: 24 });
+    expect(result.totals).toEqual({
+      friends: 4,
+      conversions: 24,
+      earned: 24,
+      pending: 0,
+    });
     expect(result.meta.max_conversions).toBe(10);
   });
 });

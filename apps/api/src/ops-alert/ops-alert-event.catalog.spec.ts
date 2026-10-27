@@ -824,6 +824,43 @@ describe('ops alert catalog', () => {
     );
   });
 
+  /*
+   * #3484 S2b: the daily digest of referral bonuses that have waited more than 45
+   * days for the partner. It names the count, the friend-order networks and up to
+   * twenty payout keys, and says when the list is trimmed.
+   */
+  it('renders the referral bonus digest with its networks, its keys and its overflow', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      {
+        count: '25',
+        networks: 'Involve Asia: 24, No matching friend order: 1',
+        overflowCount: '5',
+      },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.subject).toBe(
+      '25 referral bonus(es) waiting more than 45 days for the partner',
+    );
+    expect(rendered.tableHeader).toEqual(['Payout key']);
+    expect(rendered.rows).toContainEqual({
+      label: 'By friend-order network',
+      value: 'Involve Asia: 24, No matching friend order: 1',
+    });
+    expect(rendered.text).toContain(
+      'Showing the oldest 20. 5 more are not listed.',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/conversion',
+    });
+  });
+
   it('says nothing about a trim when the whole list fits', () => {
     const rendered = renderOpsAlertEvent(
       'ops.conversion.attributed_quarantine',

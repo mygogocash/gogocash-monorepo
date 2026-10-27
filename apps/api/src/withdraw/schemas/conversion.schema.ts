@@ -418,6 +418,15 @@ export class Conversion {
   referral_bonus_void_reason?: string;
 
   /**
+   * #3484 S2b: when a void freed the friend's payout slot. The settle step writes
+   * it after freeing the slot, and the start-of-run repair skips a bonus that
+   * carries it, so the repair's cost follows the crash leftovers. Declared
+   * because the schema is strict.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_slot_freed_at?: Date;
+
+  /**
    * Whether this purchase still owes its buyer's INVITER a referral bonus.
    *
    * Set to 'pending' in the same write that completes the purchase, BEFORE the

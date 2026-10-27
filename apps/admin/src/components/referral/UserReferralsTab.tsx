@@ -142,7 +142,12 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
   const summary = summaryQ.data;
   const rows = summary?.data ?? [];
   const maxConversions = summary?.maxConversions ?? 0;
-  const totals = summary?.totals ?? { friends: 0, conversions: 0, earned: 0 };
+  const totals = summary?.totals ?? {
+    friends: 0,
+    conversions: 0,
+    earned: 0,
+    pending: 0,
+  };
   // Empty until the code is allocated. An invite link built around a blank code
   // would be a live URL that silently credits nobody.
   const inviteCode = summary?.user.referralCode ?? "";
@@ -183,7 +188,9 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
         {r.earned > 0 ? r.earned.toLocaleString() : "—"}
       </div>
       <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-        {EARN_CURRENCY}
+        {r.pending > 0
+          ? `${EARN_CURRENCY} · ${r.pending.toLocaleString()} pending`
+          : EARN_CURRENCY}
       </div>
     </>
   );
@@ -249,7 +256,11 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
           <Tile
             label="Earned"
             value={totals.earned > 0 ? totals.earned.toLocaleString() : "—"}
-            foot={EARN_CURRENCY}
+            foot={
+              totals.pending > 0
+                ? `${EARN_CURRENCY} · ${totals.pending.toLocaleString()} pending`
+                : EARN_CURRENCY
+            }
           />
         </div>
 
@@ -286,6 +297,15 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
                         ? `${r.earned.toLocaleString()} ${EARN_CURRENCY}`
                         : "—",
                   },
+                  // #3484 S2b: the waiting money, shown only when there is some.
+                  ...(r.pending > 0
+                    ? [
+                        {
+                          label: "Pending",
+                          value: `${r.pending.toLocaleString()} ${EARN_CURRENCY}`,
+                        },
+                      ]
+                    : []),
                 ]}
                 actions={actionsMenu(r)}
               />

@@ -731,3 +731,79 @@ describe('referralBonusSettleMode (#3484 S2a)', () => {
     expect(referralBonusSettleMode(input)).toBe(expected);
   });
 });
+
+/*
+ * #3484 S2b (S2a r2 Low 2): the repair read every void ever made, on every apply
+ * run. A void now marks its bonus once its slot is freed, and the repair reads
+ * only voided bonuses without that mark, which are the crash leftovers.
+ */
+describe('the slot repair bound (#3484 S2b)', () => {
+  it('marks a bonus once its void has freed its slot, so the repair stops reading it', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange([
+      bonusRow(),
+      sourceRow(701, {
+        conversion_status: 'rejected',
+        partner_status: 'rejected',
+        partner_paid_at: undefined,
+      }),
+    ]);
+
+    await settleReferralBonuses(deps, { mode: 'apply', now: NOW });
+
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+    expect(
+      byId(conversionModel.docs, 'bonus-701').referral_bonus_slot_freed_at,
+    ).toEqual(NOW);
+  });
+
+  it('does not read a voided bonus that is already marked as freed', async () => {
+    // Only a crash leftover is unmarked. A marked bonus is settled work, so the
+    // repair leaves its payout row alone however many voids came before it.
+    const { referralPayoutModel, deps } = arrange(
+      [
+        bonusRow(701, {
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+          referral_bonus_slot_freed_at: LATER,
+        }),
+      ],
+      [payoutRow(701, { voided_at: null })],
+    );
+
+    const report = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+
+    expect(report.repaired).toBe(0);
+    expect(referralPayoutModel.docs[0].voided_at).toBeNull();
+  });
+
+  it('frees a crash leftover once and marks its bonus, so no later run reads it again', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange(
+      [
+        bonusRow(701, {
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+        }),
+      ],
+      [payoutRow(701, { voided_at: null })],
+    );
+
+    const first = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+    expect(first.repaired).toBe(1);
+    expect(
+      byId(conversionModel.docs, 'bonus-701').referral_bonus_slot_freed_at,
+    ).toEqual(NOW);
+
+    const second = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: LATER,
+    });
+    expect(second.repaired).toBe(0);
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+  });
+});

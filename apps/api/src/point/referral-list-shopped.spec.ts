@@ -20,7 +20,13 @@ const JOINER = new Types.ObjectId('507f1f77bcf86cd799439013');
 function makeService(opts: {
   invited: { _id: Types.ObjectId; username: string }[];
   approvedPurchaserIds?: Types.ObjectId[];
-  payouts?: { referee_id: Types.ObjectId; bonus_amount: number }[];
+  payouts?: {
+    referee_id: Types.ObjectId;
+    bonus_amount: number;
+    idempotency_key?: string;
+  }[];
+  /** The bonus conversion rows that share a payout's key (#3484 S2b). */
+  bonusRows?: Record<string, unknown>[];
   currency?: string;
   captureDistinctFilter?: (filter: unknown) => void;
 }) {
@@ -53,6 +59,9 @@ function makeService(opts: {
             opts.currency ? { currency: opts.currency } : null,
           ),
       }),
+    }),
+    find: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue(opts.bonusRows ?? []),
     }),
   };
   const referralPayoutModel = {
@@ -134,6 +143,58 @@ describe('getListReferral > given a friend who has shopped > then the row says s
     expect(row.has_shopped).toBe(false);
     expect(row.bonus_conversion_count).toBe(0);
     expect(row.bonus_earned).toBe(0);
+  });
+});
+
+/*
+ * #3484 S2b: the list reads the bonus row behind each payout. A paid bonus is the
+ * money the inviter earned; one still waiting for the partner is shown as pending.
+ */
+describe('getListReferral > a bonus still waiting for the partner > then it is pending, not earned', () => {
+  const PAID_KEY = 'referral:bonus:v1:source:legacy:purchase:conversion:paid';
+  const PENDING_KEY =
+    'referral:bonus:v1:source:legacy:purchase:conversion:pending';
+
+  it('reports the waiting bonus as bonus_pending and keeps it out of bonus_earned', async () => {
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      approvedPurchaserIds: [SHOPPER],
+      payouts: [
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 10,
+          idempotency_key: PAID_KEY,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 25.5,
+          idempotency_key: PENDING_KEY,
+        },
+      ],
+      bonusRows: [
+        {
+          referral_bonus_payout_key: PAID_KEY,
+          conversion_status: 'approved',
+          referral_bonus_settled_at: new Date('2026-10-30T02:00:00.000Z'),
+        },
+        {
+          referral_bonus_payout_key: PENDING_KEY,
+          conversion_status: 'pending',
+        },
+      ],
+      currency: 'THB',
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      SHOPPER,
+    );
+
+    expect(row.bonus_earned).toBe(10);
+    expect(row.bonus_pending).toBe(25.5);
+    // #3484 S2b: a dot is a slot, so the waiting purchase draws one beside the paid one.
+    expect(row.bonus_conversion_count).toBe(2);
+    expect(row.bonus_pending_count).toBe(1);
   });
 });
 

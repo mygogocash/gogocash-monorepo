@@ -476,6 +476,30 @@ describe('AdminMoneyOperationsService — index fence', () => {
 });
 
 describe('AdminMoneyOperationsService — held conversions', () => {
+  /*
+   * #3484 S2b (S2a r2 L12): the list's projection left out conversion_status, so
+   * every held row read as no longer held. The fake ignores projections, so the
+   * test pins the field list the query asks for.
+   */
+  it('asks the held list for the status word and the amount, or every row reads as no longer held', async () => {
+    const ctx = build();
+    const selected: Record<string, unknown>[] = [];
+    ctx.conversionModel.find.mockImplementationOnce(() => {
+      const listQuery = query([]) as unknown as Record<string, unknown>;
+      listQuery.select = (projection: Record<string, unknown>) => {
+        selected.push(projection);
+        return listQuery;
+      };
+      return listQuery as never;
+    });
+
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(selected[0]).toEqual(
+      expect.objectContaining({ conversion_status: 1, sale_amount: 1 }),
+    );
+  });
+
   it('lists held rows with evidence and exact per-currency totals', async () => {
     const { service } = build();
     const list = await service.listHeldConversions(HQ_ACCESS);

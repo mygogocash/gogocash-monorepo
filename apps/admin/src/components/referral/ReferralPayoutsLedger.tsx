@@ -34,7 +34,8 @@ import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useEffect, useState } from "react";
 
 /**
- * The payout ledger: every referral bonus the programme has actually paid.
+ * The payout ledger: every referral bonus the programme has recorded, with where
+ * each one stands: paid, waiting for the partner, or voided (#3484 S2b).
  *
  * The only surface on this money. Before it, nobody could answer "who was paid
  * this, and why" — support could not, finance could not, and a wrong payment
@@ -73,12 +74,15 @@ const PAYOUT_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "friendId", header: "friend_id" },
   { key: "conversionId", header: "conversion_id" },
   { key: "bonus", header: `bonus_${BONUS_CURRENCY}` },
+  // #3484 S2b: last, so the columns finance already reconciles against keep their place.
+  { key: "state", header: "status" },
 ];
 
 /** Design-set roles rather than raw sizes: the date box is a small field. */
 const FIELD =
   "text-head-sm h-9 rounded-lg border border-gray-300 bg-white px-2 text-gray-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-400";
 import DatePicker from "@/components/form/date-picker";
+import { BONUS_STATE_LABEL } from "./referralBonusState";
 
 export default function ReferralPayoutsLedger() {
   const cardList = useAdminCardList();
@@ -184,6 +188,12 @@ export default function ReferralPayoutsLedger() {
     />
   );
 
+  const statusCell = (r: ReferralPayoutRow) => (
+    <span className="text-head-sm font-medium text-gray-900 dark:text-white">
+      {BONUS_STATE_LABEL[r.state]}
+    </span>
+  );
+
   const bonusCell = (r: ReferralPayoutRow) => (
     <>
       <div className="text-head-sm font-medium text-gray-900 dark:text-white">
@@ -215,7 +225,7 @@ export default function ReferralPayoutsLedger() {
             >
               {(
                 [
-                  ["paid", "Paid"],
+                  ["paid", "Bonuses"],
                   ["unpaid", "Not paid"],
                 ] as const
               ).map(([key, label]) => (
@@ -246,8 +256,9 @@ export default function ReferralPayoutsLedger() {
         {view === "paid" && (
           <>
             <p className="text-head-sm-desc mt-1 max-w-2xl text-gray-600 dark:text-gray-400">
-              Every referral bonus paid out of GoGoCash&apos;s own fee. One row
-              is one purchase by one friend that paid the member who invited
+              Every referral bonus from GoGoCash&apos;s own fee, and where each
+              one stands: paid, waiting for the partner, or voided. One row is
+              one purchase by one friend that earned the member who invited
               them.
             </p>
 
@@ -317,6 +328,7 @@ export default function ReferralPayoutsLedger() {
                             ? `${r.bonus.toLocaleString()} ${BONUS_CURRENCY}`
                             : "—",
                       },
+                      { label: "Status", value: BONUS_STATE_LABEL[r.state] },
                     ]}
                     actions={actionsMenu(r)}
                   />
@@ -337,6 +349,7 @@ export default function ReferralPayoutsLedger() {
                       <th className={REFERRAL_TH}>Friend</th>
                       <th className={REFERRAL_TH}>Conversion</th>
                       <th className={REFERRAL_TH}>Bonus</th>
+                      <th className={REFERRAL_TH}>Status</th>
                       <th className={REFERRAL_TH}>Actions</th>
                     </tr>
                   </thead>
@@ -359,6 +372,7 @@ export default function ReferralPayoutsLedger() {
                         </td>
                         <td className={REFERRAL_TD}>{conversionCell(r)}</td>
                         <td className={REFERRAL_TD}>{bonusCell(r)}</td>
+                        <td className={REFERRAL_TD}>{statusCell(r)}</td>
                         <td className={`relative ${REFERRAL_TD}`}>
                           {actionsMenu(r)}
                         </td>

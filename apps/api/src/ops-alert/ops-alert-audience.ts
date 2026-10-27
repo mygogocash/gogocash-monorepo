@@ -75,6 +75,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
+  // #3484 S2b: referral bonuses waiting more than 45 days for the partner; the
+  // same conversion operators as the on-hold digest.
+  'ops.referral.bonus_pending_overdue': ['superadmin', 'approver'],
   // #3093 — an approval held back as a possible repeat order; the same
   // conversion operators who handle the on-hold digest.
   'ops.conversion.merchant_order_identity_conflict': ['superadmin', 'approver'],

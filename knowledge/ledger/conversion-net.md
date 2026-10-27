@@ -3,7 +3,7 @@ type: Policy
 title: Conversion net (fee + Max cap)
 description: Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-10-20T00:00:00Z
+timestamp: 2026-10-28T00:00:00Z
 ---
 
 # Conversion net (fee + Max cap)
@@ -106,6 +106,29 @@ A shop Max cap of 0 leaves the friend 0, so the inviter is owed 0 (main's rule;
 #2844 is undecided). Bonuses already paid are never changed.
 `npm run audit:referral-cap-overpayment` counts bonuses paid before this fix on
 the uncapped amount (read-only), with 0-cap shops on their own line.
+
+## Referral bonus states (#3484)
+
+A referral bonus is a conversion (`REFERRAL_BONUS_OFFER_NAME`) keyed by
+`referral_bonus_payout_key`, with a `referralpayouts` audit row beside it. Its
+`conversion_status` is the state:
+
+- `pending`: minted at or after the partner-paid cut-over (28 Oct 2026, 00:00
+  Asia/Bangkok). Not withdrawable. It waits for the friend's purchase to be
+  partner-paid.
+- `approved`: paid. Either promoted by the nightly settle, where
+  `referral_bonus_settled_at` is the paid time, or minted before the cut-over,
+  where the mint time is the paid time. Withdrawable.
+- `rejected`: voided, because the friend's purchase was rejected, reversed,
+  cancelled or declined. Its payout row stops counting toward the friend's ten
+  (`voided_at`). A void stamps the bonus with `referral_bonus_slot_freed_at` once
+  the slot is freed, and the start-of-run repair reads only voids without that
+  stamp.
+
+The admin ledger, the receipt and the app's referral list read the state from the
+bonus row. The receipt's totals, the admin "bonus paid" insight and the app's
+`bonus_earned` count paid bonuses only, and a pending bonus shows as pending. A
+daily ops digest lists the bonuses that have waited more than 45 days.
 
 ## Why the cutoff exists (#998)
 

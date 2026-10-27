@@ -59,6 +59,7 @@ function setViewport(widthPx: number) {
 
 const ROW = {
   id: "p1",
+  state: "paid",
   paidAt: "2026-09-09T00:00:00.000Z",
   conversionId: "4419023",
   inviterId: "u3",
@@ -88,15 +89,51 @@ afterEach(() => {
 });
 
 describe("ReferralPayoutsLedger layout", () => {
-  it("given a desktop width > then the five columns are shown in order", async () => {
+  it("given a desktop width > then the six columns are shown in order", async () => {
     setViewport(1280);
     renderLedger();
     await waitFor(() => {
-      expect(screen.getAllByRole("columnheader")).toHaveLength(5);
+      expect(screen.getAllByRole("columnheader")).toHaveLength(6);
     });
     expect(
       screen.getAllByRole("columnheader").map((th) => th.textContent),
-    ).toEqual(["Inviter", "Friend", "Conversion", "Bonus", "Actions"]);
+    ).toEqual([
+      "Inviter",
+      "Friend",
+      "Conversion",
+      "Bonus",
+      "Status",
+      "Actions",
+    ]);
+  });
+
+  /*
+   * #3484 S2b: a bonus still waiting for the partner is in the ledger, and it is
+   * labelled as waiting, never as paid.
+   */
+  it("given a bonus still waiting for the partner > then its status says so, not paid", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, id: "p2", state: "pending", paidAt: "" }]),
+    );
+    renderLedger();
+    const row = (await screen.findByText("charlie_lee_3")).closest("tr");
+    expect(
+      within(row as HTMLElement).getByText("Waiting for partner"),
+    ).toBeInTheDocument();
+    expect(
+      within(row as HTMLElement).queryByText("Paid"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("given a voided bonus > then its status says voided", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, id: "p3", state: "voided", paidAt: "" }]),
+    );
+    renderLedger();
+    const row = (await screen.findByText("charlie_lee_3")).closest("tr");
+    expect(within(row as HTMLElement).getByText("Voided")).toBeInTheDocument();
   });
 
   /*
@@ -272,8 +309,32 @@ describe("ReferralPayoutsLedger CSV export", () => {
     ];
     expect(filename).toBe("referral-payouts.csv");
     expect(csv.split("\r\n")).toEqual([
-      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus_THB",
-      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32',
+      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus_THB,status",
+      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid',
     ]);
+  });
+
+  /*
+   * #3484 S2b: a bonus still waiting for the partner exports with no paid date and
+   * says pending, so a period total cannot read it as money paid.
+   */
+  it("given a bonus still waiting for the partner > then the export leaves its paid date empty and says pending", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, id: "p2", state: "pending", paidAt: "" }]),
+    );
+    csvDownload.downloadCsv.mockClear();
+    renderLedger();
+    await screen.findByText("charlie_lee_3");
+
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => {
+      expect(csvDownload.downloadCsv).toHaveBeenCalledTimes(1);
+    });
+    const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
+    expect(csv.split("\r\n")[1]).toBe(
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending",
+    );
   });
 });

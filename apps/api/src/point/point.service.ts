@@ -54,6 +54,7 @@ import {
   summariseReferralFriends,
   type ReferralFriendSummary,
 } from './referral-invite-summary';
+import { referralBonusStateOf } from './referral-bonus-state';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { formatBangkokQuestDate } from './quest-range-containment';
@@ -1134,7 +1135,11 @@ export class PointService {
     ): T &
       Partial<
         Record<
-          'has_shopped' | 'bonus_conversion_count' | 'bonus_earned',
+          | 'has_shopped'
+          | 'bonus_conversion_count'
+          | 'bonus_earned'
+          | 'bonus_pending'
+          | 'bonus_pending_count',
           unknown
         >
       > => {
@@ -1144,6 +1149,10 @@ export class PointService {
         has_shopped: summary?.hasShopped ?? false,
         bonus_conversion_count: summary?.bonusConversionCount ?? 0,
         bonus_earned: summary?.bonusEarned ?? 0,
+        // #3484 S2b: the bonus still waiting for the partner, beside what is earned.
+        bonus_pending: summary?.bonusPending ?? 0,
+        // The waiting purchases, counted beside the dots. The app does not read it yet.
+        bonus_pending_count: summary?.bonusPendingCount ?? 0,
         bonus_currency: summaries.currency,
       };
     };
@@ -1196,7 +1205,7 @@ export class PointService {
       this.referralPayoutModel
         .find(
           { referrer_id: referrerId, referee_id: { $in: friendIds } },
-          'referee_id bonus_amount',
+          'referee_id bonus_amount idempotency_key voided_at createdAt',
         )
         .lean(),
       /*
@@ -1214,19 +1223,54 @@ export class PointService {
         .lean(),
     ]);
 
+    /*
+     * #3484 S2b: each payout reads as the state of its bonus row. The bonus
+     * rows are read by key in one query; a payout with no key has no bonus row,
+     * so its state comes from the payout alone.
+     */
+    const payouts = payoutRows as unknown as {
+      referee_id?: unknown;
+      bonus_amount?: unknown;
+      idempotency_key?: unknown;
+      voided_at?: unknown;
+      createdAt?: unknown;
+    }[];
+    const payoutKeys = [
+      ...new Set(
+        payouts
+          .map((row) => String(row.idempotency_key ?? ''))
+          .filter((key) => key !== ''),
+      ),
+    ];
+    const bonusRows =
+      payoutKeys.length === 0
+        ? []
+        : ((await this.conversionModel
+            .find(
+              { referral_bonus_payout_key: { $in: payoutKeys } },
+              'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
+            )
+            .lean()) as unknown as {
+            referral_bonus_payout_key?: unknown;
+            conversion_status?: unknown;
+            referral_bonus_settled_at?: unknown;
+          }[]);
+    const bonusByKey = new Map(
+      bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
+    );
+
     return {
       byFriend: summariseReferralFriends({
         approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
           String(id),
         ),
-        payouts: (
-          payoutRows as unknown as {
-            referee_id?: unknown;
-            bonus_amount?: unknown;
-          }[]
-        ).map((row) => ({
+        payouts: payouts.map((row) => ({
           refereeId: String(row.referee_id ?? ''),
           bonusAmount: Number(row.bonus_amount ?? 0),
+          state: referralBonusStateOf({
+            bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
+            payout: row,
+          }),
         })),
       }),
       currency: String(

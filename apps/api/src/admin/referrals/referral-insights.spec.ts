@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { sumAccumulator } from '../../test-support/payout-new-evaluator';
+import { REFERRAL_BONUS_PAID_MATCH } from 'src/point/referral-bonus-state';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
@@ -48,6 +49,35 @@ function matchStage(mock: jest.Mock): Record<string, unknown> {
 }
 
 describe('ReferralsService.getInsights', () => {
+  /*
+   * #3484 S2b: bonus money counts as paid only once its bonus row is approved. Each
+   * payout is joined to its bonus row, and only a paid one is summed.
+   */
+  it('sums only the bonuses whose bonus row is paid, after joining each payout to its bonus row', async () => {
+    const { service, payoutAggregate } = makeService();
+
+    await service.getInsights({ range: '30d' }, TH_ACCESS);
+
+    const pipeline = payoutAggregate.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >[];
+    const lookupAt = pipeline.findIndex((stage) => '$lookup' in stage);
+    const paidAt = pipeline.findIndex(
+      (stage) =>
+        '$match' in stage && stage.$match === REFERRAL_BONUS_PAID_MATCH,
+    );
+    expect(pipeline[lookupAt]).toEqual({
+      $lookup: {
+        from: 'conversions',
+        localField: 'idempotency_key',
+        foreignField: 'referral_bonus_payout_key',
+        as: 'bonus',
+      },
+    });
+    expect(paidAt).toBeGreaterThan(lookupAt);
+  });
+
   it('reports the people, the money and the join-to-shop rate', async () => {
     const { service } = makeService(
       [{ friends_joined: 12, friends_shopped: 5, inviters: 8 }],

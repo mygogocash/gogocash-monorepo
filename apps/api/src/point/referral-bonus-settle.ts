@@ -117,7 +117,7 @@ const pairKeyOf = (conversionId: number, payoutKey: string) =>
  * joins only the bonus it truly belongs to. Network ids are not unique across
  * networks, which is why the id alone never selects an order.
  */
-async function readFriendOrders(
+export async function readFriendOrders(
   conversionModel: SettleConversionModel,
   bonuses: Record<string, unknown>[],
 ): Promise<Map<string, Record<string, unknown>[]>> {
@@ -158,7 +158,7 @@ async function readFriendOrders(
 }
 
 /** The one friend order a bonus names, or null when none or several match. */
-function friendOrderFor(
+export function friendOrderFor(
   bonus: Record<string, unknown>,
   orders: Map<string, Record<string, unknown>[]>,
 ): Record<string, unknown> | null {
@@ -359,14 +359,25 @@ async function voidBonus(
     },
     { $set: { voided_at: now } },
   );
+  // #3484 S2b: the mark comes after the slot is freed, so the repair reads only
+  // a void whose slot is still counted. A crash before it re-reads the bonus once.
+  await deps.conversionModel.updateOne(
+    { _id: bonus._id },
+    { $set: { referral_bonus_slot_freed_at: now } },
+  );
 }
 
 /**
  * The slots a crash left counted. A void writes the bonus first and its payout
  * row second, so a crash between the two leaves a bonus rejected with a void
  * reason and a payout row that still counts toward the friend's ten. This finds
- * those payout rows, with one `$in` query on their keys, and frees them. It is
- * idempotent: a freed row is not matched again, so its first `voided_at` stays.
+ * those payout rows, with one `$in` query on their keys, and frees them.
+ *
+ * #3484 S2b: the query reads only voided bonuses with no `referral_bonus_slot_freed_at`
+ * mark, so its cost follows the crash leftovers, not every void ever made. Each
+ * bonus it read is marked once its payout row is freed (or was already), so a
+ * later run does not read it again. A crash between the two writes re-reads
+ * that bonus once, and the write is then a no-op.
  */
 async function repairVoidedSlots(
   deps: ReferralBonusSettleDeps,
@@ -381,8 +392,9 @@ async function repairVoidedSlots(
           conversion_status: 'rejected',
           referral_bonus_void_reason: { $type: 'string' },
           referral_bonus_payout_key: { $type: 'string' },
+          referral_bonus_slot_freed_at: null,
         },
-        { referral_bonus_payout_key: 1 },
+        { _id: 1, referral_bonus_payout_key: 1 },
       )
       .lean()) as unknown as Record<string, unknown>[];
     const keys = [
@@ -398,6 +410,12 @@ async function repairVoidedSlots(
         { $set: { voided_at: now } },
       );
       if (wonCompareAndSet(write)) report.repaired += 1;
+    }
+    for (const row of voided) {
+      await deps.conversionModel.updateOne(
+        { _id: row._id },
+        { $set: { referral_bonus_slot_freed_at: now } },
+      );
     }
   } catch (error) {
     report.failed += 1;

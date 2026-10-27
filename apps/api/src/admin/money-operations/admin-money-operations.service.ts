@@ -282,6 +282,10 @@ export class AdminMoneyOperationsService {
         user_id: 1,
         aff_sub1: 1,
         payout: 1,
+        // #3484 S2b (S2a r2 L12): the status word and the sale amount were missing,
+        // so every row read `not_quarantined` and "No longer held".
+        conversion_status: 1,
+        sale_amount: 1,
         currency: 1,
         market: 1,
         flag_reason: 1,

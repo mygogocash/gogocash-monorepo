@@ -25,6 +25,7 @@ import type {
   ReferralPage,
   ReferralPayoutPage,
   ReferralUnpaidPage,
+  ReferralBonusState,
   ReferralReceipt,
   ScoringConfig,
   SearchRule,
@@ -604,10 +605,20 @@ interface ReferralRowResponse {
   createdAt?: string;
   conversions?: number;
   earned?: number;
+  pending?: number;
 }
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * #3484 S2b: a payout's state as the API sends it. Anything other than paid or
+ * voided reads as pending, so a value the screen does not know is never shown
+ * as paid.
+ */
+function bonusState(value: unknown): ReferralBonusState {
+  return value === "paid" || value === "voided" ? value : "pending";
 }
 
 /**
@@ -625,6 +636,7 @@ function toReferralRow(row: ReferralRowResponse): Referral {
     createdAt: row.createdAt ?? "",
     conversions: num(row.conversions),
     earned: num(row.earned),
+    pending: num(row.pending),
   };
 }
 
@@ -683,6 +695,7 @@ export async function getReferralPayouts(params: {
   const { data } = await client.get<{
     data?: {
       _id?: string;
+      state?: string;
       paid_at?: string;
       conversion_id?: number | string;
       inviter?: { _id?: string; username?: string };
@@ -701,6 +714,7 @@ export async function getReferralPayouts(params: {
   return {
     data: (data?.data ?? []).map((row) => ({
       id: row._id ?? "",
+      state: bonusState(row.state),
       paidAt: row.paid_at ?? "",
       conversionId:
         row.conversion_id === undefined || row.conversion_id === null
@@ -998,7 +1012,12 @@ export async function getUserReferralSummary(
   const { data } = await client.get<{
     user?: { _id?: string; username?: string; referral_code?: string };
     invited_by?: { _id?: string; username?: string } | null;
-    totals?: { friends?: number; conversions?: number; earned?: number };
+    totals?: {
+      friends?: number;
+      conversions?: number;
+      earned?: number;
+      pending?: number;
+    };
     data?: ReferralRowResponse[];
     meta?: {
       page?: number;
@@ -1031,6 +1050,7 @@ export async function getUserReferralSummary(
       friends: num(totals.friends),
       conversions: num(totals.conversions),
       earned: num(totals.earned),
+      pending: num(totals.pending),
     },
     data: (data?.data ?? []).map(toReferralRow),
     page: meta.page ?? params.page ?? 1,
@@ -1058,6 +1078,7 @@ export async function getReferralReceipt(
     max_conversions?: number;
     lines?: {
       conversion_id?: string;
+      state?: string;
       paid_at?: string | null;
       friend_received?: number | null;
       percent?: number;
@@ -1083,6 +1104,7 @@ export async function getReferralReceipt(
     maxConversions: num(data?.max_conversions),
     lines: (data?.lines ?? []).map((line) => ({
       conversion_id: line.conversion_id ?? "",
+      state: bonusState(line.state),
       paid_at: line.paid_at ?? null,
       friend_received:
         typeof line.friend_received === "number" &&

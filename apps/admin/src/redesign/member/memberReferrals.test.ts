@@ -30,6 +30,7 @@ const friend = (patch: Partial<Referral>): Referral => ({
   createdAt: at(2026, 9, 12, 10, 0),
   conversions: 2,
   earned: 40,
+  pending: 0,
   ...patch,
 });
 

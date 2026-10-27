@@ -2,6 +2,7 @@
 
 import CopyButton from "@/components/ui/CopyButton";
 import type { ReferralReceipt } from "@/types/adminModules";
+import { BONUS_STATE_LABEL } from "./referralBonusState";
 
 /**
  * Why one friend earned their inviter what the Referrals table says.
@@ -140,7 +141,7 @@ export default function ReferralReceiptPanel({
       ) : (
         <>
           <p className="text-head-sm-desc mt-5 mb-1 text-gray-600 dark:text-gray-400">
-            Conversions that paid · newest first
+            Conversions · newest first · the totals count paid bonuses only
           </p>
           <div className="max-w-full min-w-0 overflow-x-auto">
             <table className="min-w-full text-left text-sm">
@@ -156,6 +157,7 @@ export default function ReferralReceiptPanel({
                   <th className={`${HEAD} text-right`}>Friend received</th>
                   <th className={`${HEAD} text-right`}>Bonus %</th>
                   <th className={`${HEAD} text-right`}>Bonus</th>
+                  <th className={`${HEAD} text-right`}>Status</th>
                   <th className={`${HEAD} text-right`}>Paid</th>
                 </tr>
               </thead>
@@ -185,6 +187,9 @@ export default function ReferralReceiptPanel({
                     <td className="px-2 py-2 text-right whitespace-nowrap">
                       <Money value={line.bonus} />
                     </td>
+                    <td className="text-head-sm px-2 py-2 text-right whitespace-nowrap">
+                      {BONUS_STATE_LABEL[line.state]}
+                    </td>
                     <td className="text-head-sm px-2 py-2 text-right whitespace-nowrap tabular-nums">
                       {dateOf(line.paid_at)}
                     </td>
@@ -205,6 +210,8 @@ export default function ReferralReceiptPanel({
                   <td className="px-2 py-3 text-right whitespace-nowrap">
                     <Money value={totals.earned} />
                   </td>
+                  {/* Under Status: a total of states would mean nothing. */}
+                  <td />
                   {/* Under Paid: a total of dates would mean nothing. */}
                   <td />
                 </tr>

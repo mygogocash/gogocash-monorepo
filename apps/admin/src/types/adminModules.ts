@@ -137,16 +137,26 @@ export interface Referral {
   friendName: string;
   /** When the friend's account was created, ISO-8601. */
   createdAt: string;
-  /** Purchases by this friend that have paid the inviter. */
+  /** The friend's slots: every bonus except a voided one (#3484 S2b). */
   conversions: number;
-  /** Money credited to the inviter for them, in the market's own currency. */
+  /** Money credited to the inviter for them: paid bonuses only, in the market's own currency. */
   earned: number;
+  /** Money the inviter is owed for them that is still waiting for the partner (#3484 S2b). */
+  pending: number;
 }
 
-/** One conversion that paid the inviter, as the receipt panel prints it. */
+/**
+ * Where one referral bonus stands (#3484 S2b): waiting for the partner to mark
+ * the friend's purchase paid, paid, or voided.
+ */
+export type ReferralBonusState = "pending" | "paid" | "voided";
+
+/** One conversion that earned the inviter a bonus, as the receipt panel prints it. */
 export interface ReferralReceiptLine {
   conversion_id: string;
-  /** When the bonus was credited, ISO-8601. Null when the record has no date. */
+  /** Where this line's bonus stands. */
+  state: ReferralBonusState;
+  /** When the bonus was paid, ISO-8601. Null unless it is paid. */
   paid_at: string | null;
   /** What the friend received. Null on payouts written before it was recorded. */
   friend_received: number | null;
@@ -170,15 +180,18 @@ export type ReferralPage = Paginated<Referral> & {
 };
 
 /**
- * One referral bonus that was actually paid, as the admin ledger reads it.
+ * One referral bonus, as the admin ledger reads it, with where it stands.
  *
- * One row is one purchase by one friend that paid one inviter. The friend's own
- * cashback and the percentage applied are deliberately not here — they are a
- * click away in the receipt, which keeps the ledger narrow enough to read.
+ * One row is one purchase by one friend that earned one inviter a bonus. The
+ * friend's own cashback and the percentage applied are deliberately not here —
+ * they are a click away in the receipt, which keeps the ledger narrow enough to
+ * read.
  */
 export interface ReferralPayoutRow {
   id: string;
-  /** When the bonus was credited, ISO-8601. */
+  /** Where the bonus stands (#3484 S2b). */
+  state: ReferralBonusState;
+  /** When the bonus was paid, ISO-8601. Empty unless it is paid. */
   paidAt: string;
   /** The friend's purchase that earned it. */
   conversionId: string;
@@ -269,7 +282,13 @@ export type UserReferralSummary = ReferralPage & {
   };
   /** Who invited this member, or null when they joined on their own. */
   invitedBy: { id: string; username: string } | null;
-  totals: { friends: number; conversions: number; earned: number };
+  /** `pending` is the bonus still waiting for the partner, beside the paid `earned` (#3484 S2b). */
+  totals: {
+    friends: number;
+    conversions: number;
+    earned: number;
+    pending: number;
+  };
 };
 
 /** The Conversions filter's bands on a member's Referrals tab (#4067), as the API names them. */

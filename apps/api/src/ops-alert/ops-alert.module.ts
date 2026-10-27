@@ -20,6 +20,8 @@ import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
+import { ReferralBonusPendingDigestCron } from './referral-bonus-pending-digest.cron';
+import { ReferralBonusPendingDigestService } from './referral-bonus-pending-digest.service';
 import {
   FAILED_TAPS_READER,
   TrackingTapsFailedTapsReader,
@@ -131,6 +133,9 @@ import {
     OnHoldConversionDigestService,
     ReferralDebtReportService,
     OnHoldConversionDigestCron,
+    // #3484 S2b: the daily digest of referral bonuses waiting more than 45 days.
+    ReferralBonusPendingDigestService,
+    ReferralBonusPendingDigestCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
     // through the Offer model's connection by collection name, so no new
     // model is registered here and TrackingTapModule is not imported.

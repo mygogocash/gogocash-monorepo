@@ -71,13 +71,14 @@ const NOK = {
   createdAt: "2026-07-01T00:00:00.000Z",
   conversions: 3,
   earned: 96,
+  pending: 0,
 };
 
 function summary(over: Record<string, unknown> = {}) {
   return {
     user: { id: "u-1", username: "Somchai", referralCode: "K7M2QX" },
     invitedBy: { id: "u-9", username: "Dao" },
-    totals: { friends: 4, conversions: 11, earned: 352 },
+    totals: { friends: 4, conversions: 11, earned: 352, pending: 0 },
     data: [NOK],
     page: 1,
     totalPages: 1,
@@ -151,6 +152,32 @@ describe("UserReferralsTab totals", () => {
     renderTab();
     const friends = await screen.findByRole("group", { name: /friends/i });
     expect(within(friends).getByText("4")).toBeInTheDocument();
+  });
+
+  /*
+   * #3484 S2b: the bonuses still waiting for the partner are said beside the
+   * earned figure, so the total is never read as the whole of what is owed.
+   */
+  it("given a bonus still waiting for the partner > then the earned tile says how much is pending beside it", async () => {
+    setViewport(1280);
+    api.getUserReferralSummary.mockResolvedValue(
+      summary({
+        totals: { friends: 4, conversions: 11, earned: 352, pending: 64 },
+      }),
+    );
+    renderTab();
+    const earned = await screen.findByRole("group", { name: /earned/i });
+    expect(within(earned).getByText("THB · 64 pending")).toBeInTheDocument();
+  });
+
+  it("given a row waiting for the partner > then its Earn says how much is pending beside it", async () => {
+    setViewport(1280);
+    api.getUserReferralSummary.mockResolvedValue(
+      summary({ data: [{ ...NOK, earned: 96, pending: 25.5 }] }),
+    );
+    renderTab();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("THB · 25.5 pending")).toBeInTheDocument();
   });
 
   it("given money earned > then the earned tile shows the amount in THB", async () => {

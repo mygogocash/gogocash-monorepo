@@ -903,6 +903,8 @@ describe('PointService', () => {
           has_shopped: false,
           bonus_conversion_count: 0,
           bonus_earned: 0,
+          bonus_pending: 0,
+          bonus_pending_count: 0,
           bonus_currency: '',
         },
       ]);

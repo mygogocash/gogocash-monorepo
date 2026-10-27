@@ -1,25 +1,36 @@
 /**
- * The receipt behind one referral row: every conversion of a friend's that paid
- * the inviter, with the arithmetic that produced each bonus.
+ * The receipt behind one referral row: every conversion of a friend's that
+ * earned the inviter a bonus, with the arithmetic that produced each bonus and
+ * the state that bonus is in.
  *
  * WHY THE TOTALS ARE SUMMED FROM THE LINES. This screen is opened to check a
  * figure. A total read from anywhere else could disagree with the rows above it
  * — and the operator would go looking for a fault in the payout engine that was
  * really a fault here. There is deliberately no second source.
  *
- * THE DATE IS WHEN THE BONUS WAS CREDITED, not the instant the conversion was
- * approved. The exact approval moment is held in the immutable transition log,
- * which carries no index on the conversion — reading it would scan an
- * append-only event collection behind a click. The two differ by at most the
- * gap to the next nightly run, and the screen labels what it shows.
+ * #3484 S2b: THE TOTALS COUNT PAID LINES ONLY. A bonus still waiting for the
+ * partner, or voided, is shown on its line with its state, but it is not money
+ * the inviter was paid, so it is left out of every total.
+ *
+ * THE DATE IS WHEN THE BONUS WAS PAID: its promotion, or its mint for a bonus
+ * minted approved before the cut-over. A waiting or voided line has no paid date.
+ * The screen labels what it shows.
  */
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
+import {
+  referralBonusPaidAt,
+  referralBonusStateOf,
+  type ReferralBonusState,
+  type ReferralBonusStateInput,
+} from 'src/point/referral-bonus-state';
 
 export interface ReferralReceiptLine {
   /** Printed and copyable. A string because newer networks namespace theirs. */
   conversion_id: string;
-  /** ISO-8601, or null when the record carries no usable date. */
+  /** Where this line's bonus stands (#3484 S2b). */
+  state: ReferralBonusState;
+  /** ISO-8601 when the bonus was paid, or null unless it is paid. */
   paid_at: string | null;
   /** What the friend actually received. Null on rows written before it was recorded. */
   friend_received: number | null;
@@ -30,6 +41,7 @@ export interface ReferralReceiptLine {
 }
 
 export interface ReferralReceiptTotals {
+  /** Paid conversions only (#3484 S2b). */
   conversions: number;
   friend_received: number;
   earned: number;
@@ -71,31 +83,50 @@ function when(value: unknown): string | null {
   return null;
 }
 
-/** Newest first — the run of a payout is read backwards from the latest. */
+/**
+ * Newest first, by the day each line was paid, so the run of a payout is read
+ * backwards from the latest. A line not yet paid is ordered by when it was minted,
+ * so it is not lost at the bottom of the list.
+ *
+ * `bonusByKey` holds the bonus row behind each payout, keyed by payout key. A
+ * payout with no bonus row reads from its own row alone.
+ */
 export function buildReferralReceipt(
   rows: Record<string, unknown>[],
+  bonusByKey: ReadonlyMap<string, ReferralBonusStateInput['bonus']> = new Map(),
 ): ReferralReceipt {
-  const lines: ReferralReceiptLine[] = rows.map((row) => ({
-    conversion_id: String(row.source_conversion_id ?? ''),
-    paid_at: when(row.createdAt),
-    friend_received: received(row.source_net_cashback),
-    percent: money(row.percent),
-    bonus: money(row.bonus_amount),
-  }));
+  const dated = rows.map((row) => {
+    const input: ReferralBonusStateInput = {
+      bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
+      payout: row,
+    };
+    const paidAt = referralBonusPaidAt(input);
+    const line: ReferralReceiptLine = {
+      conversion_id: String(row.source_conversion_id ?? ''),
+      state: referralBonusStateOf(input),
+      paid_at: paidAt ? paidAt.toISOString() : null,
+      friend_received: received(row.source_net_cashback),
+      percent: money(row.percent),
+      bonus: money(row.bonus_amount),
+    };
+    return { line, order: line.paid_at ?? when(row.createdAt) ?? '' };
+  });
 
   // A line with no date sorts last rather than vanishing: it is still a payout
   // that happened, and dropping it would make the count disagree with the table.
-  lines.sort((a, b) => (b.paid_at ?? '').localeCompare(a.paid_at ?? ''));
+  dated.sort((a, b) => b.order.localeCompare(a.order));
+  const lines = dated.map((entry) => entry.line);
+  const paid = lines.filter((line) => line.state === 'paid');
 
   return {
     lines,
     totals: {
-      conversions: lines.length,
+      conversions: paid.length,
       // #3106: totals add the lines in whole satang and are never rounded.
       friend_received: sumMoneyLines(
-        lines.map((line) => line.friend_received ?? 0),
+        paid.map((line) => line.friend_received ?? 0),
       ),
-      earned: sumMoneyLines(lines.map((line) => line.bonus)),
+      earned: sumMoneyLines(paid.map((line) => line.bonus)),
     },
   };
 }

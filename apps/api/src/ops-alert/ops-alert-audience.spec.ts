@@ -92,6 +92,9 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.stuck_mint_reservations',
       'ops.affiliate.tracking_hop_hidden_batch',
       'ops.conversion.attributed_quarantine',
+      // #3484 S2b: referral bonuses waiting more than 45 days for the partner,
+      // for the same conversion operators.
+      'ops.referral.bonus_pending_overdue',
       'ops.scheduler.heartbeat_healthy',
       'ops.affiliate.involve_mint_quota_warn',
       // #3097 — orders waiting for an exchange rate: same conversion queue.

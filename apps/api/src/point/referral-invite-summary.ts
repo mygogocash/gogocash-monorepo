@@ -1,4 +1,5 @@
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
+import type { ReferralBonusState } from './referral-bonus-state';
 
 /**
  * Turns the two raw signals about a member's invited friends into one answer
@@ -12,15 +13,21 @@ import { cutMoneyToMinor } from 'src/withdraw/cut-money';
 export interface ReferralFriendSummary {
   /** True once the friend has an approved, non-payout conversion. */
   hasShopped: boolean;
-  /** Purchases of theirs that paid the inviter. Drives the row's dots. */
+  /** Bonuses that hold one of the friend's slots: all but a voided one. Drives the row's dots. */
   bonusConversionCount: number;
-  /** What those purchases paid the inviter, added up. */
+  /** What those purchases paid the inviter, added up. Paid bonuses only. */
   bonusEarned: number;
+  /** What the friend's bonuses still waiting for the partner come to (#3484 S2b). */
+  bonusPending: number;
+  /** How many of the friend's purchases are still waiting for the partner (#3484 S2b). */
+  bonusPendingCount: number;
 }
 
 export interface ReferralPayoutRow {
   refereeId: string;
   bonusAmount: number;
+  /** The state the payout's bonus reads as (#3484 S2b). */
+  state: ReferralBonusState;
 }
 
 /**
@@ -43,18 +50,30 @@ export function summariseReferralFriends(input: {
    * shopping, so the caller must exclude them before handing the ids over.
    */
   approvedPurchaserIds: readonly string[];
-  /** One row per purchase of theirs that actually paid the inviter. */
+  /** One row per purchase of theirs that has a referral bonus, with its state. */
   payouts: readonly ReferralPayoutRow[];
 }): ReadonlyMap<string, ReferralFriendSummary> {
   const summaries = new Map<
     string,
-    { hasShopped: boolean; bonusConversionCount: number; minorUnits: number }
+    {
+      hasShopped: boolean;
+      bonusConversionCount: number;
+      minorUnits: number;
+      pendingCount: number;
+      pendingMinorUnits: number;
+    }
   >();
 
   const ensure = (friendId: string) => {
     let row = summaries.get(friendId);
     if (!row) {
-      row = { hasShopped: false, bonusConversionCount: 0, minorUnits: 0 };
+      row = {
+        hasShopped: false,
+        bonusConversionCount: 0,
+        minorUnits: 0,
+        pendingCount: 0,
+        pendingMinorUnits: 0,
+      };
       summaries.set(friendId, row);
     }
     return row;
@@ -74,8 +93,15 @@ export function summariseReferralFriends(input: {
      * indexed `user_id` was never backfilled from `aff_sub1`.
      */
     row.hasShopped = true;
-    row.bonusConversionCount += 1;
-    row.minorUnits += toMinorUnits(payout.bonusAmount);
+    // #3484 S2b: a dot is one of the friend's slots. A waiting bonus holds its slot,
+    // and only a voided one frees it. Money is paid bonuses only.
+    if (payout.state !== 'voided') row.bonusConversionCount += 1;
+    if (payout.state === 'paid') {
+      row.minorUnits += toMinorUnits(payout.bonusAmount);
+    } else if (payout.state === 'pending') {
+      row.pendingCount += 1;
+      row.pendingMinorUnits += toMinorUnits(payout.bonusAmount);
+    }
   }
 
   const result = new Map<string, ReferralFriendSummary>();
@@ -84,6 +110,8 @@ export function summariseReferralFriends(input: {
       hasShopped: row.hasShopped,
       bonusConversionCount: row.bonusConversionCount,
       bonusEarned: row.minorUnits / 100,
+      bonusPending: row.pendingMinorUnits / 100,
+      bonusPendingCount: row.pendingCount,
     });
   }
   return result;

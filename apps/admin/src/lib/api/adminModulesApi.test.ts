@@ -36,6 +36,9 @@ import {
   postWalletAdjust,
   putMissingOrderSubmit,
   getReferralClaims,
+  getReferralPayouts,
+  getReferrals,
+  getUserReferralSummary,
   decideReferralClaim,
 } from "./adminModulesApi";
 
@@ -722,6 +725,51 @@ describe("adminModulesApi", () => {
       masked: "friend•••",
       status: "unmatched",
     });
+  });
+
+  /* #3484 S2b — the money still waiting for the partner reaches the list beside earned. */
+  it("getReferrals__given_a_bonus_waiting_for_the_partner__then_maps_pending_beside_earned", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [{ _id: "u-2", username: "Nok", earned: 96, pending: 25.5 }],
+        meta: { total: 1 },
+      },
+    });
+
+    const result = await getReferrals({});
+
+    expect(result.data[0]).toMatchObject({ earned: 96, pending: 25.5 });
+  });
+
+  it("getUserReferralSummary__given_a_bonus_waiting_for_the_partner__then_maps_pending_in_the_totals", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        totals: { friends: 2, conversions: 2, earned: 32, pending: 64 },
+        data: [],
+        meta: {},
+      },
+    });
+
+    const result = await getUserReferralSummary("u-1");
+
+    expect(result.totals).toMatchObject({ earned: 32, pending: 64 });
+  });
+
+  /* A payout's state is read as sent, and a state the screen does not know is never paid. */
+  it("getReferralPayouts__given_a_bonus_still_waiting__then_maps_its_state_and_never_reads_it_as_paid", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "p1", state: "pending", bonus: 25.5 },
+          { _id: "p2", state: "mystery", bonus: 1 },
+        ],
+        meta: { total: 2 },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.state)).toEqual(["pending", "pending"]);
   });
 
   it("decideReferralClaim__given_a_friend_found_by_hand__then_posts_friend_id", async () => {

@@ -45,14 +45,18 @@ function makeService({
   payouts = [],
   users = [],
   total = 0,
+  bonusRows = [],
 }: {
   payouts?: Record<string, unknown>[];
   users?: Record<string, unknown>[];
   total?: number;
+  /** The bonus conversion rows behind the payouts (#3484 S2b). */
+  bonusRows?: Record<string, unknown>[];
 } = {}) {
   const payoutFind: jest.Mock = jest.fn(() => chain(payouts));
   const payoutCount: jest.Mock = jest.fn(() => chain(total));
   const userFind: jest.Mock = jest.fn(() => chain(users));
+  const conversionFind: jest.Mock = jest.fn(() => chain(bonusRows));
   const service = new ReferralsService(
     { find: userFind } as never,
     { find: payoutFind, countDocuments: payoutCount } as never,
@@ -61,8 +65,13 @@ function makeService({
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { find: conversionFind } as never,
   );
-  return { service, payoutFind, payoutCount, userFind };
+  return { service, payoutFind, payoutCount, userFind, conversionFind };
 }
 
 const ROW = {
@@ -203,5 +212,91 @@ describe('the referral payout ledger', () => {
     await service.listPayouts({ limit: '999999' }, HQ_ACCESS);
 
     expect(payoutFind.mock.results[0]?.value.limit).toHaveBeenCalledWith(1000);
+  });
+});
+
+/*
+ * #3484 S2b: a payout shows the state of its bonus row. A bonus still waiting for
+ * the partner is pending and has no paid date. A promoted bonus is paid from its
+ * settlement, not from its mint. A voided one is voided.
+ */
+describe('the referral payout ledger > given bonuses in each state > then each payout says where it stands (#3484 S2b)', () => {
+  const PENDING_KEY = 'referral:bonus:v1:source:pending';
+  const PAID_KEY = 'referral:bonus:v1:source:paid';
+  const VOIDED_KEY = 'referral:bonus:v1:source:voided';
+  const SETTLED = new Date('2026-10-30T02:00:00.000Z');
+
+  const payoutFor = (key: string, over: Record<string, unknown> = {}) => ({
+    ...ROW,
+    _id: key,
+    idempotency_key: key,
+    ...over,
+  });
+
+  it('reads a bonus still waiting for the partner as pending, with no paid date', async () => {
+    const { service } = makeService({
+      payouts: [payoutFor(PENDING_KEY)],
+      total: 1,
+      bonusRows: [
+        {
+          referral_bonus_payout_key: PENDING_KEY,
+          conversion_status: 'pending',
+        },
+      ],
+    });
+
+    const [row] = (await service.listPayouts({}, HQ_ACCESS)).data;
+
+    expect(row).toMatchObject({ state: 'pending', paid_at: null });
+  });
+
+  it('dates a promoted bonus from its settlement, not from the mint', async () => {
+    const { service } = makeService({
+      payouts: [payoutFor(PAID_KEY)],
+      total: 1,
+      bonusRows: [
+        {
+          referral_bonus_payout_key: PAID_KEY,
+          conversion_status: 'approved',
+          referral_bonus_settled_at: SETTLED,
+        },
+      ],
+    });
+
+    const [row] = (await service.listPayouts({}, HQ_ACCESS)).data;
+
+    expect(row).toMatchObject({ state: 'paid', paid_at: SETTLED });
+  });
+
+  it('reads a voided bonus as voided, with no paid date', async () => {
+    const { service } = makeService({
+      payouts: [payoutFor(VOIDED_KEY, { voided_at: SETTLED })],
+      total: 1,
+      bonusRows: [
+        {
+          referral_bonus_payout_key: VOIDED_KEY,
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+        },
+      ],
+    });
+
+    const [row] = (await service.listPayouts({}, HQ_ACCESS)).data;
+
+    expect(row).toMatchObject({ state: 'voided', paid_at: null });
+  });
+
+  it('dates a bonus minted approved before the cut-over from its mint', async () => {
+    const { service } = makeService({
+      payouts: [payoutFor(PAID_KEY)],
+      total: 1,
+      bonusRows: [
+        { referral_bonus_payout_key: PAID_KEY, conversion_status: 'approved' },
+      ],
+    });
+
+    const [row] = (await service.listPayouts({}, HQ_ACCESS)).data;
+
+    expect(row).toMatchObject({ state: 'paid', paid_at: ROW.createdAt });
   });
 });

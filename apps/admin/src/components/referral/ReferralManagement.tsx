@@ -96,6 +96,8 @@ const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "createdAt", header: "createdAt" },
   { key: "conversions", header: "conversions" },
   { key: "earned", header: `earned_${EARN_CURRENCY}` },
+  // #3484 S2b: last, so the columns finance already reconciles against keep their place.
+  { key: "pending", header: `pending_${EARN_CURRENCY}` },
 ];
 
 function createdOn(iso: string): string {
@@ -221,7 +223,9 @@ export default function ReferralManagement() {
         {r.earned > 0 ? r.earned.toLocaleString() : "—"}
       </div>
       <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-        {EARN_CURRENCY}
+        {r.pending > 0
+          ? `${EARN_CURRENCY} · ${r.pending.toLocaleString()} pending`
+          : EARN_CURRENCY}
       </div>
     </>
   );
@@ -320,6 +324,15 @@ export default function ReferralManagement() {
                         ? `${r.earned.toLocaleString()} ${EARN_CURRENCY}`
                         : "—",
                   },
+                  // #3484 S2b: the waiting money, shown only when there is some.
+                  ...(r.pending > 0
+                    ? [
+                        {
+                          label: "Pending",
+                          value: `${r.pending.toLocaleString()} ${EARN_CURRENCY}`,
+                        },
+                      ]
+                    : []),
                 ]}
                 actions={referralActionsMenu(r)}
               />

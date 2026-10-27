@@ -28,6 +28,7 @@ const RECEIPT: ReferralReceipt = {
   lines: [
     {
       conversion_id: "4419023",
+      state: "paid",
       paid_at: "2026-09-08T02:00:00.000Z",
       friend_received: 280,
       percent: 15,
@@ -35,6 +36,7 @@ const RECEIPT: ReferralReceipt = {
     },
     {
       conversion_id: "4371640",
+      state: "paid",
       paid_at: "2026-08-27T02:00:00.000Z",
       friend_received: 76,
       percent: 15,
@@ -51,11 +53,41 @@ function renderPanel(over: Partial<ReferralReceipt> = {}) {
 afterEach(cleanup);
 
 describe("ReferralReceiptPanel", () => {
-  it("given a receipt > then the five columns are shown in order", () => {
+  it("given a receipt > then the six columns are shown in order", () => {
     renderPanel();
     expect(
       screen.getAllByRole("columnheader").map((th) => th.textContent),
-    ).toEqual(["Conversion ID", "Friend received", "Bonus %", "Bonus", "Paid"]);
+    ).toEqual([
+      "Conversion ID",
+      "Friend received",
+      "Bonus %",
+      "Bonus",
+      "Status",
+      "Paid",
+    ]);
+  });
+
+  /*
+   * #3484 S2b: a line whose bonus is still waiting for the partner has no paid
+   * date, and it says it is waiting. Its money is not in the totals either.
+   */
+  it("given a line waiting for the partner > then it says so and has no paid date", () => {
+    renderPanel({
+      lines: [
+        {
+          conversion_id: "4500001",
+          state: "pending",
+          paid_at: null,
+          friend_received: 120,
+          percent: 15,
+          bonus: 18,
+        },
+      ],
+      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+    });
+    const row = screen.getByText("4500001").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Waiting for partner")).toBeInTheDocument();
+    expect(within(row).getByText("—")).toBeInTheDocument();
   });
 
   it("given a line > then the conversion ID can be copied", () => {
@@ -69,12 +101,13 @@ describe("ReferralReceiptPanel", () => {
   it("given a line > then the rate sits in its own column, apart from the money", () => {
     renderPanel();
     const row = screen.getByRole("row", { name: /4419023/ });
-    // Conversion ID · Friend received · Bonus % · Bonus · Paid — the order the
-    // owner set on 2026-09-13, with the date as the stamp on the end.
+    // Conversion ID · Friend received · Bonus % · Bonus · Status · Paid — the
+    // order the owner set on 2026-09-13, with the date as the stamp on the end.
     const cells = within(row).getAllByRole("cell");
     expect(cells[2].textContent).toBe("15%");
     expect(cells[3].textContent).toContain("42");
-    expect(cells[4].textContent).toBe("8 Sept 2026");
+    expect(cells[4].textContent).toBe("Paid");
+    expect(cells[5].textContent).toBe("8 Sept 2026");
   });
 
   it("given money > then every amount carries its currency", () => {

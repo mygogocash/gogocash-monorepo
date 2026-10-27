@@ -8,8 +8,9 @@
  * per-payout cap. Counted that way the column would routinely read higher than
  * the money beside it, and an operator comparing the two would report the payout
  * engine as broken. Counting payout rows instead makes the pair reconcile by
- * construction: one row is one purchase that paid, and its `bonus_amount` is
- * what it paid.
+ * construction: one row is one purchase that earned the inviter a bonus, and its
+ * `bonus_amount` is what that bonus is worth. Only a paid bonus counts as earned;
+ * a bonus still waiting for the partner is shown as pending (#3484 S2b).
  *
  * A payout row is written only after the inviter's wallet has been credited, so
  * nothing here is a promise. The one error this cannot avoid is under-counting:
@@ -18,12 +19,18 @@
  */
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
+import type { ReferralBonusState } from 'src/point/referral-bonus-state';
 
 export interface FriendEarnings {
-  /** Purchases by this friend that actually paid the inviter. */
+  /**
+   * The friend's slots: every bonus except a voided one, so a waiting bonus holds
+   * its slot and a voided one frees it (#3484 S2b). The friend's band reads this.
+   */
   conversions: number;
-  /** Money credited to the inviter for them, in the payout's own currency. */
+  /** Money credited to the inviter for them: paid bonuses only (#3484 S2b). */
   earned: number;
+  /** Money the inviter is owed for them that is still waiting for the partner (#3484 S2b). */
+  pending: number;
 }
 
 /** Mongo hands ids back as ObjectIds; the page carries them as strings. */
@@ -50,30 +57,45 @@ function amountOf(value: unknown): number {
  * `friendIds` is the page, in any order.
  */
 export function summariseFriendEarnings(
-  payoutRows: { referee_id?: unknown; bonus_amount?: unknown }[],
+  payoutRows: {
+    referee_id?: unknown;
+    bonus_amount?: unknown;
+    /** #3484 S2b: a row with no state adds to the count and to no money. */
+    state?: ReferralBonusState;
+  }[],
   friendIds: string[],
 ): Map<string, FriendEarnings> {
   const out = new Map<string, FriendEarnings>();
   for (const id of friendIds) {
-    out.set(id, { conversions: 0, earned: 0 });
+    out.set(id, { conversions: 0, earned: 0, pending: 0 });
   }
 
   const earnedLines = new Map<FriendEarnings, number[]>();
+  const pendingLines = new Map<FriendEarnings, number[]>();
   for (const row of payoutRows) {
     const entry = out.get(idOf(row.referee_id));
     // A row for someone outside this page is not an error — the caller is free
     // to over-fetch — it simply belongs to no row being rendered.
     if (!entry) continue;
-    entry.conversions += 1;
-    const lines = earnedLines.get(entry) ?? [];
-    lines.push(amountOf(row.bonus_amount));
-    earnedLines.set(entry, lines);
+    // A voided bonus frees its slot, so only the other bonuses count as slots.
+    if (row.state !== 'voided') entry.conversions += 1;
+    // Only a paid bonus is earned, and only a waiting one is pending. A row whose
+    // state is not known holds its slot and adds no money.
+    if (row.state === 'paid' || row.state === 'pending') {
+      const target = row.state === 'paid' ? earnedLines : pendingLines;
+      const lines = target.get(entry) ?? [];
+      lines.push(amountOf(row.bonus_amount));
+      target.set(entry, lines);
+    }
   }
 
   // #3106: each bonus is already cut to the satang; the total adds them in
   // whole satang, so no binary-fraction dust, and is never rounded.
   for (const [entry, lines] of earnedLines) {
     entry.earned = sumMoneyLines(lines);
+  }
+  for (const [entry, lines] of pendingLines) {
+    entry.pending = sumMoneyLines(lines);
   }
 
   return out;
