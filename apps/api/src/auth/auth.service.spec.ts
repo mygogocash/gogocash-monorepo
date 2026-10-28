@@ -588,6 +588,8 @@ describe('AuthService', () => {
         uid: 'phone-uid-moved',
         phone_number: '+66812345678',
         firebase: { sign_in_provider: 'phone' },
+        // A sign-in made a minute ago. Firebase sends auth_time in seconds.
+        auth_time: Math.floor(Date.now() / 1000) - 60,
       });
 
       const result = await service.signInFirebase(
@@ -692,6 +694,7 @@ describe('AuthService', () => {
         uid: 'phone-uid-moved',
         phone_number: '+66812345678',
         firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60,
       });
 
       await expect(
@@ -703,6 +706,128 @@ describe('AuthService', () => {
       expect(jwtService.sign).not.toHaveBeenCalled();
       expect(userService.update).not.toHaveBeenCalled();
       expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone login for a number another member holds as verified, signed in an hour ago > then refuses it and issues no session for the holder (#2816)', async () => {
+      // The old owner still holds a Firebase session for this login, and that
+      // session can mint fresh tokens carrying the old number with no SMS. Only
+      // a recent sign-in proves the signer holds the number now.
+      const HOLDER_ID = '507f191e810c19729de860eb';
+      const movedAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-moved', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => HOLDER_ID },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.id_firebase === 'phone-uid-moved') return movedAccount;
+        if (query.verified_phone_e164 === '+66812345678') return holder;
+        return null;
+      });
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({ userService: { findOne } });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60 * 60,
+      });
+
+      const error = await service
+        .signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        })
+        .then(
+          () => null,
+          (rejection: unknown) => rejection,
+        );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        code: 'PHONE_LINK_REQUIRED',
+        message:
+          'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+      });
+      expect(issue).not.toHaveBeenCalledWith(
+        expect.objectContaining({ userId: HOLDER_ID }),
+      );
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone login for a number another member holds as verified, with no auth_time > then refuses it and issues no session for the holder (#2816)', async () => {
+      // Same setup as the test above, with a token that carries no auth_time.
+      // Without it there is no proof of a recent sign-in, so it is refused.
+      const HOLDER_ID = '507f191e810c19729de860eb';
+      const movedAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-moved', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => HOLDER_ID },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.id_firebase === 'phone-uid-moved') return movedAccount;
+        if (query.verified_phone_e164 === '+66812345678') return holder;
+        return null;
+      });
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({ userService: { findOne } });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const error = await service
+        .signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        })
+        .then(
+          () => null,
+          (rejection: unknown) => rejection,
+        );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        code: 'PHONE_LINK_REQUIRED',
+        message:
+          'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+      });
+      expect(issue).not.toHaveBeenCalledWith(
+        expect.objectContaining({ userId: HOLDER_ID }),
+      );
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
     });
 

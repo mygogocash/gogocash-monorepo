@@ -670,8 +670,10 @@ export class AuthService {
         ) {
           // #2816: the number now belongs to whichever account holds it as its
           // verified phone. That member signs in to their own account, with no
-          // identity, phone or provider write. Staging tokens never match by
-          // phone. No account holds it: the same answer as an unlinked number.
+          // identity, phone or provider write. This holder path needs a fresh
+          // sign-in (see the freshness check below). Staging tokens never match
+          // by phone. No account holds it: the same answer as an unlinked
+          // number.
           const holder =
             !viaSecondary && data.phone_number
               ? await this.userService.findOne({
@@ -679,6 +681,28 @@ export class AuthService {
                 })
               : null;
           if (holder && String(holder._id) !== String(userExist._id)) {
+            // #2816: the token's number is on login P's record, and the account
+            // that left that number may still hold a Firebase session for P
+            // and mint fresh tokens for it without an SMS. Only a sign-in made
+            // in the last few minutes proves the signer holds the number now.
+            const authTimeMs =
+              typeof data.auth_time === 'number' &&
+              Number.isFinite(data.auth_time)
+                ? data.auth_time * 1000
+                : Number.NaN;
+            if (
+              !Number.isFinite(authTimeMs) ||
+              Date.now() - authTimeMs > PHONE_ADD_SIGN_IN_MAX_AGE_MS
+            ) {
+              this.logger.warn(
+                `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
+              );
+              throw new UnauthorizedException({
+                code: 'PHONE_LINK_REQUIRED',
+                message:
+                  'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+              });
+            }
             if (holder.disabled) {
               throw new ForbiddenException(
                 'This account is disabled. Contact support.',
