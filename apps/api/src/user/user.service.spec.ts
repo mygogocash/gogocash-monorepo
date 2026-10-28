@@ -793,12 +793,15 @@ describe('UserService', () => {
 
       await service.firebaseLoginHeldByAnyAccount('uid-shared');
 
+      // Each clause carries `$type: 'string'`, so it implies its field's partial
+      // unique index filter. A bare equality cannot use that index, and one
+      // clause that cannot use an index makes the whole `$or` a collection scan.
       expect(exists).toHaveBeenCalledWith({
         $or: [
-          { id_firebase: 'uid-shared' },
-          { id_google: 'uid-shared' },
-          { id_facebook: 'uid-shared' },
-          { id_password: 'uid-shared' },
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+          { id_facebook: { $eq: 'uid-shared', $type: 'string' } },
+          { id_password: { $eq: 'uid-shared', $type: 'string' } },
         ],
       });
     });

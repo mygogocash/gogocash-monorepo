@@ -1696,8 +1696,13 @@ export class UserService {
    * the fields above, and that list has no index.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
+    // `$type` makes each clause imply its field's partial index filter, which a
+    // bare equality does not, so the `$or` can use the indexes. See
+    // `pointLedgerKeyFilter`.
     const holder = await this.userModel.exists({
-      $or: UserService.firebaseLoginClauses(firebaseUid),
+      $or: FIREBASE_LOGIN_FIELDS.map((field) => ({
+        [field]: { $eq: firebaseUid, $type: 'string' as const },
+      })),
     });
     return Boolean(holder);
   }
