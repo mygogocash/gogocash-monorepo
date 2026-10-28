@@ -1,0 +1,145 @@
+import {
+  oldPasswordLoginsOf,
+  passwordSignInRetired,
+} from './retired-password-login';
+
+describe('oldPasswordLoginsOf (#3664)', () => {
+  it('queues a password login only id_password named (a LINE member who linked email)', () => {
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'line_a', provider: 'line', id_password: 'pw-a' },
+        'pw-new',
+      ),
+    ).toEqual({ remove: ['pw-a'], retire: [] });
+  });
+
+  it("retires a password sign-up's main login instead of queueing it", () => {
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'pw-b', provider: 'password' },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: ['pw-b'] });
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'pw-b', provider: ' Password ', id_password: 'pw-b' },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: ['pw-b'] });
+  });
+
+  it('queues the linked login and retires the main one when a password sign-up has both', () => {
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'pw-b', provider: 'password', id_password: 'pw-c' },
+        'pw-new',
+      ),
+    ).toEqual({ remove: ['pw-c'], retire: ['pw-b'] });
+  });
+
+  it('retires a password login that is also a linked Google or Facebook login', () => {
+    expect(
+      oldPasswordLoginsOf(
+        {
+          id_firebase: 'line_a',
+          provider: 'line',
+          id_google: 'g-1',
+          id_password: 'g-1',
+        },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: ['g-1'] });
+    expect(
+      oldPasswordLoginsOf(
+        {
+          id_firebase: 'line_a',
+          provider: 'line',
+          id_facebook: 'f-1',
+          id_password: 'f-1',
+        },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: ['f-1'] });
+  });
+
+  it('lists nothing for an account with no password login, and never the new login', () => {
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'g-main', provider: 'google.com' },
+        undefined,
+      ),
+    ).toEqual({ remove: [], retire: [] });
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'line_a', provider: 'line', id_password: ' pw-new ' },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: [] });
+  });
+
+  it('never lists a stand-in or an erased marker', () => {
+    expect(
+      oldPasswordLoginsOf(
+        {
+          id_firebase: 'telegram_1',
+          provider: 'password',
+          id_password: 'deleted:abc',
+        },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: [] });
+    expect(
+      oldPasswordLoginsOf(
+        {
+          id_firebase: 'line_a',
+          provider: 'line',
+          id_password: 'email_a@b.co',
+        },
+        'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: [] });
+  });
+});
+
+describe('passwordSignInRetired (#3664)', () => {
+  const account = {
+    id_password: 'pw-new',
+    retired_password_uids: [' pw-old '],
+  };
+
+  it('is true for a password sign-in through a retired login', () => {
+    expect(passwordSignInRetired(account, 'pw-old', 'password')).toBe(true);
+  });
+
+  it('PIN-style: is false for any other provider on the same uid', () => {
+    for (const provider of ['google.com', 'facebook.com', 'phone', undefined]) {
+      expect(passwordSignInRetired(account, 'pw-old', provider)).toBe(false);
+    }
+  });
+
+  it('is false when the uid is the account password login again', () => {
+    expect(
+      passwordSignInRetired(
+        { id_password: 'pw-old', retired_password_uids: ['pw-old'] },
+        'pw-old',
+        'password',
+      ),
+    ).toBe(false);
+  });
+
+  it('is false for an unlisted uid, a missing or malformed list, a blank uid and no account', () => {
+    expect(passwordSignInRetired(account, 'pw-new', 'password')).toBe(false);
+    expect(
+      passwordSignInRetired({ id_password: 'x' }, 'pw-old', 'password'),
+    ).toBe(false);
+    expect(
+      passwordSignInRetired(
+        { retired_password_uids: 'pw-old' },
+        'pw-old',
+        'password',
+      ),
+    ).toBe(false);
+    expect(passwordSignInRetired(account, '  ', 'password')).toBe(false);
+    expect(passwordSignInRetired(null, 'pw-old', 'password')).toBe(false);
+  });
+});

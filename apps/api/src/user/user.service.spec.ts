@@ -301,6 +301,54 @@ describe('UserService', () => {
       );
     });
 
+    it('replaceVerifiedEmail > given old password logins > then queues and retires them in the same compare-and-set', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new', {
+        remove: [' pw-old ', 'pw-old', ''],
+        retire: ['pw-main'],
+      });
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        {
+          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $addToSet: {
+            firebase_uids_pending_delete: { $each: ['pw-old'] },
+            retired_password_uids: { $each: ['pw-main'] },
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('replaceVerifiedEmail > given only a login to queue > then adds only the queue', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new', {
+        remove: ['pw-old'],
+        retire: [],
+      });
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        {
+          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('PIN: replaceVerifiedEmail > given nothing to retire > then writes no $addToSet', async () => {
+      await service.replaceVerifiedEmail(id, current, next, undefined, {
+        remove: [],
+        retire: [],
+      });
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        { $set: { email: next, email_verified: true } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
     it('replaceVerifiedEmail > given the address moved on meanwhile > then returns null', async () => {
       findOneAndUpdate.mockResolvedValue(null);
 

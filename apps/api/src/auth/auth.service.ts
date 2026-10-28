@@ -42,6 +42,10 @@ import {
   secondaryLoginRefused,
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import {
+  oldPasswordLoginsOf,
+  passwordSignInRetired,
+} from './retired-password-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -473,6 +477,24 @@ export class AuthService {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
           );
+        }
+        // #3664: an email change retires the old address's password login when
+        // the same uid is still the account's main or a linked social login,
+        // so it could not be queued for removal at Google. Its password
+        // sign-ins no longer reach the account, and get the same answer as any
+        // address that is not on it.
+        if (
+          passwordSignInRetired(
+            userExist,
+            data.uid,
+            data.firebase?.sign_in_provider,
+          )
+        ) {
+          throw new UnauthorizedException({
+            code: 'EMAIL_LINK_REQUIRED',
+            message:
+              'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+          });
         }
         // SEC-7: a Firebase login that existed when the account signed out
         // everywhere must not mint a fresh backend session. Checked before any
@@ -1675,7 +1697,10 @@ export class AuthService {
     const ownLogins = [user.id_password, user.id_firebase]
       .filter((uid): uid is string => typeof uid === 'string')
       .map((uid) => uid.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      // #3664: a password login retired by an earlier email change proves
+      // nothing about this account any more.
+      .filter((uid) => !passwordSignInRetired(user, uid, 'password'));
     if (!ownLogins.includes(decoded.uid)) {
       throw new BadRequestException({
         code: 'CURRENT_PASSWORD_MISMATCH',
@@ -1805,6 +1830,8 @@ export class AuthService {
       user.email,
       newEmail,
       passwordUid || undefined,
+      // #3664: the old address's password logins, read before the swap.
+      oldPasswordLoginsOf(user, passwordUid),
     );
     if (!updated) {
       this.logger.warn(

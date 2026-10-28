@@ -355,6 +355,7 @@ describe('UserService account deletion', () => {
           id_google: '',
           id_facebook: '',
           id_password: '',
+          retired_password_uids: '',
           // #2803 — the phone logins' ids. Any not yet removed are queued.
           firebase_phone_uids: '',
           // Withdrawn identity documents — no longer schema fields, so the
@@ -1050,6 +1051,7 @@ describe('UserService account deletion', () => {
       id_google: '',
       id_facebook: '',
       id_password: '',
+      retired_password_uids: '',
       firebase_phone_uids: '',
       id_card: '',
       passport: '',
@@ -1202,6 +1204,94 @@ describe('UserService account deletion', () => {
             firebase_uid_pending_delete: '',
           },
         },
+      );
+    });
+
+    it('given a live account queued its old password login and signs in with it again > then the retry leaves it and stops queueing it (#3664)', async () => {
+      const live = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U77',
+        id_password: 'pw-back',
+        firebase_uids_pending_delete: ['pw-back'],
+      };
+      users({ pending: [live] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: live._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('PIN: given a live account queued the old password login of a changed email > then the retry removes it at Google and clears the marker (#3664)', async () => {
+      const live = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U78',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old'],
+      };
+      users({ pending: [live] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('pw-old');
+      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('pw-new');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: live._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('reads the login fields of each queued row, so it can tell its own logins (#3664)', async () => {
+      users({});
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(find).toHaveBeenCalledWith(
+        expect.objectContaining({ $or: expect.any(Array) }),
+        expect.objectContaining({
+          id_firebase: 1,
+          id_google: 1,
+          id_facebook: 1,
+          id_password: 1,
+        }),
+      );
+    });
+
+    it('given an erasure runs while a login an email change queued is still waiting > then that login stays queued when Google fails (#3664)', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U79',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old'],
+      };
+      users({ due: [dueUser] });
+      deleteFirebaseUser.mockRejectedValue(
+        new Error('Could not load the default credentials'),
+      );
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: dueUser._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            firebase_uids_pending_delete: ['pw-new', 'pw-old'],
+          }),
+        }),
+        { strict: false },
       );
     });
 

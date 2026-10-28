@@ -90,6 +90,8 @@ type MockUser = {
   id_firebase?: string;
   id_line?: string;
   id_password?: string;
+  id_google?: string;
+  retired_password_uids?: string[];
   disabled?: boolean;
   email?: string;
   email_verified?: boolean;
@@ -1340,6 +1342,144 @@ describe('AuthService', () => {
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
+    });
+
+    describe('after an email change (#3664)', () => {
+      const changed = () =>
+        makeUser({
+          id_firebase: 'pw-old',
+          provider: 'password',
+          id_password: 'pw-new',
+          email: 'new.address@gogocash.co',
+          email_verified: true,
+          retired_password_uids: ['pw-old'],
+        });
+
+      it('signInFirebase > given the old address password login of a password sign-up > then refuses it like an address that is not on the account', async () => {
+        const account = changed();
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-old',
+          email: 'old.address@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        const error = await service
+          .signInFirebase('id-token', { country: 'TH' } as any)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(UnauthorizedException);
+        expect((error as UnauthorizedException).getResponse()).toMatchObject({
+          code: 'EMAIL_LINK_REQUIRED',
+        });
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('signInFirebase > given a Google sign-in on that same uid > then still signs in', async () => {
+        const account = changed();
+        const { service } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-old',
+          email: 'old.address@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('id-token', { country: 'TH' } as any),
+        ).resolves.toMatchObject({ auth_flow: 'login' });
+      });
+
+      it('signInFirebase > given the new address password login > then signs in through id_password', async () => {
+        const account = changed();
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-new',
+          email: 'new.address@gogocash.co',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await expect(
+          service.signInFirebase('id-token', { country: 'TH' } as any),
+        ).resolves.toMatchObject({ auth_flow: 'login' });
+        expect(userService.findOne).toHaveBeenNthCalledWith(2, {
+          id_password: 'pw-new',
+        });
+      });
+
+      it('signInFirebase > given a retired uid that is the account password login again > then signs in', async () => {
+        const account = makeUser({
+          id_firebase: 'line_U1',
+          provider: 'line',
+          id_password: 'pw-back',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          retired_password_uids: ['pw-back'],
+        });
+        const { service } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-back',
+          email: 'member@gogocash.co',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await expect(
+          service.signInFirebase('id-token', { country: 'TH' } as any),
+        ).resolves.toMatchObject({ auth_flow: 'login' });
+      });
+
+      it('PIN: signInFirebase > given the old password login of a member who linked email from Profile > then it reaches no account', async () => {
+        const { service, userService } = makeService({
+          userService: { findOne: jest.fn().mockResolvedValue(null) },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-old-linked',
+          email: 'old.address@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        const error = await service
+          .signInFirebase('id-token', { country: 'TH' } as any)
+          .catch((caught: unknown) => caught);
+
+        expect((error as UnauthorizedException).getResponse()).toMatchObject({
+          code: 'EMAIL_LINK_REQUIRED',
+        });
+        expect(userService.findOne).toHaveBeenNthCalledWith(2, {
+          id_password: 'pw-old-linked',
+        });
+      });
     });
   });
 

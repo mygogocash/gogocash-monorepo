@@ -308,6 +308,19 @@ export class User {
   id_password?: string;
 
   /**
+   * #3664: password logins this account retired by changing its email while
+   * the same Firebase uid is still its main login (a password sign-up) or a
+   * linked Google or Facebook login, so the login cannot be removed at
+   * Google. The old address and password still sign in there;
+   * `signInFirebase` and `FirebaseAuthGuard` refuse those password sign-ins
+   * unless the uid is the account's current `id_password` again. Erasure
+   * unsets it. `default: undefined` so Mongoose does not stamp `[]` on every
+   * user.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  retired_password_uids?: string[];
+
+  /**
    * #2803 — Firebase phone logins made on this account. Every phone check in
    * the app (Profile, or phone sign-in to an account made another way) signs in
    * to Firebase as a login of its own, which holds the number at Google.
@@ -453,7 +466,10 @@ export class User {
    * #2781 / #2800 — Firebase logins of an erased account that could not be
    * removed yet: the main one and any linked from Profile. Our own data is
    * erased without waiting on Google; these are the only identifiers kept, and
-   * only until a later run removes each login. Absent on every other account.
+   * only until a later run removes each login. #3664: also the old address's
+   * password login on a live account that changed its email; the nightly run
+   * removes it unless that account signs in with it again. Absent on every
+   * other account.
    * `default: undefined` so Mongoose does not stamp `[]` on every user.
    */
   @Prop({ type: [String], required: false, default: undefined })

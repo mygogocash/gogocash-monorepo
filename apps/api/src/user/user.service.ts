@@ -82,6 +82,7 @@ import {
   type FirebaseLoginField,
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
+import { type OldPasswordLogins } from 'src/auth/retired-password-login';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -1436,12 +1437,18 @@ export class UserService {
    *
    * `passwordUid` is the Firebase password login for the new address. When
    * given it replaces `id_password`, so email sign-in moves to the new address.
+   *
+   * `oldPasswordLogins` (#3664) are the old address's password logins, from
+   * `oldPasswordLoginsOf`: `remove` joins `firebase_uids_pending_delete` for
+   * the nightly run, `retire` joins `retired_password_uids`. Both land in this
+   * same compare-and-set, so a refused change queues and retires nothing.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
     expectedEmail: string,
     newEmail: string,
     passwordUid?: string,
+    oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] },
   ) {
     const normalized = newEmail.trim().toLowerCase();
     if (!normalized || !expectedEmail) {
@@ -1450,6 +1457,18 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const listed = (uids: readonly string[]) => [
+      ...new Set(uids.map((uid) => uid.trim()).filter(Boolean)),
+    ];
+    const remove = listed(oldPasswordLogins.remove);
+    const retire = listed(oldPasswordLogins.retire);
+    const addToSet: Record<string, { $each: string[] }> = {};
+    if (remove.length > 0) {
+      addToSet.firebase_uids_pending_delete = { $each: remove };
+    }
+    if (retire.length > 0) {
+      addToSet.retired_password_uids = { $each: retire };
+    }
     try {
       return await this.userModel.findOneAndUpdate(
         { _id: id, email: expectedEmail, email_verified: true },
@@ -1459,6 +1478,7 @@ export class UserService {
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
           },
+          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -2226,6 +2246,7 @@ export class UserService {
       id_facebook?: string;
       id_password?: string;
       firebase_phone_uids?: string[];
+      firebase_uids_pending_delete?: string[];
     },
     userIdHex: string,
     foundByPhone: string[],
@@ -2234,6 +2255,16 @@ export class UserService {
     const logins = new Set([
       ...UserService.firebaseLoginsOf(user),
       ...foundByPhone,
+      // #3664: a login an email change queued while the account was live. The
+      // anonymize write replaces the queue with what is left here, so it is
+      // tried here too, or a failure tonight would drop it from the queue.
+      ...(Array.isArray(user.firebase_uids_pending_delete)
+        ? user.firebase_uids_pending_delete
+        : []
+      )
+        .filter((uid): uid is string => typeof uid === 'string')
+        .map((uid) => uid.trim())
+        .filter((uid) => UserService.hasFirebaseLogin(uid)),
     ]);
     for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
@@ -2285,6 +2316,10 @@ export class UserService {
           firebase_uids_pending_delete: 1,
           firebase_uid_pending_delete: 1,
           firebase_phones_pending_lookup: 1,
+          id_firebase: 1,
+          id_google: 1,
+          id_facebook: 1,
+          id_password: 1,
         },
       )
       .exec();
@@ -2322,8 +2357,19 @@ export class UserService {
         }
         const queued = [...new Set([...queuedLogins, ...foundByPhone])];
 
+        // #3664: an email change queues the old address's password login on a
+        // LIVE account. If that account signs in with the login again, it is in
+        // use: leave it at Google and stop queueing it. An erased row names no
+        // login any more, so this never matches one.
+        const ownLogins = new Set(UserService.firebaseLoginsOf(user));
         const remaining: string[] = [];
         for (const uid of queued) {
+          if (ownLogins.has(uid)) {
+            this.deletionLogger.warn(
+              `A pending login of user ${userIdHex} is that account's own login again, left in place and no longer queued`,
+            );
+            continue;
+          }
           // Each login on its own: the check now reads from Google, and one
           // login it cannot read must not hold back the others.
           let inUse: boolean;
@@ -2814,6 +2860,9 @@ export class UserService {
               id_google: '',
               id_facebook: '',
               id_password: '',
+              // #3664: the retired password logins. Each one is also a login
+              // field above, so the removal step already covered it.
+              retired_password_uids: '',
               // #2803 — the phone logins. Any not removed yet are queued above.
               firebase_phone_uids: '',
               // Legacy identity documents. No longer schema fields, so `$set: ''`

@@ -18,6 +18,7 @@ import {
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { firebaseSocialIdentityField } from './social-link-policy';
+import { passwordSignInRetired } from './retired-password-login';
 
 type CachedDecode = { sub: string; firebaseId: string; expiresAt: number };
 
@@ -282,6 +283,8 @@ export class FirebaseAuthGuard implements CanActivate {
             id_firebase: 1,
             id_google: 1,
             id_facebook: 1,
+            id_password: 1,
+            retired_password_uids: 1,
             disabled: 1,
             sessions_revoked_at: 1,
           },
@@ -319,6 +322,19 @@ export class FirebaseAuthGuard implements CanActivate {
         )
       ) {
         throw new UnauthorizedException('Firebase login predates sign out');
+      }
+      // #3664: an email change retires the old address's password login when
+      // the same uid is still the account's main or a linked social login.
+      // Its password sign-ins no longer reach the account. Any other provider
+      // on the same uid is unaffected.
+      if (
+        passwordSignInRetired(
+          user,
+          decoded.uid,
+          decoded.firebase?.sign_in_provider,
+        )
+      ) {
+        throw new UnauthorizedException('Retired password login');
       }
       // On a linked-social match the stored uid SHOULD differ — that is the
       // whole point of the extra field — so only the email-fallback case is

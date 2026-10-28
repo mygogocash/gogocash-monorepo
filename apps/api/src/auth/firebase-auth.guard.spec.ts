@@ -448,4 +448,58 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       expect(request.user).toBeUndefined();
     });
   });
+
+  describe('a password login retired by an email change (#3664)', () => {
+    it('given a password sign-in through the retired uid > then rejects it', async () => {
+      storedState = {
+        id_password: 'pw-new',
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: 'old.address@example.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context, request } = contextFor(`retired-password-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a Google sign-in on that same uid > then resolves the account', async () => {
+      storedState = {
+        id_password: 'pw-new',
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context, request } = contextFor(`retired-google-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
+    });
+
+    it('given the retired uid is the account password login again > then resolves the account', async () => {
+      storedState = {
+        id_password: VICTIM_UID,
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context } = contextFor(`reacquired-password-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
 });
