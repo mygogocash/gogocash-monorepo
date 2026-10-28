@@ -877,6 +877,69 @@ describe('UserContactOtpService (#424)', () => {
       expect(notifications.dispatch).not.toHaveBeenCalled();
     });
 
+    // A password sign-up that never stored an email has no address to replace,
+    // so adding the first one takes no login away (#4406).
+    it.each([
+      ['no email', undefined],
+      ['a blank email', ''],
+    ])(
+      'given a password sign-up with a phone and %s > then adding the email retires nothing and writes only the email',
+      async (_label, email) => {
+        member({
+          email,
+          id_firebase: 'pw-signup',
+          provider: 'password',
+          verified_phone_e164: '+66811111111',
+        });
+        withVerifiedProof();
+
+        await service.updateWithdrawUser({
+          userId,
+          emails: ['new@example.com'],
+        });
+
+        expect(theWrite()).toEqual({
+          $set: { email: 'new@example.com', email_verified: true },
+        });
+      },
+    );
+
+    it.each([
+      ['no email', undefined],
+      ['a blank email', ''],
+    ])(
+      'given a password-only sign-up with %s > then adding the email is not refused',
+      async (_label, email) => {
+        member({ email, id_firebase: 'pw-signup', provider: 'password' });
+        withVerifiedProof();
+
+        await expect(
+          service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+        ).resolves.toMatchObject({ success: true });
+        expect(theWrite()).toEqual({
+          $set: { email: 'new@example.com', email_verified: true },
+        });
+      },
+    );
+
+    // The save unsets id_password. The stand-in id_firebase (email_) is not a
+    // sign-in, so the linked password login is the only way in, and the guard
+    // must refuse the save.
+    it('given the linked password login is the only real sign-in > then changing the email is refused with 422 and nothing is written', async () => {
+      member({ id_firebase: 'email_6f2c', id_password: 'pw-old' });
+      withVerifiedProof();
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'LAST_SIGN_IN_METHOD' },
+      });
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
     it('given the admin clears the email of a member with a password login > then the same rule applies', async () => {
       member({ id_firebase: 'line_U1', id_password: 'pw-old' });
 

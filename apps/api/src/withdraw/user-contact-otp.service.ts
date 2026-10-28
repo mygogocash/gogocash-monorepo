@@ -117,6 +117,7 @@ function withoutRetiredPasswordSignUp(
 ): SignInFields {
   const signUp =
     typeof user.id_firebase === 'string' ? user.id_firebase.trim() : '';
+  // provider is rewritten by every sign-in (auth.service.ts signInFirebase), so a Google sign-up whose last sign-in used a password can get a false 422. That fails closed; #4417 replaces this with a creation-time provider.
   const byPassword =
     typeof user.provider === 'string' &&
     user.provider.trim().toLowerCase() === 'password';
@@ -294,7 +295,7 @@ export class UserContactOtpService {
         });
         patch.email = nextEmail;
         patch.email_verified = true;
-        releaseOldPasswordLogins();
+        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       } else if (!nextEmail && user.email !== undefined) {
         // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
         // skips only a MISSING field; '' and null are real keys that the first
