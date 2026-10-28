@@ -163,11 +163,12 @@ async function bootstrap() {
   // signal, so AnalyticsService.onModuleDestroy() (PostHog flush) is dead code
   // and every Railway redeploy/scale-down drops buffered events and resets
   // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
-  // handling, which stops accepting new connections and awaits app.close()
-  // (running destroy hooks) before exit. The draining HTTP adapter waits for
-  // running handlers in beforeClose(), before any destroy hook, so they finish
-  // against a live store and database (#4193). MongoDB closes last, so no
-  // request is left running against a closed client.
+  // handling and awaits app.close() (running destroy hooks) before exit. The
+  // draining HTTP adapter waits for running handlers in beforeClose(), before any
+  // destroy hook, while the server keeps listening and answers 503 until
+  // dispose(), so it does not stop accepting connections at the signal (#4193).
+  // The drain does not guarantee that no request is left running against a
+  // closed client: guards, @Res() handlers and the 20 s cap are known gaps.
   adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
   app.enableShutdownHooks();
 

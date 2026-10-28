@@ -43,6 +43,12 @@ let handlerStarted = deferred();
 let releaseHandler = deferred();
 let handlerFinished = deferred();
 
+// What a request that arrives during the drain gets back.
+interface PingResult {
+  status?: number;
+  connection?: string;
+}
+
 @Injectable()
 class FakeDb implements OnApplicationShutdown {
   closed = false;
@@ -91,23 +97,55 @@ class SlowController {
       handlerFinished.resolve();
     }
   }
+
+  @Get('ping')
+  ping(): { ok: true } {
+    return { ok: true };
+  }
 }
 
 @Module({ controllers: [SlowController], providers: [FakeDb, FakeStore] })
 class TestModule {}
 
+function sendPing(port: number): Promise<PingResult> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: '127.0.0.1', port, path: '/ping' },
+      (response) => {
+        response.resume();
+        resolve({
+          status: response.statusCode,
+          connection: response.headers.connection,
+        });
+      },
+    );
+    request.on('error', reject);
+    request.end();
+  });
+}
+
 // The edge drops the client, then the app starts closing. The handler is
 // released just after that, while it is still running. With the drain module,
-// the adapter's wait is wired the same way main.ts wires it.
-async function closeWhileSlowRequestRuns(withDrain: boolean): Promise<void> {
+// the adapter's wait is wired the same way main.ts wires it, and a ping sent
+// once the drain holds returns what the server answers during shutdown.
+async function closeWhileSlowRequestRuns(
+  withDrain: boolean,
+): Promise<PingResult | undefined> {
   const adapter = new DrainingExpressAdapter();
   const imports: Type<unknown>[] = withDrain
     ? [ShutdownModule, TestModule]
     : [TestModule];
   const moduleRef = await Test.createTestingModule({ imports }).compile();
-  const app = moduleRef.createNestApplication(adapter, { logger: false });
+  const app = moduleRef.createNestApplication(adapter, {
+    logger: false,
+    return503OnClosing: true,
+  });
+  const drainStarted = deferred();
   if (withDrain) {
-    adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
+    adapter.waitForHandlers = () => {
+      drainStarted.resolve();
+      return app.get(GracefulDrainService).drain();
+    };
   }
   await app.listen(0);
   const { port } = app.getHttpServer().address() as AddressInfo;
@@ -120,7 +158,14 @@ async function closeWhileSlowRequestRuns(withDrain: boolean): Promise<void> {
   request.destroy();
   const closing = app.close();
   releaseHandler.resolve();
+  let ping: PingResult | undefined;
+  if (withDrain) {
+    // Sent only once beforeClose() holds the drain, so the handler still runs.
+    await drainStarted.promise;
+    ping = await sendPing(port);
+  }
   await Promise.all([closing, handlerFinished.promise]);
+  return ping;
 }
 
 describe('graceful drain on shutdown (#4193)', () => {
@@ -152,6 +197,12 @@ describe('graceful drain on shutdown (#4193)', () => {
         'store detached',
         'db closed',
       ]);
+    });
+
+    it('answers a request that arrives during the drain with 503 and connection: close', async () => {
+      const ping = await closeWhileSlowRequestRuns(true);
+
+      expect(ping).toEqual({ status: 503, connection: 'close' });
     });
   });
 });
