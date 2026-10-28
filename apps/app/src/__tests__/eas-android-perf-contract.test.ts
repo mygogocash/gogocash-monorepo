@@ -138,6 +138,14 @@ describe("EAS Android perf contract (#1131)", () => {
     expect(plugin).toContain("ORG_GRADLE_PROJECT_reactNativeArchitectures");
   });
 
+  it("withGradleDaemonHeap persists the EAS heap into gradle.properties", () => {
+    const appConfig = readMobile("app.config.js");
+    const plugin = readMobile("plugins/withGradleDaemonHeap.js");
+    expect(appConfig).toContain("./plugins/withGradleDaemonHeap");
+    expect(plugin).toContain("org.gradle.jvmargs");
+    expect(plugin).toContain("ORG_GRADLE_PROJECT_org.gradle.jvmargs");
+  });
+
   it("withDepotBuildCache is registered and token-gated", () => {
     const appConfig = readMobile("app.config.js");
     const plugin = readMobile("plugins/withDepotBuildCache.js");

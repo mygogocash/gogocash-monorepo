@@ -755,6 +755,7 @@ const mobileExpoConfig = ({ config }) => ({
     // Persist store ABI trim into gradle.properties when the EAS env is set
     // (#1131) — ORG_GRADLE_PROJECT_* alone left expo-updates building x86.
     "./plugins/withReactNativeArchitectures",
+    "./plugins/withGradleDaemonHeap",
     // Depot Gradle remote cache (#1131 Phase 2). Token-gated: missing DEPOT_TOKEN
     // disables the remote layer without failing the build. Prefer EAS_GRADLE_CACHE
     // on cloud EAS until Gate 1 misses; this plugin is the challenger + local lane.
