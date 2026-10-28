@@ -17,8 +17,13 @@ export const REAUTH_PROOF_TTL_MS = 10 * 60_000;
  *
  * - `phone_change` (#3665): replace the verified phone.
  * - `email_change` (#3664): replace the verified email.
+ * - `phone_add` (#3670): add a first verified phone.
  */
-export const REAUTH_PROOF_PURPOSES = ['phone_change', 'email_change'] as const;
+export const REAUTH_PROOF_PURPOSES = [
+  'phone_change',
+  'email_change',
+  'phone_add',
+] as const;
 export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
 
 /**
@@ -27,11 +32,16 @@ export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
  * - `phone_code` (#3665): a fresh text-message code to the current phone.
  * - `email_code` (#3664): a fresh code to the current email.
  * - `password` (#3664): a fresh Firebase sign-in with the account's password.
+ * - `google` (#3670): a fresh Firebase sign-in with one of the account's own
+ *   Google logins.
+ * - `facebook` (#3670): the same with one of its own Facebook logins.
  */
 export const REAUTH_PROOF_METHODS = [
   'phone_code',
   'email_code',
   'password',
+  'google',
+  'facebook',
 ] as const;
 export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
 

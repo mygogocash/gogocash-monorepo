@@ -16,6 +16,7 @@ import {
   payToLines,
   payoutKind,
   withdrawBoardPill,
+  withdrawDisplayStatus,
   type PayToLine,
 } from "../withdraw/withdrawModel";
 
@@ -229,7 +230,7 @@ export function requestLines(
         wallet: mcb ? "GGC + MCB" : withdrawWalletLabel(source.mycashback_id),
         requested: money(asked, currency),
         net: money(received, currency),
-        pill: withdrawBoardPill(source.status),
+        pill: withdrawBoardPill(withdrawDisplayStatus(source)),
         statusNote: awaitingNote(source),
         method: methodWord(source),
         details: payToLines(row),

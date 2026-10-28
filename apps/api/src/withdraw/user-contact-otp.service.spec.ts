@@ -8,6 +8,7 @@ import { hashOtp } from 'src/common/otp-hash';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
+import { passwordSignInRetired } from 'src/auth/retired-password-login';
 
 /** The `find().select().lean().exec()` chain the identity read uses. */
 const identityQuery = (rows: unknown[]) => ({
@@ -712,6 +713,278 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
       ).resolves.toMatchObject({ success: true });
+    });
+  });
+
+  // #4406: an admin email change, or a clear, takes the old address's
+  // password logins with it, by the same rule as a member's own change
+  // (#3664, auth/retired-password-login.ts). The admin sets no password for
+  // the new address, so the old id_password goes too.
+  describe('old password logins on an admin email change (#4406)', () => {
+    const savedReadPrimary = process.env.USER_IDENTITIES_READ_PRIMARY;
+
+    beforeEach(() => {
+      delete process.env.USER_IDENTITIES_READ_PRIMARY;
+    });
+
+    afterEach(() => {
+      if (savedReadPrimary === undefined) {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      } else {
+        process.env.USER_IDENTITIES_READ_PRIMARY = savedReadPrimary;
+      }
+    });
+
+    type Update = {
+      $set?: Record<string, unknown>;
+      $unset?: Record<string, unknown>;
+      $addToSet?: Record<string, { $each: string[] }>;
+    };
+
+    const member = (fields: Record<string, unknown>) => {
+      const stored: Record<string, unknown> = {
+        _id: userId,
+        email: 'old@example.com',
+        ...fields,
+      };
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(stored),
+      });
+      return stored;
+    };
+
+    const withVerifiedProof = () => {
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+    };
+
+    /** The one write the save made. */
+    const theWrite = (): Update => {
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      return userModel.findByIdAndUpdate.mock.calls[0][1] as Update;
+    };
+
+    /** The member as that write leaves them, applied as MongoDB applies it. */
+    const after = (stored: Record<string, unknown>, update: Update) => {
+      const next: Record<string, unknown> = {
+        ...stored,
+        ...(update.$set ?? {}),
+      };
+      for (const key of Object.keys(update.$unset ?? {})) delete next[key];
+      for (const [key, { $each }] of Object.entries(update.$addToSet ?? {})) {
+        const current = Array.isArray(next[key]) ? (next[key] as string[]) : [];
+        next[key] = [...new Set([...current, ...$each])];
+      }
+      return next;
+    };
+
+    it('given a password login linked from Profile > then the change queues it for removal and unsets id_password, in the same write', async () => {
+      member({ id_firebase: 'line_U1', id_password: 'pw-old' });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(theWrite()).toEqual({
+        $set: { email: 'new@example.com', email_verified: true },
+        $unset: { id_password: '' },
+        $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+      });
+    });
+
+    it('given that login > then after the change no sign-in field names it, so its password no longer reaches the account', async () => {
+      const stored = member({ id_firebase: 'line_U1', id_password: 'pw-old' });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const next = after(stored, theWrite());
+      // signInFirebase looks a password token up by id_firebase, the linked
+      // Google and Facebook fields, then id_password (auth.service.ts).
+      expect([
+        next.id_firebase,
+        next.id_google,
+        next.id_facebook,
+        next.id_password,
+      ]).not.toContain('pw-old');
+      expect(next.firebase_uids_pending_delete).toEqual(['pw-old']);
+    });
+
+    it('given a password sign-up with another way in > then its login is retired, and its password sign-ins are refused after the change', async () => {
+      const stored = member({
+        id_firebase: 'pw-signup',
+        provider: 'password',
+        verified_phone_e164: '+66811111111',
+      });
+      withVerifiedProof();
+      // Before the change, the old address and password sign in.
+      expect(passwordSignInRetired(stored, 'pw-signup', 'password')).toBe(
+        false,
+      );
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const update = theWrite();
+      expect(update).toEqual({
+        $set: { email: 'new@example.com', email_verified: true },
+        $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
+      });
+      const next = after(stored, update);
+      expect(passwordSignInRetired(next, 'pw-signup', 'password')).toBe(true);
+      expect(passwordSignInRetired(next, 'pw-signup', 'google.com')).toBe(
+        false,
+      );
+    });
+
+    it('given the same uid is also the linked Google login > then it is retired and unset, and Google still signs in', async () => {
+      const stored = member({
+        id_firebase: 'line_U1',
+        id_google: 'shared-uid',
+        id_password: 'shared-uid',
+      });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const update = theWrite();
+      expect(update).toEqual({
+        $set: { email: 'new@example.com', email_verified: true },
+        $unset: { id_password: '' },
+        $addToSet: { retired_password_uids: { $each: ['shared-uid'] } },
+      });
+      const next = after(stored, update);
+      expect(passwordSignInRetired(next, 'shared-uid', 'password')).toBe(true);
+      expect(passwordSignInRetired(next, 'shared-uid', 'google.com')).toBe(
+        false,
+      );
+    });
+
+    it('given a password sign-up with no other way in > then 422 LAST_SIGN_IN_METHOD, and nothing is written, spent or sent', async () => {
+      member({ id_firebase: 'pw-signup', provider: 'password' });
+      withVerifiedProof();
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'LAST_SIGN_IN_METHOD' },
+      });
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    // A password sign-up that never stored an email has no address to replace,
+    // so adding the first one takes no login away (#4406).
+    it.each([
+      ['no email', undefined],
+      ['a blank email', ''],
+    ])(
+      'given a password sign-up with a phone and %s > then adding the email retires nothing and writes only the email',
+      async (_label, email) => {
+        member({
+          email,
+          id_firebase: 'pw-signup',
+          provider: 'password',
+          verified_phone_e164: '+66811111111',
+        });
+        withVerifiedProof();
+
+        await service.updateWithdrawUser({
+          userId,
+          emails: ['new@example.com'],
+        });
+
+        expect(theWrite()).toEqual({
+          $set: { email: 'new@example.com', email_verified: true },
+        });
+      },
+    );
+
+    it.each([
+      ['no email', undefined],
+      ['a blank email', ''],
+    ])(
+      'given a password-only sign-up with %s > then adding the email is not refused',
+      async (_label, email) => {
+        member({ email, id_firebase: 'pw-signup', provider: 'password' });
+        withVerifiedProof();
+
+        await expect(
+          service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+        ).resolves.toMatchObject({ success: true });
+        expect(theWrite()).toEqual({
+          $set: { email: 'new@example.com', email_verified: true },
+        });
+      },
+    );
+
+    // The save unsets id_password. The stand-in id_firebase (email_) is not a
+    // sign-in, so the linked password login is the only way in, and the guard
+    // must refuse the save.
+    it('given the linked password login is the only real sign-in > then changing the email is refused with 422 and nothing is written', async () => {
+      member({ id_firebase: 'email_6f2c', id_password: 'pw-old' });
+      withVerifiedProof();
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'LAST_SIGN_IN_METHOD' },
+      });
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the admin clears the email of a member with a password login > then the same rule applies', async () => {
+      member({ id_firebase: 'line_U1', id_password: 'pw-old' });
+
+      await service.updateWithdrawUser({ userId, emails: [] });
+
+      expect(theWrite()).toEqual({
+        $set: { email_verified: false },
+        $unset: { email: '', id_password: '' },
+        $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+      });
+    });
+
+    it('given the stored member is a hydrated Mongoose document > then its password fields are read by name', async () => {
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(
+          UserDocumentModel.hydrate({
+            _id: userId,
+            email: 'old@example.com',
+            id_firebase: 'line_U1',
+            id_password: 'pw-old',
+          }),
+        ),
+      });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(theWrite()).toEqual(
+        expect.objectContaining({
+          $unset: { id_password: '' },
+          $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+        }),
+      );
+    });
+
+    it('PIN: given a member who signed up with Google > then the change writes no password field at all', async () => {
+      member({ id_firebase: 'google-uid', provider: 'google.com' });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(theWrite()).toEqual({
+        $set: { email: 'new@example.com', email_verified: true },
+      });
     });
   });
 });

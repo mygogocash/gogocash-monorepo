@@ -348,6 +348,7 @@ describe('UserService account deletion', () => {
           // Removed, never blanked: production enforces unique email and
           // phone, and a blank is a value the second erasure collides on.
           email: '',
+          email_linked_at: '',
           mobile: '',
           membership_tier: '',
           revenuecat_app_user_id: '',
@@ -1044,6 +1045,7 @@ describe('UserService account deletion', () => {
       // #2781 — contact fields removed rather than blanked (unique sparse
       // indexes in production). Neither is a withdraw or MyCashback field.
       email: '',
+      email_linked_at: '',
       mobile: '',
       membership_tier: '',
       revenuecat_app_user_id: '',

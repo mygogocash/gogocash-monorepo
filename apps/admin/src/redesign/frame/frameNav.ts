@@ -14,9 +14,12 @@ import type { FrameIconName } from "./frameIcons";
  * "Admin menu bar, every section", `MenuBars.dc.html`, 24 Oct 2026); the page
  * each item opens follows that drawing's map (`MenuPages.dc.html`). Every
  * sidebar page sits in exactly one item, and every item opens a page the app
- * has (frameNav.test.ts pins both). Cash flow and four Quest pages (home, tasks,
- * winners, rank prizes) are drawn but not built: they open blank pages until
- * their server is ready (owner, 25 Oct 2026).
+ * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
+ * built: they open blank pages until their server is ready (owner, 25 Oct
+ * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
+ * open the classic quest list (`/quest?panel=…`; the classic editor has them
+ * per quest) until pages 60 to 62 ship, and each of those tickets changes only
+ * its own line (#4354).
  *
  * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
  * own entry for each path, and the route guard for the pages the sidebar hides.
@@ -358,14 +361,14 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           { label: "Quest home", path: "/quest/home", icon: "trophy" },
           { label: "Quest list", path: "/quest", icon: "grid" },
           { label: "Create quest", path: "/quest/create", icon: "plus" },
-          { label: "Quest tasks", path: "/quest/tasks", icon: "flag" },
+          { label: "Quest tasks", path: "/quest?panel=tasks", icon: "flag" },
         ],
       },
       {
         title: "Results",
         items: [
-          { label: "Winners", path: "/quest/winners", icon: "star" },
-          { label: "Rank prizes", path: "/quest/rank-prizes", icon: "gift" },
+          { label: "Winners", path: "/quest?panel=winners", icon: "star" },
+          { label: "Rank prizes", path: "/quest?panel=rewards", icon: "gift" },
           { label: "Give points", path: "/points", icon: "coins" },
         ],
       },

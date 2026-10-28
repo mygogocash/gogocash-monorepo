@@ -85,6 +85,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
   let stampRows: unknown[];
   let retryRows: unknown[];
   let expireRows: unknown[];
+  let remindRows: unknown[];
   let companionsByParent: Map<string, unknown[]>;
   let casResultById: Map<string, unknown>;
   let redemptionByWithdraw: Map<string, unknown>;
@@ -107,6 +108,10 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     }
     const expires = filter.payout_correction_expires_at;
     if (expires === null) return stampRows;
+    // The reminder pass reads a window: after now, up to the lead.
+    if (expires && typeof expires === 'object' && '$gt' in expires) {
+      return remindRows;
+    }
     if (expires && typeof expires === 'object' && '$lte' in expires) {
       return expireRows;
     }
@@ -116,12 +121,14 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     if (expires === undefined) {
       // Every awaiting request once, whatever its deadline state.
       const seen = new Set<string>();
-      return [...stampRows, ...retryRows, ...expireRows].filter((item) => {
-        const key = String((item as { _id: unknown })._id);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      return [...stampRows, ...retryRows, ...remindRows, ...expireRows].filter(
+        (item) => {
+          const key = String((item as { _id: unknown })._id);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        },
+      );
     }
     throw new Error(`unrouted rows: ${JSON.stringify(Object.keys(filter))}`);
   }
@@ -166,6 +173,11 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
         if (operator === '$nin') {
           return !(arg as unknown[]).some((item) => sameValue(value, item));
         }
+        if (operator === '$gt') {
+          return (
+            value instanceof Date && value.getTime() > (arg as Date).getTime()
+          );
+        }
         if (operator === '$lte') {
           return (
             value instanceof Date && value.getTime() <= (arg as Date).getTime()
@@ -196,6 +208,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       'user_id',
       'payout_correction_expires_at',
       'payout_correction_noticed_at',
+      'payout_correction_reminded_at',
     ];
     return rowsFor(filter).filter((item) => {
       const row = item as Record<string, any>;
@@ -224,6 +237,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     stampRows = [];
     retryRows = [];
     expireRows = [];
+    remindRows = [];
     companionsByParent = new Map();
     casResultById = new Map();
     redemptionByWithdraw = new Map();
@@ -542,6 +556,8 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
         noticed: 2,
         notice_failed: 0,
         notice_no_channel: 0,
+        reminded: 0,
+        remind_unsent: 0,
         expired: 1,
         refused: 0,
         blocked: 0,
@@ -555,6 +571,177 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(notifications.dispatch).not.toHaveBeenCalled();
       expect(opsAlerts.dispatch).not.toHaveBeenCalled();
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('day-12 reminder (#3473 slice 2)', () => {
+    /** Due 13 Nov 00:00 Bangkok, 3 days 13 h 50 min after NOW: the last day is 12 Nov. */
+    const SOON = new Date('2026-11-12T17:00:00.000Z');
+    const SOON_LAST_INSTANT = new Date(SOON.getTime() - 1);
+    const remindable = (overrides: Record<string, unknown> = {}) =>
+      awaitingRow({
+        payout_correction_expires_at: SOON,
+        payout_correction_noticed_at: new Date(SOON.getTime() - WINDOW_MS),
+        payout_correction_reminded_at: null,
+        ...overrides,
+      });
+
+    it('given a noticed request within 4 days of its deadline > then it is claimed with a compare-and-set, then reminded once with its last day', async () => {
+      const row = remindable();
+      remindRows = [row];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        reminded: 1,
+        remind_unsent: 0,
+        expired: 0,
+      });
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(withdrawModel.updateOne).toHaveBeenCalledWith(
+        {
+          _id: row._id,
+          status: AWAITING,
+          method: 'bank_transfer',
+          payout_correction_expires_at: SOON,
+          payout_correction_noticed_at: { $ne: null },
+          payout_correction_reminded_at: null,
+          payout_correction_requested_at: row.payout_correction_requested_at,
+        },
+        { $set: { payout_correction_reminded_at: NOW } },
+      );
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_reminder',
+          userId: String(row.user_id),
+          occurrenceId: `${String(row._id)}:${SOON_LAST_INSTANT.toISOString()}`,
+          vars: expect.objectContaining({
+            dueAt: SOON_LAST_INSTANT.toISOString(),
+            currency: 'THB',
+            reference: String(row._id),
+          }),
+        }),
+      );
+      // Claimed before it is sent, so a rerun can never send it twice.
+      expect(withdrawModel.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('given a request already reminded > then a rerun claims and sends nothing', async () => {
+      remindRows = [
+        remindable({
+          payout_correction_reminded_at: new Date(NOW.getTime() - DAY_MS),
+        }),
+      ];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0, remind_unsent: 0 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given another run claimed it first > then nothing is sent', async () => {
+      remindRows = [remindable()];
+      withdrawModel.updateOne.mockReturnValueOnce(
+        query({ matchedCount: 0, modifiedCount: 0 }),
+      );
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0, skipped: 1 });
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a deadline more than 4 days away > then no reminder yet', async () => {
+      remindRows = [
+        remindable({
+          payout_correction_expires_at: new Date('2026-11-13T17:00:00.000Z'),
+        }),
+      ];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a deadline already passed > then no reminder, ever after the deadline', async () => {
+      const passed = new Date(NOW.getTime() - 60 * 1000);
+      remindRows = [
+        remindable({
+          payout_correction_expires_at: passed,
+          payout_correction_noticed_at: new Date(passed.getTime() - WINDOW_MS),
+        }),
+      ];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a request whose deadline notice never went out > then no reminder', async () => {
+      remindRows = [remindable({ payout_correction_noticed_at: null })];
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0 });
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a member with no verified email > then no reminder, and the held clock clear drops the reminder stamp too', async () => {
+      const row = remindable();
+      remindRows = [row];
+      accounts.set(String(row.user_id), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0, remind_unsent: 0 });
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      expect(withdrawModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: row._id }),
+        {
+          $unset: {
+            payout_correction_expires_at: '',
+            payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
+          },
+        },
+      );
+    });
+
+    it('given the send fails > then the claim stays, it counts as unsent, and it is not retried', async () => {
+      remindRows = [remindable()];
+      notifications.dispatch.mockResolvedValueOnce({ status: 'failed' });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 0, remind_unsent: 1 });
+      // Only the claim: nothing un-claims it.
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a dry run > then it counts the reminders due and writes or sends nothing', async () => {
+      remindRows = [
+        remindable(),
+        remindable({
+          payout_correction_reminded_at: new Date(NOW.getTime() - DAY_MS),
+        }),
+      ];
+
+      const result = await service.sweep({ apply: false, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 1, remind_unsent: 0 });
+      expect(withdrawModel.updateOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
     });
   });
 
@@ -582,7 +769,12 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           _id: row._id,
           payout_correction_noticed_at: noticedEarly,
         }),
-        { $unset: { payout_correction_noticed_at: '' } },
+        {
+          $unset: {
+            payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
+          },
+        },
       );
       expect(opsAlerts.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1616,6 +1808,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           $unset: {
             payout_correction_expires_at: '',
             payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
           },
         },
       );
@@ -1654,6 +1847,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           $unset: {
             payout_correction_expires_at: '',
             payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
           },
         },
       );
@@ -1839,6 +2033,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           $unset: {
             payout_correction_expires_at: '',
             payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
           },
         },
       );
@@ -1883,6 +2078,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
           $unset: {
             payout_correction_expires_at: '',
             payout_correction_noticed_at: '',
+            payout_correction_reminded_at: '',
           },
         },
       );

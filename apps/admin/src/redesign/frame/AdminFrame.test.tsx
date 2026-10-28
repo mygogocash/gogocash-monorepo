@@ -17,6 +17,7 @@ import type { Permission } from "@/lib/rbac";
 
 const nav = { pathname: "/withdraw", search: "" };
 const push = vi.fn();
+const h = vi.hoisted(() => ({ universalSearch: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),
@@ -35,29 +36,18 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("@/lib/rbac/geoScope", () => ({
   formatAdminScopeLabel: () => "All markets",
 }));
-vi.mock("@/hooks/useGlobalAdminSearch", () => ({
-  useGlobalAdminSearch: () => ({
-    searchQuery: "",
-    setSearchQuery: vi.fn(),
-    previewOpen: false,
-    setPreviewOpen: vi.fn(),
-    searchLoading: false,
-    previewResults: {
-      users: [],
-      mycashbackUsers: [],
-      offers: [],
-      withdraws: [],
-      universal: null,
-    },
-    boundaryRef: { current: null },
-    onSubmit: vi.fn(),
+vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/universalSearchApi")>()),
+  universalSearch: h.universalSearch,
+}));
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: { user: { name: "Admin", email: "admin@gogocash.co" } },
   }),
+  signOut: vi.fn(),
 }));
 vi.mock("@/components/header/NotificationDropdown", () => ({
   default: () => <button type="button">Notifications</button>,
-}));
-vi.mock("@/components/header/UserDropdown", () => ({
-  default: () => <button type="button">Account</button>,
 }));
 vi.mock("@/components/auth/RoutePermissionGuard", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -261,12 +251,126 @@ describe("admin frame > the open page", () => {
     ).toBeNull();
   });
 
-  it("given a page the menu does not list > then there is no breadcrumb and Home shows", () => {
+  it.each(["/403", "/profile", "/account-settings"])(
+    "given %s, a page outside the menu > then the rail only: no section pressed, no section menu, no breadcrumb (pages 82 and 83, #4354)",
+    (path) => {
+      nav.pathname = path;
+      const { container } = renderFrame();
+
+      expect(pane().queryAllByRole("button", { pressed: true })).toEqual([]);
+      expect(screen.queryAllByRole("navigation", { name: / pages$/ })).toEqual(
+        [],
+      );
+      expect(
+        screen.queryByRole("navigation", { name: "Breadcrumb" }),
+      ).toBeNull();
+      const desktopPane =
+        container.querySelector("main")?.previousElementSibling;
+      const classes = (desktopPane?.className ?? "").split(/\s+/);
+      expect(classes).toContain("shrink-0");
+      expect(classes).not.toContain("flex-[1_1_304px]");
+    },
+  );
+
+  it("given a page outside the menu > then the rail offers no collapse button until a section is shown", () => {
     nav.pathname = "/profile";
     renderFrame();
+    expect(screen.queryAllByRole("button", { name: "Collapse menu" })).toEqual(
+      [],
+    );
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+    expect(
+      screen.getAllByRole("button", { name: "Collapse menu" }).length,
+    ).toBeGreaterThan(0);
+  });
 
-    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
-    expect(pane().getByRole("navigation", { name: "Home pages" })).toBeTruthy();
+  it("given a rail pick on a page outside the menu > then that section's menu shows", () => {
+    nav.pathname = "/profile";
+    renderFrame();
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }),
+    ).toBeTruthy();
+    expect(
+      pane()
+        .getByRole("button", { name: "Money" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+});
+
+describe("admin frame > the top search (#4354)", () => {
+  it("given a query > then Enter opens Find linked records with it", () => {
+    renderFrame();
+    const box = within(screen.getByRole("banner")).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "  ORD-123 456  " } });
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+  });
+
+  it("given only spaces > then Enter goes nowhere", () => {
+    renderFrame();
+    const box = within(screen.getByRole("banner")).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "   " } });
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("given typing > then nothing is searched in place, and the box and its form have names", () => {
+    vi.useFakeTimers();
+    try {
+      renderFrame();
+      const bar = within(screen.getByRole("banner"));
+      const box = bar.getByRole("searchbox", { name: "Search linked records" });
+      expect(
+        bar.getByRole("search", { name: "Find linked records" }),
+      ).toBeTruthy();
+      fireEvent.change(box, { target: { value: "somchai" } });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(h.universalSearch).not.toHaveBeenCalled();
+      expect(bar.queryByRole("listbox")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("given an admin who cannot open Find linked records > then there is no search box", () => {
+    permissions.can = (p: Permission) => p !== "conversion:view";
+    renderFrame();
+    expect(
+      within(screen.getByRole("banner")).queryByRole("searchbox"),
+    ).toBeNull();
+  });
+
+  it("given no search box > then the browser keeps its own Cmd+K", () => {
+    permissions.can = (p: Permission) => p !== "conversion:view";
+    renderFrame();
+    // fireEvent returns false only when a handler called preventDefault.
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(true);
+  });
+
+  it("given the search box > then Cmd+K focuses it instead of the browser's own", () => {
+    renderFrame();
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox"),
+    );
+  });
+
+  it("given the account button > then it opens the profile menu: Admin guide, Profile, Account settings, Sign out", () => {
+    renderFrame();
+    const bar = within(screen.getByRole("banner"));
+    fireEvent.click(bar.getByRole("button", { name: "Open account menu" }));
+    expect(
+      bar.getByRole("link", { name: "Admin guide" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(bar.getByRole("link", { name: "Profile" })).toBeTruthy();
+    expect(bar.getByRole("link", { name: "Account settings" })).toBeTruthy();
+    expect(bar.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });
 
@@ -391,6 +495,30 @@ describe("admin frame > the rail", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("given a collapsed menu on a page in the menu > then the rail offers Expand menu", () => {
+    renderFrame();
+    fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
+    const expand = screen.getAllByRole("button", { name: "Expand menu" })[0];
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given the menu collapsed and then a page outside the menu > then the rail offers neither button (nothing to expand)", () => {
+    const { rerender } = renderFrame();
+    fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
+    nav.pathname = "/profile";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryAllByRole("button", { name: "Expand menu" })).toEqual(
+      [],
+    );
+    expect(screen.queryAllByRole("button", { name: "Collapse menu" })).toEqual(
+      [],
+    );
+  });
+
   it("given the collapse button > then the menu hides, and a rail pick brings it back", () => {
     renderFrame();
 
@@ -434,19 +562,31 @@ describe("admin frame > permissions", () => {
 });
 
 describe("admin frame > the phone drawer", () => {
-  it("given Open menu > then the drawer opens, and Escape closes it", () => {
+  it("given Open menu > then the drawer opens with focus inside, and Escape closes it and focus returns to Open menu", () => {
     renderFrame();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const opener = screen.getByRole("button", { name: "Open menu" });
+    fireEvent.click(opener);
     const drawer = screen.getByRole("dialog", { name: "Admin menu" });
     expect(
       within(drawer).getByRole("navigation", { name: "Money pages" }),
     ).toBeTruthy();
+    expect(drawer.contains(document.activeElement)).toBe(true);
 
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
     expect(screen.queryByRole("dialog", { name: "Admin menu" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("given the drawer's Close menu > then it closes and focus returns to Open menu", () => {
+    renderFrame();
+    const opener = screen.getByRole("button", { name: "Open menu" });
+    fireEvent.click(opener);
+    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close menu" }));
+    expect(screen.queryByRole("dialog", { name: "Admin menu" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 
   it("given a link in the drawer > then following it closes the drawer", () => {

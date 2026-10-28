@@ -37,7 +37,11 @@ import {
   formatMoney,
 } from "../format";
 import type { StatusTone } from "../ui/statusTones";
-import { isOpenRequest, withdrawBoardPill } from "../withdraw/withdrawModel";
+import {
+  isOpenRequest,
+  withdrawBoardPill,
+  withdrawDisplayStatus,
+} from "../withdraw/withdrawModel";
 import type { WithdrawPill } from "../withdraw/withdrawModel";
 
 import { questPointsText, type QuestPointsRead } from "./memberQuestPoints";
@@ -57,6 +61,8 @@ export type MemberPill =
 export type MemberWithdrawal = {
   id: string;
   status: string;
+  /** The API's rejection code; "payout_details_expired" means the expiry job ended it (#3473). */
+  rejectionCode?: string;
   createdAt: string | Date;
   amountNet: number | null;
   amountTotal: number | null;
@@ -807,7 +813,12 @@ function withdrawalRow(row: MemberWithdrawal): HubRow {
     value: memberMoney(row.amountNet),
     // The board sets only the request still waiting in bold.
     strong: isOpenRequest(row.status),
-    pill: withdrawBoardPill(row.status),
+    pill: withdrawBoardPill(
+      withdrawDisplayStatus({
+        status: row.status,
+        rejection_code: row.rejectionCode,
+      }),
+    ),
     sub: [row.wallet, destination, asked].filter(Boolean).join(" · "),
   };
 }

@@ -1166,6 +1166,65 @@ describe('AuthService', () => {
       );
     });
 
+    it('signInFirebase > given a verified claim that fills a blank email > then it stamps email_linked_at (#3670)', async () => {
+      // A blank email filled from a login is not a registration email: it waits
+      // 7 days before it can prove a first phone (option A).
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: undefined,
+        email_verified: false,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({
+          email: 'member@gogocash.co',
+          email_linked_at: expect.any(Date),
+        }),
+      );
+    });
+
+    it('signInFirebase > given a verified claim for the email already stored > then it does not stamp email_linked_at (#3670)', async () => {
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: false,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.not.objectContaining({ email_linked_at: expect.anything() }),
+      );
+    });
+
     it('signInFirebase > given a verified claim for a DIFFERENT email than the doc holds > then it does not mark the doc email verified', async () => {
       // The claim proves ownership of the TOKEN's email. When the doc carries
       // another address (member changed email at the provider), marking the

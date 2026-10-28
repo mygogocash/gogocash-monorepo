@@ -56,6 +56,17 @@ export interface ScoreBreakdown {
   final_score: number;
 }
 
+/**
+ * #4070 slice 2: true when the newest audit row is an admin's manual override
+ * that set the score the account still holds. The member's own rating read
+ * then keeps that score and tier instead of writing a recompute over them.
+ */
+function manualOverrideHolds(latest: unknown, storedScore: number): boolean {
+  if (!latest || typeof latest !== 'object') return false;
+  const row = latest as { change_type?: unknown; new_score?: unknown };
+  return row.change_type === 'manual_override' && row.new_score === storedScore;
+}
+
 @Injectable()
 export class CreditScoresService {
   constructor(
@@ -598,6 +609,8 @@ export class CreditScoresService {
    * Customer-facing rating: recompute from first-party engagement signals,
    * persist credit_score / credit_tier when they change, return UI payload.
    * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
+   * While an admin's manual override of the stored score stands, the stored
+   * score and tier are returned and nothing is written (#4070).
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -635,10 +648,22 @@ export class CreditScoresService {
       gogopass_bonus_score: rating.bonusScore,
       final_score: rating.effectiveScore,
     };
-    const score = rating.effectiveScore;
-    const tier = this.determineTier(score, config.tiers);
     const previousScore = user.credit_score ?? 0;
     const previousTier = user.credit_tier ?? 'none';
+    // #4070 slice 2: an admin's manual override stands until an admin changes
+    // it. While the newest audit row is that override of the stored score,
+    // this read returns the stored score and tier, so the write below is
+    // skipped and no automatic row is added.
+    const latestAudit = await this.creditScoreAuditModel
+      .findOne({ user_id: userObjectId })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .exec();
+    const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
+    const score = overrideHolds ? previousScore : rating.effectiveScore;
+    const tier = overrideHolds
+      ? previousTier
+      : this.determineTier(score, config.tiers);
 
     if (score !== previousScore || tier !== previousTier) {
       await this.userModel

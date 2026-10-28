@@ -184,6 +184,165 @@ function sessionsRevokedAtOf(user: unknown): Date | undefined {
   return date && Number.isFinite(date.getTime()) ? date : undefined;
 }
 
+/**
+ * #3670 (D19): only the literal `1` turns on the fresh proof before a first
+ * phone is added (same idiom as TRACKING_TAP_ID_SLOT_ENABLED). Off by
+ * default: released app builds do not send the proof yet.
+ */
+export const PHONE_ADD_STEP_UP_ENABLED_ENV = 'PHONE_ADD_STEP_UP_ENABLED';
+
+function isPhoneAddStepUpEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env[PHONE_ADD_STEP_UP_ENABLED_ENV] === '1';
+}
+
+/**
+ * #3670: how recent a password or Facebook sign-in must be to earn a phone-add
+ * proof. `auth_time` survives ID-token refreshes, so this is the age of the
+ * sign-in itself.
+ */
+export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * #3670 (option A): how old an email or password login attached by the
+ * session (`email_linked_at`) must be before it can prove a first phone.
+ */
+export const PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS = 7 * 24 * 60 * 60_000;
+
+/** True while a session-attached email or password login is too new to prove anything. */
+function linkedLoginTooRecent(
+  row: Record<string, unknown>,
+  nowMs: number,
+): boolean {
+  const at = row.email_linked_at;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return false;
+  return nowMs - at.getTime() < PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS;
+}
+
+type PhoneAddMethod = 'email_code' | 'password' | 'facebook';
+
+/**
+ * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
+ * inherited key can match. Google is not here: a Google member proves it with
+ * the code to the verified email, and proveForPhoneAdd refuses a Google sign-in.
+ */
+const PHONE_ADD_SIGN_IN_METHODS = new Map<string, PhoneAddMethod>([
+  ['password', 'password'],
+  ['facebook.com', 'facebook'],
+]);
+
+function loginText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * #3670 (D19): the ways this member can prove it is them before adding a
+ * phone: a code to their verified email (a Google member's Gmail too), their
+ * own password, or a fresh Facebook sign-in through the account's main login
+ * (`id_firebase`). A login linked from Profile never counts, and a retired
+ * password login never counts (#4400). LINE and Telegram re-sign-ins come in a
+ * later slice. A member with none of these is told to contact support
+ * (SUPPORT_REQUIRED, the D19 fallback). An email or password login the session
+ * attached (`email_linked_at`) counts only once it is 7 days old.
+ */
+function phoneAddStepUpMethods(
+  user: unknown,
+  nowMs: number = Date.now(),
+): PhoneAddMethod[] {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const provider = loginText(row.provider).toLowerCase();
+  const main = loginText(row.id_firebase);
+  const realMain =
+    main !== '' &&
+    !isSyntheticFirebaseId(main) &&
+    !main.startsWith('email_') &&
+    !main.startsWith('deleted:');
+  const methods: PhoneAddMethod[] = [];
+  if (verifiedEmailOf(user) && !linkedLoginTooRecent(row, nowMs)) {
+    methods.push('email_code');
+  }
+  const linkedPassword =
+    loginText(row.id_password) !== '' && !linkedLoginTooRecent(row, nowMs);
+  // Once id_password is set, sign-in goes through it (isOwnFirebaseLogin), so only linkedPassword's 7-day rule applies.
+  const registeredPassword =
+    provider === 'password' &&
+    loginText(row.id_password) === '' &&
+    !passwordSignInRetired(row, main, 'password');
+  if (linkedPassword || registeredPassword) methods.push('password');
+  if (realMain && (provider === 'facebook.com' || provider === 'facebook')) {
+    methods.push('facebook');
+  }
+  return methods;
+}
+
+/**
+ * #3670: whether a fresh Firebase sign-in is one of THIS account's own logins
+ * for its provider, the way signInFirebase resolves it. A password sign-in
+ * counts only through the account's current password login: `id_password`
+ * when it is set, else the password sign-up's `id_firebase`, and never once
+ * that login is retired (#4400). So the old address of a changed email never
+ * counts. A Facebook sign-in counts only through the main login (`id_firebase`),
+ * never through a login linked from Profile.
+ */
+function isOwnFirebaseLogin(
+  user: unknown,
+  provider: string,
+  uid: string,
+): boolean {
+  if (!uid) return false;
+  const row = (user ?? {}) as Record<string, unknown>;
+  if (passwordSignInRetired(row, uid, provider)) return false;
+  const main = loginText(row.id_firebase);
+  if (provider === 'password') {
+    const linked = loginText(row.id_password);
+    if (linked) return uid === linked;
+    return loginText(row.provider).toLowerCase() === 'password' && uid === main;
+  }
+  if (provider === 'facebook.com') {
+    // Only an account created with Facebook keeps that login as id_firebase.
+    const accountProvider = loginText(row.provider).toLowerCase();
+    return (
+      (accountProvider === 'facebook.com' || accountProvider === 'facebook') &&
+      uid === main
+    );
+  }
+  return false;
+}
+
+/**
+ * #3670: the one refusal for adding a first phone without a usable proof
+ * while the switch is on: missing, wrong, expired, spent, another member's or
+ * another purpose's all read the same. 400 for the reason
+ * {@link currentPhoneProofRequired} gives.
+ */
+function addPhoneProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'ADD_PHONE_PROOF_REQUIRED',
+    message: 'To add a phone number, first confirm it is you, then try again.',
+  });
+}
+
+/** #3670 (option A): this proof method does not count for this member right now. */
+function proofMethodNotAvailable(): BadRequestException {
+  return new BadRequestException({
+    code: 'PROOF_METHOD_NOT_AVAILABLE',
+    message: 'Confirm it is you with another sign-in method, then try again.',
+  });
+}
+
+/**
+ * #3670 (D19 fallback, founder's option A, 28 Oct 2026): this member has no
+ * proof that counts yet, so support confirms it is them.
+ */
+function supportRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'SUPPORT_REQUIRED',
+    message:
+      'To add a phone number, contact GoGoCash support so we can confirm it is you.',
+  });
+}
+
 /** axios has no default timeout; a hung LINE endpoint must fail retryably. */
 const LINE_API_TIMEOUT_MS = 10_000;
 
@@ -611,10 +770,15 @@ export class AuthService {
           Boolean(data.email) &&
           persistedEmail === data.email &&
           verifiedPhoneUser?.email_verified !== true;
+        // #3670: a blank email filled from this sign-in was attached by a
+        // login, not at registration, so it waits before it can prove anything.
+        const fillsBlankEmail =
+          !verifiedPhoneUser?.email && Boolean(provenEmail);
 
         const user = await this.userService.update(verifiedPhoneUser._id, {
           ...(shouldMarkEmailVerified ? { email_verified: true } : {}),
           ...(persistedEmail ? { email: persistedEmail } : {}),
+          ...(fillsBlankEmail ? { email_linked_at: new Date() } : {}),
           username: verifiedPhoneUser?.username
             ? verifiedPhoneUser?.username
             : data?.twitter
@@ -1436,10 +1600,12 @@ export class AuthService {
   /**
    * Link a Firebase-verified phone to the signed-in member.
    *
-   * #3665 — a member who already has a verified phone must first prove the
+   * #3665: a member who already has a verified phone must first prove the
    * current number ({@link proveCurrentPhone}) and pass that proof here before
-   * a DIFFERENT number replaces it. A member with no verified phone, or one
-   * confirming the number they already have, needs no proof.
+   * a DIFFERENT number replaces it. A member confirming the number they already
+   * have needs no proof. A first phone needs no proof, unless
+   * PHONE_ADD_STEP_UP_ENABLED=1 (#3670): then it needs the single-use
+   * `phone_add` proof from {@link proveForPhoneAdd}.
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
@@ -1466,6 +1632,12 @@ export class AuthService {
       const currentPhone = verifiedPhoneOf(user);
       if (currentPhone && currentPhone !== decoded.phone_number) {
         await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
+      } else if (!currentPhone && isPhoneAddStepUpEnabled()) {
+        // #3670 (D19): a first phone adds a sign-in and recovery method, so
+        // it needs a fresh proof of the member while the switch is on.
+        // Checked after the conflict above, like #3665, so a number that
+        // cannot be linked anyway does not burn the proof.
+        await this.spendPhoneAddProof(user, reauthProof);
       }
 
       // #2803 — the check signed in to Firebase as a login of its own, which
@@ -1487,6 +1659,207 @@ export class AuthService {
       throw new InternalServerErrorException(
         "We couldn't link this phone number right now. Please try again or contact support.",
       );
+    }
+  }
+
+  /**
+   * #3670 (D19) step 1 of adding a first phone: prove it is the member by how
+   * they sign in. `firebaseIdToken` is a Firebase sign-in made in the last
+   * five minutes with the account's own password or its main Facebook login
+   * (`id_firebase`); `tempToken` is POST /auth/email/verify-otp's token for a
+   * code to the account's verified email, which is how a Google member proves
+   * it. Exactly one of them. Returns a single-use, 10-minute `phone_add` proof
+   * for POST /auth/firebase. Nothing is written to the account, no session is
+   * minted, and no proof, token or email is logged.
+   */
+  async proveForPhoneAdd(
+    input: { userId: string; tempToken?: string; firebaseIdToken?: string },
+    now = new Date(),
+  ) {
+    const idToken =
+      typeof input.firebaseIdToken === 'string'
+        ? input.firebaseIdToken.trim()
+        : '';
+    const tempToken =
+      typeof input.tempToken === 'string' ? input.tempToken.trim() : '';
+    if (Boolean(idToken) === Boolean(tempToken)) {
+      throw new BadRequestException({
+        code: 'PROOF_METHOD_REQUIRED',
+        message: 'Confirm it is you with one sign-in method, then try again.',
+      });
+    }
+
+    const user = await this.requireLinkableUser(input.userId);
+    const methods = phoneAddStepUpMethods(user, now.getTime());
+    if (methods.length === 0) throw supportRequired();
+    const revokedAt = (user as { sessions_revoked_at?: unknown })
+      .sessions_revoked_at;
+
+    if (idToken) {
+      const freshSignInRequired = () =>
+        new BadRequestException({
+          code: 'FRESH_SIGN_IN_REQUIRED',
+          message: 'Sign in again with your usual method, then try again.',
+        });
+      let decoded: Awaited<
+        ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+      >;
+      try {
+        decoded = await verifyFirebaseIdToken(idToken);
+      } catch (error: unknown) {
+        this.logger.warn(
+          `Add-phone sign-in token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+        );
+        throw freshSignInRequired();
+      }
+      const provider =
+        typeof decoded.firebase?.sign_in_provider === 'string'
+          ? decoded.firebase.sign_in_provider
+          : '';
+      // #3670: D19 never approved a Google re-sign-in. A Google member proves
+      // it with the code to the verified email instead.
+      if (provider === 'google.com') {
+        throw new BadRequestException({
+          code: 'USE_EMAIL_CODE',
+          message:
+            'Google sign-in cannot confirm a phone number. Use the code sent to your verified email instead.',
+        });
+      }
+      const method = PHONE_ADD_SIGN_IN_METHODS.get(provider);
+      const authTimeMs =
+        typeof decoded.auth_time === 'number' &&
+        Number.isFinite(decoded.auth_time)
+          ? decoded.auth_time * 1000
+          : Number.NaN;
+      if (
+        !method ||
+        typeof decoded.uid !== 'string' ||
+        !decoded.uid ||
+        !Number.isFinite(authTimeMs) ||
+        now.getTime() - authTimeMs > PHONE_ADD_SIGN_IN_MAX_AGE_MS ||
+        firebaseLoginPredatesRevocation(decoded.auth_time, revokedAt)
+      ) {
+        throw freshSignInRequired();
+      }
+      if (!isOwnFirebaseLogin(user, provider, decoded.uid)) {
+        throw new BadRequestException({
+          code: 'SIGN_IN_MISMATCH',
+          message: 'Sign in with the account you use for GoGoCash.',
+        });
+      }
+      if (!methods.includes(method)) throw proofMethodNotAvailable();
+      return this.issuePhoneAddProof(user, method, now);
+    }
+
+    const freshEmailCodeRequired = () =>
+      new BadRequestException({
+        code: 'FRESH_EMAIL_CODE_REQUIRED',
+        message: 'Request a new code to your email and try again.',
+      });
+    let otp: { email: string; issuedAt?: number };
+    try {
+      otp = await this.verifyTempToken(tempToken);
+    } catch {
+      throw freshEmailCodeRequired();
+    }
+    if (firebaseLoginPredatesRevocation(otp.issuedAt, revokedAt)) {
+      throw freshEmailCodeRequired();
+    }
+    const currentEmail = verifiedEmailOf(user);
+    if (!currentEmail) {
+      throw new BadRequestException({
+        code: 'NO_CURRENT_EMAIL',
+        message:
+          'This account has no verified email to send a code to. Use another way to confirm it is you.',
+      });
+    }
+    const provenEmail =
+      typeof otp.email === 'string' ? otp.email.trim().toLowerCase() : '';
+    if (provenEmail !== currentEmail) {
+      throw new BadRequestException({
+        code: 'CURRENT_EMAIL_MISMATCH',
+        message: 'Use the code sent to the email already on this account.',
+      });
+    }
+    if (!methods.includes('email_code')) throw proofMethodNotAvailable();
+    return this.issuePhoneAddProof(user, 'email_code', now);
+  }
+
+  /** Issue the step-1 proof for adding a phone (#3670); never logs it. */
+  private async issuePhoneAddProof(
+    user: { _id: { toString(): string } },
+    method: PhoneAddMethod,
+    now: Date,
+  ) {
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing to issue a phone-add proof',
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const userId = user._id.toString();
+    try {
+      const { proof, expiresAt } = await this.reauthProofs.issue({
+        userId,
+        purpose: 'phone_add',
+        method,
+        subject: userId,
+        now,
+      });
+      return {
+        reauth_proof: proof,
+        purpose: 'phone_add' as const,
+        expires_at: expiresAt.toISOString(),
+      };
+    } catch (error: unknown) {
+      this.logger.error(
+        `Phone-add proof could not be stored: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+  }
+
+  /**
+   * #3670 (D19): spend the proof from {@link proveForPhoneAdd} before a first
+   * phone is added. Without one, a member with no way to prove it is them is
+   * told to contact support (SUPPORT_REQUIRED). One refusal for every other
+   * failure; the proof is never logged. The subject is the member id: the proof
+   * proves the member, not an identifier the account already holds.
+   */
+  private async spendPhoneAddProof(
+    user: { _id: { toString(): string } },
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
+    if (!proof) {
+      throw phoneAddStepUpMethods(user).length === 0
+        ? supportRequired()
+        : addPhoneProofRequired();
+    }
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing a phone add',
+      );
+      throw addPhoneProofRequired();
+    }
+    const userId = user._id.toString();
+    const result = await this.reauthProofs.consume({
+      proof,
+      userId,
+      purpose: 'phone_add',
+      subject: userId,
+      issuedAfter: sessionsRevokedAtOf(user),
+    });
+    // `=== false`: see spendPhoneChangeProof.
+    if (result.ok === false) {
+      this.logger.warn(
+        `Phone add refused for user=${userId}: ${result.reason}`,
+      );
+      throw addPhoneProofRequired();
     }
   }
 

@@ -21,8 +21,10 @@ Issue [#959](https://github.com/mygogocash/gogocash-monorepo/issues/959) chose
   include `id_card`, `passport`, `wallet_frozen`, or withdrawal-failure signals.
 - Persisted on the user as `credit_score` / `credit_tier` (legacy field names;
   display copy says “rating”).
-- Customer read path: authenticated `GET /user/rating` — recomputes and persists
-  on read (no second in-process cron).
+- Customer read path: authenticated `GET /user/rating` recomputes and persists
+  on read (no second in-process cron). While the newest audit row is an admin's
+  `manual_override` of the stored score, the read returns that score and tier
+  and writes nothing; the override stands until an admin changes it (#4070).
 
 ## What it is not
 

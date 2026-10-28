@@ -27,6 +27,7 @@ describe('notification event catalog', () => {
         'withdrawal.approved',
         'withdrawal.paid',
         'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_reminder',
         'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.requested',
@@ -38,9 +39,10 @@ describe('notification event catalog', () => {
   // #3473: the member has to act on the deadline notice, and needs the expiry
   // notice to know their money is back. Both go out whatever the marketing
   // preference says, on the same channels as a rejection.
-  it('catalog > given the payout-details requests > then both are money events sent regardless of the opt-out, on every transactional channel', () => {
+  it('catalog > given the payout-details requests > then all three are money events sent regardless of the opt-out, on every transactional channel', () => {
     for (const key of [
       'withdrawal.payout_details_requested',
+      'withdrawal.payout_details_reminder',
       'withdrawal.payout_details_expired',
     ] as const) {
       expect(NOTIFICATION_EVENT_CATALOG[key]).toEqual({
@@ -85,6 +87,7 @@ describe('notification event catalog', () => {
         'withdrawal.approved',
         'withdrawal.paid',
         'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_reminder',
         'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.returned',

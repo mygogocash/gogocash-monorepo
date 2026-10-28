@@ -1213,7 +1213,9 @@ const WithdrawDetail = () => {
     setDeleteUserDataLoading(true);
     try {
       await deleteWithdrawUserData({ userId: withdrawUserId });
-      toast.success("User data removed for this profile.");
+      toast.success(
+        "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
+      );
       setDeleteConfirmText("");
       await fetchWithdrawDetail();
       await fetchMCBDetail();

@@ -157,4 +157,12 @@ describe('Withdraw schema money-evidence invariants', () => {
     expect(withdraw.chain_record_broadcast_at).toEqual(broadcastAt);
     expect(withdraw.chain_record_broadcast_hash).toBe(`0x${'ab'.repeat(32)}`);
   });
+
+  // #3473: the schema is strict, so an undeclared reminder stamp would be dropped
+  // and every run would remind again.
+  it('given the day-12 reminder stamp > then the schema declares it as a date', () => {
+    expect(WithdrawSchema.path('payout_correction_reminded_at')?.instance).toBe(
+      'Date',
+    );
+  });
 });

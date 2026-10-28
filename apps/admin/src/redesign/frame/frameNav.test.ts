@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,25 @@ function appRoutes(dir = resolve(process.cwd(), "src/app"), at = ""): string[] {
     const segment = /^\(.*\)$/.test(entry.name) ? "" : `/${entry.name}`;
     return appRoutes(join(dir, entry.name), `${at}${segment}`);
   });
+}
+
+/** Each app route with its page file, keyed as appRoutes() keys it. */
+function appPageFiles(
+  dir = resolve(process.cwd(), "src/app"),
+  at = "",
+): [string, string][] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(
+    (entry): [string, string][] => {
+      if (entry.isFile()) {
+        return entry.name === "page.tsx"
+          ? [[at || "/", join(dir, entry.name)]]
+          : [];
+      }
+      if (!entry.isDirectory() || entry.name.startsWith("[")) return [];
+      const segment = /^\(.*\)$/.test(entry.name) ? "" : `/${entry.name}`;
+      return appPageFiles(join(dir, entry.name), `${at}${segment}`);
+    },
+  );
 }
 
 function framePaths(sections: readonly FrameNavSection[]): string[] {
@@ -79,6 +98,15 @@ describe("FRAME_SECTIONS > coverage", () => {
 
   it("lists all 80 pages the drawing names", () => {
     expect(labels(FRAME_SECTIONS)).toHaveLength(80);
+  });
+
+  it("no item opens a blank page but Cash flow and Quest home, which stay blank until their server is ready (owner, 25 Oct 2026; #4354)", () => {
+    const files = new Map(appPageFiles());
+    const blank = framePaths(FRAME_SECTIONS).filter((path) => {
+      const file = files.get(path.split("?")[0]);
+      return file ? /\breturn null;/.test(readFileSync(file, "utf8")) : false;
+    });
+    expect(blank).toEqual(["/transactions/cash-flow", "/quest/home"]);
   });
 });
 
@@ -325,7 +353,7 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
     });
   });
 
-  it("opens a blank page for each drawn page not built yet (owner, 25 Oct 2026)", () => {
+  it("given Cash flow and Quest home > then they open their blank pages until their server is ready (owner, 25 Oct 2026)", () => {
     const byLabel = new Map(
       FRAME_SECTIONS.flatMap((s) =>
         s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
@@ -334,9 +362,19 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
     expect(Object.fromEntries(byLabel)).toMatchObject({
       "Cash flow": "/transactions/cash-flow",
       "Quest home": "/quest/home",
-      "Quest tasks": "/quest/tasks",
-      Winners: "/quest/winners",
-      "Rank prizes": "/quest/rank-prizes",
+    });
+  });
+
+  it("given Quest tasks, Winners and Rank prizes > then they open the classic quest list until pages 60 to 62 ship (#4354)", () => {
+    const byLabel = new Map(
+      FRAME_SECTIONS.flatMap((s) =>
+        s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
+      ),
+    );
+    expect(Object.fromEntries(byLabel)).toMatchObject({
+      "Quest tasks": "/quest?panel=tasks",
+      Winners: "/quest?panel=winners",
+      "Rank prizes": "/quest?panel=rewards",
     });
   });
 });
@@ -398,6 +436,14 @@ describe("resolveFrameLocation", () => {
     expect(where("/brandsx")).toBeNull();
     expect(where("/")).toBeNull();
     expect(where("/nowhere/at/all")).toBeNull();
+  });
+
+  it("given the quest list with a panel > then that quest item is current; a quest's own page stays under Quest list (#4354)", () => {
+    expect(where("/quest")?.[2]).toBe("Quest list");
+    expect(where("/quest", "panel=tasks")?.[2]).toBe("Quest tasks");
+    expect(where("/quest", "panel=winners")?.[2]).toBe("Winners");
+    expect(where("/quest", "panel=rewards")?.[2]).toBe("Rank prizes");
+    expect(where("/quest/abc/edit", "panel=winners")?.[2]).toBe("Quest list");
   });
 });
 

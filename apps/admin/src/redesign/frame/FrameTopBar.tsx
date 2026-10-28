@@ -1,22 +1,28 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
-import { GlobalSearchForm } from "@/components/header/GlobalSearchForm";
-import UserDropdown from "@/components/header/UserDropdown";
-import { useGlobalAdminSearch } from "@/hooks/useGlobalAdminSearch";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
+import { opsSearchHref } from "@/lib/globalDashboardSearch";
 
+import FrameProfileMenu from "./FrameProfileMenu";
 import { FrameIcon } from "./frameIcons";
 
 /**
- * The search box keeps today's search (members, MyCashBack accounts, brands,
- * withdrawals, partner records); only its look follows the board, to the
- * pixel: 36px with a hairline border, the 16px icon 12px inside the border,
- * the text 2px after the icon's 8px gap (the board's input keeps the
- * browser's 2px), the browser's own placeholder grey, and "⌘K" as one word
- * 8px inside the border. Placeholder "Search members, orders" (owner's pick
- * on the AdminShell card).
+ * The search box opens Find linked records (page 23, `/ops-search?q=`) with
+ * what was typed (#4354); it no longer searches in place. Its look follows the
+ * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
+ * the border, the text 2px after the icon's 8px gap, the browser's own
+ * placeholder grey, and "⌘K" as one word 8px inside the border. Placeholder
+ * "Search members, orders" (owner's pick on the AdminShell card).
  */
 const SEARCH_CLASSES = {
   // design-ok: #757575 is the placeholder grey the board renders (it sets none).
@@ -32,31 +38,40 @@ const SEARCH_PLACEHOLDER = "Search members, orders";
 type Props = {
   breadcrumb: ReactNode;
   onOpenMenu: () => void;
+  /** The phone menu button, so closing the drawer returns focus to it. */
+  menuButtonRef?: Ref<HTMLButtonElement>;
+  /** False when the admin's role cannot open Find linked records. */
+  showSearch: boolean;
 };
 
 /**
  * Breadcrumb, global search and the account button, as the page boards draw
  * the bar (owner's pick A, 25 Oct 2026: no market label, no alerts bell).
  */
-export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
-  const {
-    searchQuery,
-    setSearchQuery,
-    previewOpen,
-    setPreviewOpen,
-    searchLoading,
-    previewResults,
-    boundaryRef,
-    onSubmit,
-  } = useGlobalAdminSearch();
+export default function FrameTopBar({
+  breadcrumb,
+  onOpenMenu,
+  menuButtonRef,
+  showSearch,
+}: Props) {
+  const router = useRouter();
+  const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLElement>(null);
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    router.push(opsSearchHref(trimmed));
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        // Without a search box (no conversion:view) the browser keeps Cmd+K.
+        if (!inputRef.current) return;
         event.preventDefault();
-        inputRef.current?.focus();
+        inputRef.current.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -88,6 +103,7 @@ export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
       className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6"
     >
       <button
+        ref={menuButtonRef}
         type="button"
         onClick={onOpenMenu}
         aria-label="Open menu"
@@ -96,26 +112,38 @@ export default function FrameTopBar({ breadcrumb, onOpenMenu }: Props) {
         <FrameIcon name="menu" size={18} />
       </button>
       <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>
-      <div
-        ref={boundaryRef}
-        className="w-full min-w-45 sm:w-auto sm:flex-[0_1_300px]"
-      >
-        <GlobalSearchForm
-          variant="desktop"
-          inputRef={inputRef}
-          searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
-          previewOpen={previewOpen}
-          onPreviewOpenChange={setPreviewOpen}
-          searchLoading={searchLoading}
-          previewResults={previewResults}
-          onSubmit={onSubmit}
-          classNames={SEARCH_CLASSES}
-          placeholder={SEARCH_PLACEHOLDER}
-          icon={<FrameIcon name="search" size={16} strokeWidth={2} />}
-        />
-      </div>
-      <UserDropdown look="frame" />
+      {showSearch ? (
+        <div className="w-full min-w-45 sm:w-auto sm:flex-[0_1_300px]">
+          <form
+            role="search"
+            aria-label="Find linked records"
+            onSubmit={onSubmit}
+          >
+            <div className="relative">
+              <span className={SEARCH_CLASSES.icon}>
+                <FrameIcon name="search" size={16} strokeWidth={2} />
+              </span>
+              <input
+                ref={inputRef}
+                type="search"
+                name="q"
+                enterKeyHint="search"
+                autoComplete="off"
+                aria-label="Search linked records"
+                placeholder={SEARCH_PLACEHOLDER}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className={SEARCH_CLASSES.input}
+              />
+              <span className={SEARCH_CLASSES.shortcut}>
+                <span aria-hidden="true">⌘</span>
+                <span>K</span>
+              </span>
+            </div>
+          </form>
+        </div>
+      ) : null}
+      <FrameProfileMenu />
     </header>
   );
 }

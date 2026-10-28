@@ -25,6 +25,10 @@ import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { assertNotOwnMemberContact } from 'src/admin/two-person-approval';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
+  oldPasswordLoginsOf,
+  type OldPasswordLogins,
+} from 'src/auth/retired-password-login';
+import {
   UserContactOtp,
   UserContactOtpDocument,
 } from './schemas/user-contact-otp.schema';
@@ -79,7 +83,7 @@ function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
 function signInFieldsAfterSave(
   user: SignInFields,
   patch: Record<string, unknown>,
-  unset: Partial<Record<'email' | 'mobile', ''>>,
+  unset: Partial<Record<'email' | 'mobile' | 'id_password', ''>>,
 ): SignInFields {
   const after: Record<string, unknown> = {
     id_firebase: user.id_firebase,
@@ -96,6 +100,29 @@ function signInFieldsAfterSave(
     delete after[field];
   }
   return after;
+}
+
+/**
+ * #4406: the sign-in fields once an email change or clear has taken the old
+ * address's password logins away. `id_password` is already gone (the save
+ * unsets it). A retired login that is also the main login of a password
+ * sign-up signs in only with that password, which is now refused, so it no
+ * longer counts either. A retired login that is also a linked Google or
+ * Facebook login still counts through that field.
+ */
+function withoutRetiredPasswordSignUp(
+  after: SignInFields,
+  user: { id_firebase?: unknown; provider?: unknown },
+  retire: readonly string[],
+): SignInFields {
+  const signUp =
+    typeof user.id_firebase === 'string' ? user.id_firebase.trim() : '';
+  // provider is rewritten by every sign-in (auth.service.ts signInFirebase), so a Google sign-up whose last sign-in used a password can get a false 422. That fails closed; #4417 replaces this with a creation-time provider.
+  const byPassword =
+    typeof user.provider === 'string' &&
+    user.provider.trim().toLowerCase() === 'password';
+  if (!signUp || !byPassword || !retire.includes(signUp)) return after;
+  return { ...after, id_firebase: undefined };
 }
 
 @Injectable()
@@ -227,12 +254,28 @@ export class UserContactOtpService {
     });
 
     const patch: Record<string, unknown> = {};
-    const unset: Partial<Record<'email' | 'mobile', ''>> = {};
+    const unset: Partial<Record<'email' | 'mobile' | 'id_password', ''>> = {};
     const proofsToConsume: Array<{
       userId: Types.ObjectId;
       channel: 'email' | 'mobile';
       target: string;
     }> = [];
+
+    // #4406: an email this save replaces or clears takes its password logins
+    // with it, by the same rule as a member's own change (#3664). The admin
+    // sets no password for a new address, so the old id_password goes too:
+    // while it names the account, the old address and password still sign in,
+    // and the nightly removal treats it as the account's own login.
+    let oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] };
+    const releaseOldPasswordLogins = () => {
+      oldPasswordLogins = oldPasswordLoginsOf(user, undefined);
+      if (
+        typeof user.id_password === 'string' &&
+        user.id_password.trim() !== ''
+      ) {
+        unset.id_password = '';
+      }
+    };
 
     if (Array.isArray(dto.emails)) {
       const list = dto.emails
@@ -252,6 +295,7 @@ export class UserContactOtpService {
         });
         patch.email = nextEmail;
         patch.email_verified = true;
+        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       } else if (!nextEmail && user.email !== undefined) {
         // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
         // skips only a MISSING field; '' and null are real keys that the first
@@ -259,6 +303,9 @@ export class UserContactOtpService {
         // heals an account already holding a legacy '', whitespace or null.
         unset.email = '';
         patch.email_verified = false;
+        // A blank or junk stored value names no address, so it has no
+        // password login to take with it.
+        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       }
     }
 
@@ -291,16 +338,33 @@ export class UserContactOtpService {
     const hasUnset = Object.keys(unset).length > 0;
     // The guard runs only when the save removes a value that signs someone in.
     // A blank or junk stored value (healed above) signs nobody in, so clearing
-    // it cannot lock a member out and must not block staff.
+    // it cannot lock a member out and must not block staff. An email change or
+    // clear that takes a password login away is such a save too (#4406).
     if (
       (unset.mobile !== undefined && isCountedMobile(user.mobile)) ||
-      (unset.email !== undefined && String(user.email ?? '').trim() !== '')
+      (unset.email !== undefined && String(user.email ?? '').trim() !== '') ||
+      unset.id_password !== undefined ||
+      oldPasswordLogins.retire.length > 0
     ) {
       await this.assertSignInMethodRemains(
         userId,
-        signInFieldsAfterSave(user, patch, unset),
+        withoutRetiredPasswordSignUp(
+          signInFieldsAfterSave(user, patch, unset),
+          user,
+          oldPasswordLogins.retire,
+        ),
       );
     }
+    const addToSet: Record<string, { $each: string[] }> = {};
+    if (oldPasswordLogins.remove.length > 0) {
+      addToSet.firebase_uids_pending_delete = {
+        $each: oldPasswordLogins.remove,
+      };
+    }
+    if (oldPasswordLogins.retire.length > 0) {
+      addToSet.retired_password_uids = { $each: oldPasswordLogins.retire };
+    }
+    const hasAddToSet = Object.keys(addToSet).length > 0;
     if (hasSet || hasUnset) {
       try {
         await this.userModel
@@ -309,6 +373,7 @@ export class UserContactOtpService {
             {
               ...(hasSet ? { $set: patch } : {}),
               ...(hasUnset ? { $unset: unset } : {}),
+              ...(hasAddToSet ? { $addToSet: addToSet } : {}),
             },
             { returnDocument: 'after' },
           )

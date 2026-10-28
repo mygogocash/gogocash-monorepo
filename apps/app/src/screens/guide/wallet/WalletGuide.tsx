@@ -629,9 +629,16 @@ function StatusTile({
 
 /** The Wallet page body (drawing "Wallet · this month"). */
 export function WalletGuidePage({
+  corrections,
   money,
   rows,
 }: {
+  /**
+   * #3473: the bank-details correction panel, when a withdrawal waits on the
+   * member. The drawn page has no place for it, and without it a phone member
+   * could not fix their details at all, so it sits above the cashback status.
+   */
+  corrections?: ReactNode;
   money: WalletGuideMoney;
   rows: readonly WalletTxRow[];
 }) {
@@ -713,6 +720,7 @@ export function WalletGuidePage({
         }
       />
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
+        {corrections}
         <GuideSection title={tc("Cashback status")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {tiles.map((tile, index) => (

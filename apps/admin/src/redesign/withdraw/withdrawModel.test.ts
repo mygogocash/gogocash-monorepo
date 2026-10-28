@@ -10,6 +10,7 @@ import {
   payToSummary,
   payoutKind,
   withdrawBoardPill,
+  withdrawDisplayStatus,
   withdrawPill,
 } from "./withdrawModel";
 import {
@@ -205,5 +206,38 @@ describe("manualPayoutTuple", () => {
     ["a short wallet", { address: "0x1234" }],
   ])("given %s > then null, so it cannot be marked paid", (_, patch) => {
     expect(manualPayoutTuple({ ...manualCrypto, ...patch })).toBeNull();
+  });
+});
+
+describe("withdrawDisplayStatus > the expiry job's rejection reads Expired (#3473, #4356)", () => {
+  it("given rejected with payout_details_expired > then expired, and the pill reads Expired", () => {
+    const row = {
+      status: "rejected",
+      rejection_code: "payout_details_expired",
+    };
+    expect(withdrawDisplayStatus(row)).toBe("expired");
+    expect(withdrawBoardPill(withdrawDisplayStatus(row)).label).toBe("Expired");
+  });
+
+  it("given the stored word in another case > then still expired", () => {
+    expect(
+      withdrawDisplayStatus({
+        status: " Rejected ",
+        rejection_code: "payout_details_expired",
+      }),
+    ).toBe("expired");
+  });
+
+  it("given an admin's rejection > then rejected", () => {
+    expect(withdrawDisplayStatus({ status: "rejected" })).toBe("rejected");
+  });
+
+  it("given the code on a request that is not rejected > then its own status", () => {
+    expect(
+      withdrawDisplayStatus({
+        status: "pending",
+        rejection_code: "payout_details_expired",
+      }),
+    ).toBe("pending");
   });
 });

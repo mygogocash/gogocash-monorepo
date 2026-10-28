@@ -890,6 +890,7 @@
   "navBarOptionFull": "5 tabs",
   "payoutCorrectionTitle": "Update your bank details",
   "payoutCorrectionBody": "This withdrawal is waiting because the bank details look wrong. Your cash stays reserved.",
+  "payoutCorrectionDeadline": "Update your bank details by {date}. If they are not updated in time, the request ends and the full amount, including the fee, goes back to your balance.",
   "payoutCorrectionAccountNumber": "Bank account number",
   "payoutCorrectionAccountName": "Bank account name",
   "payoutCorrectionBankName": "Bank name",

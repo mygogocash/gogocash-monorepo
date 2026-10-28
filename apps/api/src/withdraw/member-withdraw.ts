@@ -47,6 +47,10 @@ export const MEMBER_WITHDRAW_FIELDS = [
   // #3113: when the member fixed a returned transfer. Unset means the panel
   // still asks for the fix; the return's reason and evidence stay admin-only.
   'return_fixed_at',
+  // #3473: the payout-details deadline the daily expiry job stamps on a waiting
+  // request. The correction panel shows its last day. Absent until stamped, and
+  // never stamped for a member the job cannot email.
+  'payout_correction_expires_at',
   'createdAt',
   'updatedAt',
 ] as const;

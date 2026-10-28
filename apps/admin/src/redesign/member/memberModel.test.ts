@@ -202,6 +202,39 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     });
   });
 
+  it("withdrawals > a request the expiry job ended reads Expired, an admin's rejection reads Rejected (#3473, #4356)", () => {
+    const withdrawals = buildMemberHub(
+      source({
+        withdrawals: [
+          {
+            id: "w-expired",
+            status: "rejected",
+            rejectionCode: "payout_details_expired",
+            createdAt: new Date(2026, 9, 14, 9, 12),
+            amountNet: 1980,
+            amountTotal: 2000,
+            wallet: "GGC",
+            destination: "Kasikorn Bank",
+          },
+          {
+            id: "w-refused",
+            status: "rejected",
+            createdAt: new Date(2026, 8, 2, 18, 44),
+            amountNet: 500,
+            amountTotal: 500,
+            wallet: "MCB",
+            destination: "SCB",
+          },
+        ],
+      }),
+    ).cards.find((card) => card.kind === "withdrawals");
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.pill)).toMatchObject([
+      { label: "Expired" },
+      { label: "Rejected" },
+    ]);
+  });
+
   it("cards > the board's order: Activity and Login history after Withdrawals", () => {
     expect(buildMemberHub(source()).cards.map((card) => card.kind)).toEqual([
       "attention",

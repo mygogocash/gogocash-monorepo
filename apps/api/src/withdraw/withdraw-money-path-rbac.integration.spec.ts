@@ -8,6 +8,7 @@ import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -104,6 +105,14 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     checkWithdraw: jest.fn().mockResolvedValue({ ok: true }),
   };
 
+  const erasureStub = {
+    scheduleErasure: jest.fn().mockResolvedValue({
+      status: 'scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    }),
+  };
+
   beforeAll(async () => {
     previousSecret = process.env.JWT_ADMIN_SECRET;
     process.env.JWT_ADMIN_SECRET = ADMIN_SECRET;
@@ -116,6 +125,7 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
         RolesGuard,
         { provide: WithdrawService, useValue: withdrawServiceStub },
         { provide: UserContactOtpService, useValue: {} },
+        { provide: AdminMemberErasureService, useValue: erasureStub },
         {
           provide: AdminActivityService,
           useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
@@ -254,6 +264,22 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     expect(response.status).not.toBe(403);
     expect(response.status).toBeLessThan(500);
     expect(withdrawServiceStub.createRewardList).toHaveBeenCalled();
+  });
+
+  it('POST /withdraw/delete-user-data (#4066): a viewer gets 403 and a Super Admin gets 201', async () => {
+    const viewer = await request(app.getHttpServer())
+      .post('/withdraw/delete-user-data')
+      .set('authorization', `Bearer ${tokenFor(VIEWER_ID)}`)
+      .send({ userId: '69520564e1e210338c1d2b87' });
+    expect(viewer.status).toBe(403);
+    expect(erasureStub.scheduleErasure).not.toHaveBeenCalled();
+
+    const owner = await request(app.getHttpServer())
+      .post('/withdraw/delete-user-data')
+      .set('authorization', `Bearer ${tokenFor(SUPERADMIN_ID)}`)
+      .send({ userId: '69520564e1e210338c1d2b87' });
+    expect(owner.status).toBe(201);
+    expect(erasureStub.scheduleErasure).toHaveBeenCalledTimes(1);
   });
 
   /**

@@ -266,3 +266,25 @@ describe("friends filters (#4067)", () => {
     );
   });
 });
+
+describe("friendLines > money still waiting for the partner (#3484, #4356)", () => {
+  const friend = {
+    id: "f1",
+    inviterId: "u1",
+    inviterName: "somchai.p",
+    friendId: "f1",
+    friendName: "Nicha Wongsa",
+    createdAt: "2026-09-12T03:00:00.000Z",
+    conversions: 2,
+    earned: 40,
+    pending: 12.5,
+  };
+
+  it("given a pending bonus > then the line carries it, cut to 2 decimals", () => {
+    expect(friendLines([friend], 5)[0]?.pending).toBe("12.50");
+  });
+
+  it("given nothing pending > then no pending words", () => {
+    expect(friendLines([{ ...friend, pending: 0 }], 5)[0]?.pending).toBe("");
+  });
+});

@@ -89,6 +89,16 @@ export type WithdrawUserSummary = {
    * unlinked.
    */
   hasLinkedMyCashback?: boolean;
+  /**
+   * #4066: the member's account deletion, as the member flow and the admin
+   * "Delete personal data" action write it. `deletionScheduledFor` is when
+   * the nightly purge anonymizes the account; `anonymizedAt` is set once it
+   * has. Null when there is none. The member's own list-check returns this
+   * summary too; it is their own data.
+   */
+  deletionRequestedAt?: string | null;
+  deletionScheduledFor?: string | null;
+  anonymizedAt?: string | null;
 };
 
 /** The subset of a user document this projection reads. */
@@ -111,6 +121,9 @@ export type WithdrawSummarySourceUser = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   mycashback_linked_ids?: (Types.ObjectId | string)[] | null;
+  deletion_requested_at?: Date | string | null;
+  deletion_scheduled_for?: Date | string | null;
+  anonymized_at?: Date | string | null;
 };
 
 /**
@@ -159,5 +172,10 @@ export function buildWithdrawUserSummary(
     createdAt: isoDate(user?.createdAt),
     updatedAt: isoDate(user?.updatedAt),
     hasLinkedMyCashback: hasLinkedMyCashback(user),
+    deletionRequestedAt:
+      isoDate(user?.deletion_requested_at ?? undefined) ?? null,
+    deletionScheduledFor:
+      isoDate(user?.deletion_scheduled_for ?? undefined) ?? null,
+    anonymizedAt: isoDate(user?.anonymized_at ?? undefined) ?? null,
   };
 }

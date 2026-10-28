@@ -444,3 +444,45 @@ describe('#3113 accountant-only money approval', () => {
     });
   });
 });
+
+/**
+ * #4066 (D20, decided 25 Oct 2026): the admin "Delete personal data" route
+ * schedules a member's account deletion. Super Admin only, checked with the
+ * REAL RolesGuard on the REAL route metadata, so dropping the decorator
+ * fails here.
+ */
+describe('POST /withdraw/delete-user-data is Super Admin only (#4066)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = () =>
+    (WithdrawController.prototype as unknown as Record<string, object>)
+      .deleteUserData;
+  const run = (user: Record<string, unknown>) => {
+    const request: Record<string, unknown> = { user };
+    const ctx = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: handler,
+      getClass: () => WithdrawController,
+    } as unknown as ExecutionContext;
+    return guard.canActivate(ctx);
+  };
+
+  it('carries AuthAdminGuard and RolesGuard on the route', () => {
+    expect(handler()).toBeDefined();
+    const guards =
+      (Reflect.getMetadata(GUARDS_METADATA, handler()) as unknown[]) ?? [];
+    expect(guards).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+  });
+
+  it('lets a Super Admin through', () => {
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it.each(['approver', 'support', 'viewer', 'accountant'])(
+    'refuses %s',
+    (role) => {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    },
+  );
+});

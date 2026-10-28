@@ -318,7 +318,15 @@ export function CustomerWalletScreen() {
     };
     return (
       <AccountPageShell activeRouteId="wallet" contentEdgeToEdge onRefresh={refreshWallet} scrollRef={pageScrollRef} showTitle={false} title={tc("Wallet")}>
-        <WalletGuidePage money={guideMoney} rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows} />
+        <WalletGuidePage
+          corrections={
+            <PayoutDetailCorrectionPanel
+              rows={selectAwaitingPayoutCorrections(txResource.data)}
+            />
+          }
+          money={guideMoney}
+          rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows}
+        />
       </AccountPageShell>
     );
   }

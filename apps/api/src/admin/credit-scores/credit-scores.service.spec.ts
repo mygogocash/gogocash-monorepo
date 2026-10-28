@@ -36,6 +36,7 @@ describe('CreditScoresService', () => {
   let conversionModel: any;
   let membershipModel: any;
   let adminActivity: any;
+  let latestAuditExec: jest.Mock;
 
   beforeEach(async () => {
     userModel = {
@@ -70,6 +71,7 @@ describe('CreditScoresService', () => {
       findOneAndUpdate: jest.fn().mockReturnThis(),
     };
 
+    latestAuditExec = jest.fn().mockResolvedValue(null);
     creditScoreAuditModel = {
       find: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
@@ -78,6 +80,13 @@ describe('CreditScoresService', () => {
       create: jest.fn().mockResolvedValue({
         toObject: () => ({ change_type: 'manual_override' }),
       }),
+      // #4070 slice 2: the newest audit row for one member. Its own chain, so
+      // the list reads above keep their array answer.
+      findOne: jest.fn(() => ({
+        sort: jest.fn(() => ({
+          lean: jest.fn(() => ({ exec: latestAuditExec })),
+        })),
+      })),
     };
 
     conversionModel = {
@@ -815,6 +824,116 @@ describe('CreditScoresService', () => {
       for (const tier of result.tiers) {
         expect(tier).not.toHaveProperty('benefits');
       }
+    });
+  });
+
+  describe('getOrRefreshCustomerRating > a manual override stands (#4070 slice 2)', () => {
+    const TIERS = [
+      { name: 'Bronze', min_score: 0, max_score: 200 },
+      { name: 'Silver', min_score: 201, max_score: 500 },
+      { name: 'Gold', min_score: 501, max_score: 800 },
+      { name: 'Platinum', min_score: 801, max_score: 1000 },
+    ];
+
+    function memberWithStoredScore(
+      validId: string,
+      creditScore: number,
+      creditTier: string,
+    ) {
+      creditScoreConfigModel.exec.mockResolvedValue({
+        tiers: TIERS,
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+      userModel.findById.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: validId,
+            credit_score: creditScore,
+            credit_tier: creditTier,
+            email_verified: true,
+            mobile: '+66810000000',
+            username: 'demo',
+            birthdate: '1990-01-01',
+            createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+          }),
+        }),
+      });
+      userModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      userModel.countDocuments.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(2),
+      });
+      conversionModel.countDocuments.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(4),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([{ total: 5000 }]),
+      });
+    }
+
+    it('given the newest audit row is a manual override of the stored score > then the read keeps that score and tier and writes nothing', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      memberWithStoredScore(validId, 700, 'Gold');
+      latestAuditExec.mockResolvedValue({
+        change_type: 'manual_override',
+        new_score: 700,
+        new_tier: 'Gold',
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      expect(result.score).toBe(700);
+      expect(result.tier).toBe('Gold');
+      expect(result.next_tier).toBe('Platinum');
+      expect(result.points_to_next).toBe(101);
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
+      expect(
+        String(creditScoreAuditModel.findOne.mock.calls[0][0].user_id),
+      ).toBe(validId);
+    });
+
+    it('given the newest override no longer matches the stored score > then the read recomputes as before', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      memberWithStoredScore(validId, 0, 'none');
+      latestAuditExec.mockResolvedValue({
+        change_type: 'manual_override',
+        new_score: 700,
+        new_tier: 'Gold',
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      expect(result.score).not.toBe(700);
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      expect(creditScoreAuditModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          change_type: 'calculated',
+          reason: 'auto_recompute_on_read',
+        }),
+      );
+    });
+
+    it('given the newest audit row is an automatic recompute > then the read recomputes as before', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      memberWithStoredScore(validId, 700, 'Gold');
+      latestAuditExec.mockResolvedValue({
+        change_type: 'calculated',
+        new_score: 700,
+        new_tier: 'Gold',
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      expect(result.score).not.toBe(700);
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
     });
   });
 });

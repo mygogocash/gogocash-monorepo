@@ -27,6 +27,8 @@ import {
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
 import { registerApiBodyParsers } from './common/register-api-body-parsers';
+import { DrainingExpressAdapter } from './common/shutdown/draining-express-adapter';
+import { GracefulDrainService } from './common/shutdown/graceful-drain.service';
 
 async function bootstrap() {
   // Safety prologue shared with src/worker.ts (withdrawal containment assert,
@@ -37,10 +39,20 @@ async function bootstrap() {
   runHttpBootstrapPreflight();
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    rawBody: true,
-    ...bootstrapOptions,
-  });
+  // #4193: the adapter waits for running handlers in beforeClose(), which Nest
+  // awaits before the destroy hooks. Its waitForHandlers is wired before shutdown.
+  const adapter = new DrainingExpressAdapter();
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    adapter,
+    {
+      rawBody: true,
+      // #4193: a request that arrives after shutdown starts gets a clean 503
+      // (Connection: close) instead of reaching an app that is closing.
+      return503OnClosing: true,
+      ...bootstrapOptions,
+    },
+  );
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {
     app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -151,8 +163,13 @@ async function bootstrap() {
   // signal, so AnalyticsService.onModuleDestroy() (PostHog flush) is dead code
   // and every Railway redeploy/scale-down drops buffered events and resets
   // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
-  // handling, which stops accepting new connections and awaits app.close()
-  // (running destroy hooks) before exit.
+  // handling and awaits app.close() (running destroy hooks) before exit. The
+  // draining HTTP adapter waits for running handlers in beforeClose(), before any
+  // destroy hook, while the server keeps listening and answers 503 until
+  // dispose(), so it does not stop accepting connections at the signal (#4193).
+  // The drain does not guarantee that no request is left running against a
+  // closed client: guards, @Res() handlers and the 20 s cap are known gaps.
+  adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
   app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 8080);

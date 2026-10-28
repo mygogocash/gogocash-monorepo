@@ -374,8 +374,10 @@ Important endpoints:
 - `POST /auth/register`
 - `POST /auth/log-in/telegram`
 - `GET /auth/check-account-telegram/:id`
-- `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`)
+- `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`, and so does adding a first phone while `PHONE_ADD_STEP_UP_ENABLED=1`)
 - `POST /auth/reauth/phone` (#3665: a fresh code to the current phone earns a single-use, 10-minute `reauth_proof`; only its SHA-256 is stored in `reauth_proofs`)
+- `POST /auth/reauth/add-phone` (#3670: a fresh password or main Facebook sign-in, or a code to its verified email, earns a single-use `phone_add` proof in the same store; a Google member uses the code)
+  - A member with no main-login proof, and no email or password login older than 7 days, is told to contact support (`SUPPORT_REQUIRED`). An email or password login attached by the session (`POST /auth/link/email-password`, or a sign-in that fills a blank email) proves nothing until it is 7 days old. The full fix, a proof before linking any sign-in method, is #4417. Before turning `PHONE_ADD_STEP_UP_ENABLED` on, support needs a way to handle `SUPPORT_REQUIRED` requests.
 - `POST /auth/reauth/email` and `POST /auth/reauth/password` (#3664: a code to the current email, or a fresh sign-in with the account's password, earns a single-use `email_change` proof in the same store)
 - `POST /auth/email/change` (#3664: spends that proof with a code to the new email and swaps the verified email on the same account; a password account also sends the Firebase password login for the new address)
 - `POST /auth/log-in/ai`

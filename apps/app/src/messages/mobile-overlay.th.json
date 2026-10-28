@@ -890,6 +890,7 @@
   "navBarOptionFull": "5 เมนู",
   "payoutCorrectionTitle": "อัปเดตข้อมูลบัญชีธนาคาร",
   "payoutCorrectionBody": "คำขอถอนนี้รออยู่เพราะข้อมูลบัญชีธนาคารไม่ถูกต้อง เงินของคุณยังถูกกันไว้",
+  "payoutCorrectionDeadline": "โปรดอัปเดตข้อมูลบัญชีธนาคารภายในวันที่ {date} หากไม่อัปเดตทันเวลา คำขอจะสิ้นสุดลง และยอดเต็มจำนวน รวมค่าธรรมเนียม จะถูกคืนเข้ายอดเงินของคุณ",
   "payoutCorrectionAccountNumber": "เลขที่บัญชีธนาคาร",
   "payoutCorrectionAccountName": "ชื่อบัญชีธนาคาร",
   "payoutCorrectionBankName": "ธนาคาร",

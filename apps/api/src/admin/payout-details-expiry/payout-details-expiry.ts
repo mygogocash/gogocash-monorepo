@@ -40,21 +40,35 @@ export function payoutDeadlineFrom(at: Date): Date {
 }
 
 /**
- * The clock an admin ask starts. An ask or re-ask clears both fields on the
+ * The clock an admin ask starts. An ask or re-ask clears these fields on the
  * request and on its MyCashback halves, so the next daily tick stamps a fresh
- * deadline. The job is the only writer of either field.
+ * deadline, and that deadline gets its own reminder. The job is the only writer
+ * of these fields.
  */
 export const PAYOUT_CORRECTION_CLOCK_FIELDS = [
   'payout_correction_expires_at',
   'payout_correction_noticed_at',
+  'payout_correction_reminded_at',
 ] as const;
 
 export function payoutCorrectionClockUnset(): Record<
   (typeof PAYOUT_CORRECTION_CLOCK_FIELDS)[number],
   ''
 > {
-  return { payout_correction_expires_at: '', payout_correction_noticed_at: '' };
+  return {
+    payout_correction_expires_at: '',
+    payout_correction_noticed_at: '',
+    payout_correction_reminded_at: '',
+  };
 }
+
+/**
+ * The day-12 reminder (#3473): a request whose deadline is this close gets one.
+ * The deadline is the first instant after the stated last day, so 4 x 24 h before
+ * it is the start of the third day before that last day, day 12 of the 15. The
+ * reminder goes out on that day's 06:10 run.
+ */
+export const PAYOUT_CORRECTION_REMINDER_LEAD_MS = 4 * 24 * 60 * 60 * 1000;
 
 /**
  * Adds the clock reset to an update when it is an ask or a re-ask. Every other

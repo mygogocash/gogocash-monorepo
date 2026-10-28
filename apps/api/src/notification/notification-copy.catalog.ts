@@ -235,6 +235,28 @@ const en: NotificationLocaleCopy = {
       ];
     },
   },
+  // #3473: the day-12 reminder. It repeats the deadline and what happens after
+  // it, in the first notice's words. It is only sent with a deadline; the
+  // fallback keeps it readable without one.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = enDueDay(vars);
+      return due
+        ? `Reminder: update your bank details by ${due}`
+        : 'Reminder: update your bank details for your withdrawal';
+    },
+    lines: (vars) => {
+      const due = enDueDay(vars);
+      return [
+        `Your ${enMoney(vars)} withdrawal is still waiting for updated bank details.`,
+        due
+          ? `Please update them in the GoGoCash app by ${due}.`
+          : 'Please update them in the GoGoCash app as soon as you can.',
+        'If the details are not updated in time, the request ends and the full amount, including the withdrawal fee, goes back to your GoGoCash balance.',
+        ...enReference(vars),
+      ];
+    },
+  },
   // #3473. The request ended at its deadline; the money is back in the balance.
   'withdrawal.payout_details_expired': {
     subject: (vars) => `Your ${enMoney(vars)} withdrawal has ended`,
@@ -399,6 +421,26 @@ const th: Partial<NotificationLocaleCopy> = {
       ];
     },
   },
+  // #3473: see the English entry.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = thDueDay(vars);
+      return due
+        ? `เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ ${due}`
+        : 'เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ';
+    },
+    lines: (vars) => {
+      const due = thDueDay(vars);
+      return [
+        `คำขอถอนเงิน ${thMoney(vars)} ของคุณยังรอข้อมูลบัญชีธนาคารที่อัปเดตแล้ว`,
+        due
+          ? `โปรดอัปเดตข้อมูลในแอป GoGoCash ภายในวันที่ ${due}`
+          : 'โปรดอัปเดตข้อมูลในแอป GoGoCash โดยเร็วที่สุด',
+        'หากไม่อัปเดตทันเวลา คำขอจะสิ้นสุดลง และยอดเต็มจำนวน รวมค่าธรรมเนียมการถอน จะถูกคืนเข้ายอดเงิน GoGoCash ของคุณ',
+        ...thReference(vars),
+      ];
+    },
+  },
   'withdrawal.payout_details_expired': {
     subject: (vars) => `คำขอถอนเงิน ${thMoney(vars)} ของคุณสิ้นสุดลงแล้ว`,
     lines: (vars) => [
@@ -551,6 +593,26 @@ const vi: Partial<NotificationLocaleCopy> = {
           ? `Hãy cập nhật trong ứng dụng GoGoCash chậm nhất vào ngày ${due}.`
           : 'Hãy cập nhật trong ứng dụng GoGoCash trong vòng 15 ngày.',
         'Trong thời gian này, số tiền vẫn được giữ cho yêu cầu rút tiền này, nên không thể rút trùng.',
+        'Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí rút tiền, sẽ được hoàn vào số dư GoGoCash của bạn.',
+        ...viReference(vars),
+      ];
+    },
+  },
+  // #3473: see the English entry.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = viDueDay(vars);
+      return due
+        ? `Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày ${due}`
+        : 'Nhắc nhở: cập nhật thông tin ngân hàng cho khoản rút tiền của bạn';
+    },
+    lines: (vars) => {
+      const due = viDueDay(vars);
+      return [
+        `Khoản rút ${viMoney(vars)} của bạn vẫn đang chờ thông tin ngân hàng đã được cập nhật.`,
+        due
+          ? `Hãy cập nhật trong ứng dụng GoGoCash chậm nhất vào ngày ${due}.`
+          : 'Hãy cập nhật trong ứng dụng GoGoCash sớm nhất có thể.',
         'Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí rút tiền, sẽ được hoàn vào số dư GoGoCash của bạn.',
         ...viReference(vars),
       ];

@@ -40,6 +40,7 @@ import {
   ProveCurrentEmailDto,
   ProveCurrentPasswordDto,
   ProveCurrentPhoneDto,
+  ProveForPhoneAddDto,
   RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
@@ -521,7 +522,8 @@ export class AuthController {
   /**
    * Link a Firebase-verified phone to the signed-in member. Replacing a
    * different verified phone also needs `reauth_proof` from
-   * POST /auth/reauth/phone (#3665).
+   * POST /auth/reauth/phone (#3665). Adding a first phone needs `reauth_proof`
+   * from POST /auth/reauth/add-phone while PHONE_ADD_STEP_UP_ENABLED=1 (#3670).
    *
    * Rate-limited per member (#3665): each call verifies a Firebase token and
    * may spend a proof.
@@ -579,6 +581,41 @@ export class AuthController {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
     if (!body.idToken) throw new UnauthorizedException('Missing token');
     return this.auth.proveCurrentPhone(body.idToken, id);
+  }
+
+  /**
+   * #3670 (D19) step 1 of adding a first phone: prove it is you by how you
+   * sign in (a fresh password or main Facebook sign-in, or a code to the
+   * account's email; a Google member uses the code). Returns a single-use
+   * `reauth_proof` (10 minutes) for POST /auth/firebase, which needs it only
+   * while PHONE_ADD_STEP_UP_ENABLED=1. The proof is never logged, and only its
+   * hash is stored.
+   */
+  @Post('reauth/add-phone')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveForPhoneAddDto })
+  @ApiOperation({
+    summary: "Prove it's you before adding a phone number (single-use proof)",
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async proveForPhoneAdd(
+    @Req() req: Request,
+    @Body() body: ProveForPhoneAddDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.proveForPhoneAdd({
+      userId: id,
+      tempToken: body.temp_token,
+      firebaseIdToken: body.idToken,
+    });
   }
 
   @Post('link/email-password')
