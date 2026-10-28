@@ -87,6 +87,12 @@ TTL index:
   exact durable deeplink cache row exists. That cache row follows the existing
   affiliate/customer data lifecycle and remains the no-remint authority after
   the reservation expires.
+- `committed` can be kept longer by order status (#3109, D28) when
+  `MINT_LEDGER_RETENTION_ENABLED=1`: a daily run keeps a record that is due to
+  expire while its member has a Pending order on that programme placed after
+  the record was made, then 30 days after Confirmed or 90 days after Rejected,
+  never more than 2 years after the record was made, and never for an erased
+  member or one waiting for deletion.
 - `pre_mint_failed` expires after 90 days because authentication failed before
   any provider request began; retrying or deleting that record cannot duplicate
   an external mint.

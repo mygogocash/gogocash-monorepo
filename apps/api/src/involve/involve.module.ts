@@ -5,6 +5,8 @@ import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 import {
   InvolveTrackingLivenessRun,
   InvolveTrackingLivenessRunSchema,
@@ -151,6 +153,9 @@ import {
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
+    // #3109 (D28): the mint ledger keeps a row by its member's order status.
+    MintLedgerRetentionService,
+    MintLedgerRetentionCron,
     ConversionIngestService,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.

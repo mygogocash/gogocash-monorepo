@@ -18,6 +18,8 @@ import { RejectionReasonService } from './rejection-reason.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -119,6 +121,20 @@ describe('InvolveModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
+  });
+
+  // #3109 (D28): unregistered, nothing fails at boot; mint-ledger rows just
+  // keep expiring 90 days after their last write, whatever their orders say.
+  it('registers the mint-ledger retention service and its daily run', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        MintLedgerRetentionService,
+        MintLedgerRetentionCron,
+      ]),
+    );
   });
 
   // #3131 — ConversionIngestService injects RejectionReasonService
