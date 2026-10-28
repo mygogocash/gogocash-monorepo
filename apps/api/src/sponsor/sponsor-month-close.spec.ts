@@ -126,10 +126,11 @@ describe('sponsor-month-close CSV (#2466)', () => {
   });
 
   it('settles float noise in the CPA estimate, so a whole satang is never lost (#3106)', () => {
+    // 1.15 x 100 is 114.99999999999999 in binary: a bare Math.trunc gives 114.
     const [row] = aggregateMonthCloseRows(
       { ...percentTerms, cpa_percent_bps: 10_000 },
-      [confirmEvent(637)],
+      [confirmEvent(115)],
     );
-    expect(row?.cpa_estimate_thb).toBe('6.37');
+    expect(row?.cpa_estimate_thb).toBe('1.15');
   });
 });

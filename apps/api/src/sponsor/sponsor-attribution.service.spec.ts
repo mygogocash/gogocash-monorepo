@@ -178,12 +178,13 @@ describe('SponsorAttributionService', () => {
       offer_id: 101,
       merchant_id: 202,
       datetime_conversion: new Date().toISOString(),
-      sale_amount: 6.37,
+      // 1.15 x 100 is 114.99999999999999 in binary: a bare Math.trunc gives 114.
+      sale_amount: 1.15,
     });
     expect(findOneAndUpdate).toHaveBeenCalledWith(
       { type: 'confirm', conversion_id: 'conv_gmv_noise' },
       expect.objectContaining({
-        $setOnInsert: expect.objectContaining({ gmv_satang: 637 }),
+        $setOnInsert: expect.objectContaining({ gmv_satang: 115 }),
       }),
       expect.any(Object),
     );

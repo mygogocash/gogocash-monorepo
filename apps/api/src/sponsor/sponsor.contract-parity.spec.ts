@@ -106,7 +106,9 @@ describe('sponsor contract parity', () => {
 
   it('agrees on thb/satang helpers', () => {
     expect(contracts.thbToSatang(12.34)).toBe(apiContract.thbToSatang(12.34));
-    for (const thb of [12.349, 6.37, 0.1 + 0.2, 99.999]) {
+    // 1.15 x 100 is 114.99999999999999 in binary: a copy without the float
+    // guard gives 114 here while the API copy gives 115, so the copies drift.
+    for (const thb of [12.349, 6.37, 0.1 + 0.2, 99.999, 1.15]) {
       expect({ thb, satang: contracts.thbToSatang(thb) }).toEqual({
         thb,
         satang: apiContract.thbToSatang(thb),

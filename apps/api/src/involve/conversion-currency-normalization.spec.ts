@@ -287,6 +287,25 @@ describe('normalizeConversionCurrency cuts, never rounds (#3106)', () => {
         fxReturning(0.000039),
       ),
     ).toBe(0.000507);
+    // 125,243,440 x 0.0000393 is 4922.0671919999995: x 1e6 is 4922067191.999999,
+    // which a six-place cut takes to 4922.067191 instead of 4922.067192.
+    expect(
+      await convertedPayout(
+        { conversion_id: 8, currency: 'VND', payout: 125_243_440 },
+        fxReturning(0.0000393),
+      ),
+    ).toBe(4922.067192);
+  });
+
+  it('never stores -0 for a tiny negative amount', async () => {
+    // -0.01 x 0.0000393 x 1e6 is -0.393: Math.trunc returns -0, which toBe
+    // rejects against 0 (Object.is), so the zero guard must return +0.
+    expect(
+      await convertedPayout(
+        { conversion_id: 10, currency: 'VND', payout: -0.01 },
+        fxReturning(0.0000393),
+      ),
+    ).toBe(0);
   });
 
   it('keeps the USD amount an earlier ingest stored at the pinned rate, so a re-pull never re-prices it', async () => {
@@ -315,6 +334,35 @@ describe('normalizeConversionCurrency cuts, never rounds (#3106)', () => {
         },
       ),
     ).toBe(4.85182);
+  });
+
+  it('keeps every stored USD amount on a re-pull at the pinned rate, not only payout', async () => {
+    const result = await normalizeConversionCurrency(
+      {
+        conversion_id: 11,
+        currency: 'VND',
+        payout: 123_456,
+        sale_amount: 123_459,
+      },
+      fxUnavailable,
+      {
+        original_currency: 'VND',
+        ingest_fx_rate: 0.0000393,
+        payout: 4.851821,
+        sale_amount: 4.851939,
+      },
+      NOW,
+    );
+    expect(result.outcome).toBe('converted');
+    if (result.outcome !== 'converted') {
+      throw new Error(`expected converted, got ${result.outcome}`);
+    }
+    // 123,459 x 0.0000393 x 1e6 is 4851938.7: the stored 4.851939 is kept,
+    // where a fresh cut would give 4.851938.
+    expect(result.conversion).toMatchObject({
+      payout: 4.851821,
+      sale_amount: 4.851939,
+    });
   });
 
   it('cuts a changed partner amount even at the pinned rate', async () => {
