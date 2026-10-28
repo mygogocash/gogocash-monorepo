@@ -365,26 +365,43 @@ describe("GET admin/activity", () => {
     expect(r?.body).toMatchObject({ total: 5, page: 2, limit: 2 });
   });
 
-  it("answers 400 for a limit outside 1 to 100, with the API's validator messages", () => {
+  it("answers 400 with the ValidationPipe's messages, joined in the API's order", () => {
+    const path = "/admin/activity";
     expect(call("admin/activity", { limit: "500" })).toEqual({
       status: 400,
       body: {
         statusCode: 400,
-        message: ["limit must not be greater than 100"],
-        error: "Bad Request",
+        message: "limit must not be greater than 100",
+        timestamp: expect.any(String),
+        path,
       },
     });
     expect(call("admin/activity", { limit: "0" })?.body).toEqual({
       statusCode: 400,
-      message: ["limit must not be less than 1"],
-      error: "Bad Request",
+      message: "limit must not be less than 1",
+      timestamp: expect.any(String),
+      path,
     });
     expect(call("admin/activity", { limit: "2.5" })?.body).toEqual({
       statusCode: 400,
-      message: ["limit must be an integer number"],
-      error: "Bad Request",
+      message: "limit must be an integer number",
+      timestamp: expect.any(String),
+      path,
+    });
+    expect(call("admin/activity", { limit: "abc" })?.body).toEqual({
+      statusCode: 400,
+      message:
+        "limit must not be greater than 100, limit must not be less than 1, limit must be an integer number",
+      timestamp: expect.any(String),
+      path,
     });
     expect(body(call("admin/activity", { limit: "100" }))?.limit).toBe(100);
+  });
+
+  it("includes the read events when an entity_id is named, as the API does", () => {
+    expect(
+      ids(call("admin/activity", { entity_id: "665f0c0ffee00000000000a1" })),
+    ).toEqual(["act_read"]);
   });
 
   describe("a date-only `to` is that day's midnight UTC, not the end of the day", () => {
@@ -602,7 +619,8 @@ describe("GET admin/members/lookup", () => {
     const badRequest = {
       statusCode: 400,
       message: ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
-      error: "Bad Request",
+      timestamp: expect.any(String),
+      path: "/admin/members/lookup",
     };
     expect(call(LOOKUP)?.body).toEqual(badRequest);
     expect(call(LOOKUP)?.status).toBe(400);
@@ -610,10 +628,11 @@ describe("GET admin/members/lookup", () => {
     expect(lookup("a".repeat(255))?.body).toEqual(badRequest);
   });
 
-  it("needs support or above, plus the Accountant: a viewer is refused", () => {
+  it("needs support or above, plus the Accountant: a viewer and a custom role are refused", () => {
     const viewer = lookup("somchai@example.com", "viewer");
     expect(viewer?.status).toBe(403);
     expect(viewer?.body).toEqual(REFUSED);
+    expect(lookup("somchai@example.com", "ops_custom")?.status).toBe(403);
     expect(lookup("somchai@example.com", "accountant")?.status).toBe(200);
     expect(lookup("somchai@example.com", "editor")?.status).toBe(200);
   });

@@ -140,6 +140,19 @@ function errorBody(): AdminV2SharedErrorBody {
   return { statusCode: 500, message: "Internal server error" };
 }
 
+/** The API's envelope for a 400 (`SanitisedExceptionFilter`): one string message, `timestamp`, `path`. */
+function validationError(
+  message: string,
+  path: string,
+): AdminV2SharedErrorBody {
+  return {
+    statusCode: 400,
+    message,
+    timestamp: new Date().toISOString(),
+    path,
+  };
+}
+
 /** A drawn refusal or failure wins; otherwise the route answers `reply`, empty when drawn empty. */
 function respond(
   key: string,
@@ -471,18 +484,18 @@ function parseIntOr(value: string | null, fallback: number): number {
   return Number.isNaN(parsed) ? fallback : parsed;
 }
 
-/** The API's `limit` validators (`Type(Number)`, `IsInt`, `Min(1)`, `Max(100)`), as their messages. */
+/** The API's `limit` validators as their messages, in the order the ValidationPipe reports them: Max, Min, IsInt. */
 function limitProblems(raw: string | null): string[] {
   if (raw === null) return [];
   const value = Number(raw);
   const problems: string[] = [];
-  if (!Number.isInteger(value))
-    problems.push("limit must be an integer number");
-  if (!(value >= 1)) problems.push("limit must not be less than 1");
   if (!(value <= ADMIN_V2_ACTIVITY_MAX_LIMIT))
     problems.push(
       `limit must not be greater than ${ADMIN_V2_ACTIVITY_MAX_LIMIT}`,
     );
+  if (!(value >= 1)) problems.push("limit must not be less than 1");
+  if (!Number.isInteger(value))
+    problems.push("limit must be an integer number");
   return problems;
 }
 
@@ -492,13 +505,11 @@ function activityReply(
 ): MockApiResult {
   const problems = limitProblems(query.get("limit"));
   if (problems.length > 0) {
-    return fail(400, {
-      statusCode: 400,
-      message: problems,
-      error: "Bad Request",
-    });
+    return fail(400, validationError(problems.join(", "), "/admin/activity"));
   }
-  const includeReads = query.get("include_reads") === "true";
+  // Like the API, naming an entity includes its read events too.
+  const includeReads =
+    query.get("include_reads") === "true" || Boolean(query.get("entity_id"));
   const search = (query.get("search") ?? "").trim().toLowerCase();
   const from = Date.parse(query.get("from") ?? "");
   // A date-only `to` is that day's midnight UTC, read as an exact time.
@@ -699,11 +710,13 @@ function memberOf(
 
 function lookupReply(q: string, rows: MemberRow[]): MockApiResult {
   if (q === "" || q.length > ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH) {
-    return fail(400, {
-      statusCode: 400,
-      message: ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
-      error: "Bad Request",
-    });
+    return fail(
+      400,
+      validationError(
+        ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
+        "/admin/members/lookup",
+      ),
+    );
   }
   const hits = rows.flatMap((row) => {
     const matchedBy = matchOf(row, q);
@@ -780,8 +793,10 @@ export function tryMockAdminV2SharedRequest(
   const key = routeKey(input.path);
   if (!key) return null;
 
-  // The API's role floors: membership and subscriptions are superadmin, the
-  // member lookup is support and up.
+  // The API's role floors: membership and subscriptions are superadmin. The
+  // member lookup is support and up, plus the built-in Accountant (rewards and
+  // points). The route has no `@RequirePermission`, so a custom role is refused
+  // whatever it holds.
   const role = input.role ?? "viewer";
   if (
     (key === "membership-summary" || key === "subscriptions-summary") &&
@@ -789,7 +804,6 @@ export function tryMockAdminV2SharedRequest(
   ) {
     return fail(403, refusedBody(FORBIDDEN_MESSAGE));
   }
-  // The Accountant gives rewards and points, so it looks members up too.
   if (
     key === "member-lookup" &&
     !(meetsApiRoleFloor(role, "support") || role === "accountant")

@@ -382,5 +382,20 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
         );
       }
     });
+
+    it("validation 400s answer the API's envelope: one string message, no error key", async () => {
+      const limit = await call("admin/activity", { limit: "500" });
+      const lookup = await call(ADMIN_V2_MEMBER_LOOKUP_PATH, { q: "" });
+      for (const r of [limit, lookup]) {
+        expect(r.status).toBe(400);
+        expectShape(
+          r.body,
+          fields(CONTRACT, "AdminV2SharedErrorBody"),
+          "400 body",
+        );
+        expect(typeof (r.body as Obj).message).toBe("string");
+        expect((r.body as Obj).error).toBeUndefined();
+      }
+    });
   });
 });

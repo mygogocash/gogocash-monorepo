@@ -19,18 +19,29 @@
 /* ---------- Errors (every route below) ---------- */
 
 /**
- * What a refused or failed request answers with. Pages show `message` as it
- * is (join a list with ". "); a 5xx or a network failure is the drawn "Could
- * not load" state.
- * - 403 refused: `{ statusCode: 403, message, error: "Forbidden" }`.
- * - 400: `{ statusCode: 400, message, error: "Bad Request" }` (message may be a list).
- * - 404 and 503: `{ statusCode, message, error }`.
- * - 429: `{ code: "RATE_LIMITED", message, retry_after_seconds, bucket }`.
- * - 500: `{ statusCode: 500, message: "Internal server error" }`.
+ * What a refused or failed request answers with. The API's global filter
+ * (`apps/api/src/common/sanitised-exception.filter.ts`) sends one envelope for
+ * every status: `{ statusCode, message, timestamp, path }`. `message` is one
+ * string; a list of validation messages is joined with ", " (the join that
+ * `getApiErrorMessage` makes too). There is no `error` key. Allowlisted codes
+ * add their own fields: a rate-limit 429 adds `code`, `retry_after_seconds` and
+ * `bucket`. Pages show `message` as it is; a 5xx or a network failure is the
+ * drawn "Could not load" state.
+ * - 400 validation: the ValidationPipe's messages, in the order the API reports
+ *   them (`limit`: Max, Min, IsInt).
+ * - 403 refused, 404, 503: the same envelope.
+ * - 429: the same envelope, with `code`, `retry_after_seconds` and `bucket`.
+ * - 500: `{ statusCode: 500, message: "Internal server error", timestamp, path }`.
  */
 export interface AdminV2SharedErrorBody {
   statusCode?: number;
-  message: string | string[];
+  /** One string; a list of validation messages is joined with ", ". */
+  message: string;
+  /** Stamped on every error by the API's filter. */
+  timestamp?: string;
+  /** The sanitised request path, stamped by the API's filter. */
+  path?: string;
+  /** Not sent by the API's filter; still optional for the admin mock's refusal bodies. */
   error?: string;
   code?: string;
   retry_after_seconds?: number;
