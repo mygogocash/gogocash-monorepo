@@ -99,3 +99,10 @@ export class UpdateWithdrawUserDto {
   @IsBoolean()
   gogopassActive?: boolean;
 }
+
+/** #4066: the admin "Delete personal data" action (POST /withdraw/delete-user-data). */
+export class DeleteWithdrawUserDataDto {
+  @ApiProperty({ description: "The member's user id (24 hex characters)." })
+  @IsMongoId()
+  userId: string;
+}

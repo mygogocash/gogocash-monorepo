@@ -104,6 +104,11 @@ import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { routeBlankContactsToUnset } from './unique-contact-fields';
 import { InjectModel } from '@nestjs/mongoose';
+import {
+  ACCOUNT_DELETION_GRACE_DAYS,
+  accountDeletionRequestFilter,
+  accountDeletionRequestUpdate,
+} from './account-deletion-schedule';
 import { User } from './schemas/user.schema';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -1842,17 +1847,17 @@ export class UserService {
   private readonly deletionLogger = new Logger('AccountDeletion');
 
   /** 30-day grace window before the anonymizing purge (Play soft-delete). */
-  static readonly DELETION_GRACE_DAYS = 30;
+  static readonly DELETION_GRACE_DAYS = ACCOUNT_DELETION_GRACE_DAYS;
 
   async requestAccountDeletion(id: string, now: Date = new Date()) {
-    const scheduledFor = new Date(
-      now.getTime() + UserService.DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
-    );
+    const update = accountDeletionRequestUpdate(now);
+    const scheduledFor = update.deletion_scheduled_for;
     const updated = await this.userModel.findOneAndUpdate(
       // Only untouched accounts transition; a repeat request must not push
-      // the purge date out indefinitely.
-      { _id: new Types.ObjectId(id), deletion_requested_at: null },
-      { deletion_requested_at: now, deletion_scheduled_for: scheduledFor },
+      // the purge date out indefinitely. The admin "Delete personal data"
+      // action uses the same rule (#4066, account-deletion-schedule.ts).
+      accountDeletionRequestFilter(new Types.ObjectId(id)),
+      update,
       { returnDocument: 'after' },
     );
     if (updated) {
