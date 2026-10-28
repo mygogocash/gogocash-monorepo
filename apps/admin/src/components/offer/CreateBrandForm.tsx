@@ -15,6 +15,13 @@ import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
 import {
+  isMaxCapDraft,
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  maxCapCurrency,
+  parseMaxCapAmount,
+} from "@/lib/offerMaxCap";
+import {
   finalizeProductTypeRows,
   netCommissionFromRaw,
 } from "@/lib/productTypeCommission";
@@ -157,6 +164,7 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   commissionRawInput: "",
   allProductTypes: true,
   productTypes: [] as CreateBrandProductTypeRow[],
+  maxCapOn: false,
   maxCapInput: "",
   noteToUser: "",
   offerDisplayTags: { ...DEFAULT_OFFER_DISPLAY_TAGS } as OfferDisplayTags,
@@ -234,7 +242,11 @@ export default function CreateBrandForm() {
   const [editingProductIndex, setEditingProductIndex] = useState<number | null>(
     null,
   );
+  // #2849: Max cap is a switch. Off (the default) sends no cap, so the
+  // platform-wide safety cap applies; On needs an amount above 0.
+  const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapInput, setMaxCapInput] = useState("");
+  const capCurrency = maxCapCurrency(currency);
   const [noteToUser, setNoteToUser] = useState("");
   const [offerDisplayTags, setOfferDisplayTags] = useState<OfferDisplayTags>({
     ...DEFAULT_OFFER_DISPLAY_TAGS,
@@ -271,6 +283,7 @@ export default function CreateBrandForm() {
     setCommissionEntryMode("manual");
     setCommissionPercentInput("");
     setCommissionRawInput("");
+    setMaxCapOn(false);
     setMaxCapInput("");
     setNoteToUser("");
     setProductTypes([]);
@@ -320,6 +333,7 @@ export default function CreateBrandForm() {
           commissionRawInput,
           allProductTypes,
           productTypes,
+          maxCapOn,
           maxCapInput,
           noteToUser,
           offerDisplayTags,
@@ -355,6 +369,7 @@ export default function CreateBrandForm() {
       commissionRawInput,
       allProductTypes,
       productTypes,
+      maxCapOn,
       maxCapInput,
       noteToUser,
       offerDisplayTags,
@@ -615,15 +630,16 @@ export default function CreateBrandForm() {
       }
     }
 
+    // Off sends no cap (the server stores none, so the platform-wide safety
+    // cap applies). On must be a real amount above 0: never parseFloat, which
+    // read "5abc" as 5.
     let max_cap: number | null = null;
-    const mc = maxCapInput.trim();
-    if (mc) {
-      const n = parseFloat(mc);
-      if (Number.isNaN(n)) {
-        toast.error("Max cap must be a number.");
+    if (maxCapOn) {
+      max_cap = parseMaxCapAmount(maxCapInput);
+      if (max_cap == null) {
+        toast.error(MAX_CAP_REQUIRED_MESSAGE);
         return;
       }
-      max_cap = n;
     }
 
     // Auto rows recompute their net from the raw % with the fee that is
@@ -1468,17 +1484,58 @@ export default function CreateBrandForm() {
             id="create-brand-section-offer-copy"
             className={`space-y-4 ${SCROLL_CLASS}`}
           >
-            <div>
-              <FieldLabel
-                label="Max cap"
-                description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+            <div className="flex items-start gap-3">
+              <Switch
+                label=""
+                ariaLabel="Max cap"
+                checked={maxCapOn}
+                onChange={(on) => {
+                  setMaxCapOn(on);
+                  if (!on) setMaxCapInput("");
+                }}
               />
-              <Input
-                type="text"
-                value={maxCapInput}
-                onChange={(e) => setMaxCapInput(e.target.value)}
-                placeholder=""
-              />
+              <div className="min-w-0 flex-1">
+                <FieldLabel
+                  label="Max cap"
+                  description={`The most a customer can earn from one purchase, after the ${feePercent}% fee.`}
+                />
+                {maxCapOn ? (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      <div className="w-[220px] max-w-full">
+                        <Input
+                          id="create-brand-max-cap"
+                          type="text"
+                          inputMode="decimal"
+                          name="max_cap"
+                          ariaLabel="Max cap amount"
+                          value={maxCapInput}
+                          onChange={(e) => {
+                            const v = e.target.value.trim();
+                            // Digits and one dot, up to 2 decimals.
+                            if (!isMaxCapDraft(v)) return;
+                            setMaxCapInput(v);
+                          }}
+                        />
+                      </div>
+                      <span
+                        data-testid="create-brand-max-cap-currency"
+                        className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
+                      >
+                        {capCurrency}
+                      </span>
+                    </div>
+                    <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                      Follows the Currency above: THB when the shop pays in THB,
+                      USD for any other currency.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
+                    {MAX_CAP_OFF_COPY}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div>

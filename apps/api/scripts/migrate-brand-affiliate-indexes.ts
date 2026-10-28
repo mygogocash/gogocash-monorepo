@@ -8,7 +8,7 @@ import {
   formatBrandAffiliateIndexConflicts,
   migrateBrandAffiliateIndexes,
   type BrandAffiliateIndexDatabase,
-} from '../src/brand/brand-affiliate-index.migration';
+} from '../src/brand/brand-affiliate-index.migration.ts';
 
 function argument(name: string): string | undefined {
   return process.argv

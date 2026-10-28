@@ -51,4 +51,43 @@ describe('API TypeScript runtime contract', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('src/common/mongo-query.ts:9');
   });
+
+  it('given a package script run with --experimental-strip-types > then its relative imports name the file extension (#2885)', () => {
+    const missing: string[] = [];
+    for (const [name, command] of Object.entries(packageJson.scripts)) {
+      if (!command.includes('--experimental-strip-types')) continue;
+      const target = /scripts\/[\w./-]+\.ts/.exec(command)?.[0];
+      if (!target) continue;
+      const source = fs.readFileSync(path.join(apiRoot, target), 'utf8');
+      for (const match of source.matchAll(
+        /(?:from|import)\s+['"](\.{1,2}\/[^'"]+)['"]/g,
+      )) {
+        if (!/\.(?:ts|js|mjs|cjs|json)$/.test(match[1])) {
+          missing.push(`${name}: ${match[1]}`);
+        }
+      }
+    }
+
+    expect(missing).toEqual([]);
+  });
+
+  it('given the brand affiliate index migration under strip-types > then it loads and stops at the missing MONGO_URI (#2885)', () => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      DOTENV_CONFIG_PATH: path.join(apiRoot, '.env.does-not-exist'),
+    };
+    delete env.MONGO_URI;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+        '--experimental-strip-types',
+        'scripts/migrate-brand-affiliate-indexes.ts',
+      ],
+      { cwd: apiRoot, env, encoding: 'utf8' },
+    );
+
+    expect(result.stderr).not.toContain('ERR_MODULE_NOT_FOUND');
+    expect(result.stderr).toContain('MONGO_URI is required.');
+  });
 });
