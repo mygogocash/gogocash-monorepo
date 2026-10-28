@@ -83,6 +83,7 @@
     "backfill:offer-source:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts --dry-run",
     "inventory:merchant-domain-authority": "node -r ./scripts/register-swc-runtime.cjs scripts/merchant-domain-authority-backfill.ts --inventory",
     "backfill:merchant-domains": "node -r ./scripts/register-swc-runtime.cjs scripts/merchant-domain-authority-backfill.ts",
+    "backfill:partner-hidden-was-live": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-partner-hidden-was-live.ts",
     "configure:manual-offer-provider": "node -r ./scripts/register-swc-runtime.cjs scripts/configure-manual-offer-provider.ts",
     "backfill:quest-tasks": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts",
     "backfill:quest-tasks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts --apply",
