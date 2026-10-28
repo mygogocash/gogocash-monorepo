@@ -45,7 +45,7 @@ Not for:
 
 - A modal dialog named by its question and described by the consequence.
 - Tab and Shift+Tab stay inside, also while busy. Escape cancels, and it is handled before the page sees it, so a side panel behind the dialog stays open. Closing returns focus to the control that opened it.
-- Clicking the dimmed page does nothing, so a typed reason is never lost by a stray click.
+- Clicking the dimmed page does nothing: the dialog stays open and focus stays where it was, so a typed reason is never lost by a stray click and Tab cannot reach the page behind.
 
 ## Do / Don't
 
@@ -54,6 +54,7 @@ Not for:
 - Don't add a close icon; Cancel and Escape close it.
 - Don't reword the server's refusal.
 - Don't use this dialog to gate a money step; use the inline tick.
+- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>` that `MemberReferralsPage` still uses). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
 
 ## Source
 

@@ -148,6 +148,11 @@ async function escapeFromPanel(inside: boolean) {
   expect(onPanelClose).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog", { name: TITLE })).toBeNull();
   expect(opener).toHaveFocus();
+  // The closed dialog left no Escape handler behind: the next Escape is the
+  // panel's.
+  await user.keyboard("{Escape}");
+  expect(onPanelClose).toHaveBeenCalledTimes(1);
+  expect(onCancel).toHaveBeenCalledTimes(1);
 }
 
 describe("ConfirmDialog", () => {
@@ -303,10 +308,24 @@ describe("ConfirmDialog", () => {
     await user.click(confirm);
     const dialog = screen.getByRole("dialog", { name: TITLE });
     expect(confirm).toBeDisabled();
-    // Every control is off, so focus rests on the dialog itself.
+    // Every control is off, so focus rests on the dialog itself. A browser
+    // focuses a div only with a tabindex; happy-dom focuses any div, so the
+    // attribute is checked here.
+    expect(dialog).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(dialog);
     await user.keyboard("{Tab}");
     expect(document.activeElement).toBe(dialog);
+  });
+
+  it("a press on the dimmed page keeps focus where it is, so Tab cannot reach the page behind; a press inside the dialog is left alone", async () => {
+    await openDialog();
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    const scrim = dialog.parentElement as HTMLElement;
+    // fireEvent returns false when a handler called preventDefault. On the
+    // scrim, that stops the browser moving focus to the body.
+    expect(fireEvent.mouseDown(scrim)).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByText(CONSEQUENCE))).toBe(true);
+    expect(fireEvent.mouseDown(dialog)).toBe(true);
   });
 
   it("focus on the dialog itself, Tab enters at the first control", async () => {

@@ -200,15 +200,72 @@ describe("Toast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("a second identical message is drawn as a new box, so the live region announces it again", () => {
+  it("a second identical message redraws its text, so the live region announces it again, and Close message keeps focus", () => {
     render(<Repeat />);
     const status = screen.getByRole("status");
-    const first = status.firstElementChild;
+    const box = status.firstElementChild;
+    const close = screen.getByRole("button", { name: "Close message" });
+    const textOf = () => screen.getByText("Saved").parentElement;
+    const first = textOf();
+    close.focus();
+    // fireEvent.click does not move focus, as a message that arrives from a
+    // background save would not.
     fireEvent.click(screen.getByRole("button", { name: "Save again" }));
-    const second = status.firstElementChild;
+    const second = textOf();
     expect(first).not.toBeNull();
     expect(second).not.toBeNull();
     expect(second).not.toBe(first);
     expect(status.textContent).toContain("Saved");
+    expect(status.firstElementChild).toBe(box);
+    expect(screen.getByRole("button", { name: "Close message" })).toBe(close);
+    expect(close).toHaveFocus();
+  });
+
+  it("a new message while focus is on Close message keeps the 6 seconds paused", () => {
+    render(<Repeat />);
+    const close = screen.getByRole("button", { name: "Close message" });
+    close.focus();
+    fireEvent.focus(close);
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(screen.getByRole("status").textContent).toContain("Saved");
+  });
+
+  it("closed with Close message under the pointer, the next message still closes itself after 6 seconds", () => {
+    render(<Repeat />);
+    const status = screen.getByRole("status");
+    fireEvent.pointerEnter(status.firstElementChild as HTMLElement);
+    const close = screen.getByRole("button", { name: "Close message" });
+    close.focus();
+    fireEvent.focus(close);
+    // The box leaves the page under the pointer and with focus in it, so it
+    // never hears the pointer leave or the focus go.
+    fireEvent.click(close);
+    expect(status.textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    expect(status.textContent).toContain("Saved");
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(status.textContent).toBe("");
+  });
+
+  it("after it has closed itself, the pointer moving over it and away does not call onClose again", () => {
+    const onClose = vi.fn();
+    // An onClose that keeps the message, so the toast stays in the page.
+    render(<Toast message={SAVED} onClose={onClose} />);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const box = screen.getByRole("status").firstElementChild as HTMLElement;
+    fireEvent.pointerEnter(box);
+    fireEvent.pointerLeave(box);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

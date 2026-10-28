@@ -158,7 +158,14 @@ function OpenConfirmDialog({
   }
 
   return (
-    <div className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      // A press on the dimmed page would move focus to the body, from where
+      // Tab reaches the page behind. Keep focus where it is.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
+      className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
       <div
         ref={dialogRef}
         role="dialog"

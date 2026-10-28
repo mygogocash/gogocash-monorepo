@@ -30,7 +30,7 @@ Not for:
 ## Keyboard and screen readers
 
 - A polite `status` region that is always in the page, so each new message is read out, including an identical one.
-- It never takes focus itself, and it opens from no control, so Escape does nothing. If focus enters it (Close message), the timer waits until focus leaves.
+- It never takes focus itself, and it opens from no control, so Escape does nothing. If focus enters it (Close message), the timer waits until focus leaves. A new message replaces only the text, so focus on Close message stays put.
 
 ## Do / Don't
 

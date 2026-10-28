@@ -50,15 +50,20 @@ export default function Toast({ message, onClose }: ToastProps) {
   const left = useRef(TOAST_MS);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  // Each new message object gets a new box key, so an identical text is
-  // drawn as a new node and the live region announces it again.
+  // Each new message object gets a new key for its text, so an identical
+  // text is drawn as a new node and the live region announces it again. The
+  // box and its Close message button stay, so focus inside them stays too.
   const [shown, setShown] = useState({ message, key: 0 });
   let box = shown;
   if (shown.message !== message) {
     box = { message, key: shown.key + 1 };
     setShown(box);
-    setHovered(false);
-    setFocused(false);
+    // With no message the box leaves the page, and it never hears the pointer
+    // leave or the focus go, so the next message starts unheld.
+    if (!message) {
+      setHovered(false);
+      setFocused(false);
+    }
   }
   const holding = hovered || focused;
 
@@ -91,7 +96,6 @@ export default function Toast({ message, onClose }: ToastProps) {
     >
       {message ? (
         <div
-          key={box.key}
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
           onFocus={() => setFocused(true)}
@@ -112,7 +116,7 @@ export default function Toast({ message, onClose }: ToastProps) {
             strokeWidth={2}
             className="text-ggc-accent mt-0.5 shrink-0"
           />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span key={box.key} className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-ggc-body text-ggc-ink font-bold">
               {message.title}
             </span>
