@@ -11,10 +11,11 @@ import {
  * than 2 years after the row was made.
  *
  * Rows are not linked to orders, so an order counts for a row when it is the
- * same member, the same Involve programme (`offer_id`), and was placed after
- * the row was made. While any such order is Pending the row is kept 7 days at
- * a time and read again; once all are final it is kept 30 days after the
- * latest Confirmed or 90 days after the latest Rejected. A row with no order
+ * same member, the same Involve programme (`offer_id`, or the provider ids of
+ * a card Involve relinked onto it, see `relinkedOrderOfferIds`), and was placed
+ * after the row was made. While any such order is Pending the row is kept 7
+ * days at a time and read again; once all are final it is kept 30 days after
+ * the latest Confirmed or 90 days after the latest Rejected. A row with no order
  * keeps the deadline it has (90 days after its last write). The deadline only
  * ever moves later, and the TTL index on `expires_at` is unchanged.
  */
@@ -91,4 +92,35 @@ export function nextMintLedgerExpiry(input: {
     : latestFinal;
   const next = Math.min(created + MINT_LEDGER_RETENTION_CAP_MS, wanted);
   return Number.isFinite(next) && next > current ? new Date(next) : null;
+}
+
+/** A positive safe integer, as `relinkedInvolveMintIdentity` reads ids. */
+function safeId(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * The order offer ids a card's orders may carry besides its own catalogue id,
+ * once Involve has retargeted its tracking: its provider offer id and provider
+ * merchant id. Mirrors `relinkedInvolveMintIdentity` in
+ * conversion-ingest.service.ts, read from the card's side, with the same rule:
+ * both catalogue ids must be safe positive integers, and an id counts only
+ * when it differs from the catalogue offer id. Empty for a card never relinked.
+ */
+export function relinkedOrderOfferIds(card: {
+  offer_id?: unknown;
+  merchant_id?: unknown;
+  provider_offer_id?: unknown;
+  provider_merchant_id?: unknown;
+}): number[] {
+  const offerId = safeId(card.offer_id);
+  if (offerId === null || safeId(card.merchant_id) === null) return [];
+  const providerIds = [
+    safeId(card.provider_offer_id),
+    safeId(card.provider_merchant_id),
+  ];
+  return [...new Set(providerIds)].filter(
+    (id): id is number => id !== null && id !== offerId,
+  );
 }

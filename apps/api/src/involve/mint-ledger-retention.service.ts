@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -10,6 +11,7 @@ import {
   MINT_LEDGER_RETENTION_MAX_ROWS,
   MINT_LEDGER_RETENTION_WINDOW_MS,
   nextMintLedgerExpiry,
+  relinkedOrderOfferIds,
   type MintLedgerOrder,
 } from './mint-ledger-retention';
 import { AffiliateMintReservation } from './schemas/affiliate-mint-reservation.schema';
@@ -48,6 +50,13 @@ type OrderRow = {
   updatedAt?: unknown;
 };
 
+type CardRow = {
+  offer_id?: unknown;
+  merchant_id?: unknown;
+  provider_offer_id?: unknown;
+  provider_merchant_id?: unknown;
+};
+
 function dateOf(value: unknown): Date | null {
   return value instanceof Date && Number.isFinite(value.getTime())
     ? value
@@ -77,6 +86,8 @@ export class MintLedgerRetentionService {
     private readonly conversions: Model<Conversion>,
     @InjectModel(User.name)
     private readonly users: Model<User>,
+    @InjectModel(Offer.name)
+    private readonly offers: Model<Offer>,
   ) {}
 
   async sweep(options: {
@@ -145,11 +156,35 @@ export class MintLedgerRetentionService {
       result.unchanged += kept.length;
       return;
     }
+    const offerIds = [...new Set(kept.map((row) => row.offer_id))];
+    const cards = (await this.offers
+      .find({
+        source: { $in: ['involve', null] },
+        offer_id: { $in: offerIds },
+      })
+      .select({
+        offer_id: 1,
+        merchant_id: 1,
+        provider_offer_id: 1,
+        provider_merchant_id: 1,
+      })
+      .lean()) as unknown as CardRow[];
+    // An order placed on a card that Involve relinked carries its provider ids.
+    const relinked = new Map<number, Set<number>>();
+    for (const card of cards) {
+      const ids = relinked.get(Number(card.offer_id)) ?? new Set<number>();
+      for (const id of relinkedOrderOfferIds(card)) ids.add(id);
+      relinked.set(Number(card.offer_id), ids);
+    }
+    const orderOfferIds = new Set<number>(offerIds);
+    for (const ids of relinked.values()) {
+      for (const id of ids) orderOfferIds.add(id);
+    }
     const orders = (await this.conversions
       .find(
         {
           user_id: { $in: uniqueMembers(kept) },
-          offer_id: { $in: [...new Set(kept.map((row) => row.offer_id))] },
+          offer_id: { $in: [...orderOfferIds] },
           source: { $nin: OTHER_NETWORKS },
           datetime_conversion: {
             $gte: new Date(Math.min(...madeTimes) - CLOCK_SKEW_MS),
@@ -169,6 +204,10 @@ export class MintLedgerRetentionService {
     if (orders.length >= ORDERS_PER_BATCH) result.truncated = true;
     for (const row of kept) {
       const made = dateOf(row.created_at);
+      const accepted = new Set<unknown>([
+        row.offer_id,
+        ...(relinked.get(row.offer_id) ?? []),
+      ]);
       const mine: MintLedgerOrder[] = [];
       for (const order of orders) {
         const placed = dateOf(order.datetime_conversion);
@@ -176,7 +215,7 @@ export class MintLedgerRetentionService {
           !made ||
           !placed ||
           String(order.user_id) !== String(row.user_id) ||
-          order.offer_id !== row.offer_id ||
+          !accepted.has(order.offer_id) ||
           placed.getTime() < made.getTime() - CLOCK_SKEW_MS
         ) {
           continue;
@@ -200,8 +239,14 @@ export class MintLedgerRetentionService {
         continue;
       }
       if (apply) {
+        // Checked against the clock at write time, not the run's `now`: a row
+        // can expire while the run is still reading, and must not be revived.
         await this.reservations.updateOne(
-          { _id: row._id, status: 'committed' },
+          {
+            _id: row._id,
+            status: 'committed',
+            expires_at: { $gt: new Date() },
+          },
           { $max: { expires_at: next } },
         );
       }

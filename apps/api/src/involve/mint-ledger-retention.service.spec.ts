@@ -38,7 +38,11 @@ function matches(doc: Doc, filter: Doc): boolean {
       const time = value instanceof Date ? value.getTime() : Number.NaN;
       switch (operator) {
         case '$in':
-          return (arg as unknown[]).some((item) => same(value, item));
+          return (arg as unknown[]).some((item) =>
+            item === null
+              ? value === null || value === undefined
+              : same(value, item),
+          );
         case '$nin':
           return !(arg as unknown[]).some((item) => same(value, item));
         case '$gt':
@@ -78,10 +82,26 @@ function collection(store: Doc[]) {
       };
       return query;
     }),
-    updateOne: jest.fn(async (_filter: Doc, _update: Doc) => ({
-      matchedCount: 1,
-      modifiedCount: 1,
-    })),
+    /** Mongo style: the filter must match a stored row; `$max` only raises. */
+    updateOne: jest.fn(async (filter: Doc, update: Doc) => {
+      const doc = store.find((candidate) => matches(candidate, filter));
+      let modified = false;
+      if (doc) {
+        for (const [field, value] of Object.entries(
+          (update.$max ?? {}) as Doc,
+        )) {
+          const current = doc[field];
+          if (
+            !(current instanceof Date) ||
+            (value as Date).getTime() > current.getTime()
+          ) {
+            doc[field] = value;
+            modified = true;
+          }
+        }
+      }
+      return { matchedCount: doc ? 1 : 0, modifiedCount: modified ? 1 : 0 };
+    }),
   };
 }
 
@@ -117,23 +137,48 @@ function order(over: Doc = {}): Doc {
   };
 }
 
+/** An Involve card. Its `provider_*` ids are the live ids after a relink. */
+function card(over: Doc = {}): Doc {
+  return {
+    offer_id: 9001,
+    merchant_id: 1001,
+    source: 'involve',
+    provider_offer_id: 501,
+    provider_merchant_id: 777,
+    ...over,
+  };
+}
+
 function setup(stores: {
   reservations?: Doc[];
   conversions?: Doc[];
   users?: Doc[];
+  offers?: Doc[];
 }) {
   const reservations = collection(stores.reservations ?? []);
   const conversions = collection(stores.conversions ?? []);
   const users = collection(stores.users ?? [LIVE_MEMBER]);
+  const offers = collection(stores.offers ?? []);
   const service = new MintLedgerRetentionService(
     reservations as never,
     conversions as never,
     users as never,
+    offers as never,
   );
   return { service, reservations };
 }
 
 describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
+  // The write checks the deadline against the clock at write time, so the
+  // clock is pinned: every test runs at NOW unless it moves it.
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('given a committed row due tomorrow whose member has a Pending order on that programme > then apply keeps it 7 more days', async () => {
     const { service, reservations } = setup({
       reservations: [reservation()],
@@ -143,7 +188,7 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
     const result = await service.sweep({ apply: true, now: NOW });
 
     expect(reservations.updateOne).toHaveBeenCalledWith(
-      { _id: 'r-1', status: 'committed' },
+      { _id: 'r-1', status: 'committed', expires_at: { $gt: NOW } },
       { $max: { expires_at: at(7) } },
     );
     expect(result).toEqual({
@@ -190,7 +235,7 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
     await service.sweep({ apply: true, now: NOW });
 
     expect(reservations.updateOne).toHaveBeenCalledWith(
-      { _id: 'r-1', status: 'committed' },
+      { _id: 'r-1', status: 'committed', expires_at: { $gt: NOW } },
       { $max: { expires_at: at(20) } },
     );
   });
@@ -210,7 +255,7 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
     await service.sweep({ apply: true, now: NOW });
 
     expect(reservations.updateOne).toHaveBeenCalledWith(
-      { _id: 'r-1', status: 'committed' },
+      { _id: 'r-1', status: 'committed', expires_at: { $gt: NOW } },
       { $max: { expires_at: at(40) } },
     );
   });
@@ -228,7 +273,7 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
 
     expect(reservations.updateOne).toHaveBeenCalledTimes(1);
     expect(reservations.updateOne).toHaveBeenCalledWith(
-      { _id: 'r-old', status: 'committed' },
+      { _id: 'r-old', status: 'committed', expires_at: { $gt: NOW } },
       { $max: { expires_at: at(7) } },
     );
     expect(result).toMatchObject({ due: 2, extended: 1, unchanged: 1 });
@@ -290,7 +335,7 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
     await service.sweep({ apply: true, now: NOW });
 
     expect(reservations.updateOne).toHaveBeenCalledWith(
-      { _id: 'r-1', status: 'committed' },
+      { _id: 'r-1', status: 'committed', expires_at: { $gt: NOW } },
       { $max: { expires_at: at(2) } },
     );
   });
@@ -311,5 +356,106 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
       reservations.updateOne.mock.calls.map(([filter]) => filter._id),
     ).toEqual(['r-a', 'r-b']);
     expect(result).toMatchObject({ due: 2, extended: 2, truncated: true });
+  });
+
+  it.each([['involve'], [undefined]])(
+    'given a relinked Involve card (source %p) whose member has a Pending order on its provider offer > then apply keeps the row 7 more days',
+    async (source) => {
+      const { service, reservations } = setup({
+        reservations: [reservation({ offer_id: 9001 })],
+        conversions: [order({ offer_id: 501 })],
+        offers: [card({ source })],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ due: 1, extended: 1, unchanged: 0 });
+      expect(reservations.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'r-1' }),
+        { $max: { expires_at: at(7) } },
+      );
+    },
+  );
+
+  it('given a Pending order on the provider merchant id of a relinked card > then apply keeps the row 7 more days', async () => {
+    const { service, reservations } = setup({
+      reservations: [reservation({ offer_id: 9001 })],
+      conversions: [order({ offer_id: 777 })],
+      offers: [card()],
+    });
+
+    const result = await service.sweep({ apply: true, now: NOW });
+
+    expect(result).toMatchObject({ due: 1, extended: 1, unchanged: 0 });
+    expect(reservations.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'r-1' }),
+      { $max: { expires_at: at(7) } },
+    );
+  });
+
+  it.each([
+    [
+      'was never relinked',
+      { provider_offer_id: undefined, provider_merchant_id: undefined },
+    ],
+    ['is manual', { source: 'manual' }],
+  ])(
+    'given the card %s > then an order on its provider offer keeps nothing',
+    async (_label, over) => {
+      const { service, reservations } = setup({
+        reservations: [reservation({ offer_id: 9001 })],
+        conversions: [order({ offer_id: 501 })],
+        offers: [card(over)],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(reservations.updateOne).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ due: 1, unchanged: 1 });
+    },
+  );
+
+  it('given the row expired after the run read it > then apply does not push its deadline later', async () => {
+    const stored = reservation();
+    const { service } = setup({
+      reservations: [stored],
+      conversions: [order()],
+    });
+    jest.setSystemTime(at(2));
+
+    await service.sweep({ apply: true, now: NOW });
+
+    expect(stored.expires_at).toEqual(at(1));
+  });
+
+  it('given two members and two programmes in one batch > then an order keeps only the row of the same member on the same programme', async () => {
+    const OTHER = new Types.ObjectId();
+    const { service, reservations } = setup({
+      reservations: [
+        reservation({ _id: 'r-a-p1', offer_id: 5116 }),
+        reservation({ _id: 'r-b-p2', user_id: OTHER, offer_id: 6000 }),
+      ],
+      conversions: [
+        order(),
+        order({ user_id: OTHER, offer_id: 5116 }),
+        order({ offer_id: 6000 }),
+      ],
+      users: [LIVE_MEMBER, { ...LIVE_MEMBER, _id: OTHER }],
+    });
+
+    const result = await service.sweep({ apply: true, now: NOW });
+
+    expect(reservations.updateOne).toHaveBeenCalledTimes(1);
+    expect(reservations.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'r-a-p1' }),
+      { $max: { expires_at: at(7) } },
+    );
+    expect(result).toEqual({
+      due: 2,
+      extended: 1,
+      unchanged: 1,
+      skipped_member: 0,
+      truncated: false,
+    });
   });
 });
