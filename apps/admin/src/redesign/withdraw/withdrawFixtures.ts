@@ -202,8 +202,9 @@ export const expiredBank: DataWithdrawsList & {
   method: "bank_transfer",
   payout_correction_fields: ["account_name"],
   payout_correction_requested_at: "2026-09-29T04:20:00.000Z",
-  // Midday in Bangkok: the day reads the same in any zone the tests run in.
-  payout_correction_expires_at: "2026-10-14T05:00:00.000Z",
+  // The API's stored shape: midnight starting the next Bangkok day, so this is
+  // the deadline the member was told, 14/10/2026.
+  payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
   createdAt: new Date("2026-09-28T09:00:00.000Z"),
 };
 

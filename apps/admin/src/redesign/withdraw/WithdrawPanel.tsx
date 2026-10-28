@@ -85,11 +85,14 @@ function sameReasons(a: readonly FixReasonKey[], b: readonly FixReasonKey[]) {
 }
 
 /**
- * The day the payout-details deadline ends, read from the API's stored
- * `payout_correction_expires_at` (#3473). The row type does not declare the
- * field, so it is read through a local cast, as `rejectionCodeOf` reads its
- * code. `null` when nothing is stored (the deadline is cleared while the member
- * is held), and the note then carries no date.
+ * The day the member was told the payout-details deadline falls on, read from
+ * the API's stored `payout_correction_expires_at` (#3473). The API stores
+ * midnight starting the next Bangkok day, and its notice names the instant
+ * before that (`expiresAt - 1 ms`), so the note prints the day of that instant.
+ * The row type does not declare the field, so it is read through a local cast,
+ * as `rejectionCodeOf` reads its code. `null` when nothing is stored (the
+ * deadline is cleared while the member is held), and the note then carries no
+ * date.
  */
 function storedDeadlineDay(row: object): string | null {
   const stored = (
@@ -97,9 +100,8 @@ function storedDeadlineDay(row: object): string | null {
   ).payout_correction_expires_at;
   if (!stored) return null;
   const deadline = new Date(stored);
-  return Number.isNaN(deadline.getTime())
-    ? null
-    : formatDateTimeParts(deadline).date;
+  if (Number.isNaN(deadline.getTime())) return null;
+  return formatDateTimeParts(new Date(deadline.getTime() - 1)).date;
 }
 
 /**

@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DataWithdrawsList } from "@/types/api";
 
@@ -73,9 +73,16 @@ function sent(call = 0) {
 const slipFile = () =>
   new File(["slip"], "transfer-slip.jpg", { type: "image/jpeg" });
 
+// The notes print the day in the viewer's zone (dateFormat reads local time),
+// and admins work in Bangkok, so every test here runs as a Bangkok viewer.
+beforeEach(() => {
+  vi.stubEnv("TZ", "Asia/Bangkok");
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const classesOf = (el: Element | null | undefined) =>
@@ -390,8 +397,9 @@ describe("WithdrawPanel: awaiting details (2F)", () => {
     expect(onDone).toHaveBeenCalledWith("Updated what nicha.w must fix.");
   });
 
-  // Local times, as the panel prints them: the test machine's zone does not matter.
-  const askedAt = new Date(2026, 9, 13, 20, 10);
+  // 20:10 in Bangkok, with its offset: this runs when the file loads, before the
+  // beforeEach pin, so a local-time constructor would follow the machine's zone.
+  const askedAt = new Date("2026-10-13T20:10:00+07:00");
 
   it("the blue expiry box: 15 days from the ask, counted down, in place of a fields list", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -807,7 +815,7 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
       ...expiredBank,
       rejection_reason: "Payout details not updated in time",
       payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
-      payout_correction_expires_at: "2026-10-21T05:00:00.000Z",
+      payout_correction_expires_at: "2026-10-21T17:00:00.000Z",
     });
     expect(
       screen.getByText(
@@ -836,6 +844,20 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/Expired on/)).toBeNull();
     expect(screen.queryByText(/14\/10\/2026/)).toBeNull();
+  });
+
+  it("expired with the API's stored shape (17:00Z, midnight of the next Bangkok day) > then Expired on the day the member was told (#4356)", () => {
+    // The check that the pin took: under Bangkok, 17:00Z is already the 15th.
+    expect(new Date("2026-10-14T17:00:00.000Z").getDate()).toBe(15);
+    renderPanel({
+      ...expiredBank,
+      payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
+    });
+    expect(
+      screen.getByText(
+        "Expired on 14/10/2026. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+      ),
+    ).toBeTruthy();
   });
 });
 
