@@ -566,17 +566,18 @@ export class RewardedAdsService {
 
   /**
    * #4012: a double minted after its quest task reward was reversed is reversed
-   * at once. Only the event is logged, never an id.
+   * at once. Only the call that wrote the reversal row logs, and only the event
+   * is logged, never an id.
    */
   private async reverseDoubleAfterMint(
     member: Types.ObjectId,
     identity: string,
   ): Promise<void> {
-    const { reversed } = await this.double.reverseDoubleIfAwardReversed(
+    const { created } = await this.double.reverseDoubleIfAwardReversed(
       member,
       identity,
     );
-    if (reversed) this.logger.warn('rewarded_ads_double_reversed_after_mint');
+    if (created) this.logger.warn('rewarded_ads_double_reversed_after_mint');
   }
 
   private findOutstanding(userId: Types.ObjectId, now: Date) {

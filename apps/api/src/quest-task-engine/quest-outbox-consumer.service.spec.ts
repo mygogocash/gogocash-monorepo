@@ -1,3 +1,10 @@
+import { Logger } from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { createFakeAdsStore } from 'src/ads/testing/fake-ads-store';
+import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
+import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
+
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
 
 describe('QuestOutboxConsumerService', () => {
@@ -47,6 +54,7 @@ describe('QuestOutboxConsumerService', () => {
     const analytics = {
       capture: jest.fn().mockResolvedValue(undefined),
     };
+    const store = createFakeAdsStore(() => new Date());
     return {
       consumer: new QuestOutboxConsumerService(
         connection as never,
@@ -55,6 +63,7 @@ describe('QuestOutboxConsumerService', () => {
         progress as never,
         transactions as never,
         analytics as never,
+        store.pointModel as never,
         notifications as never,
       ),
       session,
@@ -64,6 +73,7 @@ describe('QuestOutboxConsumerService', () => {
       transactions,
       notifications,
       analytics,
+      store,
     };
   }
 
@@ -359,6 +369,185 @@ describe('QuestOutboxConsumerService', () => {
       await expect(mocks.consumer.drainOne()).resolves.toBe(true);
 
       expect(mocks.analytics.capture).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // #4012: a reversed plain task award takes its rewarded-ad double back after
+  // the event commits, so a double minted during the reversal is caught too.
+  // ---------------------------------------------------------------------------
+  describe('rewarded-ad double reversal after commit (#4012)', () => {
+    const QUEST = '65c000000000000000000003';
+    const MEMBER = '68bf99fed9667685c1637607';
+    const IDENTITY = `quest:${QUEST}:task:task_alpha:user:${MEMBER}`;
+    const DOUBLE_KEY = `ad_double:v1:${IDENTITY}`;
+
+    const removedEffect = (ledgerKey: string) => ({
+      quest_id: QUEST,
+      task_key: 'task_alpha',
+      scope_key: `user:${MEMBER}`,
+      completed: false,
+      ledger_type: 'remove',
+      ledger_key: ledgerKey,
+      beneficiary_user_id: MEMBER,
+      points_awarded: 30,
+    });
+
+    const seedDouble = (store: ReturnType<typeof service>['store']) =>
+      store.points.insert({
+        user_id: new Types.ObjectId(MEMBER),
+        point: 30,
+        conversion_id: 0,
+        type: 'add',
+        action: 'quest_task_ad_double',
+        idempotency_key: DOUBLE_KEY,
+      });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('given a committed removal of a plain task whose double exists > then the double is reversed after the commit, with no session', async () => {
+      const mocks = service();
+      seedDouble(mocks.store);
+      const updateOne = jest.spyOn(mocks.store.pointModel, 'updateOne');
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [removedEffect(`${IDENTITY}:epoch:0:compensation`)],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(
+        mocks.store.points.docs.filter(
+          (row) => row.idempotency_key === `${DOUBLE_KEY}:compensation`,
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          type: 'remove',
+          point: 30,
+          action: 'quest_task_ad_double',
+        }),
+      ]);
+      expect(updateOne).toHaveBeenCalledWith(
+        pointLedgerKeyFilter(`${DOUBLE_KEY}:compensation`),
+        expect.anything(),
+        { upsert: true },
+      );
+      expect(updateOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+        mocks.session.endSession.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('given an award (add) > then no double is looked up', async () => {
+      const mocks = service();
+      const findOne = jest.spyOn(mocks.store.pointModel, 'findOne');
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [
+          { ...removedEffect(`${IDENTITY}:epoch:0`), ledger_type: 'add' },
+        ],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'a referral pair',
+        `quest:${QUEST}:task:task_alpha:referrer:${MEMBER}:referee:64b000000000000000000009:epoch:0:compensation`,
+      ],
+      [
+        'a partner display-only award',
+        `${displayOnlyLedgerPrefix('acme')}quest:${QUEST}:task:task_alpha:user:${MEMBER}:epoch:0:compensation`,
+      ],
+    ])(
+      'given %s removed > then no double is looked up',
+      async (_label, ledgerKey) => {
+        const mocks = service();
+        const findOne = jest.spyOn(mocks.store.pointModel, 'findOne');
+        mocks.progress.applyOutboxInSession.mockResolvedValue({
+          effect_count: 1,
+          effects: [removedEffect(ledgerKey)],
+        });
+
+        await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+        expect(findOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given the double reversal fails > then the drain still succeeds and logs the event name only', async () => {
+      const mocks = service();
+      seedDouble(mocks.store);
+      jest
+        .spyOn(mocks.store.pointModel, 'findOne')
+        .mockRejectedValueOnce(new Error('ledger unavailable'));
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [removedEffect(`${IDENTITY}:epoch:0:compensation`)],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_double_reverse_after_commit_failed',
+      );
+    });
+
+    it('given the double reversal row is written here > then one reversal warning is logged', async () => {
+      const mocks = service();
+      seedDouble(mocks.store);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [removedEffect(`${IDENTITY}:epoch:0:compensation`)],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(
+        warn.mock.calls.filter(
+          ([message]) =>
+            message === 'rewarded_ads_double_reversed_after_commit',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('given the double was already reversed > then no reversal warning is logged', async () => {
+      const mocks = service();
+      seedDouble(mocks.store);
+      mocks.store.points.insert({
+        user_id: new Types.ObjectId(MEMBER),
+        point: 30,
+        conversion_id: 0,
+        type: 'remove',
+        action: 'quest_task_ad_double',
+        idempotency_key: `${DOUBLE_KEY}:compensation`,
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [removedEffect(`${IDENTITY}:epoch:0:compensation`)],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(
+        warn.mock.calls.filter(
+          ([message]) =>
+            message === 'rewarded_ads_double_reversed_after_commit',
+        ),
+      ).toEqual([]);
     });
   });
 });

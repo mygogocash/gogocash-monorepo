@@ -39,12 +39,14 @@ export function adDoubleReversalLedgerKey(doubleLedgerKey: string): string {
  * Reverses the double of a plain quest task award, when that double exists.
  * The quest service calls it inside its reversal session; the rewarded-ad
  * double calls it when a double is minted after its award was reversed.
+ * `created` is true only for the call whose write inserted the reversal row,
+ * so a caller logs each reversal once.
  */
 export async function reverseQuestTaskAdDouble(input: {
   pointModel: AdDoubleReversalPointModel;
   awardIdentity: string;
   session?: ClientSession;
-}): Promise<{ reversed: boolean; points: number }> {
+}): Promise<{ reversed: boolean; points: number; created: boolean }> {
   const { pointModel, awardIdentity, session } = input;
   const sessionOption = session ? { session } : undefined;
   const doubleKey = doubleRewardLedgerKey(awardIdentity);
@@ -58,11 +60,11 @@ export async function reverseQuestTaskAdDouble(input: {
     double.type !== 'add' ||
     double.action !== DOUBLE_REWARD_ACTIONS.quest_task
   ) {
-    return { reversed: false, points: 0 };
+    return { reversed: false, points: 0, created: false };
   }
   const points = Number(double.point);
   if (!Number.isSafeInteger(points) || points < 1) {
-    return { reversed: false, points: 0 };
+    return { reversed: false, points: 0, created: false };
   }
 
   const reversalKey = adDoubleReversalLedgerKey(doubleKey);
@@ -74,12 +76,14 @@ export async function reverseQuestTaskAdDouble(input: {
     action: DOUBLE_REWARD_ACTIONS.quest_task,
     idempotency_key: reversalKey,
   };
+  let created = false;
   try {
-    await pointModel.updateOne(
+    const write = await pointModel.updateOne(
       pointLedgerKeyFilter(reversalKey),
       { $setOnInsert: expected },
       { upsert: true, ...(session ? { session } : {}) },
     );
+    created = write.upsertedCount > 0 || write.upsertedId != null;
   } catch (error) {
     // Without a session, a concurrent writer's duplicate key is read back below.
     // Inside a transaction a write error aborts it, so the error is rethrown
@@ -93,5 +97,5 @@ export async function reverseQuestTaskAdDouble(input: {
   );
   if (!winner) throw new Error('Ad double reversal produced no ledger row.');
   assertSamePointLedgerEffect(winner, expected);
-  return { reversed: true, points };
+  return { reversed: true, points, created };
 }

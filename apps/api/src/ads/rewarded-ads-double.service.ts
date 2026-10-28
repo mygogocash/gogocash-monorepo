@@ -87,8 +87,9 @@ function positiveInteger(value: unknown): number | null {
 
 /**
  * Reads the points ledger and the permit store for the rewarded-ad double. It
- * never writes: the SSV handler in `RewardedAdsService` is the only mint, and
- * it re-resolves the grant through `resolve` at mint time.
+ * writes only a double's reversal (`reverseQuestTaskAdDouble`). The SSV handler
+ * in `RewardedAdsService` is the only mint; it re-resolves the grant through
+ * `resolve` at mint time.
  *
  * Exported through `RewardedAdsDoubleModule` so the Daily Rewards status can
  * report its `boost` from the same rules that pay it.
@@ -440,9 +441,11 @@ export class RewardedAdsDoubleService {
   async reverseDoubleIfAwardReversed(
     member: Types.ObjectId,
     identity: string,
-  ): Promise<{ reversed: boolean; points: number }> {
+  ): Promise<{ reversed: boolean; points: number; created: boolean }> {
     const award = await this.currentQuestTaskAward(member, identity);
-    if (!award?.reversed) return { reversed: false, points: 0 };
+    if (!award?.reversed) {
+      return { reversed: false, points: 0, created: false };
+    }
     return reverseQuestTaskAdDouble({
       pointModel: this.pointModel,
       awardIdentity: identity,

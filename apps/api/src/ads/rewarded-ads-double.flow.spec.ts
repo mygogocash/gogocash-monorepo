@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -867,6 +868,105 @@ describe('rewarded-ad double reward', () => {
       ).resolves.toEqual({ ok: true, minted: true, replay: true });
       expect(doubles(h.store)).toHaveLength(2);
       expect(netForTask(h.store)).toBe(0);
+    });
+  });
+
+  describe('after-mint reversal on retries and epochs (#4012)', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('reverses a double on a Google retry when its reward was reversed after the mint', async () => {
+      // Pins existing behaviour: replayDouble re-checks the award after its mint.
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      await h.ssv({ permitId: permit.permitId, tx: 'tx-1' });
+      expect(doubles(h.store)).toHaveLength(1);
+      seedPoint(h.store, {
+        key: `${QUEST_KEY}:compensation`,
+        point: 30,
+        action: 'quest_task_v2',
+        type: 'remove',
+      });
+
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true, replay: true });
+
+      expect(doubles(h.store)).toHaveLength(2);
+      expect(doubles(h.store)[1]).toMatchObject({
+        idempotency_key: `ad_double:v1:${QUEST_IDENTITY}:compensation`,
+        type: 'remove',
+        point: 30,
+      });
+      expect(netForTask(h.store)).toBe(0);
+    });
+
+    it('does not reverse a double minted for a later epoch when only an earlier epoch was reversed', async () => {
+      // Pins existing behaviour: the re-check reads the current epoch only.
+      const h = makeHarness();
+      // Epoch 0: awarded, then reversed, never doubled.
+      seedQuestTask(h.store, 30);
+      seedPoint(h.store, {
+        key: `${QUEST_KEY}:compensation`,
+        point: 30,
+        action: 'quest_task_v2',
+        type: 'remove',
+      });
+      // Epoch 1: awarded today.
+      seedPoint(h.store, {
+        key: `${QUEST_IDENTITY}:epoch:1`,
+        point: 30,
+        action: 'quest_task_v2',
+      });
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+
+      expect(doubles(h.store)).toHaveLength(1);
+      expect(doubles(h.store)[0]).toMatchObject({
+        idempotency_key: `ad_double:v1:${QUEST_IDENTITY}`,
+        type: 'add',
+        point: 30,
+      });
+    });
+
+    it('logs the after-mint reversal once, when its row is first written, however many retries re-check it', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      reverseAwardBeforeNextMint(h.store, `${QUEST_KEY}:compensation`);
+      await h.ssv({ permitId: permit.permitId, tx: 'tx-1' });
+      for (let retry = 0; retry < 3; retry += 1) {
+        await h.ssv({ permitId: permit.permitId, tx: 'tx-1' });
+      }
+
+      expect(
+        warn.mock.calls.filter(
+          ([message]) => message === 'rewarded_ads_double_reversed_after_mint',
+        ),
+      ).toHaveLength(1);
     });
   });
 

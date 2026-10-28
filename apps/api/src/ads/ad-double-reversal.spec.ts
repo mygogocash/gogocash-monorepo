@@ -79,7 +79,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
         pointModel: fake.model,
         awardIdentity: AWARD,
       }),
-    ).resolves.toEqual({ reversed: true, points: 30 });
+    ).resolves.toEqual({ reversed: true, points: 30, created: true });
     expect(fake.rows).toHaveLength(2);
     expect(fake.rows[1]).toEqual({
       user_id: MEMBER,
@@ -99,6 +99,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
     await expect(reverseQuestTaskAdDouble(input)).resolves.toEqual({
       reversed: true,
       points: 30,
+      created: false,
     });
     expect(fake.rows).toHaveLength(2);
   });
@@ -111,7 +112,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
         pointModel: fake.model,
         awardIdentity: AWARD,
       }),
-    ).resolves.toEqual({ reversed: false, points: 0 });
+    ).resolves.toEqual({ reversed: false, points: 0, created: false });
     expect(fake.updateOne).not.toHaveBeenCalled();
     expect(fake.rows).toEqual([]);
   });
@@ -131,7 +132,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
           pointModel: fake.model,
           awardIdentity: AWARD,
         }),
-      ).resolves.toEqual({ reversed: false, points: 0 });
+      ).resolves.toEqual({ reversed: false, points: 0, created: false });
       expect(fake.updateOne).not.toHaveBeenCalled();
       expect(fake.rows).toHaveLength(1);
     },
@@ -165,7 +166,7 @@ describe('reverseQuestTaskAdDouble (#4012)', () => {
         pointModel: fake.model,
         awardIdentity: AWARD,
       }),
-    ).resolves.toEqual({ reversed: true, points: 30 });
+    ).resolves.toEqual({ reversed: true, points: 30, created: false });
     expect(fake.rows).toHaveLength(2);
   });
 
