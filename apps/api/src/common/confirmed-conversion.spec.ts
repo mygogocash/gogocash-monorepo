@@ -320,6 +320,7 @@ describe('resolvePaidOnlyWithdrawFrom (#3107 D3)', () => {
 
   it('given the variable is unset > then the cut-over is off', () => {
     expect(resolvePaidOnlyWithdrawFrom({})).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each(['', '   '])(
@@ -328,6 +329,7 @@ describe('resolvePaidOnlyWithdrawFrom (#3107 D3)', () => {
       expect(
         resolvePaidOnlyWithdrawFrom({ PAID_ONLY_WITHDRAW_FROM: value }),
       ).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
     },
   );
 
@@ -345,6 +347,16 @@ describe('resolvePaidOnlyWithdrawFrom (#3107 D3)', () => {
       expect(
         resolvePaidOnlyWithdrawFrom({ PAID_ONLY_WITHDRAW_FROM: value }),
       ).toBeNull();
+    },
+  );
+
+  it.each(['2026-13-01T00:00:00+07:00', '2026-11-10T25:00:00+07:00'])(
+    'given %j, shaped like an instant but not a real one > then it is off and warns',
+    (value) => {
+      expect(
+        resolvePaidOnlyWithdrawFrom({ PAID_ONLY_WITHDRAW_FROM: value }),
+      ).toBeNull();
+      expect(warn).toHaveBeenCalled();
     },
   );
 

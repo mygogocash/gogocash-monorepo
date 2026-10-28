@@ -117,10 +117,26 @@ const open = {
   payout: 9,
   payoutNew: 9,
 };
+/** Involve, rejected after the cut-over: Rejected on the member route, never Pending. */
+const declined = {
+  ...base,
+  _id: 'declined',
+  conversion_id: 'declined',
+  conversion_status: 'rejected',
+  partner_approved_at: AFTER,
+  datetime_conversion: AFTER,
+  payout: 3,
+  payoutNew: 3,
+};
 
-const ROWS: Row[] = [awaiting, paid, grandfathered, accesstrade, open].map(
-  (row) => ({ ...row, member_paid_only: projectedFacts(row) }),
-);
+const ROWS: Row[] = [
+  awaiting,
+  paid,
+  grandfathered,
+  accesstrade,
+  open,
+  declined,
+].map((row) => ({ ...row, member_paid_only: projectedFacts(row) }));
 
 // The gate tests read only the captured pipeline. A larger `paid` payout keeps
 // the withdrawal minimum (FEE.minimum_withdraw_thb: 100) out of the way.
@@ -145,12 +161,13 @@ function buildService(rows: Row[]) {
     findOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(FEE) })),
   };
   const unused = {};
+  const find: jest.Mock = jest.fn(() => chain([]));
   const service = new WithdrawService(
     userModel as never,
     { find: jest.fn(() => chain([])) } as never, // withdrawModel
     feeRateModel as never,
     unused as never, // offer
-    { aggregate } as never, // conversionModel
+    { aggregate, find } as never, // conversionModel
     unused as never, // rewardList
     unused as never, // quest
     { find: jest.fn(() => chain([])) } as never, // withdrawMethodModel
@@ -185,7 +202,7 @@ function buildService(rows: Row[]) {
     amount,
     exchangeRate: 1,
   })) as never);
-  return { service, aggregate };
+  return { service, aggregate, find };
 }
 
 /** The part of the member wallet read these tests assert on. */
@@ -269,6 +286,30 @@ describe('paid-only withdrawals (#3107 D3)', () => {
     });
   });
 
+  describe('the unused checkWithdraw2 switch', () => {
+    it('given PAID_ONLY_WITHDRAW_FROM set > its approved find adds the Confirmed clauses to both branches', async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+      const { service, find } = buildService(GATE_ROWS);
+      // The rows give the net amount room above the withdrawal minimum.
+      find.mockImplementation(() => chain(GATE_ROWS));
+      jest
+        .spyOn(service, 'getConversionIdsWithdrawedByUserId')
+        .mockResolvedValue([]);
+
+      await service.checkWithdraw2(USER_ID.toString());
+
+      const filter = find.mock.calls[0][0] as {
+        $or: Array<{ $or: unknown }>;
+      };
+      expect(filter.$or[0].$or).toEqual(
+        confirmedAfterCutoverMongoMatch(FROM).$or,
+      );
+      expect(filter.$or[1].$or).toEqual(
+        confirmedAfterCutoverMongoMatch(FROM).$or,
+      );
+    });
+  });
+
   describe('the member wallet (listCheckWithdrawNew)', () => {
     it('given the cut-over set > the member wallet sends the waiting order as pending in rows, buckets and totals', async () => {
       process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
@@ -287,11 +328,13 @@ describe('paid-only withdrawals (#3107 D3)', () => {
         grandfathered: 'approved',
         accesstrade: 'approved',
         open: 'pending',
+        declined: 'rejected',
       });
       expect(result.data.approved.count).toBe(3);
       expect(result.data.approved.totalPayout).toBe(112);
       expect(result.data.pending.count).toBe(2);
       expect(result.data.pending.totalPayout).toBe(49);
+      expect(result.data.rejected.count).toBe(1);
       const approvedTotals = (
         result.totalsByStatusAndCurrency as Array<{
           status: string;

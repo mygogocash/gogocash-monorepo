@@ -993,6 +993,16 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           }),
         ).toBe(false);
       });
+
+      it('given an order bought after the cut-over whose partner word is paid > then the claim view says withdrawable', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_status: 'paid',
+          }),
+        ).toBe(true);
+      });
     });
 
     it('findOne > given only a sibling order of the same checkout, or the checkout id itself > then an empty list', async () => {

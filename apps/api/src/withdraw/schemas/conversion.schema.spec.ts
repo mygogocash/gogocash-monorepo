@@ -168,6 +168,14 @@ describe('Conversion schema source default', () => {
     expect(makeDoc({ hold_release: receipt }).hold_release).toEqual(receipt);
   });
 
+  it('Conversion > keeps the partner approval time the ingest stamps (#3107 D3)', () => {
+    const approvedAt = new Date('2026-11-20T03:00:00.000Z');
+
+    expect(
+      makeDoc({ partner_approved_at: approvedAt }).partner_approved_at,
+    ).toEqual(approvedAt);
+  });
+
   it('preserves the write-once manual conversion effect hash', () => {
     const effectHash = 'a'.repeat(64);
     expect(
