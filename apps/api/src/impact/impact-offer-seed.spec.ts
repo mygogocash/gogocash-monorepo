@@ -11,6 +11,7 @@ import {
 
 import {
   buildImpactOfferSeed,
+  impactSeedsAtStoredFee,
   impactSeedUpsert,
   merchantDomainFromAdvertiserUrl,
   parseImpactIngestCliOptions,
@@ -249,10 +250,52 @@ describe('impact-offer-seed', () => {
       expect(mulerun).not.toHaveProperty('commission_store');
     });
 
+    it('seeds no member rate when a fixed amount comes before the first percent', () => {
+      const myebikes = seed('Online Sale: EUR30.00,5%-8%');
+      expect(myebikes.commissions).toEqual([{ Commission: '5% - 8%' }]);
+      expect(myebikes).not.toHaveProperty('commission_store');
+      const preply = seed('Subscription: $50.00\nNew Trials: 70%');
+      expect(preply.commissions).toEqual([{ Commission: '70%' }]);
+      expect(preply).not.toHaveProperty('commission_store');
+    });
+
+    it('keeps the member rate when only a zero amount comes before the first percent', () => {
+      const offer = seed('Sign Up: USD0.00\nOnline Sale: 35%');
+      expect(offer.commissions).toEqual([{ Commission: '35%' }]);
+      expect(offer.commission_store).toBe(24.5);
+    });
+
+    it('seeds no member rate when only a middle event pays less', () => {
+      const offer = seed('Online Sale: 10%\nApp Install: 2%\nRenewal: 15%');
+      expect(offer.commissions).toEqual([{ Commission: '10%' }]);
+      expect(offer).not.toHaveProperty('commission_store');
+    });
+
     it('keeps the member rate when every later event pays at least the first percent', () => {
       const offer = seed('Online Sale: 35%-45%\nLead: 35%\nRenewal: 40%');
       expect(offer.commissions).toEqual([{ Commission: '35% - 45%' }]);
       expect(offer.commission_store).toBe(24.5);
+    });
+  });
+
+  describe('impactSeedsAtStoredFee (#3112)', () => {
+    const csv = [
+      'Advertiser URL,Advertiser Category,Program ID,Program Name,Contract Status,Tracking Link,Allows Deep Linking,Payout',
+      'https://www.popai.pro,Website Hosting,50251,PopAi AI Sheets,Active,https://sheetspopaipro.sjv.io/c/6999675/3834578/50251,true,35%',
+    ].join('\n');
+
+    it('builds the member rate at the stored system fee', () => {
+      const result = impactSeedsAtStoredFee(csv, { system: 25 });
+      expect(result.feePercent).toBe(25);
+      expect(result.offers[0]?.commission_store).toBe(26.25);
+    });
+
+    it('falls back to the 30% default when no usable fee is stored', () => {
+      for (const fee of [null, {}, { system: 'abc' }, { system: 100 }]) {
+        const result = impactSeedsAtStoredFee(csv, fee);
+        expect(result.feePercent).toBe(30);
+        expect(result.offers[0]?.commission_store).toBe(24.5);
+      }
     });
   });
 
@@ -299,7 +342,7 @@ describe('impact-offer-seed', () => {
       });
     });
 
-    it('refreshes only the sync stamp on a re-run, never a rate or a review field', () => {
+    it('refreshes only the sync stamp and the managed-source markers on a re-run, never a rate or a review field', () => {
       const { update } = impactSeedUpsert(seeded(), now);
       expect(Object.keys(update.$set).sort()).toEqual([
         'affiliate_network_id',
@@ -371,6 +414,39 @@ describe('impact-offer-seed', () => {
       expect(laterLower).toEqual([12258, 48395, 48402, 48404, 48791, 55878]);
       for (const offerId of laterLower) {
         const row = committed.find((seeded) => seeded.offer_id === offerId);
+        expect(row?.commissions).toBeDefined();
+        expect(row).not.toHaveProperty('commission_store');
+      }
+    });
+
+    it('pins every row with a number before its first percent; only a real amount drops the member rate', () => {
+      const amountFirst = (
+        parse(csv, {
+          columns: true,
+          skip_empty_lines: true,
+          trim: true,
+        }) as Record<string, string>[]
+      )
+        .filter((record) => record['Contract Status'] === 'Active')
+        .filter((record) => {
+          const payout = record['Payout'];
+          const firstPercent = payout.search(/\d+(?:\.\d+)?\s*%/);
+          if (firstPercent < 0) return false;
+          return (
+            payout.slice(0, firstPercent).match(/\d+(?:\.\d+)?/g) ?? []
+          ).some((amount) => Number.parseFloat(amount) > 0);
+        })
+        .map((record) => Number(record['Program ID']))
+        .sort((a, b) => a - b);
+      expect(amountFirst).toEqual([5709, 24422, 48219, 49352]);
+      for (const offerId of amountFirst) {
+        const row = committed.find((seeded) => seeded.offer_id === offerId);
+        if (offerId === 5709) {
+          // "Arbiship-1: 16%": the 1 names the event, it is not an amount, so
+          // the production rule keeps this member rate.
+          expect(row?.commission_store).toBe(11.2);
+          continue;
+        }
         expect(row?.commissions).toBeDefined();
         expect(row).not.toHaveProperty('commission_store');
       }

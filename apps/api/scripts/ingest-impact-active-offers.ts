@@ -9,10 +9,11 @@
  * #3112: each row stores the partner's percent as the partner's terms
  * (`commissions`) and a member rate (`commission_store`) of the low end of
  * the first percent the payout text states, x (1 - Fee Structure system fee),
- * cut to 2 decimals. A payout whose later percent is lower seeds no member
- * rate (see impact-offer-seed.ts). The dry run and --write-seed read no
- * database and use the 30% default fee; --apply reads Fee Structure first
- * and logs the fee it used.
+ * cut to 2 decimals. A payout whose later percent is lower, or that states a
+ * non-zero fixed amount before its first percent, seeds no member rate (see
+ * impact-offer-seed.ts). The dry run and --write-seed read no database and
+ * use the 30% default fee; --apply reads Fee Structure first and logs the fee
+ * it used.
  *
  *   npm run ingest:impact-active -- --write-seed
  *   MONGO_URI='…' npm run ingest:impact-active:dry
@@ -25,15 +26,13 @@ import { resolve } from 'node:path';
 import mongoose, { Model } from 'mongoose';
 
 import {
+  impactSeedsAtStoredFee,
   impactSeedUpsert,
   parseImpactIngestCliOptions,
   seedImpactOffersFromCsv,
   type ImpactOfferSeedDoc,
 } from '../src/impact/impact-offer-seed';
-import {
-  DEFAULT_SYSTEM_FEE_PERCENT,
-  resolveMemberRateFeePercent,
-} from '../src/offer/member-rate-rule';
+import { DEFAULT_SYSTEM_FEE_PERCENT } from '../src/offer/member-rate-rule';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
 
@@ -88,10 +87,10 @@ async function main(): Promise<void> {
         }, {}),
         sample: offers[0] ?? null,
         memberRate: {
-          rule: 'low end of the first percent x (1 - fee), cut to 2 decimals (#3112)',
+          rule: 'low end of the first percent x (1 - fee), cut to 2 decimals; none when a later percent is lower or a fixed amount comes first (#3112)',
           feePercent: DEFAULT_SYSTEM_FEE_PERCENT,
           feeSource:
-            'default: the dry run reads no database; --apply reads Fee Structure first',
+            'preview at the 30% default: this summary reads no database. --apply reads Fee Structure and logs the fee it uses before writing',
         },
         liveGate: {
           status: 'pending_review',
@@ -138,11 +137,14 @@ async function main(): Promise<void> {
     const fee = (await FeeRateModel.findOne().select('system').lean()) as {
       system?: unknown;
     } | null;
-    const feePercent = resolveMemberRateFeePercent(fee?.system);
+    const { feePercent, offers: seedsAtFee } = impactSeedsAtStoredFee(
+      readFileSync(CSV_PATH, 'utf8'),
+      fee,
+    );
     console.error(
       `[ingest-impact-active] member rate fee ${feePercent}% (Fee Structure system: ${String(fee?.system)})`,
     );
-    const result = await applySeeds(OfferModel, loadSeed(feePercent).offers);
+    const result = await applySeeds(OfferModel, seedsAtFee);
     console.error(
       `[ingest-impact-active] apply inserted=${result.inserted} existing=${result.existing}`,
     );
