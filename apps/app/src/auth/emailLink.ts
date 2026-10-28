@@ -15,7 +15,8 @@ export type EmailLinkErrorCode =
   | "NEW_EMAIL_CODE_REQUIRED"
   | "NEW_EMAIL_PASSWORD_REQUIRED"
   | "NO_CURRENT_EMAIL"
-  | "SESSION_REAUTH_REQUIRED";
+  | "SESSION_REAUTH_REQUIRED"
+  | "TERMS_REACCEPTANCE_REQUIRED";
 
 const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Email verification service is unavailable.",
@@ -42,6 +43,8 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
     "Verify this email with a new code before creating the password.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session is required to link this email.",
+  TERMS_REACCEPTANCE_REQUIRED:
+    "Review and accept the updated Terms of Service first, then try again.",
 };
 
 export class EmailLinkError extends Error {
@@ -228,8 +231,9 @@ export async function linkEmailPassword(input: {
 //      (registerWithEmail(newEmail, samePassword)), so sign-in moves with it.
 //
 // The proof is single-use and lasts 10 minutes. Keep it in memory only; never
-// store or log it, and never put it in a URL. The Personal Information button
-// stays hidden (PROFILE_INFO_CHANGE_READY.email) until the screens ship.
+// store or log it, and never put it in a URL. The screens are
+// ProfileInfoEmailChangeSheet; its button stays hidden until
+// PROFILE_INFO_CHANGE_READY.email is turned on.
 
 /**
  * Screen copy for each change-email refusal, in English; screens pass it
@@ -266,6 +270,8 @@ export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
     "This account has no verified email yet. Add an email from Profile instead.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session expired. Sign in again, then change your email.",
+  TERMS_REACCEPTANCE_REQUIRED:
+    "Review and accept the updated Terms of Service first, then try again.",
 };
 
 const EMAIL_CHANGE_SERVER_CODES: ReadonlySet<string> =
@@ -291,6 +297,11 @@ function getResponseCode(payload: unknown): string {
 /** One refusal from the change-email routes, read by its `code`. */
 function emailChangeError(status: number, payload: unknown): EmailLinkError {
   const code = getResponseCode(payload);
+  // The Terms guard on these routes (428 TERMS_REACCEPTANCE_REQUIRED): the
+  // remedy is the Terms, not another try.
+  if (status === 428 || code === "TERMS_REACCEPTANCE_REQUIRED") {
+    return new EmailLinkError("TERMS_REACCEPTANCE_REQUIRED", status);
+  }
   if (EMAIL_CHANGE_SERVER_CODES.has(code)) {
     return new EmailLinkError(code as EmailLinkErrorCode, status);
   }
