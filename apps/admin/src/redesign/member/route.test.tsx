@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import WithdrawDetailPage from "@/app/(admin)/(others-pages)/withdraw/[id]/page";
+import WithdrawDetail from "@/components/withdraw/WithdrawDetail";
 
 import MemberRoute from "./MemberRoute";
 
@@ -27,6 +28,13 @@ function componentName(node: ReactNode): string | undefined {
   return node.type.name;
 }
 
+// The tree a hook-free component returns (LegacyMemberPage has no hooks), so a
+// test can look inside it instead of trusting its name.
+function treeOf(node: ReactNode): ReactNode {
+  if (!isValidElement(node) || typeof node.type !== "function") return null;
+  return (node.type as (props: object) => ReactNode)(node.props as object);
+}
+
 const props = { params: Promise.resolve({ id: "u1" }) };
 
 afterEach(() => {
@@ -46,6 +54,7 @@ describe("/withdraw/[id]: the design-mix switch", () => {
     const route = findElement(page, MemberRoute);
     const legacy = (route?.props as { legacy?: ReactNode } | undefined)?.legacy;
     expect(componentName(legacy)).toBe("LegacyMemberPage");
+    expect(findElement(treeOf(legacy), WithdrawDetail)).not.toBeNull();
   });
 
   it("given the piece off > then the old page, untouched", async () => {
@@ -53,5 +62,6 @@ describe("/withdraw/[id]: the design-mix switch", () => {
     const page = await WithdrawDetailPage(props);
     expect(findElement(page, MemberRoute)).toBeNull();
     expect(componentName(page)).toBe("LegacyMemberPage");
+    expect(findElement(treeOf(page), WithdrawDetail)).not.toBeNull();
   });
 });
