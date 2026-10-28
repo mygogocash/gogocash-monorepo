@@ -245,6 +245,162 @@ export function formatPurchaseTermsBackfillCsv(
   return (withHeader ? [CSV_HEADER, ...lines] : lines).join('\n');
 }
 
+/** The collections a backfill reads and writes. A Mongo `Collection` fits each. */
+export type PurchaseTermsBackfillCollections = {
+  conversions: {
+    find(
+      filter: Record<string, unknown>,
+      options: { projection: Record<string, unknown>; batchSize: number },
+    ): AsyncIterable<Record<string, unknown>>;
+    updateOne(
+      filter: Record<string, unknown>,
+      update: Record<string, unknown>,
+    ): Promise<{ modifiedCount: number }>;
+    estimatedDocumentCount(): Promise<number>;
+  };
+  offers: {
+    find(
+      filter: Record<string, unknown>,
+      options: { projection: Record<string, 1> },
+    ): { toArray(): Promise<unknown[]> };
+  };
+  feerates: {
+    findOne(
+      filter: Record<string, unknown>,
+      options: { projection: Record<string, 1> },
+    ): Promise<unknown>;
+  };
+};
+
+/**
+ * The whole run, from the Fee Structure read to the final line. `main` only
+ * connects, passes the database in and disconnects, so every guard here runs
+ * under test. Writes go out only through `collections.conversions.updateOne`.
+ */
+export async function runPurchaseTermsBackfill(input: {
+  collections: PurchaseTermsBackfillCollections;
+  args: PurchaseTermsBackfillArgs;
+  /** `hosts` and `database` of MONGO_URI; null when it cannot be read safely. */
+  target: { hosts: string[]; database: string | null } | null;
+  cutoff: Date;
+  upsizeFrom: Date | null;
+  /** The run's start: purchases stored after it are stamped at ingest. */
+  now: Date;
+  out: (line: string) => void;
+  err: (line: string) => void;
+}): Promise<void> {
+  const { collections, args, target, cutoff, upsizeFrom, now, out, err } =
+    input;
+  const targetLabel = target
+    ? `${target.hosts.join(',')}/${target.database ?? ''}`
+    : null;
+  const fee = (await collections.feerates.findOne(
+    {},
+    { projection: { system: 1, max_cap: 1 } },
+  )) as {
+    system?: unknown;
+    max_cap?: unknown;
+  } | null;
+  const applyKey = purchaseTermsApplyKey({
+    target: targetLabel,
+    fee_system_percent: fee?.system ?? null,
+    fee_max_cap: fee?.max_cap ?? null,
+    max_cap_enforce_from: cutoff.toISOString(),
+    upsize_max_cap_enforce_from: upsizeFrom ? upsizeFrom.toISOString() : null,
+  });
+  assertPurchaseTermsApplyAllowed(args, target, applyKey);
+
+  if (args.list) {
+    err(
+      `${TAG} --list output carries order ids (PDPA). Keep it in a protected file; never paste it into a ticket or chat.`,
+    );
+    out(formatPurchaseTermsBackfillCsv([], true));
+  }
+
+  const offerReader = {
+    find: (filter: Record<string, unknown>, projection: Record<string, 1>) => ({
+      lean: () => collections.offers.find(filter, { projection }).toArray(),
+    }),
+  };
+
+  const report = emptyPurchaseTermsBackfillReport();
+  // One member's orders can fall in several batches, so this spans the run.
+  const memberChanges: PurchaseTermsMemberChanges = new Map();
+  let modified = 0;
+  let planned = 0;
+  const cursor = collections.conversions.find(
+    {
+      terms_fee_percent: { $exists: false },
+      // Stored before this run; a row with no createdAt is older still.
+      $or: [{ createdAt: { $lt: now } }, { createdAt: { $exists: false } }],
+    },
+    { projection: PROJECTION, batchSize: BATCH_SIZE },
+  );
+  let batch: BackfillRow[] = [];
+  const flush = async (): Promise<void> => {
+    if (batch.length === 0) return;
+    const offerMaxCaps = await loadOfferMaxCapIndex(offerReader, batch);
+    const plan = planPurchaseTermsBackfill(
+      batch,
+      { fee, offerMaxCaps, cutoff, now },
+      memberChanges,
+    );
+    addPurchaseTermsBackfillReport(report, plan.report);
+    planned += plan.writes.length;
+    if (args.list && plan.list.length > 0) {
+      out(formatPurchaseTermsBackfillCsv(plan.list, false));
+    }
+    if (args.apply) {
+      for (const write of plan.writes) {
+        const result = await collections.conversions.updateOne(
+          { _id: write._id as never, terms_fee_percent: { $exists: false } },
+          { $set: write.snapshot },
+        );
+        modified += result.modifiedCount;
+      }
+    }
+    batch = [];
+  };
+  for await (const row of cursor) {
+    batch.push(row as unknown as BackfillRow);
+    if (batch.length >= BATCH_SIZE) await flush();
+  }
+  await flush();
+
+  if (args.list) {
+    err(`${TAG} DRY RUN: nothing written.`);
+    return;
+  }
+
+  // The denominator, so "0 to stamp" cannot read as a clean result when the
+  // query simply reached an empty database.
+  const conversionsTotal =
+    await collections.conversions.estimatedDocumentCount();
+
+  out(
+    JSON.stringify({
+      mode: args.apply ? 'apply' : 'dry_run',
+      run_started_at: now.toISOString(),
+      target: targetLabel,
+      conversions_total_estimate: conversionsTotal,
+      fee_system_percent: fee?.system ?? null,
+      fee_max_cap: fee?.max_cap ?? null,
+      max_cap_enforce_from: cutoff.toISOString(),
+      upsize_max_cap_enforce_from: upsizeFrom ? upsizeFrom.toISOString() : null,
+      apply_key: applyKey,
+      note: REPORT_NOTE,
+      ...report,
+      approved_members: summarizePurchaseTermsMemberChanges(memberChanges),
+    }),
+  );
+
+  if (args.apply) {
+    out(JSON.stringify({ applied: 'purchase_terms', planned, modified }));
+  } else {
+    out(`${TAG} DRY RUN: nothing written.`);
+  }
+}
+
 async function main(): Promise<void> {
   const args = parsePurchaseTermsBackfillArgs(process.argv.slice(2));
   const mongoUri = process.env.MONGO_URI;
@@ -254,9 +410,6 @@ async function main(): Promise<void> {
     return;
   }
   const target = describeMongoTarget(mongoUri);
-  const targetLabel = target
-    ? `${target.hosts.join(',')}/${target.database ?? ''}`
-    : null;
   // Purchases stored after this moment are stamped at ingest.
   const runStartedAt = new Date();
   const cutoff = resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM);
@@ -266,122 +419,20 @@ async function main(): Promise<void> {
   try {
     const db = mongoose.connection.db;
     if (!db) throw new Error('No database handle after connect.');
-    const conversions = db.collection('conversions');
-    const offers = db.collection('offers');
-
-    const fee = (await db
-      .collection('feerates')
-      .findOne({}, { projection: { system: 1, max_cap: 1 } })) as {
-      system?: unknown;
-      max_cap?: unknown;
-    } | null;
-    const applyKey = purchaseTermsApplyKey({
-      target: targetLabel,
-      fee_system_percent: fee?.system ?? null,
-      fee_max_cap: fee?.max_cap ?? null,
-      max_cap_enforce_from: cutoff.toISOString(),
-      upsize_max_cap_enforce_from: upsizeFrom ? upsizeFrom.toISOString() : null,
-    });
-    assertPurchaseTermsApplyAllowed(args, target, applyKey);
-
-    if (args.list) {
-      console.error(
-        `${TAG} --list output carries order ids (PDPA). Keep it in a protected file; never paste it into a ticket or chat.`,
-      );
-      console.log(formatPurchaseTermsBackfillCsv([], true));
-    }
-
-    const offerReader = {
-      find: (
-        filter: Record<string, unknown>,
-        projection: Record<string, 1>,
-      ) => ({
-        lean: () => offers.find(filter, { projection }).toArray(),
-      }),
-    };
-
-    const report = emptyPurchaseTermsBackfillReport();
-    // One member's orders can fall in several batches, so this spans the run.
-    const memberChanges: PurchaseTermsMemberChanges = new Map();
-    let modified = 0;
-    let planned = 0;
-    const cursor = conversions.find(
-      {
-        terms_fee_percent: { $exists: false },
-        // Stored before this run; a row with no createdAt is older still.
-        $or: [
-          { createdAt: { $lt: runStartedAt } },
-          { createdAt: { $exists: false } },
-        ],
+    await runPurchaseTermsBackfill({
+      collections: {
+        conversions: db.collection('conversions'),
+        offers: db.collection('offers'),
+        feerates: db.collection('feerates'),
       },
-      { projection: PROJECTION, batchSize: BATCH_SIZE },
-    );
-    let batch: BackfillRow[] = [];
-    const flush = async (): Promise<void> => {
-      if (batch.length === 0) return;
-      const offerMaxCaps = await loadOfferMaxCapIndex(offerReader, batch);
-      const plan = planPurchaseTermsBackfill(
-        batch,
-        { fee, offerMaxCaps, cutoff, now: runStartedAt },
-        memberChanges,
-      );
-      addPurchaseTermsBackfillReport(report, plan.report);
-      planned += plan.writes.length;
-      if (args.list && plan.list.length > 0) {
-        console.log(formatPurchaseTermsBackfillCsv(plan.list, false));
-      }
-      if (args.apply) {
-        for (const write of plan.writes) {
-          const result = await conversions.updateOne(
-            { _id: write._id as never, terms_fee_percent: { $exists: false } },
-            { $set: write.snapshot },
-          );
-          modified += result.modifiedCount;
-        }
-      }
-      batch = [];
-    };
-    for await (const row of cursor) {
-      batch.push(row as unknown as BackfillRow);
-      if (batch.length >= BATCH_SIZE) await flush();
-    }
-    await flush();
-
-    if (args.list) {
-      console.error(`${TAG} DRY RUN: nothing written.`);
-      return;
-    }
-
-    // The denominator, so "0 to stamp" cannot read as a clean result when the
-    // query simply reached an empty database.
-    const conversionsTotal = await conversions.estimatedDocumentCount();
-
-    console.log(
-      JSON.stringify({
-        mode: args.apply ? 'apply' : 'dry_run',
-        run_started_at: runStartedAt.toISOString(),
-        target: targetLabel,
-        conversions_total_estimate: conversionsTotal,
-        fee_system_percent: fee?.system ?? null,
-        fee_max_cap: fee?.max_cap ?? null,
-        max_cap_enforce_from: cutoff.toISOString(),
-        upsize_max_cap_enforce_from: upsizeFrom
-          ? upsizeFrom.toISOString()
-          : null,
-        apply_key: applyKey,
-        note: REPORT_NOTE,
-        ...report,
-        approved_members: summarizePurchaseTermsMemberChanges(memberChanges),
-      }),
-    );
-
-    if (args.apply) {
-      console.log(
-        JSON.stringify({ applied: 'purchase_terms', planned, modified }),
-      );
-    } else {
-      console.log(`${TAG} DRY RUN: nothing written.`);
-    }
+      args,
+      target,
+      cutoff,
+      upsizeFrom,
+      now: runStartedAt,
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+    });
   } finally {
     await mongoose.disconnect();
   }

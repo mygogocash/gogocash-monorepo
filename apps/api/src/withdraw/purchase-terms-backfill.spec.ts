@@ -157,6 +157,8 @@ describe('planPurchaseTermsBackfill (#3106 dry run)', () => {
           conversion_status: 'PAID',
           createdAt: undefined,
         }),
+        // A blank status is listed as 'unknown'.
+        row({ _id: 'e', payout: 10, offer_id: 77, conversion_status: '' }),
       ],
       context,
     );
@@ -190,6 +192,17 @@ describe('planPurchaseTermsBackfill (#3106 dry run)', () => {
         currency: 'THB',
         stored_at: null,
         reason: 'fee_exempt',
+        current_micro: null,
+        after_minor: null,
+        change_micro: null,
+      },
+      {
+        kind: 'skip',
+        _id: 'e',
+        status: 'unknown',
+        currency: 'THB',
+        stored_at: '2026-09-01T00:00:00.000Z',
+        reason: 'offer_missing',
         current_micro: null,
         after_minor: null,
         change_micro: null,
@@ -323,6 +336,44 @@ describe('planPurchaseTermsBackfill (#3106 dry run)', () => {
     });
   });
 
+  it('adds every money total exactly across batches', () => {
+    const total = emptyPurchaseTermsBackfillReport();
+    addPurchaseTermsBackfillReport(
+      total,
+      planPurchaseTermsBackfill([row({ _id: 'a', payout: 1.111 })], context)
+        .report,
+    );
+    addPurchaseTermsBackfillReport(
+      total,
+      planPurchaseTermsBackfill([row({ _id: 'b', payout: 10.009 })], context)
+        .report,
+    );
+    // 0.7777 → 0.77 (-0.0077) and 7.0063 → 7.00 (-0.0063), added per total.
+    expect(total.by_currency.THB).toEqual({
+      orders: 2,
+      orders_changed: 2,
+      current_total: 7.784,
+      after_total: 7.77,
+      change: -0.014,
+      largest_order_change: -0.0077,
+      approved_orders_changed: 2,
+      approved_change: -0.014,
+    });
+  });
+
+  it('keeps the first of two equally large changes as the largest', () => {
+    const { report } = planPurchaseTermsBackfill(
+      [
+        // 3.5035 → 3.50: -0.0035.
+        row({ _id: 'a', payout: 5.005 }),
+        // -3.5035 → -3.50: +0.0035, equally large.
+        row({ _id: 'b', payout: -5.005 }),
+      ],
+      context,
+    );
+    expect(report.by_currency.THB.largest_order_change).toBe(-0.0035);
+  });
+
   it('adds up the Available changes of each member across batches, and gives counts only', () => {
     const memberA = 'aaaaaaaaaaaaaaaaaaaaaaaa';
     const memberB = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -361,7 +412,8 @@ describe('planPurchaseTermsBackfill (#3106 dry run)', () => {
     );
     planPurchaseTermsBackfill(
       [
-        row({ _id: 'a3', payout: 50.935, user_id: memberA }),
+        // Member A again, with its id padded by spaces: still member A.
+        row({ _id: 'a3', payout: 50.935, user_id: ` ${memberA} ` }),
         row({ _id: 'b2', payout: 10.009, user_id: memberB }),
         row({ _id: 'b3', payout: 10.009, user_id: memberB }),
       ],

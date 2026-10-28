@@ -3,8 +3,11 @@ import {
   formatPurchaseTermsBackfillCsv,
   parsePurchaseTermsBackfillArgs,
   purchaseTermsApplyKey,
+  runPurchaseTermsBackfill,
+  type PurchaseTermsBackfillCollections,
 } from '../../scripts/backfill-purchase-terms-snapshot';
 import type { PurchaseTermsBackfillListRow } from './purchase-terms-backfill';
+import { DEFAULT_MAX_CAP_ENFORCE_FROM } from './withdraw-conversion-cap';
 
 /*
  * #3106 / D4: the purchase-terms backfill is a dry run unless told to apply,
@@ -182,9 +185,9 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
       },
       {
         kind: 'skip',
-        _id: 'c',
+        _id: '-1+1',
         status: '=hyperlink("x")',
-        currency: 'THB',
+        currency: '@SUM(A1)',
         stored_at: null,
         reason: 'offer_missing',
         current_micro: null,
@@ -198,7 +201,7 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
         'kind,order_id,status,currency,stored_at,reason,current,after,change',
         'change,a,approved,THB,2026-09-01T00:00:00.000Z,,35.654500,35.65,-0.004500',
         'change,b,pending,THB,,,-7.003500,-7.00,0.003500',
-        `skip,c,"'=hyperlink(""x"")",THB,,offer_missing,,,`,
+        `skip,'-1+1,"'=hyperlink(""x"")",'@SUM(A1),,offer_missing,,,`,
       ]);
     });
 
@@ -206,6 +209,149 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
       expect(formatPurchaseTermsBackfillCsv(rows.slice(0, 1), false)).toBe(
         'change,a,approved,THB,2026-09-01T00:00:00.000Z,,35.654500,35.65,-0.004500',
       );
+    });
+  });
+
+  describe('runPurchaseTermsBackfill (the run guards, #3106 D4)', () => {
+    const NOW = new Date('2026-10-28T00:00:00.000Z');
+    const AFTER_DISCLOSURE = new Date('2026-09-01T00:00:00.000Z');
+    const ROW_A = {
+      _id: 'a',
+      payout: 50.935,
+      currency: 'THB',
+      source: 'involve',
+      offer_id: 42,
+      conversion_status: 'approved',
+      createdAt: AFTER_DISCLOSURE,
+      datetime_conversion: AFTER_DISCLOSURE,
+    };
+    // Offer 77 is not in the offers read, so the stamp skips this order.
+    const ROW_C = { ...ROW_A, _id: 'c', payout: 10, offer_id: 77 };
+
+    async function* rowsOf(rows: Record<string, unknown>[]) {
+      for (const row of rows) yield row;
+    }
+
+    function fakeCollections() {
+      const conversionsFind = jest.fn(() => rowsOf([ROW_A, ROW_C]));
+      const conversionsUpdateOne = jest.fn(async () => ({ modifiedCount: 1 }));
+      const collections: PurchaseTermsBackfillCollections = {
+        conversions: {
+          find: conversionsFind,
+          updateOne: conversionsUpdateOne,
+          estimatedDocumentCount: jest.fn(async () => 2),
+        },
+        offers: {
+          find: jest.fn(() => ({
+            toArray: async () => [
+              { offer_id: 42, source: 'involve', max_cap: 50 },
+            ],
+          })),
+        },
+        feerates: {
+          findOne: jest.fn(async () => ({ system: 30, max_cap: 100 })),
+        },
+      };
+      return { collections, conversionsFind, conversionsUpdateOne };
+    }
+
+    function run(
+      collections: PurchaseTermsBackfillCollections,
+      args: { apply: boolean; list: boolean; confirm: string | null },
+      out: string[],
+    ): Promise<void> {
+      return runPurchaseTermsBackfill({
+        collections,
+        args,
+        target: TARGET,
+        cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
+        upsizeFrom: null,
+        now: NOW,
+        out: (line) => out.push(line),
+        err: () => undefined,
+      });
+    }
+
+    it('a dry run writes nothing and prints one JSON summary, then the DRY RUN line', async () => {
+      const { collections, conversionsUpdateOne } = fakeCollections();
+      const out: string[] = [];
+      await run(collections, { apply: false, list: false, confirm: null }, out);
+      const summary = JSON.parse(out[0]) as { mode: string; apply_key: string };
+      expect({
+        writes: conversionsUpdateOne.mock.calls.length,
+        lines: out.length,
+        mode: summary.mode,
+        apply_key: summary.apply_key,
+        last_line: out[1],
+      }).toEqual({
+        writes: 0,
+        lines: 2,
+        mode: 'dry_run',
+        apply_key: purchaseTermsApplyKey(INPUTS),
+        last_line:
+          '[backfill-purchase-terms-snapshot] DRY RUN: nothing written.',
+      });
+    });
+
+    it('--list writes nothing and prints the CSV header and the two order rows, with no JSON summary', async () => {
+      const { collections, conversionsUpdateOne } = fakeCollections();
+      const out: string[] = [];
+      await run(collections, { apply: false, list: true, confirm: null }, out);
+      expect({
+        writes: conversionsUpdateOne.mock.calls.length,
+        lines: out.join('\n').split('\n'),
+      }).toEqual({
+        writes: 0,
+        lines: [
+          'kind,order_id,status,currency,stored_at,reason,current,after,change',
+          'change,a,approved,THB,2026-09-01T00:00:00.000Z,,35.654500,35.65,-0.004500',
+          'skip,c,approved,THB,2026-09-01T00:00:00.000Z,offer_missing,,,',
+        ],
+      });
+    });
+
+    it('--apply with a key that is not this dry run reads no purchase and writes none', async () => {
+      const { collections, conversionsFind, conversionsUpdateOne } =
+        fakeCollections();
+      await expect(
+        run(
+          collections,
+          { apply: true, list: false, confirm: 'a'.repeat(12) },
+          [],
+        ),
+      ).rejects.toThrow(/does not match/);
+      expect({
+        reads: conversionsFind.mock.calls.length,
+        writes: conversionsUpdateOne.mock.calls.length,
+      }).toEqual({ reads: 0, writes: 0 });
+    });
+
+    it('--apply with the dry run key writes each planned order once, guarded, and reports the count', async () => {
+      const { collections, conversionsUpdateOne } = fakeCollections();
+      const out: string[] = [];
+      await run(
+        collections,
+        { apply: true, list: false, confirm: purchaseTermsApplyKey(INPUTS) },
+        out,
+      );
+      expect({
+        writes: conversionsUpdateOne.mock.calls,
+        applied: JSON.parse(out[out.length - 1]),
+      }).toEqual({
+        writes: [
+          [
+            { _id: 'a', terms_fee_percent: { $exists: false } },
+            {
+              $set: {
+                terms_fee_percent: 30,
+                terms_max_cap: 50,
+                terms_snapshot_at: NOW,
+              },
+            },
+          ],
+        ],
+        applied: { applied: 'purchase_terms', planned: 1, modified: 1 },
+      });
     });
   });
 });
