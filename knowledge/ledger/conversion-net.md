@@ -3,7 +3,7 @@ type: Policy
 title: Conversion net (fee + Max cap)
 description: Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-10-28T00:00:00Z
+timestamp: 2026-10-29T00:00:00Z
 ---
 
 # Conversion net (fee + Max cap)
@@ -92,8 +92,34 @@ its purchase time, and money is cut to 2 decimals, never rounded
   (`referralBonusSatang`), for the payment and the unpaid-bonus report alike.
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
   admin); its MongoDB twin is `cutMoney2Expression`.
-- Not on main yet: when the amount locks (Confirmed, #3107); main keeps its
-  current behaviour. A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+- A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+
+## Lock at Confirmed (#3106)
+
+Owner decision, 2 Oct 2026: while Pending the amount follows the partner; at
+Confirmed the member's cashback is locked for good; a later partner change is
+its own line, never a silent re-price.
+
+Behind `CASHBACK_LOCK_ENABLED` (only the literal `1` turns it on; see
+`knowledge/delivery/kill-switches.md`):
+
+- Every ingest (pull, postback, admin, re-ingest) calls
+  `lockConfirmedCashback` (`apps/api/src/withdraw/cashback-lock.ts`) before it
+  writes the partner's notice and again as its last write. A stored order that
+  is Confirmed (`isConfirmedConversion`, #3107), has saved terms and has no
+  lock gets `locked_cashback` = `purchaseTermsNet(payout, terms)` (cut to 2
+  decimals), `locked_payout` and `locked_at`, once.
+- The `payoutNew` stages (wallet, admin conversion list, customer purchase
+  list), the withdrawal gate (`checkWithdraw`), the referral friend net
+  (`friendNetCashbackFrom`) and the missing-order claim panel
+  (`memberCashbackOf`) pay `locked_cashback` when it is set
+  (`lockedCashbackOf`). `payout` keeps the partner's latest amount for the
+  later partner-change line; D3-B keeps approved to rejected and back as today.
+- Not locked, so worked out exactly as before: Pending orders, payouts
+  GoGoCash minted, rows waiting for an exchange rate, and orders without saved
+  terms. An order Confirmed before the switch was turned on is locked at the
+  amount it already shows, at its first partner read after that.
+- Switch off: nothing new is locked and saved locks are not read.
 
 ## Postbacks cannot set the purchase time on trust (SEC-9)
 

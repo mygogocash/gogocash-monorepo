@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_CAP_ENFORCE_FROM,
   effectiveMaxCap,
   isConfiguredMaxCap,
+  PURCHASE_TERMS_NET_FIELDS,
   purchaseTermsFieldsOf,
   purchaseTermsNet,
   resolveMaxCapEnforceFrom,
@@ -134,6 +135,28 @@ describe('purchase-time terms (#3106)', () => {
     ).toEqual({ terms_fee_percent: 30, terms_max_cap: 50 });
     expect(purchaseTermsFieldsOf({ payout: 100 } as never)).toBeUndefined();
     expect(purchaseTermsFieldsOf(undefined)).toBeUndefined();
+  });
+
+  it('hands over the locked cashback with the saved terms, and projects it (#3106 lock)', () => {
+    expect(
+      purchaseTermsFieldsOf({
+        terms_fee_percent: 30,
+        terms_max_cap: 50,
+        locked_cashback: 28,
+        payout: 30,
+      } as never),
+    ).toEqual({
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      locked_cashback: 28,
+    });
+    expect(
+      Object.keys(
+        purchaseTermsFieldsOf({ terms_fee_percent: 30, payout: 30 } as never) ??
+          {},
+      ),
+    ).not.toContain('locked_cashback');
+    expect(PURCHASE_TERMS_NET_FIELDS).toContain('locked_cashback');
   });
 });
 

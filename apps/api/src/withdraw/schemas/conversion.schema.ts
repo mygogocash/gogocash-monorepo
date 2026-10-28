@@ -244,6 +244,28 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   terms_snapshot_at?: Date;
 
+  /*
+   * #3106 — the member cashback locked when this order became Confirmed (the
+   * #3107 rule, `isConfirmedConversion`), written ONCE by
+   * `lockConfirmedCashback` while CASHBACK_LOCK_ENABLED is `1` and never
+   * changed. While the switch is on the wallet, the withdrawal gate, the
+   * referral friend net and the missing-order claim panel pay
+   * `locked_cashback`; `payout` keeps the partner's latest amount, so a later
+   * partner change is recorded but no longer re-prices the order. Written by
+   * ingest only; a feed cannot set them. No index.
+   */
+
+  /** The member cashback, cut to 2 decimals (`purchaseTermsNet`). */
+  @Prop({ type: Number, required: false })
+  locked_cashback?: number;
+
+  /** The partner payout the locked cashback was worked out from. */
+  @Prop({ type: Number, required: false })
+  locked_payout?: number;
+
+  @Prop({ type: Date, required: false })
+  locked_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
 

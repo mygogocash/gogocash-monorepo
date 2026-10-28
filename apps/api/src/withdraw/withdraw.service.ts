@@ -202,6 +202,7 @@ import {
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
 import { buildConversionPayoutStages } from './conversion-payout-stages';
+import { lockedCashbackOf } from './cashback-lock';
 import {
   cappedConversionNet,
   effectiveMaxCap,
@@ -1962,12 +1963,17 @@ export class WithdrawService {
         }
 
         const terms = storedPurchaseTerms(item, fee.max_cap);
+        const locked = lockedCashbackOf(item);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the
           // brand cashback that funded them, so charging it here takes it
           // twice and the member receives less than they were promised.
           acc[currency] += item.payout;
+        } else if (locked !== null) {
+          // #3106: an order locked at Confirmed pays the locked cashback; a
+          // later partner change to `payout` does not re-price it.
+          acc[currency] += locked;
         } else if (terms) {
           // #3106: a purchase stored with its brand terms pays on those terms,
           // cut to 2 decimals per line — the terms branch of payoutNew.

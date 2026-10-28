@@ -11,8 +11,9 @@
  * false, so Paid is not claimed.
  *
  * Cashback is the member net the wallet pays (`purchaseTermsNet` when the
- * row has saved terms, otherwise `cappedConversionNet`). Nothing here writes
- * a conversion or a balance.
+ * row has saved terms, otherwise `cappedConversionNet`). An order locked at
+ * Confirmed (#3106) shows `locked_cashback`. Nothing here writes a conversion
+ * or a balance.
  */
 import type { MissingOrderPartnerSettlement } from '@gogocash/contracts';
 import {
@@ -20,6 +21,7 @@ import {
   resolvePaidOnlyWithdrawFrom,
 } from 'src/common/confirmed-conversion';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { lockedCashbackOf } from 'src/withdraw/cashback-lock';
 import { isFeeExemptConversion } from 'src/withdraw/synthetic-payout-conversion';
 import {
   cappedConversionNet,
@@ -130,6 +132,10 @@ export function memberCashbackOf(
   row: Record<string, unknown>,
   pricing: SettlementPricing,
 ): number | null {
+  // #3106: an order locked at Confirmed shows the locked cashback, whatever
+  // the partner's amount says now. Minted payouts are never locked.
+  const locked = isFeeExemptConversion(row) ? null : lockedCashbackOf(row);
+  if (locked !== null) return locked;
   const payout = finiteNumber(row.payout);
   if (payout === null) return null;
   if (isFeeExemptConversion(row)) return payout;

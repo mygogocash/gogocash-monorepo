@@ -16,6 +16,10 @@ import {
   PURCHASE_TERMS_SNAPSHOT_FIELDS,
   stampPurchaseTermsSnapshot,
 } from 'src/withdraw/purchase-terms-snapshot';
+import {
+  CASHBACK_LOCK_FIELDS,
+  lockConfirmedCashback,
+} from 'src/withdraw/cashback-lock';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
@@ -429,6 +433,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // first write by `stampPurchaseTermsSnapshot`. A feed that could set them
   // could set its own fee.
   ...PURCHASE_TERMS_SNAPSHOT_FIELDS,
+  // #3106: the locked member cashback is ours, written once by
+  // `lockConfirmedCashback` when the order is Confirmed. A feed that could set
+  // it could set its own cashback.
+  ...CASHBACK_LOCK_FIELDS,
   // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
   // record that `aff_sub3` names. No feed or replay may set it directly.
   ...TAP_SNAPSHOT_FIELDS,
@@ -2456,6 +2464,9 @@ export class ConversionIngestService {
       lifecycleOptions.adapter === 'authoritative_pull';
     // #3106 — a row first stored from here on is a new purchase.
     const firstStoredFrom = new Date();
+    // #3106: an order already Confirmed is locked at its stored amount before
+    // this notice can change it.
+    await this.lockCashback(priced, 'before_write');
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
@@ -2532,6 +2543,9 @@ export class ConversionIngestService {
           );
         }
       }
+      // #3106: last, after the partner word, so an order this write made
+      // Confirmed (approved, or paid under the #3107 cut-over) is locked now.
+      await this.lockCashback(priced, 'after_write');
       return sideEffectPayload;
     }
 
@@ -2568,6 +2582,8 @@ export class ConversionIngestService {
     if (partner) {
       await this.recordPartnerStatus(priced, partner);
     }
+    // #3106: last, as in the lifecycle branch above.
+    await this.lockCashback(priced, 'after_write');
     return priced;
   }
 
@@ -2723,6 +2739,49 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `purchase_terms_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #3106 — lock the member cashback of an order this ingest reads as
+   * Confirmed, once (`lockConfirmedCashback`). Called before the write, so a
+   * partner change to an order that is already Confirmed is recorded in
+   * `payout` but no longer re-prices it, and again as the last write, so an
+   * order this write made Confirmed is locked at once. Off while
+   * CASHBACK_LOCK_ENABLED is not `1`. A failure is logged and swallowed: the
+   * order keeps today's computation and its next ingest tries again.
+   */
+  private async lockCashback(
+    conversion: Record<string, unknown>,
+    stage: 'before_write' | 'after_write',
+  ): Promise<void> {
+    try {
+      const outcome = await lockConfirmedCashback(
+        {
+          conversionModel: this.conversionModel as never,
+          feeRateModel: (this.feeRateModel ?? null) as never,
+        },
+        conversion,
+      );
+      if (outcome === 'locked') {
+        this.logger.log(
+          `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
+        );
+      } else if (
+        outcome === 'raced' ||
+        outcome === 'payout_unreadable' ||
+        outcome === 'fee_limit_unreadable'
+      ) {
+        this.logger.warn(
+          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );

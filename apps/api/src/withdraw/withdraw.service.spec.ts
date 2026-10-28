@@ -7830,6 +7830,46 @@ describe('WithdrawService', () => {
         ]),
       ).resolves.toBeCloseTo(35.65 + 0.01 + 100, 10);
     });
+
+    describe('#3106 lock at Confirmed', () => {
+      const previous = process.env.CASHBACK_LOCK_ENABLED;
+      afterEach(() => {
+        if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+        else process.env.CASHBACK_LOCK_ENABLED = previous;
+      });
+      // Saved 30%: the partner's later 30 pays 21; the lock says 28 (from 40).
+      const lockedRow = {
+        ...capped,
+        payout: 30,
+        terms_fee_percent: 30,
+        locked_cashback: 28,
+        locked_payout: 40,
+      };
+
+      it("checkWithdraw > #3106 lock > given a locked order and the switch on > then the line pays the lock, not the partner's later amount", async () => {
+        process.env.CASHBACK_LOCK_ENABLED = '1';
+        await expect(balanceOf([lockedRow])).resolves.toBe(28);
+      });
+
+      it('checkWithdraw > #3106 lock > given the switch off > then the line is paid on its saved terms exactly as before', async () => {
+        delete process.env.CASHBACK_LOCK_ENABLED;
+        await expect(balanceOf([lockedRow])).resolves.toBe(21);
+      });
+
+      it('checkWithdraw > #3106 lock > given a minted payout carrying a lock > then it is still paid in full', async () => {
+        process.env.CASHBACK_LOCK_ENABLED = '1';
+        await expect(
+          balanceOf([
+            {
+              ...capped,
+              payout: 100,
+              offer_name: 'reward_conversion_quest',
+              locked_cashback: 5,
+            },
+          ]),
+        ).resolves.toBe(100);
+      });
+    });
   });
 
   describe('checkWithdraw2 on-chain reconciliation', () => {

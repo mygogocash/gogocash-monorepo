@@ -1005,6 +1005,47 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       });
     });
 
+    describe('#3106 lock at Confirmed through the claim projection', () => {
+      const previous = process.env.CASHBACK_LOCK_ENABLED;
+      afterEach(() => {
+        if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+        else process.env.CASHBACK_LOCK_ENABLED = previous;
+      });
+
+      /**
+       * The claim's member cashback, read through the same restricted
+       * projection the claim view uses, so a field the projection drops is missing.
+       */
+      async function claimCashback(row: Record<string, unknown>) {
+        const service = new MissingOrdersService(
+          makeModel() as never,
+          makeOfferModel() as never,
+          undefined,
+          undefined,
+          conversionStore([{ ...trackedRow, ...row }]) as never,
+        );
+        const result = await service.findOne(CLAIM_ID.toHexString());
+        return result.partnerSettlement?.cashback;
+      }
+      const lockedLine = {
+        conversion_status: 'approved',
+        currency: 'THB',
+        payout: 30,
+        terms_fee_percent: 30,
+        locked_cashback: 28,
+      };
+
+      it('findOne > #3106 > given an order locked at Confirmed and the switch on > then the claim view shows the locked cashback, read through its projection', async () => {
+        process.env.CASHBACK_LOCK_ENABLED = '1';
+        expect(await claimCashback(lockedLine)).toBe(28);
+      });
+
+      it('findOne > #3106 > given the switch off > then the claim view prices the partner amount on the saved terms', async () => {
+        delete process.env.CASHBACK_LOCK_ENABLED;
+        expect(await claimCashback(lockedLine)).toBe(21);
+      });
+    });
+
     it('findOne > given only a sibling order of the same checkout, or the checkout id itself > then an empty list', async () => {
       const service = new MissingOrdersService(
         makeModel(canonicalClaim({ order_id: '112233445566' })) as never,

@@ -106,7 +106,7 @@ export type StoredPurchase = ConversionCapIdentity & {
  * The stored row a conversion payload was written to, addressed the way the
  * lifecycle writer addresses it (the same filter the upsize stamp uses).
  */
-function storedRowFilter(
+export function storedRowFilter(
   conversion: Record<string, unknown>,
 ): Record<string, unknown> {
   const address = canonicalConversionAddress(conversion);
