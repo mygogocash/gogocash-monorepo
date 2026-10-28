@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
+import { AdminActivityEventSchema } from '../admin/activity/schemas/admin-activity-event.schema';
+import { ReferralProgrammeSchema } from './schemas/referral-programme.schema';
 import { unsettledBonusFilter } from './referral-bonus-sweep';
 import {
   BACKFILL_BATCH_SIZE,
+  BACKFILL_COLLECTION_NAMES,
   SWITCH_TURNED_ON_FILTER,
   UNSTAMPED_FILTER,
   WINDOW_END,
@@ -113,7 +116,16 @@ function fakeDatabase(state: FakeState): {
       },
     },
     programmes: {
-      findOne: async () => state.programme,
+      // Honours the projection, as the server does, so a field the script
+      // stops asking for reads as missing here too.
+      findOne: async (_filter, options) =>
+        state.programme === null
+          ? null
+          : Object.fromEntries(
+              Object.entries(state.programme).filter(
+                ([key]) => options.projection[key] === 1,
+              ),
+            ),
     },
     activity: {
       find: (filter, options) => {
@@ -965,5 +977,17 @@ describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
       status: result.status,
       aborted: result.stderr.includes('MONGO_URI is not set. Aborting.'),
     }).toEqual({ status: 1, aborted: true });
+  });
+});
+
+describe('main() collection names (#3101)', () => {
+  it('given main() reads the programmes and activity collections > then each name is the collection its schema stores in', () => {
+    expect({
+      programmes: BACKFILL_COLLECTION_NAMES.programmes,
+      activity: BACKFILL_COLLECTION_NAMES.activity,
+    }).toEqual({
+      programmes: ReferralProgrammeSchema.get('collection'),
+      activity: AdminActivityEventSchema.get('collection'),
+    });
   });
 });

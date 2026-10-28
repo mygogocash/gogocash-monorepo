@@ -71,6 +71,19 @@ export const WINDOW_END = new Date('2026-10-02T06:53:00.000Z');
 export const BACKFILL_BATCH_SIZE = 500;
 
 /**
+ * The collections main() reads. The spec pins `programmes` and `activity` to
+ * the `collection` option of their schemas. A wrong name reads nothing: the
+ * switch then reads as off, and the activity log has no switch-on record, so
+ * the cut-off falls back to the run start.
+ */
+export const BACKFILL_COLLECTION_NAMES = {
+  users: 'users',
+  conversions: 'conversions',
+  programmes: 'referralprogrammes',
+  activity: 'admin_activity_events',
+} as const;
+
+/**
  * Accounts with no stamp, as the payout engine reads one: anything but a
  * boolean. Asked of the server to keep the read small, re-checked in code, and
  * repeated on every write so an account stamped since the read keeps its own
@@ -551,16 +564,16 @@ async function main(): Promise<void> {
     await runReferralBonusEligibleBackfill({
       collections: {
         users: db.collection(
-          'users',
+          BACKFILL_COLLECTION_NAMES.users,
         ) as unknown as ReferralBonusBackfillCollections['users'],
         conversions: db.collection(
-          'conversions',
+          BACKFILL_COLLECTION_NAMES.conversions,
         ) as unknown as ReferralBonusBackfillCollections['conversions'],
         programmes: db.collection(
-          'referralprogrammes',
+          BACKFILL_COLLECTION_NAMES.programmes,
         ) as unknown as ReferralBonusBackfillCollections['programmes'],
         activity: db.collection(
-          'admin_activity_events',
+          BACKFILL_COLLECTION_NAMES.activity,
         ) as unknown as ReferralBonusBackfillCollections['activity'],
       },
       applyOn,
