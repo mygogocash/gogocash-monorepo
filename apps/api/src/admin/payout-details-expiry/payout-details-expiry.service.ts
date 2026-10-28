@@ -31,6 +31,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { releaseWithdrawReservation } from '../withdraw-reservation-release';
 import {
   NOTICE_TOLERANCE_MS,
+  PAYOUT_CORRECTION_REMINDER_LEAD_MS,
   PAYOUT_CORRECTION_WINDOW_MS,
   canExpireOnDeadline,
   isNoticeLate,
@@ -71,6 +72,13 @@ export interface PayoutDetailsExpirySweepResult {
    * for want of a channel at send time is counted here too.
    */
   readonly notice_no_channel: number;
+  /**
+   * Day-12 reminders sent this tick (dry run: how many would be claimed). Each
+   * deadline gets at most one, claimed before it is sent.
+   */
+  readonly reminded: number;
+  /** Reminders claimed this tick whose send did not report `sent`. Never retried. */
+  readonly remind_unsent: number;
   /** Requests ended this tick (dry run: how many would be). */
   readonly expired: number;
   /** Requests the expiry guard refused: their notice was too late. */
@@ -184,6 +192,7 @@ interface PayoutRow {
   payout_correction_requested_at?: Date | null;
   payout_correction_expires_at?: Date | null;
   payout_correction_noticed_at?: Date | null;
+  payout_correction_reminded_at?: Date | null;
 }
 
 /** The account fields the email channel rule reads (#3473, option B). */
@@ -268,6 +277,23 @@ function unheldMembers(held: HeldRequests): Record<string, unknown> {
 }
 
 /**
+ * The requests a day-12 reminder is due for at `now` (#3473): told their
+ * deadline, not reminded yet, and the deadline still ahead but at most
+ * PAYOUT_CORRECTION_REMINDER_LEAD_MS away. The caller adds the member filter.
+ */
+function reminderDueFilter(now: Date): Record<string, unknown> {
+  return {
+    ...STAMP_FILTER,
+    payout_correction_expires_at: {
+      $gt: now,
+      $lte: new Date(now.getTime() + PAYOUT_CORRECTION_REMINDER_LEAD_MS),
+    },
+    payout_correction_noticed_at: { $ne: null },
+    payout_correction_reminded_at: null,
+  };
+}
+
+/**
  * The deadline a notice sent at `noticeTime` carries: 15 days on, moved to the
  * end of that Bangkok day, so the day the notice states is the last day the
  * member can answer on (#3473 M1).
@@ -322,7 +348,7 @@ function noticeRecord(
  * (#3473), and keeps the 15 days honest on the way: the first daily tick stamps
  * each open request with a deadline, and a notice tells the member the date.
  *
- * Three passes per tick, in this order:
+ * Four passes per tick, in this order:
  *  1. Stamp. An open request with no deadline gets one, then its deadline notice.
  *     The deadline is 15 days from the tick, moved to the end of that Bangkok
  *     day, so the day the notice states is the last day the member can answer
@@ -334,7 +360,12 @@ function noticeRecord(
  *     the next daily tick. Its deadline restarts from that tick first, so the
  *     notice that goes out starts the 15 days. A request already attempted this
  *     tick is not retried in the same tick.
- *  3. Expire. A request past its deadline, whose notice passes the expiry guard,
+ *  3. Remind. A request whose member was told its deadline gets one reminder
+ *     from day 12 (the third day before the stated last day) until the
+ *     deadline, never after it. It is claimed with a compare-and-set on
+ *     `payout_correction_reminded_at` before it is sent, so reruns and restarts
+ *     never send it twice.
+ *  4. Expire. A request past its deadline, whose notice passes the expiry guard,
  *     is rejected with `rejection_code: payout_details_expired` and released by
  *     the same helper the admin reject uses. A request the member fixed, an
  *     admin acted on, or a re-ask moved is skipped. A request that cannot be
@@ -399,6 +430,8 @@ export class PayoutDetailsExpiryService {
       noticed: 0,
       notice_failed: 0,
       notice_no_channel: 0,
+      reminded: 0,
+      remind_unsent: 0,
       expired: 0,
       refused: 0,
       blocked: 0,
@@ -413,6 +446,7 @@ export class PayoutDetailsExpiryService {
     try {
       const attempted = await this.stampPass(now, counts, findings, held);
       await this.retryNoticePass(now, counts, findings, attempted, held);
+      await this.remindPass(now, counts, held);
       await this.expirePass(now, counts, findings, held);
       await this.clearHeldClocks(counts, held);
     } finally {
@@ -542,6 +576,92 @@ export class PayoutDetailsExpiryService {
         );
         this.recordNotice('error', id, counts, findings);
       }
+    }
+  }
+
+  /**
+   * The day-12 reminder (#3473). Held members are left out, as in every pass.
+   *
+   * Claimed before it is sent: a compare-and-set stamps
+   * `payout_correction_reminded_at` on the state the row was read in, and only
+   * the run that wins it sends. A rerun or a restart reads the stamp and sends
+   * nothing; a crash between the stamp and the send loses that one reminder,
+   * never doubles it. The dispatch is also keyed on the request and its
+   * deadline. A new deadline clears the stamp (an ask or re-ask, a held
+   * member's clock, a refused notice), so it gets a reminder of its own.
+   */
+  private async remindPass(
+    now: Date,
+    counts: Counts,
+    held: HeldRequests,
+  ): Promise<void> {
+    const rows = await this.findRows(
+      { ...reminderDueFilter(now), ...unheldMembers(held) },
+      { payout_correction_expires_at: 1 },
+    );
+    if (rows.length === 0) return;
+    const companionTotals = await this.liveCompanionTotals(rows);
+    for (const row of rows) {
+      try {
+        const expiresAt = row.payout_correction_expires_at as Date;
+        const claim = await this.withdrawModel
+          .updateOne(
+            {
+              _id: row._id,
+              status: AWAITING_PAYOUT_DETAILS,
+              method: 'bank_transfer',
+              payout_correction_expires_at: expiresAt,
+              payout_correction_noticed_at: { $ne: null },
+              payout_correction_reminded_at: null,
+              payout_correction_requested_at:
+                row.payout_correction_requested_at ?? null,
+            },
+            { $set: { payout_correction_reminded_at: now } },
+          )
+          .exec();
+        if (claim.matchedCount !== 1) {
+          counts.skipped += 1;
+          continue;
+        }
+        const status = await this.sendReminder(row, expiresAt, companionTotals);
+        if (status === 'sent') counts.reminded += 1;
+        else counts.remind_unsent += 1;
+      } catch (error) {
+        // The claim did not land, so the next daily run tries again.
+        this.logger.error(
+          `Payout-details expiry: a reminder could not be claimed (${errorName(error)}).`,
+        );
+      }
+    }
+  }
+
+  /**
+   * The reminder itself: the deadline notice's record and `dueAt`, under its
+   * own event, so its idempotency key differs from the notice's. Never throws;
+   * returns the dispatch outcome.
+   */
+  private async sendReminder(
+    row: PayoutRow,
+    expiresAt: Date,
+    companionTotals: ReadonlyMap<string, number>,
+  ): Promise<NotificationDispatchStatus> {
+    const base = withdrawalNotificationInput(
+      'withdrawal.payout_details_reminder',
+      noticeRecord(row, companionTotals),
+    );
+    const dueAt = new Date(expiresAt.getTime() - 1).toISOString();
+    try {
+      const { status } = await this.notifications.dispatch({
+        ...base,
+        occurrenceId: `${String(row._id)}:${dueAt}`,
+        vars: { ...base.vars, dueAt },
+      });
+      return status;
+    } catch (error) {
+      this.logger.error(
+        `Payout-details expiry: a reminder threw (${errorName(error)}).`,
+      );
+      return 'failed';
     }
   }
 
@@ -1137,9 +1257,10 @@ export class PayoutDetailsExpiryService {
   }
 
   /**
-   * A refused request's notice is cleared, with a compare-and-set on the state the
-   * refusal was read in. The next daily run then restamps the request and sends a
-   * fresh notice, so a notice that came too late is never left standing (R2-L4).
+   * A refused request's notice and reminder stamp are cleared, with a
+   * compare-and-set on the state the refusal was read in. The next daily run then
+   * restamps the request and sends a fresh notice, so a notice that came too late
+   * is never left standing (R2-L4).
    */
   private async clearRefusedNotice(row: PayoutRow): Promise<boolean> {
     try {
@@ -1156,7 +1277,12 @@ export class PayoutDetailsExpiryService {
             payout_correction_requested_at:
               row.payout_correction_requested_at ?? null,
           },
-          { $unset: { payout_correction_noticed_at: '' } },
+          {
+            $unset: {
+              payout_correction_noticed_at: '',
+              payout_correction_reminded_at: '',
+            },
+          },
         )
         .exec();
       return cleared.matchedCount === 1;
@@ -1201,6 +1327,9 @@ export class PayoutDetailsExpiryService {
     const dueHeld = await this.countNoChannel(dueNoticedFilter);
     const expire = await this.count(expireFilter);
     const expireHeld = await this.countNoChannel(expireFilter);
+    const remindFilter = reminderDueFilter(now);
+    const remind = await this.count(remindFilter);
+    const remindHeld = await this.countNoChannel(remindFilter);
     const stamped = stamp - stampHeld;
     // Overdue, noticed requests that are neither expired nor held are the ones
     // the guard refuses.
@@ -1220,6 +1349,8 @@ export class PayoutDetailsExpiryService {
       noticed: stamped + (retry - retryHeld),
       notice_failed: 0,
       notice_no_channel: await this.countNoChannel(STAMP_FILTER),
+      reminded: remind - remindHeld,
+      remind_unsent: 0,
       expired: expire - expireHeld,
       refused,
       clock_cleared: heldClocks + refused,

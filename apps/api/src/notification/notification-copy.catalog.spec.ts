@@ -598,3 +598,81 @@ describe('notification copy catalog > payout-details requests (#3473)', () => {
     expect(rendered.text).not.toContain('ก่อนที่จะโอนเงินถอน');
   });
 });
+
+/**
+ * #3473 slice 2: the day-12 reminder repeats the deadline in each locale's
+ * member date format, on the Bangkok calendar, and the first notice's ending.
+ */
+describe('notification copy catalog > payout-details reminder (#3473)', () => {
+  // The last instant of 12 Nov in Bangkok.
+  const DUE_VARS = {
+    amount: '1,250.00',
+    currency: 'THB',
+    method: 'bank_transfer',
+    reference: 'ref-7',
+    dueAt: '2026-11-12T16:59:59.999Z',
+  };
+
+  it('reminder > given the last instant of the stated day > then each locale names that Bangkok day in its own format', () => {
+    const subject = (locale: 'en' | 'th' | 'vi') =>
+      renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        locale,
+      ).subject;
+
+    expect(subject('en')).toBe(
+      'Reminder: update your bank details by 12 Nov 2026',
+    );
+    expect(subject('th')).toBe(
+      'เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 12 พ.ย. 2569',
+    );
+    expect(subject('vi')).toBe(
+      'Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày 12 thg 11, 2026',
+    );
+  });
+
+  it('reminder > given an amount > then every locale names the money and the reference, and English repeats the first notice ending word for word', () => {
+    for (const locale of USER_LOCALES) {
+      const rendered = renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        locale,
+      );
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.text).toContain('1,250.00 THB');
+      expect(rendered.text).toContain('ref-7');
+    }
+    const ending =
+      'If the details are not updated in time, the request ends and the full amount, including the withdrawal fee, goes back to your GoGoCash balance.';
+    expect(
+      renderNotificationCopy(
+        'withdrawal.payout_details_requested',
+        DUE_VARS,
+        'en',
+      ).lines,
+    ).toContain(ending);
+    expect(
+      renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        'en',
+      ).lines,
+    ).toContain(ending);
+  });
+
+  it('reminder > given no usable instant > then the copy still reads in full, without a date', () => {
+    for (const locale of USER_LOCALES) {
+      for (const dueAt of [undefined, 'not-a-date']) {
+        const rendered = renderNotificationCopy(
+          'withdrawal.payout_details_reminder',
+          { amount: '1.00', currency: 'THB', dueAt },
+          locale,
+        );
+        expect(rendered.locale).toBe(locale);
+        expect(rendered.lines.length).toBeGreaterThan(1);
+        expect(rendered.text).not.toMatch(/undefined|NaN|Invalid/);
+      }
+    }
+  });
+});

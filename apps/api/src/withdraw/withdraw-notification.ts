@@ -9,9 +9,10 @@ export type WithdrawalNotificationEvent =
   | 'withdrawal.rejected'
   // #3113: a confirmed bank transfer the bank sent back (full refund).
   | 'withdrawal.returned'
-  // #3473: the payout-details deadline notice, and the notice that the request
-  // ended unanswered at its deadline.
+  // #3473: the payout-details deadline notice, its day-12 reminder, and the
+  // notice that the request ended unanswered at its deadline.
   | 'withdrawal.payout_details_requested'
+  | 'withdrawal.payout_details_reminder'
   | 'withdrawal.payout_details_expired';
 
 /** The fields of a withdrawal document a notification needs, and no more. */

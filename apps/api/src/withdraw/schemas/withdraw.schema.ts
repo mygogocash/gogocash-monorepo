@@ -259,6 +259,15 @@ export class Withdraw {
   payout_correction_noticed_at?: Date;
 
   /**
+   * When the day-12 reminder for the current deadline was claimed (#3473). The
+   * daily job stamps it with a compare-and-set before it sends, so a rerun or a
+   * restart never reminds twice. Cleared with the deadline, so a new deadline
+   * gets a reminder of its own.
+   */
+  @Prop({ type: Date, required: false })
+  payout_correction_reminded_at?: Date;
+
+  /**
    * Why the system ended this request, when it did (#3473). Only the expiry job
    * sets it, always together with `status: 'rejected'`.
    */

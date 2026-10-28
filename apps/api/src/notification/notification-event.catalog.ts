@@ -44,8 +44,10 @@ export const NOTIFICATION_EVENT_KEYS = [
   'withdrawal.paid',
   'withdrawal.rejected',
   'withdrawal.returned',
-  // #3473: the deadline for an open payout-details request, and its expiry.
+  // #3473: the deadline for an open payout-details request, its day-12
+  // reminder, and its expiry.
   'withdrawal.payout_details_requested',
+  'withdrawal.payout_details_reminder',
   'withdrawal.payout_details_expired',
   'quest.points_earned',
   'referral.friend_joined',
@@ -83,7 +85,8 @@ export interface NotificationEventVars {
    */
   readonly inviterReward?: string;
   /**
-   * `withdrawal.payout_details_requested` only: the last ISO-8601 instant the
+   * `withdrawal.payout_details_requested` and `withdrawal.payout_details_reminder`
+   * only: the last ISO-8601 instant the
    * member can still answer on, which is the payout-details deadline less 1 ms
    * (#3473 M1), so the day it falls on is the stated day. The one exception to
    * "pre-formatted": each locale's copy formats it as a day on the Bangkok
@@ -182,6 +185,14 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: true,
     label: 'Payout details needed',
+  },
+  // #3473: one reminder from day 12, sent like the deadline notice it repeats.
+  'withdrawal.payout_details_reminder': {
+    key: 'withdrawal.payout_details_reminder',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Payout details reminder',
   },
   'withdrawal.payout_details_expired': {
     key: 'withdrawal.payout_details_expired',

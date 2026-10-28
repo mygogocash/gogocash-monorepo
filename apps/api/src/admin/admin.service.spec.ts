@@ -1685,11 +1685,13 @@ describe('AdminService', () => {
         expect(parentUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
         const [, companionUpdate] = withdrawModel.updateMany.mock.calls[0];
         expect(companionUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
       });
 
@@ -1734,6 +1736,7 @@ describe('AdminService', () => {
             $unset: {
               payout_correction_expires_at: '',
               payout_correction_noticed_at: '',
+              payout_correction_reminded_at: '',
             },
           },
           { session },
@@ -1773,6 +1776,7 @@ describe('AdminService', () => {
         expect(parentUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
         expect(parentUpdate.$set.payout_correction_requested_at).toEqual(
           expect.any(Date),
