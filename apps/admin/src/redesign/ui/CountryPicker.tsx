@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
-import type { CountryOption } from "./dashboardModel";
+
+/** One country in the menu: its ISO-2 code and its name. "" means all of them. */
+export type CountryOption = { code: string; name: string };
 
 type Props = {
   countries: readonly CountryOption[];
@@ -22,10 +24,11 @@ const OPTION_ROW =
   "rounded-ggc-sm font-ggc text-ggc-body text-ggc-ink flex h-8 w-full items-center gap-2 px-2 text-left";
 
 /**
- * The Country picker on "How the platform did" (board 1C): a 36px button that
- * opens a listbox of the admin's countries, all of them first. It narrows that
- * section only. Escape or a click outside closes it; the arrow keys, Home and
- * End move between the options.
+ * The CountryPicker card: a 36px button that opens a listbox of the
+ * admin's countries, all of them first. It narrows the section or page it
+ * sits on. Escape, Tab or a click outside closes it and focus returns to
+ * the button; the arrow keys, Home and End move between the options. Moved
+ * from the dashboard ("How the platform did", board 1C) by #4352.
  */
 export default function CountryPicker({
   countries,
