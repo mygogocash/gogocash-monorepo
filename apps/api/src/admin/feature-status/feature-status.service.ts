@@ -102,7 +102,9 @@ const FEATURES: readonly FeatureDefinition[] = [
     when_off:
       // With the switch off nothing refreshes last_verified_at, and benefits
       // need a check from the last 24 hours (revenuecat-benefit-eligibility).
-      "Members cannot buy or renew GoGoPass. Current members' benefits stop within a day, because their membership is no longer checked.",
+      // The store or RevenueCat still charges auto-renewals; only our record
+      // of them stops (the webhook answers 503).
+      "Members cannot buy GoGoPass. Renewals are still charged, but current members' benefits stop within a day, because their membership is no longer checked.",
     isEnabled: () => areRevenueCatEntitlementsEnabled(),
   },
   {
