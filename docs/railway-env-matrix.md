@@ -64,6 +64,8 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # wallet differently):
 # railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: release time, e.g. 2026-10-01T03:00:00Z>' --service gogocash-api
 # railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: same value>' --service gogocash-worker
+# railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: paid-only cut-over, e.g. 2026-11-10T00:00:00+07:00>' --service gogocash-api
+# railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: same value>' --service gogocash-worker
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api

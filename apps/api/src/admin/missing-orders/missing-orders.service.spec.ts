@@ -931,6 +931,70 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       expect(String(filter.user_id)).toBe(USER_ID.toHexString());
     });
 
+    describe('#3107 D3 paid-only cut-over through the claim projection', () => {
+      const CUT_OVER = '2026-11-10T00:00:00+07:00';
+      const BEFORE = new Date('2026-11-01T03:00:00.000Z');
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      const previous = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+      beforeEach(() => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previous;
+        }
+      });
+
+      /**
+       * The claim's withdrawable flag, read through the same restricted
+       * projection the claim view uses, so a field the projection drops is missing.
+       */
+      async function claimWithdrawable(row: Record<string, unknown>) {
+        const service = new MissingOrdersService(
+          makeModel() as never,
+          makeOfferModel() as never,
+          undefined,
+          undefined,
+          conversionStore([{ ...trackedRow, ...row }]) as never,
+        );
+        const result = await service.findOne(CLAIM_ID.toHexString());
+        return result.partnerSettlement?.withdrawable;
+      }
+
+      it('given a partner-paid order bought after the cut-over > then the claim view reads the paid time and says withdrawable', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_paid_at: AFTER,
+          }),
+        ).toBe(true);
+      });
+
+      it('given an order approved after the cut-over but bought before it > then the claim view reads the approval time and waits', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: BEFORE,
+            partner_approved_at: AFTER,
+          }),
+        ).toBe(false);
+      });
+
+      it('given an order bought after the cut-over and not paid > then the claim view waits', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+          }),
+        ).toBe(false);
+      });
+    });
+
     it('findOne > given only a sibling order of the same checkout, or the checkout id itself > then an empty list', async () => {
       const service = new MissingOrdersService(
         makeModel(canonicalClaim({ order_id: '112233445566' })) as never,

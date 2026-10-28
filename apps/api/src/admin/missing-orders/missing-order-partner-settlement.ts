@@ -15,6 +15,10 @@
  * a conversion or a balance.
  */
 import type { MissingOrderPartnerSettlement } from '@gogocash/contracts';
+import {
+  isConfirmedConversion,
+  resolvePaidOnlyWithdrawFrom,
+} from 'src/common/confirmed-conversion';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { isFeeExemptConversion } from 'src/withdraw/synthetic-payout-conversion';
 import {
@@ -178,10 +182,11 @@ export function memberCashbackOf(
   );
 }
 
-/** The wallet would count this line: canonically approved, and not held. */
+/** The wallet would count this line: Confirmed by the gate's rule, and not held. */
 export function conversionWithdrawable(row: Record<string, unknown>): boolean {
   if (row.flagged === true || row.ingest_fx_pending === true) return false;
-  return canonicalConversionStatus(row.conversion_status) === 'approved';
+  // #3107 D3: the withdraw gate's rule, so the claim view and the wallet agree.
+  return isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom());
 }
 
 function isoOrNull(value: unknown): string | null {

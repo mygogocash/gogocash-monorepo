@@ -1,0 +1,121 @@
+import { canonicalConversionStatus } from 'src/common/conversion-status';
+import {
+  isPartnerPaidConversion,
+  isPartnerPaidSource,
+  partnerPaidConversionMongoMatch,
+} from 'src/common/partner-paid';
+import {
+  isSyntheticPayoutConversion,
+  SYNTHETIC_PAYOUT_OFFER_NAMES,
+} from 'src/withdraw/synthetic-payout-conversion';
+
+/**
+ * The same ISO instant shape `UPSIZE_MAX_CAP_ENFORCE_FROM` accepts: an explicit
+ * offset is required, because a bare date would be read in the host timezone
+ * and shift the cut-over by hours (or a bare year would start it on 1 January).
+ */
+const ISO_INSTANT_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+let warnedInvalidValue: string | undefined;
+
+/**
+ * #3107 D3: the cut-over from which an Involve order approved at or after it is
+ * Confirmed (withdrawable) only once the partner has paid GGC. Unset or blank is
+ * off (today's rule). An unreadable value is also off, with one warning for each
+ * run of the same value: paid-only for every order would hide money members
+ * already saw as withdrawable, which the founder ruled out.
+ */
+export function resolvePaidOnlyWithdrawFrom(
+  env: Record<string, string | undefined> = process.env,
+): Date | null {
+  const raw = (env.PAID_ONLY_WITHDRAW_FROM ?? '').trim();
+  if (raw === '') return null;
+  const parsed = ISO_INSTANT_PATTERN.test(raw) ? new Date(raw) : null;
+  if (!parsed || !Number.isFinite(parsed.getTime())) {
+    if (raw !== warnedInvalidValue) {
+      warnedInvalidValue = raw;
+      console.warn(
+        `[paid-only] PAID_ONLY_WITHDRAW_FROM=${JSON.stringify(raw)} is not a valid ISO date; paid-only withdrawals stay off`,
+      );
+    }
+    return null;
+  }
+  return parsed;
+}
+
+/** A real Date, the only stored time a Mongo `$lt` on a Date can match. */
+function storedDate(value: unknown): Date | null {
+  return value instanceof Date && Number.isFinite(value.getTime())
+    ? value
+    : null;
+}
+
+/**
+ * Approved at or after the cut-over: the stamp when the ingest wrote one;
+ * otherwise the purchase time, because an order bought at or after the cut-over
+ * cannot have been approved before it. No readable time at all is an old row:
+ * approved before.
+ */
+function approvedOnOrAfter(row: Record<string, unknown>, from: Date): boolean {
+  const approvedAt = storedDate(row.partner_approved_at);
+  if (approvedAt) return approvedAt.getTime() >= from.getTime();
+  const purchasedAt = storedDate(row.datetime_conversion);
+  if (purchasedAt) return purchasedAt.getTime() >= from.getTime();
+  return false;
+}
+
+/**
+ * #3107 D3: the one "this order is Confirmed" rule, which is also "this order is
+ * withdrawable". The withdraw gate, the member wallet list and the missing-order
+ * view read it, and #3106 will lock the member amount on it.
+ *
+ * Confirmed = stored approved (or legacy paid) AND one of:
+ * - no cut-over is set (today's rule);
+ * - not an Involve row (decision D: AccessTrade, Optimise and Impact keep
+ *   today's rule until a test order proves a paid signal);
+ * - money GoGoCash minted (quest prize, referral bonus): no partner pays it;
+ * - approved before the cut-over (orders approved earlier stay withdrawable);
+ * - the partner has paid GGC (`isPartnerPaidConversion`).
+ */
+export function isConfirmedConversion(
+  row: Record<string, unknown>,
+  paidOnlyFrom: Date | null,
+): boolean {
+  if (canonicalConversionStatus(row.conversion_status) !== 'approved')
+    return false;
+  if (paidOnlyFrom === null) return true;
+  if (!isPartnerPaidSource(row.source)) return true;
+  if (isSyntheticPayoutConversion(row)) return true;
+  if (!approvedOnOrAfter(row, paidOnlyFrom)) return true;
+  return isPartnerPaidConversion(row);
+}
+
+/**
+ * The Mongo twin of {@link isConfirmedConversion} for a row whose status the
+ * caller already matched as approved. One clause per branch, in the same order;
+ * the spec checks the two agree row for row. Built fresh on every call, because
+ * Mongoose mutates filters. `$type: 'date'` mirrors `storedDate`.
+ */
+export function confirmedAfterCutoverMongoMatch(paidOnlyFrom: Date): {
+  $or: Record<string, unknown>[];
+} {
+  const from = new Date(paidOnlyFrom.getTime());
+  return {
+    $or: [
+      { source: { $nin: ['involve', null] } },
+      { quest_synthetic_reward: true },
+      { offer_name: { $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },
+      { partner_approved_at: { $type: 'date', $lt: from } },
+      {
+        partner_approved_at: { $not: { $type: 'date' } },
+        datetime_conversion: { $type: 'date', $lt: from },
+      },
+      {
+        partner_approved_at: { $not: { $type: 'date' } },
+        datetime_conversion: { $not: { $type: 'date' } },
+      },
+      ...(partnerPaidConversionMongoMatch().$or as Record<string, unknown>[]),
+    ],
+  };
+}

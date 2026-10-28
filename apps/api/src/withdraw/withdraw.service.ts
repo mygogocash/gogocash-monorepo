@@ -73,6 +73,10 @@ import {
   resolveManualPayoutChain,
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import {
+  isConfirmedConversion,
+  resolvePaidOnlyWithdrawFrom,
+} from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
@@ -189,8 +193,8 @@ import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-re
 import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
 import {
   affSub1ForUserId,
-  buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
+  buildWithdrawableUserConversionsFilter,
 } from './conversion-user-id.util';
 import {
   buildConversionMaxCapExpression,
@@ -1691,7 +1695,12 @@ export class WithdrawService {
     //   conversions.data.nextPage = nextConversions.data.nextPage;
     // }
     const allConversions = await this.conversionModel
-      .find(buildApprovedUserConversionsFilter(user._id))
+      .find(
+        buildWithdrawableUserConversionsFilter(
+          user._id,
+          resolvePaidOnlyWithdrawFrom(),
+        ),
+      )
       .lean();
     const withdrawList = await this.withdrawModel
       .find({
@@ -1849,6 +1858,9 @@ export class WithdrawService {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: from the cut-over, an Involve order approved at or after it
+    // counts only once the partner has paid GGC. Unset is today's rule.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
 
     const [allConversions, withdrawList, walletAdjustments] = await Promise.all(
       [
@@ -1871,7 +1883,12 @@ export class WithdrawService {
           terms_max_cap?: unknown;
           [key: string]: unknown;
         }>([
-          { $match: buildApprovedUserConversionsFilter(user._id) },
+          {
+            $match: buildWithdrawableUserConversionsFilter(
+              user._id,
+              paidOnlyFrom,
+            ),
+          },
           {
             $lookup: {
               from: 'offers',
@@ -2383,6 +2400,13 @@ export class WithdrawService {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: member route only. An order that waits for the partner's
+    // payment is sent as `pending` in the rows, buckets and totals, so every
+    // app build shows it as Pending and its Available matches checkWithdraw.
+    // The admin route keeps the stored status.
+    const paidOnlyFrom = options.memberStatusWords
+      ? resolvePaidOnlyWithdrawFrom()
+      : null;
 
     // Wallet adjustments ride along: the balance gate applies every one, so the
     // summary reports their net (walletAdjustmentSumThb below).
@@ -2519,6 +2543,22 @@ export class WithdrawService {
                   },
                 }
               : {}),
+            // #3107 D3: the facts `isConfirmedConversion` reads, on the member
+            // route and only while the cut-over is set. Deleted from every row below.
+            ...(paidOnlyFrom
+              ? {
+                  member_paid_only: {
+                    conversion_status: '$conversion_status',
+                    source: '$source',
+                    offer_name: '$offer_name',
+                    quest_synthetic_reward: '$quest_synthetic_reward',
+                    datetime_conversion: '$datetime_conversion',
+                    partner_status: '$partner_status',
+                    partner_paid_at: '$partner_paid_at',
+                    partner_approved_at: '$partner_approved_at',
+                  },
+                }
+              : {}),
           },
         },
         // {
@@ -2549,6 +2589,18 @@ export class WithdrawService {
       if (
         options.memberStatusWords &&
         isHoldStillUnderReview(item, holdFacts ?? {})
+      ) {
+        item.conversion_status = 'pending';
+      }
+      // The paid-only facts never leave this loop either.
+      const paidOnlyFacts = item.member_paid_only;
+      delete item.member_paid_only;
+      if (
+        paidOnlyFrom &&
+        paidOnlyFacts &&
+        canonicalConversionStatus(paidOnlyFacts.conversion_status) ===
+          'approved' &&
+        !isConfirmedConversion(paidOnlyFacts, paidOnlyFrom)
       ) {
         item.conversion_status = 'pending';
       }

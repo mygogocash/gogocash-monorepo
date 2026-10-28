@@ -447,6 +447,166 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     expect(row.partner_paid_at).toBeInstanceOf(Date);
   });
 
+  describe('approval time (#3107 D3)', () => {
+    const BEFORE = new Date('2026-11-01T03:00:00.000Z');
+    const approvalWrites = () =>
+      conversionModel.updateOne.mock.calls.filter(
+        ([filter]) => 'partner_approved_at' in (filter as Doc),
+      );
+
+    it('a legacy_applied approved notice stamps the approval time, guarded on approved and absent', async () => {
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: CONVERSION_ID,
+          source: INVOLVE_SOURCE,
+          conversion_status: { $in: ['approved', 'paid'] },
+          partner_approved_at: null,
+        }),
+        { $set: { partner_approved_at: expect.any(Date) } },
+      );
+    });
+
+    it('a duplicate approved notice never stamps, so a row approved before the stamp existed stays unstamped', async () => {
+      lifecycle.ingest.mockResolvedValue({ outcome: 'duplicate' });
+
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+
+      expect(approvalWrites()).toHaveLength(0);
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ partner_status: { $ne: 'approved' } }),
+        { $set: { partner_status: 'approved' } },
+      );
+    });
+
+    it('a pending notice never stamps', async () => {
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'pending' }),
+        POSTBACK,
+        { network: 'involve', word: 'pending' },
+      );
+
+      expect(approvalWrites()).toHaveLength(0);
+    });
+
+    it('a v2 move from pending to approved stamps; approved to approved does not', async () => {
+      lifecycle.ingest.mockResolvedValue({
+        outcome: 'applied',
+        from_status: 'pending',
+        to_status: 'approved',
+        transition_version: 2,
+      });
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+      expect(approvalWrites()).toHaveLength(1);
+
+      conversionModel.updateOne.mockClear();
+      lifecycle.ingest.mockResolvedValue({
+        outcome: 'applied',
+        from_status: 'approved',
+        to_status: 'approved',
+        transition_version: 3,
+      });
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+      expect(approvalWrites()).toHaveLength(0);
+    });
+
+    it('an Involve paid notice that first stores the row stamps the approval time and the paid time', async () => {
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'paid' }),
+        POSTBACK,
+        { network: 'involve', word: 'paid' },
+      );
+
+      expect(
+        partnerWrites().filter((filter) => 'partner_paid_at' in filter),
+      ).toHaveLength(1);
+      expect(approvalWrites()).toHaveLength(1);
+    });
+
+    it('keeps the first approval time through a later transition into approved', async () => {
+      const row: Doc = {
+        conversion_id: CONVERSION_ID,
+        source: 'involve',
+        conversion_status: 'approved',
+        partner_approved_at: BEFORE,
+      };
+      conversionModel.updateOne.mockImplementation(storeUpdateOne(row));
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+
+      expect(row.partner_approved_at).toEqual(BEFORE);
+    });
+
+    it('a feed payload cannot set the approval time', async () => {
+      await makeService().upsertConversion(
+        involveRow({
+          partner_approved_at: new Date('2020-01-01T00:00:00.000Z'),
+        }),
+        POSTBACK,
+        { network: 'involve', word: 'approved' },
+      );
+
+      expect(ingested()).not.toHaveProperty('partner_approved_at');
+    });
+
+    it('an AccessTrade transition into approved stamps on its own source', async () => {
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(
+        involveRow({ source: 'accesstrade' }),
+        POSTBACK,
+        { network: 'accesstrade', word: 'success' },
+      );
+
+      expect(approvalWrites()).toEqual([
+        [
+          expect.objectContaining({ source: 'accesstrade' }),
+          { $set: { partner_approved_at: expect.any(Date) } },
+        ],
+      ]);
+    });
+
+    it.each([
+      'stale',
+      'quarantined',
+      'ignored_regression',
+      'excluded_synthetic',
+    ])('a %s outcome writes no approval time', async (outcome) => {
+      lifecycle.ingest.mockResolvedValue({ outcome, transition_version: 1 });
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'paid' }),
+        POSTBACK,
+        { network: 'involve', word: 'paid' },
+      );
+
+      expect(approvalWrites()).toHaveLength(0);
+    });
+  });
+
   describe('a rejected partner word write (#3484 M1)', () => {
     const WORD_REJECTED = 'partner word write rejected';
     const previousEnv = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;

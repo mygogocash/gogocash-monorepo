@@ -225,3 +225,49 @@ describe('settleConversions (#3502)', () => {
     expect(settleConversions([], noOffer)).toBeNull();
   });
 });
+
+describe('conversionWithdrawable with the paid-only cut-over (#3107 D3)', () => {
+  const BEFORE = '2026-11-01T03:00:00.000Z';
+  const AFTER = '2026-11-20T03:00:00.000Z';
+  const CUT_OVER = '2026-11-10T00:00:00+07:00';
+  const previous = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+  beforeEach(() => {
+    delete process.env.PAID_ONLY_WITHDRAW_FROM;
+  });
+
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.PAID_ONLY_WITHDRAW_FROM;
+    } else {
+      process.env.PAID_ONLY_WITHDRAW_FROM = previous;
+    }
+  });
+
+  /** Involve, approved after the cut-over, not yet paid by the partner. */
+  const waiting = {
+    source: 'involve',
+    conversion_status: 'approved',
+    partner_approved_at: new Date(AFTER),
+    datetime_conversion: new Date(BEFORE),
+  };
+
+  it('with the cut-over set, a waiting Involve order is not withdrawable in the claim view', () => {
+    process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+    expect(conversionWithdrawable(waiting)).toBe(false);
+  });
+
+  it('with the cut-over set, a partner-paid order is withdrawable', () => {
+    process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+    expect(
+      conversionWithdrawable({ ...waiting, partner_paid_at: new Date(AFTER) }),
+    ).toBe(true);
+  });
+
+  it('with the cut-over unset, the claim view is unchanged', () => {
+    expect(conversionWithdrawable(waiting)).toBe(true);
+    expect(conversionWithdrawable({ ...waiting, flagged: true })).toBe(false);
+  });
+});

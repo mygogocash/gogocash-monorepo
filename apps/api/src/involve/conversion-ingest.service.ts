@@ -42,6 +42,7 @@ import {
 } from './involve-postback.mapper';
 import {
   ConversionLifecycleOptions,
+  type ConversionLifecycleOutcome,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -80,6 +81,7 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
+  approvedConversionStatusMongoMatch,
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
@@ -437,8 +439,12 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
+  // #3107: the approval time is ours too, written by `recordApprovedTime`; a
+  // feed that could set it could date its own approval before the paid-only
+  // cut-over.
   'partner_status',
   'partner_paid_at',
+  'partner_approved_at',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -471,6 +477,30 @@ const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'legacy_applied',
   'duplicate',
 ]);
+
+/**
+ * #3107 D3: true when this lifecycle write moved the row into approved. The
+ * legacy path reports `legacy_applied` only for a new row or a status change;
+ * the v2 path names both statuses. A duplicate never counts, so a row approved
+ * before the stamp existed is never stamped by a later re-read.
+ */
+function movedIntoApproved(
+  outcome: ConversionLifecycleOutcome,
+  stored: Record<string, unknown>,
+): boolean {
+  if (outcome.outcome === 'legacy_applied') {
+    return canonicalConversionStatus(stored.conversion_status) === 'approved';
+  }
+  if (outcome.outcome === 'applied') {
+    return (
+      canonicalConversionStatus(
+        outcome.to_status ?? stored.conversion_status,
+      ) === 'approved' &&
+      canonicalConversionStatus(outcome.from_status) !== 'approved'
+    );
+  }
+  return false;
+}
 
 /**
  * The partner's own status word for one ingest, read before the paid -> approved
@@ -2410,6 +2440,10 @@ export class ConversionIngestService {
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
         await this.recordPartnerStatus(priced, partner);
+        // #3107 D3: after the word, as the last write of this branch.
+        if (movedIntoApproved(outcome, priced)) {
+          await this.recordApprovedTime(priced, partner);
+        }
       }
       return sideEffectPayload;
     }
@@ -2478,6 +2512,30 @@ export class ConversionIngestService {
         { $set: { partner_paid_at: new Date() } },
       );
     }
+  }
+
+  /**
+   * #3107 D3: the first time a partner ingest moved this row into approved.
+   * Guarded on the stored status still being approved and on the stamp being
+   * absent or null, so a racing rejection is not stamped and no later write
+   * moves the time. Runs only after `movedIntoApproved`.
+   */
+  private async recordApprovedTime(
+    stored: Record<string, unknown>,
+    partner: PartnerStatusReceipt,
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      {
+        conversion_id: stored.conversion_id,
+        source:
+          partner.network === 'involve'
+            ? { $in: ['involve', null] }
+            : partner.network,
+        conversion_status: approvedConversionStatusMongoMatch(),
+        partner_approved_at: null,
+      } as never,
+      { $set: { partner_approved_at: new Date() } },
+    );
   }
 
   /**

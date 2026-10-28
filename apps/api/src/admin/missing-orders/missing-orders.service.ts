@@ -91,6 +91,11 @@ const SETTLEMENT_PROJECTION = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'source',
+  // #3107 D3: the facts `isConfirmedConversion` reads. Without them the claim
+  // view would wait on a paid order and release an order that waits for payment.
+  'partner_status',
+  'partner_paid_at',
+  'partner_approved_at',
   'raw.status',
   'raw.conversion_status',
   'raw.partner_payment_status',

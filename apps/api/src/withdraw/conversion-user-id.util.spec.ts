@@ -1,9 +1,16 @@
 import { Types } from 'mongoose';
 
+import { confirmedAfterCutoverMongoMatch } from 'src/common/confirmed-conversion';
+import {
+  approvedConversionStatusMongoMatch,
+  approvedConversionStatusMongoMatchUserScoped,
+} from 'src/common/conversion-status';
+
 import {
   affSub1ForUserId,
   buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
+  buildWithdrawableUserConversionsFilter,
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
   resolveBackfillUserObjectId,
@@ -184,5 +191,39 @@ describe('resolveBackfillUserObjectId (P1-COLLSCAN)', () => {
 
   it('given unparseable aff_sub1 > then returns null', () => {
     expect(resolveBackfillUserObjectId('campaign-42')).toBeNull();
+  });
+});
+
+describe('buildWithdrawableUserConversionsFilter (#3107 D3)', () => {
+  const HEX24 = '68bf99fed9667685c1637607';
+  const FROM = new Date('2026-11-09T17:00:00.000Z'); // 2026-11-10 00:00 Asia/Bangkok
+
+  it('with no cut-over is the approved filter exactly', () => {
+    expect(buildWithdrawableUserConversionsFilter(HEX24, null)).toEqual(
+      buildApprovedUserConversionsFilter(HEX24),
+    );
+  });
+
+  it('with a cut-over keeps each branch and adds the Confirmed clauses to both', () => {
+    const filter = buildWithdrawableUserConversionsFilter(HEX24, FROM) as {
+      $or: Array<Record<string, any>>;
+    };
+
+    expect(filter.$or).toHaveLength(2);
+    expect(filter.$or[0].user_id).toEqual(new Types.ObjectId(HEX24));
+    expect(filter.$or[0].conversion_status).toEqual(
+      approvedConversionStatusMongoMatchUserScoped(),
+    );
+    expect(filter.$or[1].aff_sub1).toBe(affSub1ForUserId(HEX24));
+    expect(filter.$or[1].conversion_status).toEqual(
+      approvedConversionStatusMongoMatch(),
+    );
+    expect(filter.$or[0].$or).toEqual(
+      confirmedAfterCutoverMongoMatch(FROM).$or,
+    );
+    expect(filter.$or[1].$or).toEqual(
+      confirmedAfterCutoverMongoMatch(FROM).$or,
+    );
+    expect(filter.$or[0].$or).not.toBe(filter.$or[1].$or);
   });
 });

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { confirmedAfterCutoverMongoMatch } from 'src/common/confirmed-conversion';
 import {
   approvedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatchUserScoped,
@@ -105,6 +106,26 @@ export function buildApprovedUserConversionsFilter(
         conversion_status: approvedConversionStatusMongoMatch(),
       },
     ],
+  };
+}
+
+/**
+ * #3107 D3: the withdrawable predicate. With no cut-over it is
+ * `buildApprovedUserConversionsFilter` exactly. With one, each branch keeps its
+ * seekable prefix and status match and gains the Confirmed clauses as a
+ * residual filter, so the index plan is the one described above.
+ */
+export function buildWithdrawableUserConversionsFilter(
+  userId: string | Types.ObjectId,
+  paidOnlyFrom: Date | null,
+) {
+  const approved = buildApprovedUserConversionsFilter(userId);
+  if (paidOnlyFrom === null) return approved;
+  return {
+    $or: approved.$or.map((branch) => ({
+      ...branch,
+      ...confirmedAfterCutoverMongoMatch(paidOnlyFrom),
+    })),
   };
 }
 
