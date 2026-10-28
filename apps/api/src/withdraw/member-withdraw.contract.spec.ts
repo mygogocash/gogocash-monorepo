@@ -115,6 +115,7 @@ describe('member withdraw > customer app contract', () => {
       expect.arrayContaining([
         'payout_correction_fields',
         'payout_correction_note',
+        'payout_correction_expires_at',
       ]),
     );
     for (const field of fields) expect(allowed).toContain(field);
@@ -196,6 +197,12 @@ describe('member withdraw > the app shows identical numbers after projection', (
       note: 'The account number does not match the name on the account.',
       fields: ['account_number'],
     });
+  });
+
+  it('bank-details correction panel: the deadline survives the projection (#3473)', () => {
+    const [correction] = selectAwaitingPayoutCorrections(after);
+
+    expect(correction.expiresAt).toBe('2026-10-18T17:00:00.000Z');
   });
 
   it('wallet summary totals: identical figures', () => {

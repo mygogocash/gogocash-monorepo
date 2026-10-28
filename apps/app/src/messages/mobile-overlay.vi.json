@@ -818,6 +818,7 @@
   "navBarOptionFull": "5 mục",
   "payoutCorrectionTitle": "Cập nhật thông tin ngân hàng",
   "payoutCorrectionBody": "Yêu cầu rút tiền đang chờ vì thông tin ngân hàng chưa đúng. Số tiền của bạn vẫn được giữ.",
+  "payoutCorrectionDeadline": "Hãy cập nhật thông tin ngân hàng chậm nhất vào ngày {date}. Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí, sẽ được hoàn vào số dư của bạn.",
   "payoutCorrectionAccountNumber": "Số tài khoản ngân hàng",
   "payoutCorrectionAccountName": "Tên tài khoản ngân hàng",
   "payoutCorrectionBankName": "Tên ngân hàng",

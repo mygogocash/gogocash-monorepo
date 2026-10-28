@@ -812,6 +812,7 @@ describe('PdpaGatherService > withdrawals', () => {
         payout_correction_note:
           'The account number does not match the name on the account.',
         return_fixed_at: null,
+        payout_correction_expires_at: new Date('2026-10-18T17:00:00.000Z'),
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
         tx_hash: '',
