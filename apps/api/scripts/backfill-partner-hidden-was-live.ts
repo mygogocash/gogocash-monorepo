@@ -12,21 +12,25 @@
  * still has the cashback question unanswered, so the auto-return would refuse
  * all 11 (CASHBACK_ALLOWED_UNANSWERED) even when Involve lists them again.
  *
- * Evidence, not inference. Each old hide also wrote one `admin_activity_events`
- * row (action `catalogue.brand_hidden`, entity_type `offer`, entity_id = the
- * programme id) whose `metadata.was_live` says whether the programme was
- * serving members just before the hide. For the catalogue sync's hides the old
- * code computed it with the same test the new hide uses for the mark (not
- * disabled, not pending review or rejected, cashback not refused). This script
- * copies that recorded value onto the programme, and nothing else.
+ * Evidence, not inference. Most automatic hides also wrote one
+ * `admin_activity_events` row (action `catalogue.brand_hidden`, entity_type
+ * `offer`, entity_id = the programme id). Only the catalogue syncs and the
+ * catalogue-wide pause-page check recorded a true or false `metadata.was_live`
+ * on it, saying whether the programme was serving members just before the
+ * hide. For the catalogue sync's hides the old code computed it with the same
+ * test the new hide uses for the mark (not disabled, not pending review or
+ * rejected, cashback not refused). This script copies that recorded value onto
+ * the programme, and nothing else.
  *
  * Matching. An audit row belongs to the current hide when it names the same
  * programme and reason and was written no earlier than `partner_hidden_at` and
- * at most WAS_LIVE_AUDIT_WINDOW_MS later. The audit follows the hide's write
- * with its own timestamp (the old Involve sync stamped it after the write
- * committed), so the two times are close but not equal. A programme with no
- * matching audit row, with no true/false `was_live` on it, or with matching
- * rows that disagree is listed and left as it is.
+ * at most WAS_LIVE_AUDIT_WINDOW_MS later. The old Involve sync took
+ * `partner_hidden_at` when its write started and stamped the audit after the
+ * write committed, so its audit is seconds to about a minute later. The other
+ * old hides (pause page, mint circuit, Optimise) stamped both with the same
+ * time, so the two can be equal. A programme with no matching audit row, with
+ * no true/false `was_live` on it, or with matching rows that disagree is listed
+ * and left as it is.
  *
  * Run in the api container over `railway ssh` (the dry run is the default and
  * writes nothing):
@@ -38,9 +42,13 @@
  * `updateOne` that lands only while the programme is still hidden for the same
  * reason since the same time and still has no mark, so a re-run changes
  * nothing and a programme returned or re-hidden since the read is left alone.
+ * The apply run prints one APPLIED line per write that landed.
  *
- * Undo: `$unset` `partner_hidden_was_live` on the programme ids the apply run
- * printed.
+ * Undo: for the APPLIED lines only, `$unset` `partner_hidden_was_live` with the
+ * same guard: `{ _id, partner_availability: 'unavailable',
+ * partner_hidden_reason, partner_hidden_at }` taken from each line. That
+ * restores the strict checks only for programmes not yet returned; it does not
+ * undo a return the auto-return already made.
  */
 import 'dotenv/config';
 import { MongoClient, type ObjectId } from 'mongodb';
@@ -51,7 +59,7 @@ import {
 import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
 
 export const WAS_LIVE_AUDIT_ACTION = 'catalogue.brand_hidden';
-// The audit is written after the hide's write commits, with its own later timestamp; this bounds how much later.
+// The audit is never earlier than the hide's own time: equal for most old hides, seconds to about a minute later for the Involve sync. This bounds how much later.
 export const WAS_LIVE_AUDIT_WINDOW_MS = 30 * 60 * 1000;
 
 export const WAS_LIVE_BACKFILL_FILTER = {
@@ -219,22 +227,23 @@ function programmeName(row: MarkerlessHiddenRow): string {
   return String(row.offer_id ?? row._id);
 }
 
+function isoOrDash(value: unknown): string {
+  return isFiniteDate(value) ? value.toISOString() : '-';
+}
+
 function describeDecision(decision: WasLiveDecision): string {
   const { row } = decision;
   const head =
     decision.kind === 'set'
       ? `SET was_live=${decision.wasLive}`
       : `SKIP ${decision.why}`;
-  const hiddenAt = isFiniteDate(row.partner_hidden_at)
-    ? row.partner_hidden_at.toISOString()
-    : '-';
   return [
     head,
     String(row._id),
     `offer_id=${orDash(row.offer_id)}`,
     `source=${orDash(row.source)}`,
     `reason=${row.partner_hidden_reason}`,
-    `hidden_at=${hiddenAt}`,
+    `hidden_at=${isoOrDash(row.partner_hidden_at)}`,
     `name=${JSON.stringify(programmeName(row))}`,
   ].join(' ');
 }
@@ -318,6 +327,9 @@ export async function runWasLiveBackfill(input: {
         );
         continue;
       }
+      log(
+        `APPLIED ${String(decision.row._id)} was_live=${decision.wasLive} reason=${decision.row.partner_hidden_reason} hidden_at=${isoOrDash(decision.row.partner_hidden_at)}`,
+      );
     }
     if (decision.wasLive) setTrue += 1;
     else setFalse += 1;

@@ -154,6 +154,15 @@ describe('partner-hidden was-live backfill helpers', () => {
       });
     });
 
+    it('given a link_paused hide whose audit has the same time > then it sets', () => {
+      const row = markerlessRow({ partner_hidden_reason: 'link_paused' });
+      const audit = auditRow({
+        occurred_at: new Date(HIDDEN_AT.getTime()),
+        metadata: { reason: 'link_paused', was_live: true },
+      });
+      expect(plan(row, [audit])).toMatchObject({ kind: 'set', wasLive: true });
+    });
+
     it('given an audit with another saved reason > then it skips as no_audit', () => {
       const audit = auditRow({
         metadata: { reason: 'link_paused', was_live: true },
@@ -388,6 +397,7 @@ describe('partner-hidden was-live backfill helpers', () => {
       expect(
         lines.some((line) => line.startsWith(`SKIP no_audit ${ID_3} `)),
       ).toBe(true);
+      expect(lines.some((line) => line.startsWith('APPLIED'))).toBe(false);
     });
 
     it('given apply > then it sets the planned marks in order and never touches a skipped row', async () => {
@@ -395,11 +405,12 @@ describe('partner-hidden was-live backfill helpers', () => {
         [R1, R2, R3],
         AUDITS,
       );
+      const lines: string[] = [];
 
       const report = await runWasLiveBackfill({
         collections,
         apply: true,
-        log: () => undefined,
+        log: (line) => lines.push(line),
       });
 
       const first = wasLiveUpdate({ kind: 'set', row: R1, wasLive: true });
@@ -416,6 +427,12 @@ describe('partner-hidden was-live backfill helpers', () => {
         second.update,
       );
       expect(report).toMatchObject({ setTrue: 1, setFalse: 1, applied: true });
+      expect(lines).toContain(
+        `APPLIED ${ID_1} was_live=true reason=partner_dropped hidden_at=${HIDDEN_AT.toISOString()}`,
+      );
+      expect(lines).toContain(
+        `APPLIED ${ID_2} was_live=false reason=link_paused hidden_at=${R2.partner_hidden_at.toISOString()}`,
+      );
     });
 
     it('given a row that changed since the read > then it counts it as unchanged and logs it', async () => {
@@ -437,6 +454,12 @@ describe('partner-hidden was-live backfill helpers', () => {
         setFalse: 1,
       });
       expect(lines.some((line) => line.startsWith(`UNCHANGED ${ID_1}: `))).toBe(
+        true,
+      );
+      expect(lines.some((line) => line.startsWith(`APPLIED ${ID_1} `))).toBe(
+        false,
+      );
+      expect(lines.some((line) => line.startsWith(`APPLIED ${ID_2} `))).toBe(
         true,
       );
     });
