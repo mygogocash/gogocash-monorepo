@@ -230,6 +230,23 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     });
   });
 
+  it('keeps the first row when BOT lists one currency twice on a day', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'MYR', '7.0000000'],
+          ['2026-10-02', 'MYR', '7.7000000'],
+          ['2026-10-02', 'USD', '35.0000000'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+  });
+
   it('ignores junk rows, rows after today in Bangkok, rows before the lookback and malformed days', async () => {
     const answer = botPayload([
       ['2026-09-20', 'USD', '30.0000000'],
@@ -281,6 +298,28 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     await expect(fetchBotFxRates('VND', ctx(fetchImpl))).resolves.toBeNull();
   });
 
+  it('refuses a rate below the sanity band, such as a per-1 IDR figure still labelled per 1,000', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          [
+            '2026-10-02',
+            'IDR',
+            '0.0020000',
+            'INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)',
+          ],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toBeNull();
+    await expect(fetchBotFxRates('USD', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 35 },
+    });
+  });
+
   it('treats an answer with no usable USD row as a failure', async () => {
     const fetchImpl = botFetch(async () =>
       jsonResponse(
@@ -289,6 +328,19 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
           ['2026-10-02', 'USD', ''],
         ]),
       ),
+    );
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toBeNull();
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        'FX rates for MYR: the Bank of Thailand rate failed (no usable USD rate in the last 10 days)',
+      ),
+    ]);
+  });
+
+  it('treats an answer without data_detail as a failure with the usual reason', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse({ result: { data: {} } }),
     );
 
     await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toBeNull();
@@ -348,6 +400,12 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     await expect(
       fetchBotFxRates(
         'MYR',
+        ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS - 1)),
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      fetchBotFxRates(
+        'PHP',
         ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS - 1)),
       ),
     ).resolves.toBeNull();
