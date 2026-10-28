@@ -2672,6 +2672,99 @@ describe('ConversionIngestService', () => {
         expect.objectContaining({ status: 'quarantined' }),
       );
     });
+
+    // #3107 (review L3 of #4479): the notice follows the lifecycle's verdict on
+    // this postback's write, not the status the postback carries. The service
+    // is built positionally with the lifecycle and notifications wired.
+    describe('a notice the stored order did not take (#3107)', () => {
+      const withLifecycle = (verdict: Record<string, unknown>) => {
+        const lifecycle = { ingest: jest.fn().mockResolvedValue(verdict) };
+        const svc = new ConversionIngestService(
+          conversionModel as never,
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+          lifecycle as never,
+          analytics as never,
+          notifications as never,
+        );
+        return { lifecycle, svc };
+      };
+      // What the forward-only guard returns for a late pending postback over a
+      // stored approved order (conversion-lifecycle.service.ts recordIgnoredRegression).
+      const REFUSED_LATE_PENDING = {
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+        high_water_version: 0,
+        ignore_reason: 'status_regression_ignored',
+      };
+
+      it.each([
+        ['unset', undefined],
+        ['set', CUT_OVER],
+      ])(
+        'given the paid-only cut-over is %s and the forward-only guard refuses a late pending postback for an approved order > then no tracked notice is sent',
+        async (_label, cutOver) => {
+          if (cutOver !== undefined) {
+            process.env.PAID_ONLY_WITHDRAW_FROM = cutOver;
+          }
+          const { lifecycle, svc } = withLifecycle(REFUSED_LATE_PENDING);
+
+          await expect(
+            svc.upsertFromPostback(trackedPostback({ conversion_id: '9130' })),
+          ).resolves.toBe('upserted');
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(lifecycle.ingest).toHaveBeenCalledWith(
+            expect.objectContaining({ conversion_status: 'pending' }),
+            { adapter: 'postback', authoritative: false },
+          );
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['stale', 'older than the stored order, so not written'],
+        ['excluded_synthetic', 'a quest prize row, not a member purchase'],
+      ])(
+        'given the lifecycle reports a pending postback %s (%s) > then no tracked notice is sent',
+        async (outcome) => {
+          const { lifecycle, svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9131' }),
+          );
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([['applied'], ['legacy_applied'], ['duplicate']])(
+        'given the lifecycle reports a pending postback %s, so the stored order says pending > then the tracked notice is sent once, as today',
+        async (outcome) => {
+          const { svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9132' }),
+          );
+
+          expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).toHaveBeenCalledWith({
+            userId: HEX24,
+            event: 'cashback.tracked',
+            occurrenceId: 'involve:conversion:9132',
+            vars: {
+              amount: '42.50',
+              currency: 'THB',
+              merchant: 'Shopee',
+              reference: '9132',
+            },
+          });
+        },
+      );
+    });
   });
 
   /**

@@ -203,6 +203,18 @@ interface NetworkNoticeTrail {
 }
 
 /**
+ * #3107: the lifecycle's verdict on one write, filled in place by
+ * `storeConversion` for a caller that acts on it after the write. Only
+ * `upsertFromPostback` passes one, for its tracked notice; every other caller
+ * reads the returned payload as before. One object per call, so concurrent
+ * postbacks never share a verdict. It stays empty when nothing was written (a
+ * refusal returns null before any write).
+ */
+interface ConversionWriteReceipt {
+  outcome?: ConversionLifecycleOutcome['outcome'];
+}
+
+/**
  * #3114: the hold a stored row carries, read back so a later write keeps it, or
  * null when the stored row is not held. A row is held when it is quarantined and
  * either flagged `order_compensated` or carries the compensation on `raw`: a row
@@ -475,7 +487,11 @@ function stripInternalAttributionFields(
   }
 }
 
-/** Outcomes after which the stored row carries the partner's word (#3484). */
+/**
+ * Outcomes after which the stored row carries the partner's word (#3484): the
+ * write kept this notice, so the stored status is the notice's own. #3107: the
+ * postback's tracked notice is sent only after one of them.
+ */
 const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'applied',
   'legacy_applied',
@@ -1823,6 +1839,9 @@ export class ConversionIngestService {
     let phase: 'lookup' | 'save' = 'lookup';
     let payload: ReturnType<typeof mapPostbackQueryToConversion> = null;
     let finalized: Record<string, unknown> | null;
+    // #3107: the lifecycle's verdict on this postback's write, for the tracked
+    // notice at the end.
+    const writeReceipt: ConversionWriteReceipt = {};
     try {
       const manualActivation =
         claimedUserId !== null && Number.isInteger(providerOfferId)
@@ -2004,6 +2023,7 @@ export class ConversionIngestService {
         partnerWord === undefined
           ? null
           : { network: 'involve', word: partnerWord },
+        writeReceipt,
       );
     } catch (error) {
       this.noteInvolveNotice({
@@ -2045,7 +2065,9 @@ export class ConversionIngestService {
     // Use the post-linkage payload. Manual activation identity checks run
     // during upsertConversion and may quarantine a row that passed the issued
     // mint guard above; side effects must reflect that final durable state.
-    await this.notifyCashbackTracked(finalized);
+    // #3107: and the lifecycle's verdict, so a notice the order did not take
+    // (a late pending the forward-only guard refused) sends nothing.
+    await this.notifyCashbackTracked(finalized, writeReceipt.outcome);
 
     return 'upserted';
   }
@@ -2110,11 +2132,24 @@ export class ConversionIngestService {
    * (`waitsForPartnerPayment`), so the vars carry `withdrawableWhen:
    * 'partner_paid'` and the copy says so. Unset adds nothing: the vars are
    * exactly what they were.
+   *
+   * #3107 (review L3 of #4479): only for a notice the stored order took.
+   * `writeOutcome` is the lifecycle's verdict on this postback's write. The
+   * forward-only guard refuses a late `pending` for an order already approved,
+   * paid or rejected (`ignored_regression`, logged `status_regression_ignored`),
+   * and a `stale` notice is not written either. The payload still says
+   * `pending` but the order does not, so nothing is sent; nor for
+   * `excluded_synthetic`, a quest prize row rather than a purchase. A
+   * `duplicate` leaves the order as this notice says, so it is sent: an order
+   * the pull stored as pending first still gets its one notice, and the
+   * delivery ledger fences repeats. No verdict recorded sends nothing.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,
+    writeOutcome: ConversionWriteReceipt['outcome'],
   ): Promise<void> {
     if (!this.notifications) return;
+    if (!PARTNER_WORD_WRITTEN_OUTCOMES.has(writeOutcome)) return;
     if (String(payload.conversion_status ?? '').toLowerCase() !== 'pending') {
       return;
     }
@@ -2339,21 +2374,30 @@ export class ConversionIngestService {
       authoritative: true,
     },
     partner: PartnerStatusReceipt | null = null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
-    return this.storeConversion(conversion, lifecycleOptions, null, partner);
+    return this.storeConversion(
+      conversion,
+      lifecycleOptions,
+      null,
+      partner,
+      writeReceipt,
+    );
   }
 
   /**
    * The write behind {@link upsertConversion}. A release receipt the
    * authoritative pull confirmed is passed beside the payload and never inside
    * it, because the payload is stripped of every internal field first (#3108).
-   * The partner's word (#3484) travels the same way.
+   * The partner's word (#3484) travels the same way, and so does the write
+   * receipt (#3107), which this fills with the lifecycle's verdict.
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     holdRelease: HoldReleaseReceipt | null,
     partner: PartnerStatusReceipt | null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
     stripInternalAttributionFields(providerConversion);
@@ -2462,6 +2506,8 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
+      // #3107: the verdict for the caller (see `ConversionWriteReceipt`).
+      if (writeReceipt) writeReceipt.outcome = outcome.outcome;
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2546,6 +2592,8 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    // #3107: this branch always writes the notice (`legacy_applied`, as below).
+    if (writeReceipt) writeReceipt.outcome = 'legacy_applied';
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
