@@ -25,7 +25,16 @@ const INPUTS = {
 
 const TARGET = { hosts: ['cluster0.example.net'], database: 'gogocash' };
 
+const UPSIZE_FROM = '2026-10-01T03:00:00.000Z';
+// The inputs a run with UPSIZE_FROM set makes its apply key over.
+const RUN_INPUTS = { ...INPUTS, upsize_max_cap_enforce_from: UPSIZE_FROM };
+
 describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
+  it('does not run the CLI when a spec imports it', () => {
+    // main() sets process.exitCode on every run, even an aborted one.
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
   describe('parsePurchaseTermsBackfillArgs', () => {
     it('is a dry run without flags', () => {
       expect(parsePurchaseTermsBackfillArgs([])).toEqual({
@@ -224,6 +233,7 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
       conversion_status: 'approved',
       createdAt: AFTER_DISCLOSURE,
       datetime_conversion: AFTER_DISCLOSURE,
+      user_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
     };
     // Offer 77 is not in the offers read, so the stamp skips this order.
     const ROW_C = { ...ROW_A, _id: 'c', payout: 10, offer_id: 77 };
@@ -232,9 +242,9 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
       for (const row of rows) yield row;
     }
 
-    function fakeCollections() {
+    function fakeCollections(modifiedCount = 1) {
       const conversionsFind = jest.fn(() => rowsOf([ROW_A, ROW_C]));
-      const conversionsUpdateOne = jest.fn(async () => ({ modifiedCount: 1 }));
+      const conversionsUpdateOne = jest.fn(async () => ({ modifiedCount }));
       const collections: PurchaseTermsBackfillCollections = {
         conversions: {
           find: conversionsFind,
@@ -265,7 +275,7 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
         args,
         target: TARGET,
         cutoff: DEFAULT_MAX_CAP_ENFORCE_FROM,
-        upsizeFrom: null,
+        upsizeFrom: new Date(UPSIZE_FROM),
         now: NOW,
         out: (line) => out.push(line),
         err: () => undefined,
@@ -273,21 +283,69 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
     }
 
     it('a dry run writes nothing and prints one JSON summary, then the DRY RUN line', async () => {
-      const { collections, conversionsUpdateOne } = fakeCollections();
+      const { collections, conversionsFind, conversionsUpdateOne } =
+        fakeCollections();
       const out: string[] = [];
       await run(collections, { apply: false, list: false, confirm: null }, out);
-      const summary = JSON.parse(out[0]) as { mode: string; apply_key: string };
       expect({
         writes: conversionsUpdateOne.mock.calls.length,
+        reads: conversionsFind.mock.calls,
         lines: out.length,
-        mode: summary.mode,
-        apply_key: summary.apply_key,
+        summary: JSON.parse(out[0]),
         last_line: out[1],
       }).toEqual({
         writes: 0,
+        reads: [
+          [
+            {
+              terms_fee_percent: { $exists: false },
+              $or: [
+                { createdAt: { $lt: NOW } },
+                { createdAt: { $exists: false } },
+              ],
+            },
+            expect.objectContaining({
+              batchSize: 1000,
+              projection: expect.objectContaining({
+                user_id: 1,
+                aff_sub1: 1,
+                terms_fee_percent: 1,
+              }),
+            }),
+          ],
+        ],
         lines: 2,
-        mode: 'dry_run',
-        apply_key: purchaseTermsApplyKey(INPUTS),
+        summary: {
+          mode: 'dry_run',
+          run_started_at: '2026-10-28T00:00:00.000Z',
+          target: 'cluster0.example.net/gogocash',
+          conversions_total_estimate: 2,
+          fee_system_percent: 30,
+          fee_max_cap: 100,
+          max_cap_enforce_from: '2026-07-26T16:02:40.000Z',
+          upsize_max_cap_enforce_from: UPSIZE_FROM,
+          apply_key: purchaseTermsApplyKey(RUN_INPUTS),
+          note: expect.any(String),
+          scanned: 2,
+          would_stamp: 1,
+          would_stamp_stored_from_2026_10_21: 0,
+          skipped: { offer_missing: 1 },
+          by_currency: {
+            THB: {
+              orders: 1,
+              orders_changed: 1,
+              current_total: 35.6545,
+              after_total: 35.65,
+              change: -0.0045,
+              largest_order_change: -0.0045,
+              approved_orders_changed: 1,
+              approved_change: -0.0045,
+            },
+          },
+          approved_members: {
+            THB: { members_changed: 1, largest_member_change: -0.0045 },
+          },
+        },
         last_line:
           '[backfill-purchase-terms-snapshot] DRY RUN: nothing written.',
       });
@@ -327,15 +385,21 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
     });
 
     it('--apply with the dry run key writes each planned order once, guarded, and reports the count', async () => {
-      const { collections, conversionsUpdateOne } = fakeCollections();
+      // The database changed none: a racing ingest saved the terms first.
+      const { collections, conversionsUpdateOne } = fakeCollections(0);
       const out: string[] = [];
       await run(
         collections,
-        { apply: true, list: false, confirm: purchaseTermsApplyKey(INPUTS) },
+        {
+          apply: true,
+          list: false,
+          confirm: purchaseTermsApplyKey(RUN_INPUTS),
+        },
         out,
       );
       expect({
         writes: conversionsUpdateOne.mock.calls,
+        mode: (JSON.parse(out[0]) as { mode: string }).mode,
         applied: JSON.parse(out[out.length - 1]),
       }).toEqual({
         writes: [
@@ -350,7 +414,8 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
             },
           ],
         ],
-        applied: { applied: 'purchase_terms', planned: 1, modified: 1 },
+        mode: 'apply',
+        applied: { applied: 'purchase_terms', planned: 1, modified: 0 },
       });
     });
   });
