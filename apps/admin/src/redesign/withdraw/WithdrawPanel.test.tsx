@@ -41,7 +41,7 @@ import {
 const HASH = `0x${"9c".repeat(32)}`;
 
 function renderPanel(
-  row: DataWithdrawsList,
+  row: DataWithdrawsList & { payout_correction_expires_at?: string | null },
   { canDecide = true, canMarkPaid = true } = {},
 ) {
   const onDone = vi.fn();
@@ -786,7 +786,7 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
     });
     expect(
       screen.getByText(
-        "Expired on 14/10/2026 11:20. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+        "Expired on 14/10/2026. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
       ),
     ).toBeTruthy();
     expect(
@@ -802,25 +802,40 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
     expect(classesOf(pill)).toContain("bg-[#EEF1EF]");
   });
 
-  it("expired as the API stores it (rejected + payout_details_expired, #3473) > then Expired with its note, never a rejection (#4356)", () => {
+  it("expired as the API stores it (rejected + payout_details_expired, #3473) > then Expired on the stored day, never the computed one or a rejection (#4356)", () => {
     renderPanel({
       ...expiredBank,
-      status: "rejected",
-      rejection_code: "payout_details_expired",
       rejection_reason: "Payout details not updated in time",
       payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+      payout_correction_expires_at: "2026-10-21T05:00:00.000Z",
     });
     expect(
       screen.getByText(
-        "Expired on 14/10/2026 11:20. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+        "Expired on 21/10/2026. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/14\/10\/2026/)).toBeNull();
     expect(screen.queryByText("Reason for rejection")).toBeNull();
     const pill = within(
       screen.getByRole("heading", { name: "Withdrawal record" })
         .parentElement as HTMLElement,
     ).getByText("Expired");
     expect(classesOf(pill)).toContain("bg-[#EEF1EF]");
+  });
+
+  it("expired with no stored deadline > then Expired alone, with no date, not the computed one (#4356)", () => {
+    renderPanel({
+      ...expiredBank,
+      payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+      payout_correction_expires_at: undefined,
+    });
+    expect(
+      screen.getByText(
+        "Expired. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Expired on/)).toBeNull();
+    expect(screen.queryByText(/14\/10\/2026/)).toBeNull();
   });
 });
 

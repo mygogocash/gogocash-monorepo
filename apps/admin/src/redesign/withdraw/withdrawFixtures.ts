@@ -180,7 +180,9 @@ export const returnedBank: DataWithdrawsList = {
   createdAt: new Date("2026-10-08T03:15:00.000Z"),
 };
 
-export const expiredBank: DataWithdrawsList = {
+export const expiredBank: DataWithdrawsList & {
+  payout_correction_expires_at?: string;
+} = {
   ...base,
   _id: "w-expired",
   user_id: {
@@ -195,10 +197,13 @@ export const expiredBank: DataWithdrawsList = {
   amount_total: 660,
   withdraw_fee_final: 20,
   currency: "THB",
-  status: "expired",
+  status: "rejected",
+  rejection_code: "payout_details_expired",
   method: "bank_transfer",
   payout_correction_fields: ["account_name"],
   payout_correction_requested_at: "2026-09-29T04:20:00.000Z",
+  // Midday in Bangkok: the day reads the same in any zone the tests run in.
+  payout_correction_expires_at: "2026-10-14T05:00:00.000Z",
   createdAt: new Date("2026-09-28T09:00:00.000Z"),
 };
 
