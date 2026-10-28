@@ -81,6 +81,114 @@ function warnings(): string[] {
   );
 }
 
+/**
+ * One correctly labelled row per currency, at 100 times and at 1/100 of its
+ * realistic mid (1,000 times and 1/1,000 for IDR, whose mid is per 1,000). The
+ * sanity band must refuse each one: a unit error that size is what it stops.
+ */
+const UNIT_ERROR_ROWS: readonly {
+  readonly code: string;
+  readonly name: string;
+  readonly tooHigh: string;
+  readonly tooLow: string;
+}[] = [
+  {
+    code: 'USD',
+    name: 'USA : DOLLAR (USD)',
+    tooHigh: '3500.0000000',
+    tooLow: '0.3500000',
+  },
+  {
+    code: 'MYR',
+    name: 'MALAYSIA : RINGGIT (MYR)',
+    tooHigh: '700.0000000',
+    tooLow: '0.0700000',
+  },
+  {
+    code: 'SGD',
+    name: 'SINGAPORE : DOLLAR (SGD)',
+    tooHigh: '2700.0000000',
+    tooLow: '0.2700000',
+  },
+  {
+    code: 'PHP',
+    name: 'PHILIPPINES : PESO (PHP)',
+    tooHigh: '60.0000000',
+    tooLow: '0.0060000',
+  },
+  {
+    code: 'IDR',
+    name: 'INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)',
+    tooHigh: '2000.0000000',
+    tooLow: '0.0020000',
+  },
+  {
+    code: 'VND',
+    name: 'VIET NAM : DONG(VND)',
+    tooHigh: '0.1400000',
+    tooLow: '0.0000140',
+  },
+  {
+    code: 'LAK',
+    name: "LAO PEOPLE'S DEMOCRATIC REPUBLIC : KIP(LAK)",
+    tooHigh: '0.1700000',
+    tooLow: '0.0000170',
+  },
+  {
+    code: 'KHR',
+    name: 'CAMBODIA : RIEL(KHR)',
+    tooHigh: '0.8600000',
+    tooLow: '0.0000860',
+  },
+];
+const UNIT_ERROR_CASES = UNIT_ERROR_ROWS.flatMap(
+  ({ code, name, tooHigh, tooLow }) => [
+    { code, name, mid: tooHigh },
+    { code, name, mid: tooLow },
+  ],
+);
+
+/**
+ * Per-1 rows whose names state a count, at a mid the band accepts as a per-1
+ * figure: only the quote-unit label can refuse them.
+ */
+const COUNTED_NAME_CASES: readonly {
+  readonly code: string;
+  readonly name: string;
+  readonly mid: string;
+}[] = [
+  { code: 'USD', name: 'USA : DOLLAR (100 DOLLAR) (USD)', mid: '35.0000000' },
+  {
+    code: 'MYR',
+    name: 'MALAYSIA : RINGGIT (100 RINGGIT) (MYR)',
+    mid: '7.0000000',
+  },
+  {
+    code: 'SGD',
+    name: 'SINGAPORE : DOLLAR (100 DOLLAR) (SGD)',
+    mid: '27.0000000',
+  },
+  {
+    code: 'PHP',
+    name: 'PHILIPPINES : PESO (100 PESO) (PHP)',
+    mid: '0.6000000',
+  },
+  { code: 'VND', name: 'VIET NAM : DONG (100 DONG) (VND)', mid: '0.0014000' },
+  {
+    code: 'LAK',
+    name: "LAO PEOPLE'S DEMOCRATIC REPUBLIC : KIP (100 KIP) (LAK)",
+    mid: '0.0017000',
+  },
+  { code: 'KHR', name: 'CAMBODIA : RIEL (100 RIEL) (KHR)', mid: '0.0086000' },
+];
+
+/** One day's BOT rows: `code` plus the USD row every cross needs (none when `code` is USD). */
+function dayRows(code: string, name: string, mid: string): BotRowSpec[] {
+  const day = '2026-10-02';
+  const row: BotRowSpec = [day, code, mid, name];
+  return code === 'USD' ? [row] : [row, [day, 'USD', '35.0000000']];
+}
+
 describe('Bank of Thailand daily rate (#3097 D7)', () => {
   beforeEach(() => {
     resetBotFxStateForTests();
@@ -385,6 +493,52 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       period: '2026-10-02',
       rates: { THB: 35 },
     });
+  });
+
+  it.each(UNIT_ERROR_CASES)(
+    'refuses a correctly labelled $code row at $mid, a unit error the band must stop',
+    async ({ code, name, mid }) => {
+      const fetchImpl = botFetch(async () =>
+        jsonResponse(botPayload(dayRows(code, name, mid))),
+      );
+
+      await expect({
+        code,
+        mid,
+        table: await fetchBotFxRates(code, ctx(fetchImpl)),
+      }).toEqual({ code, mid, table: null });
+    },
+  );
+
+  it.each(COUNTED_NAME_CASES)(
+    'refuses a per-1 $code row whose name states a count, even when its value sits inside the band',
+    async ({ code, name, mid }) => {
+      const fetchImpl = botFetch(async () =>
+        jsonResponse(botPayload(dayRows(code, name, mid))),
+      );
+
+      await expect({
+        code,
+        table: await fetchBotFxRates(code, ctx(fetchImpl)),
+      }).toEqual({ code, table: null });
+    },
+  );
+
+  it('a USD row outside the band gives MYR no table either, since every cross divides by USD', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '3500.0000000'],
+          ['2026-10-02', 'MYR', '7.0000000'],
+        ]),
+      ),
+    );
+
+    const usd = await fetchBotFxRates('USD', ctx(fetchImpl));
+    // A failed answer backs off for a minute; reset so MYR is priced on its own.
+    resetBotFxStateForTests();
+    const myr = await fetchBotFxRates('MYR', ctx(fetchImpl));
+    expect({ USD: usd, MYR: myr }).toEqual({ USD: null, MYR: null });
   });
 
   it('treats an answer with no usable USD row as a failure', async () => {
