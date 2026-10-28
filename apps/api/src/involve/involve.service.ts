@@ -3877,8 +3877,10 @@ export class InvolveService implements OnModuleInit {
         { upsert: intake.insert, ...writeOptions },
       );
       // #3884: an answer the sync seeded on a NEW programme gets a system row,
-      // written with the same session as the insert, so admin can tell it from
-      // a person's answer. A refresh matches a stored row (no upsertedId).
+      // so admin can tell it from a person's answer. On the transactional path
+      // the row takes the insert's session; the legacy path has none, so there
+      // the row is not atomic with the insert. A refresh matches a stored row
+      // (no upsertedId).
       if (
         intake.insert &&
         intake.cashbackAllowed !== null &&

@@ -77,7 +77,14 @@ function setup(input: {
       input.nextPage ?? null,
     ) as never,
   );
-  return { service, offerModel, feedBaselines, adminActivity, opsAlerts };
+  return {
+    service,
+    offerModel,
+    feedBaselines,
+    adminActivity,
+    opsAlerts,
+    categoryIntegrity,
+  };
 }
 
 /**
@@ -220,6 +227,40 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
     adminActivity.appendRequired.mockClear();
     await service.findAll();
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('#3884 > on the transactional path the insert and its activity row share one session', async () => {
+    process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+    const { service, offerModel, adminActivity, categoryIntegrity } = setup({
+      baseline: null,
+      feed: FEED,
+    });
+    const SESSION = { id: 'txn-1' };
+    const integrity = categoryIntegrity as unknown as {
+      withNormalWrite: jest.Mock;
+      withIntegrityMutation: jest.Mock;
+    };
+    integrity.withNormalWrite.mockImplementation(
+      ({ enforced }: { enforced: () => unknown }) => enforced(),
+    );
+    integrity.withIntegrityMutation.mockImplementation(
+      (run: (session: unknown) => unknown) => run(SESSION),
+    );
+    offerModel.updateOne.mockImplementation(
+      async (_filter: Row, _update: unknown, options?: { upsert?: boolean }) =>
+        options?.upsert ? { upsertedId: 'oid' } : {},
+    );
+
+    await service.findAll();
+
+    expect(writeFor(offerModel, 1)[2]).toEqual({
+      upsert: true,
+      session: SESSION,
+    });
+    expect(adminActivity.appendRequired).toHaveBeenCalledTimes(2);
+    for (const [, session] of adminActivity.appendRequired.mock.calls) {
+      expect(session).toBe(SESSION);
+    }
   });
 
   it('#3884 > a programme left out by its terms still counts as listed', async () => {

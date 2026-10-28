@@ -114,6 +114,30 @@ describe('programme intake rules (#3884)', () => {
       ).toEqual({ insert: true, cashbackAllowed: false });
     });
 
+    describe('a clean cashback shape stays Yes (review 4398 delta)', () => {
+      const CLEAN: string[] = [
+        'Allowed promotion methods:\n- Cashback\n- Coupons',
+        'Allowed traffic sources: Cashback, Coupons, Social media',
+        'Permitted methods:\n- Cashback sites\n- Email',
+        'Accepted promotion types: Cashback / Loyalty',
+        'Allowed:\n1. Cashback\n2. Coupon sites',
+        '<p>Allowed:</p><ul><li>Cashback</li><li>Coupons</li></ul>',
+        'Allowed: Cashback & Loyalty sites, Deal sites, Social media',
+        'Allowed:\n- Cash-back\n- Coupons',
+        'Allowed:\n- Cash back\n- Coupons',
+        'Allowed:\n• Cashback\n· Coupons',
+        'Allowed:\n1) Cashback\n2) Coupons',
+        'Allowed: Cashback + Coupons and Deals or Social media',
+      ];
+
+      it.each(CLEAN)('Involve: %j is born answered Yes', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: true,
+          cashbackAllowed: true,
+        });
+      });
+    });
+
     describe('a cashback Yes must read clean (review 4398)', () => {
       const UNCLEAN: string[] = [
         'Allowed traffic: Cashback\nAny cashback activity will result in commission reversal',
@@ -126,6 +150,48 @@ describe('programme intake rules (#3884)', () => {
         'Allowed traffic: Avoid cashback sites',
         'Allowed: Cashback, only for coupon sites',
         'Allowed: Cashback with prior approval',
+        'Allowed Promotion Methods: Social Media\nCashback websites are blocked',
+        'Allowed Promotion Methods: Social Media\nCashback websites are blacklisted',
+        'Allowed Promotion Methods: Social Media\nCashback traffic is ineligible',
+        'Allowed Promotion Methods: Social Media\nCashback sites are unauthorized',
+        'Allowed Promotion Methods: Social Media\nCashback traffic will be declined',
+        'Allowed Promotion Methods: Social Media\nCashback sites strictly disallow',
+        'Allowed Promotion Methods: Social Media\nCashback leads to account suspension',
+        'Cashback isnt allowed',
+        'Cashback sites cant be accepted',
+        'Cashback isn´t allowed',
+        'Cashback isnʼt allowed',
+        'Cashback isn`t allowed',
+        'Cashback: previously allowed',
+        'Allowed:\n- Cashback (ไม่อนุญาต)',
+        'Allowed:\n- Cashback (không được phép)',
+        'Allowed:\n- Cashback (tidak diizinkan)',
+        'Allowed promotion methods:\n- Cashback*\n* Not applicable to this campaign',
+        'Cashback/Loyalty: Allowed with restrictions',
+        'Cashback/Loyalty: Allowed with conditions',
+        'Allowed with restrictions:\n- Cashback',
+        'Allowed promotion methods:\n- Cashback, if approved by the advertiser',
+        'Allowed promotion methods:\n- Cashback on request',
+        'Allowed promotion methods:\n- Cashback on a case by case basis',
+        'Allowed promotion methods:\n- Cashback (T&Cs apply)',
+        'Allowed promotion methods:\n- Cashback (limited)',
+        'Allowed promotion methods:\n- Cashback until 31 Dec 2025',
+        'Allowed promotion methods:\n- Cashback (pending AM confirmation)',
+        'Allowed promotion methods:\n- Cashback websites are blocked',
+        'Allowed promotion methods:\n- Cashback websites are blacklisted',
+        'Allowed promotion methods:\n- Cashback traffic is ineligible',
+        'Allowed promotion methods:\n- Cashback sites are unauthorized',
+        'Allowed promotion methods:\n- Cashback traffic will be declined',
+        'Allowed promotion methods:\n- Cashback sites strictly disallow',
+        'Allowed promotion methods:\n- Cashback leads to account suspension',
+        'Allowed:\n- Cashback isnt allowed',
+        'Allowed:\nBy joining the programme you agree to the partner terms, including the rules on how links may be shared:\n- Cashback',
+        'Allowed:\nNot allowed for apps or any campaign that pays on sign-ups only:\n- Cashback',
+        'Was allowed:\n- Cashback',
+        'Used to be allowed:\n- Cashback',
+        'Allowed:\n- Cashback?',
+        'Allowed:\n- Cashback!',
+        'Allowed promotion methods:\n\n- Cashback',
       ];
 
       it.each(UNCLEAN)('Involve: %j is not brought in', (description) => {
