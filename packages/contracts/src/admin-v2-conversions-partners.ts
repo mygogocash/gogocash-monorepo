@@ -221,16 +221,22 @@ export interface AdminV2ConversionExportQuery {
   key?: AdminV2ConversionSearchKey;
   /** A stored status word, lower case; `paid` reads as `approved`. */
   status?: string;
-  /** One market or a comma list, ISO-2 upper case. */
+  /**
+   * One ISO-2 market, read the way the API reads it (`parseIso2`). A value that
+   * is not one ISO-2 code drops the filter today; the #4364 server ticket
+   * refuses it with a 400 instead.
+   */
   market?: string;
 }
 
 /**
- * The header, in order. `member_user_id` is `aff_sub1`; `order_id_1..4` are
- * `adv_sub1..4`; `commission` is `payout` (what the partner pays GoGoCash);
- * `member_cashback` is `payoutNew` (what the wallet pays the member);
- * `status` is the canonical status (`paid` reads as `approved`);
- * `converted_at` is ISO 8601 UTC. No name, email or phone column.
+ * The header, in order. `member_user_id` is the member's bare User ID: the
+ * server strips the `user_id:` prefix that the stored `aff_sub1` carries
+ * (`optimise.mappers.ts`). `order_id_1..4` are `adv_sub1..4`; `commission` is
+ * `payout` (what the partner pays GoGoCash); `member_cashback` is `payoutNew`
+ * (what the wallet pays the member); `status` is the canonical status (`paid`
+ * reads as `approved`); `converted_at` is ISO 8601 UTC. No name, email or phone
+ * column.
  */
 export const ADMIN_V2_CONVERSION_EXPORT_COLUMNS = [
   "conversion_id",

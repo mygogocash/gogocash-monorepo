@@ -15,7 +15,7 @@
  *   PUT  /admin/missing-orders/:id/submit         key missing-order-submit
  *   POST /admin/missing-orders/:id/notes          key missing-order-note
  * Switch only (success falls through to today's handlers in mockApiCore.ts,
- * which already send the contract shape):
+ * which this module does not change):
  *   GET  /admin/affiliate/stuck-reservations        key stuck-links
  *   POST /admin/affiliate/stuck-reservations/clear  key stuck-links-clear
  *
@@ -34,6 +34,11 @@
  * Roles, as the API: the map write is approver + conversion:manage (an
  * editor is refused here; mockApiCore refuses a viewer first), the export is
  * support and up. Reads at the viewer floor are not checked.
+ *
+ * Fixture-only difference from the API: a `userId` is not checked as an
+ * ObjectId, because the mock members are `u<n>` ids (the API answers 400 for
+ * one). Claim ids are ObjectIds here, so the detail, submit and note routes
+ * answer a non-ObjectId id with the API's 400.
  */
 import {
   ADMIN_V2_CONVERSION_EXPORT_COLUMNS,
@@ -48,6 +53,8 @@ import {
   ADMIN_V2_REJECTION_NOTES_MAX_LIMIT,
   CONVERSION_REJECTION_REASON_TYPES,
   cutMoney2,
+  parseIso2,
+  type AdminV2ConversionExportColumn,
   type AdminV2ConversionSearchKey,
   type AdminV2ConversionsPartnersErrorBody,
   type AdminV2MapRejectionNoteResponse,
@@ -95,13 +102,37 @@ const MISSING_STATUS_LIST =
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 /**
- * The two list reads that refuse with the head-office words. The map write
- * has no head-office check on the API, so it refuses with the generic words.
+ * The three rejection-note routes refuse with the head-office words. The API's
+ * list and map routes both run the head-office check (`requireHq`) before they
+ * read or write, so a country-scoped admin gets the same words on the map write.
  */
 const REJECTION_KEYS: ReadonlySet<string> = new Set([
   "rejection-notes",
   "saved-rejection-notes",
+  "rejection-note-map",
 ]);
+
+/** The API's `MAX_PARTNER_NOTE_KEY_LENGTH` (500), doubled for the map body's note. */
+const MAX_MAP_NOTE_LENGTH = 1000;
+/** `class-validator`'s IsDateString, close enough for the shapes the page sends. */
+const ISO_8601 =
+  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+const BAD_MISSING_ORDER_ID = "The missing order id you provided is not valid.";
+
+/** Whether a query date passes the DTO's IsDateString and reads as a time. */
+function isIso8601(value: string): boolean {
+  return ISO_8601.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** A from or to bound: a date-only from starts its UTC day, a date-only to ends it. */
+function boundAt(value: string, end: boolean): number {
+  if (DATE_ONLY.test(value)) {
+    return Date.parse(`${value}T${end ? "23:59:59.999" : "00:00:00.000"}Z`);
+  }
+  return Date.parse(value);
+}
 
 /** One conversion row the export reads (the API's list row, fixture form). */
 type ExportSeedRow = {
@@ -300,7 +331,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
     overrides: Partial<AdminV2MissingOrderClaim>,
   ): AdminV2MissingOrderClaim => ({
     id: "",
-    userId: "665f0c0ffee00000000000a1",
+    userId: "u1",
     userName: "somchai.k",
     email: "somchai@example.com",
     phone: "+66812345678",
@@ -336,7 +367,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
   });
   return [
     claim({
-      id: "mo_new",
+      id: "665f0c0ffee00000000000c1",
       orderId: "250927ABCD1234",
       submittedDate: ago(1),
       partnerTracking: {
@@ -355,7 +386,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       },
     }),
     claim({
-      id: "mo_tracking",
+      id: "665f0c0ffee00000000000c2",
       orderId: "LZ-88812",
       merchantName: "Lazada TH",
       providerOfferId: 5010,
@@ -370,7 +401,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       ],
     }),
     claim({
-      id: "mo_submitted",
+      id: "665f0c0ffee00000000000c3",
       orderId: "AG-1",
       merchantName: "Agoda",
       providerOfferId: 7002,
@@ -381,7 +412,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       partnerSubmittedTo: "involve",
     }),
     claim({
-      id: "mo_no_answer",
+      id: "665f0c0ffee00000000000c4",
       orderId: "ORD-77001",
       status: "under_review",
       submittedDate: ago(45),
@@ -401,9 +432,9 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       },
     }),
     claim({
-      id: "mo_approved",
+      id: "665f0c0ffee00000000000c5",
       orderId: "250901QWER5678",
-      userId: "665f0c0ffee00000000000a2",
+      userId: "u2",
       userName: "nok.p",
       email: "nok@example.com",
       status: "approved",
@@ -428,9 +459,9 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       },
     }),
     claim({
-      id: "mo_paid",
+      id: "665f0c0ffee00000000000c6",
       orderId: "250815ZXCV4321",
-      userId: "665f0c0ffee00000000000a2",
+      userId: "u2",
       userName: "nok.p",
       email: "nok@example.com",
       offerSource: "optimise",
@@ -456,7 +487,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
       },
     }),
     claim({
-      id: "mo_rejected",
+      id: "665f0c0ffee00000000000c7",
       orderId: "ORD-66012",
       status: "rejected",
       submittedDate: ago(25),
@@ -602,29 +633,31 @@ function canonicalStatus(row: ExportSeedRow): string {
   return row.conversion_status === "paid" ? "approved" : row.conversion_status;
 }
 
+/** One line per row: each cell looked up by its column name, in the contract's order. */
 function buildCsv(rows: ExportSeedRow[]): string {
-  const lines = rows.map((row) =>
-    [
-      row.conversion_id,
-      row.datetime_conversion,
-      row.offer_name,
-      row.offer_id,
-      row.merchant_id,
-      row.market,
-      row.aff_sub1,
-      row.adv_sub1,
-      row.adv_sub2,
-      row.adv_sub3,
-      row.adv_sub4,
-      row.currency,
-      cutMoney2(row.sale_amount).toFixed(2),
-      cutMoney2(row.payout).toFixed(2),
-      cutMoney2(row.payoutNew).toFixed(2),
-      canonicalStatus(row),
-    ]
-      .map(csvCell)
-      .join(","),
-  );
+  const lines = rows.map((row) => {
+    const cells: Record<AdminV2ConversionExportColumn, unknown> = {
+      conversion_id: row.conversion_id,
+      converted_at: row.datetime_conversion,
+      shop: row.offer_name,
+      offer_id: row.offer_id,
+      merchant_id: row.merchant_id,
+      market: row.market,
+      member_user_id: row.aff_sub1,
+      order_id_1: row.adv_sub1,
+      order_id_2: row.adv_sub2,
+      order_id_3: row.adv_sub3,
+      order_id_4: row.adv_sub4,
+      currency: row.currency,
+      sale_amount: cutMoney2(row.sale_amount).toFixed(2),
+      commission: cutMoney2(row.payout).toFixed(2),
+      member_cashback: cutMoney2(row.payoutNew).toFixed(2),
+      status: canonicalStatus(row),
+    };
+    return ADMIN_V2_CONVERSION_EXPORT_COLUMNS.map((column) =>
+      csvCell(cells[column]),
+    ).join(",");
+  });
   return `${CSV_BOM}${[ADMIN_V2_CONVERSION_EXPORT_COLUMNS.join(","), ...lines].join("\n")}\n`;
 }
 
@@ -647,26 +680,24 @@ function exportConversions(
 ): MockApiResult {
   if (state === "empty") return ok(buildCsv([]));
   const keyParam = searchParams.get("key") ?? "";
-  if (keyParam !== "" && !isSearchKey(keyParam)) {
-    return badRequest(
-      `search key must be one of ${ADMIN_V2_CONVERSION_SEARCH_KEYS.join(", ")}`,
-    );
+  const rawSearch = searchParams.get("search") ?? "";
+  // The API checks the key only when a search term comes with it (`search && key`).
+  if (keyParam !== "" && rawSearch !== "" && !isSearchKey(keyParam)) {
+    return badRequest("The search key you provided is not valid.");
   }
   const searchKey = isSearchKey(keyParam) ? keyParam : null;
-  const search = (searchParams.get("search") ?? "").trim();
+  const search = rawSearch.trim();
   const requested = (searchParams.get("status") ?? "").toLowerCase();
   const status = requested === "paid" ? "approved" : requested;
-  const markets = (searchParams.get("market") ?? "")
-    .split(",")
-    .map((code) => code.trim().toUpperCase())
-    .filter((code) => code !== "");
+  // One ISO-2 market, read the way the API reads it: an unreadable value drops the filter.
+  const market = parseIso2(searchParams.get("market"));
   const rows = CONVERSIONS.filter(
     (row) =>
       (status === "" || canonicalStatus(row) === status) &&
       (searchKey === null ||
         search === "" ||
         matchesConversion(row, searchKey, search)) &&
-      (markets.length === 0 || markets.includes(row.market.toUpperCase())),
+      (market === undefined || row.market === market),
   ).sort(
     (a, b) =>
       Date.parse(b.datetime_conversion) - Date.parse(a.datetime_conversion),
@@ -685,12 +716,44 @@ function rejectionLimit(searchParams: URLSearchParams): number {
   );
 }
 
+/**
+ * The validation pipe's messages for the map body: the DTO's rules (`note`:
+ * a string of 1 to 1000 characters; `type`: one of the six), in field order.
+ */
+function mapBodyMessages(payload: Record<string, unknown>): string[] {
+  const messages: string[] = [];
+  const note = payload.note;
+  if (typeof note !== "string") messages.push("note must be a string");
+  if (typeof note !== "string" || note.length < 1) {
+    messages.push("note must be longer than or equal to 1 characters");
+  }
+  if (typeof note !== "string" || note.length > MAX_MAP_NOTE_LENGTH) {
+    messages.push(
+      `note must be shorter than or equal to ${MAX_MAP_NOTE_LENGTH} characters`,
+    );
+  }
+  const type = payload.type;
+  if (typeof type !== "string") messages.push("type must be a string");
+  if (!isRejectionType(type)) {
+    messages.push(
+      `type must be one of the following values: ${CONVERSION_REJECTION_REASON_TYPES.join(", ")}`,
+    );
+  }
+  return messages;
+}
+
 /** Saves a type for a note, or changes the saved one (the API upserts by note_key). */
 function saveRejectionNote(body: unknown): MockApiResult {
   const payload = bodyObject(body);
-  const key = typeof payload.note === "string" ? noteKey(payload.note) : "";
+  const note = typeof payload.note === "string" ? payload.note : "";
   const type = payload.type;
-  if (key === "" || !isRejectionType(type)) {
+  const messages = mapBodyMessages(payload);
+  if (messages.length > 0 || !isRejectionType(type)) {
+    return badRequest(messages);
+  }
+  // The route's own check runs after the pipe: a note with no key left.
+  const key = noteKey(note);
+  if (key === "") {
     const message: AdminV2ConversionsPartnersErrorBody = {
       message: "Enter the partner note and one of the reason types.",
     };
@@ -805,11 +868,23 @@ function listMissingOrders(
       `partner must be one of the following values: ${ADMIN_V2_MISSING_ORDER_PARTNERS.join(", ")}`,
     ]);
   }
-  const page = Math.max(1, intParam(searchParams, "page", 1));
-  const limit = clamp(
-    intParam(searchParams, "limit", ADMIN_V2_MISSING_ORDERS_DEFAULT_LIMIT),
-    1,
+  // The validation pipe checks the dates (`@IsDateString`) before the service runs.
+  const dateErrors = (["from", "to"] as const)
+    .filter((name) => {
+      const value = searchParams.get(name);
+      return value !== null && !isIso8601(value);
+    })
+    .map((name) => `${name} must be a valid ISO 8601 date string`);
+  if (dateErrors.length > 0) return badRequest(dateErrors);
+  // The API reads page and limit with `Number(x) || default`, so 0 means the default.
+  const page = Math.max(1, Number(searchParams.get("page")) || 1);
+  const limit = Math.min(
     ADMIN_V2_MISSING_ORDERS_MAX_LIMIT,
+    Math.max(
+      1,
+      Number(searchParams.get("limit")) ||
+        ADMIN_V2_MISSING_ORDERS_DEFAULT_LIMIT,
+    ),
   );
   if (state === "empty") {
     const body: AdminV2MissingOrderListResponse = {
@@ -824,6 +899,15 @@ function listMissingOrders(
   const search = (searchParams.get("search") ?? "").trim();
   const from = searchParams.get("from");
   const to = searchParams.get("to");
+  // The service's own checks, after the pipe: a bad offer id, then a search over 120 characters.
+  if (offerId && !OBJECT_ID_HEX.test(offerId)) {
+    return badRequest("The offerId you provided is not valid.");
+  }
+  if (search.length > 120) {
+    return badRequest("The search you provided is not valid.");
+  }
+  const fromAt = from ? boundAt(from, false) : null;
+  const toAt = to ? boundAt(to, true) : null;
   const rows = claims
     .filter((claim) => !userId || claim.userId === userId)
     .filter((claim) => !statuses || statuses.has(claim.status))
@@ -834,11 +918,9 @@ function listMissingOrders(
     .filter((claim) => !offerId || claim.merchantId === offerId)
     .filter((claim) => !search || matchesSearch(claim, search))
     .filter(
-      (claim) => !from || claim.submittedDate.slice(0, 10) >= from.slice(0, 10),
+      (claim) => fromAt === null || Date.parse(claim.submittedDate) >= fromAt,
     )
-    .filter(
-      (claim) => !to || claim.submittedDate.slice(0, 10) <= to.slice(0, 10),
-    )
+    .filter((claim) => toAt === null || Date.parse(claim.submittedDate) <= toAt)
     .sort((a, b) =>
       stage === "no_answer"
         ? Date.parse(a.partnerSubmittedAt ?? "") -
@@ -951,6 +1033,7 @@ function writeAnswer(
 }
 
 function submitClaim(id: string): MockApiResult {
+  if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
   const claim = claims.find((item) => item.id === id);
   if (!claim) return notFound(`Missing order ${id} not found`);
   const [tracked] = claim.trackedConversions;
@@ -970,10 +1053,12 @@ function submitClaim(id: string): MockApiResult {
 }
 
 function addClaimNote(id: string, body: unknown): MockApiResult {
+  if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
   const claim = claims.find((item) => item.id === id);
   if (!claim) return notFound(`Missing order ${id} not found`);
+  // The API's AddNoteDto checks only that the text is a string, so "" is a note.
   const text = bodyObject(body).text;
-  if (typeof text !== "string" || text.length === 0) {
+  if (typeof text !== "string") {
     return badRequest(["text must be a string"]);
   }
   claim.notes.push({
@@ -1093,6 +1178,7 @@ export function tryMockAdminV2ConversionsPartnersRequest(
       return ok(answer);
     }
     case "missing-order": {
+      if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
       const claim =
         state === "empty" ? undefined : claims.find((item) => item.id === id);
       if (!claim) return notFound(`Missing order ${id} not found`);

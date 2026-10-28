@@ -14,6 +14,7 @@ import {
   submitMissingOrderClaim,
 } from "@/lib/api/adminV2ConversionsPartnersApi";
 import client from "@/lib/axios/client";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 vi.mock("@/lib/axios/client", () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
@@ -26,6 +27,21 @@ const put = vi.mocked(client.put);
 type Reply = Awaited<ReturnType<typeof client.get>>;
 /** An axios reply: only `data` matters to the client. */
 const reply = (data: unknown) => ({ data }) as Reply;
+
+/**
+ * A call that fails the way axios fails a reply: the client's own
+ * `transformResponse` runs on the error body with its status, and the
+ * rejection carries that body as `response.data`.
+ */
+function rejectingWith(status: number, raw: string) {
+  return (_url: string, config?: { transformResponse?: unknown }) => {
+    const transforms = config?.transformResponse as Array<
+      (data: unknown, headers: unknown, status: number) => unknown
+    >;
+    const data = transforms[0]!(raw, {}, status);
+    return Promise.reject({ response: { status, data } });
+  };
+}
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -99,14 +115,36 @@ describe("admin v2 Conversions and Partners client (#4376)", () => {
     );
   });
 
-  it("leaves CSV text that is already raw unchanged", async () => {
+  it("drops the BOM that a browser drops from a real response", async () => {
     get.mockResolvedValue(reply("\uFEFFa,b\n"));
-    await expect(exportConversionListCsv({})).resolves.toBe("\uFEFFa,b\n");
+    await expect(exportConversionListCsv({})).resolves.toBe("a,b\n");
   });
 
-  it("unwraps the JSON string literal the mock route answers", async () => {
+  it("unwraps the JSON string literal the mock route answers, and drops its BOM", async () => {
     get.mockResolvedValue(reply(JSON.stringify("\uFEFFa,b\n1,2\n")));
-    await expect(exportConversionListCsv({})).resolves.toBe("\uFEFFa,b\n1,2\n");
+    await expect(exportConversionListCsv({})).resolves.toBe("a,b\n1,2\n");
+  });
+
+  it("reads a string error body as the API's JSON, so the page shows its words", async () => {
+    const words =
+      "More than 10000 conversions match this export. Narrow the filters, then export again.";
+    get.mockImplementationOnce(
+      rejectingWith(400, JSON.stringify({ message: words })),
+    );
+    const error = await exportConversionListCsv({}).catch(
+      (caught: unknown) => caught,
+    );
+    expect(getApiErrorMessage(error)).toBe(words);
+  });
+
+  it("keeps a string error body that is not JSON as its text", async () => {
+    get.mockImplementationOnce(rejectingWith(502, "Bad gateway"));
+    const error = await exportConversionListCsv({}).catch(
+      (caught: unknown) => caught,
+    );
+    expect((error as { response: { data: unknown } }).response.data).toBe(
+      "Bad gateway",
+    );
   });
 
   it("reads the missing-order list with the query as params", async () => {

@@ -114,9 +114,13 @@ const ROUTES: [string, string, unknown?][] = [
   ["GET", "admin/conversion-all/export"],
   ["GET", "admin/missing-orders"],
   ["GET", "admin/missing-orders/stats"],
-  ["GET", "admin/missing-orders/mo_new"],
-  ["PUT", "admin/missing-orders/mo_new/submit", {}],
-  ["POST", "admin/missing-orders/mo_rejected/notes", { text: "Called" }],
+  ["GET", "admin/missing-orders/665f0c0ffee00000000000c1"],
+  ["PUT", "admin/missing-orders/665f0c0ffee00000000000c1/submit", {}],
+  [
+    "POST",
+    "admin/missing-orders/665f0c0ffee00000000000c7/notes",
+    { text: "Called" },
+  ],
   ["GET", "admin/affiliate/stuck-reservations"],
   [
     "POST",
@@ -195,7 +199,7 @@ describe("Admin v2 Conversions and Partners mock matches the contract (#4376)", 
     );
   });
 
-  it("stuck links: today's handlers already have the contract's shape", async () => {
+  it("stuck links: today's handlers are checked against the contract's keys", async () => {
     const list = await call("GET", "admin/affiliate/stuck-reservations");
     expectShape(
       list.body,
@@ -234,7 +238,7 @@ describe("Admin v2 Conversions and Partners mock matches the contract (#4376)", 
     }
   });
 
-  it("export: a CSV whose header is the contract's columns and whose rows have 16 cells", async () => {
+  it("export: the header is the contract's 16 columns in order, and every row has one cell per column", async () => {
     const { status, body } = await call("GET", "admin/conversion-all/export");
     expect(status).toBe(200);
     expect(typeof body).toBe("string");
@@ -242,11 +246,27 @@ describe("Admin v2 Conversions and Partners mock matches the contract (#4376)", 
       .replace(/^\uFEFF/, "")
       .split("\n")
       .filter(Boolean);
+    // Pinned as a literal, not read from the constant: a reordered contract
+    // (a swapped money column, say) must fail here, because the mock builds its
+    // rows from the same constant and so would agree with a reordered header.
+    expect(header).toBe(
+      "conversion_id,converted_at,shop,offer_id,merchant_id,market,member_user_id,order_id_1,order_id_2,order_id_3,order_id_4,currency,sale_amount,commission,member_cashback,status",
+    );
     expect(header).toBe(ADMIN_V2_CONVERSION_EXPORT_COLUMNS.join(","));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
-      expect(splitCsvLine(row), row).toHaveLength(16);
+      expect(splitCsvLine(row), row).toHaveLength(
+        ADMIN_V2_CONVERSION_EXPORT_COLUMNS.length,
+      );
     }
+    // Money by column name: 600101 is a 1290.50 sale, 64.52 commission, 51.61 cashback.
+    const names = header.split(",");
+    const row = rows.find((line) => line.startsWith("600101,"));
+    expect(row).toBeDefined();
+    const cells = splitCsvLine(row!);
+    expect(cells[names.indexOf("sale_amount")]).toBe("1290.50");
+    expect(cells[names.indexOf("commission")]).toBe("64.52");
+    expect(cells[names.indexOf("member_cashback")]).toBe("51.61");
   });
 
   it("missing orders: list rows, stats and detail carry every claim key", async () => {
@@ -281,12 +301,15 @@ describe("Admin v2 Conversions and Partners mock matches the contract (#4376)", 
       "byStage",
     );
 
-    const detail = await call("GET", "admin/missing-orders/mo_tracking");
+    const detail = await call(
+      "GET",
+      "admin/missing-orders/665f0c0ffee00000000000c2",
+    );
     expectShape(detail.body, claim, "detail");
 
     const submitted = await call(
       "PUT",
-      "admin/missing-orders/mo_new/submit",
+      "admin/missing-orders/665f0c0ffee00000000000c1/submit",
       {},
     );
     expect(submitted.body).not.toHaveProperty("trackedConversions");

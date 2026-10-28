@@ -83,20 +83,38 @@ export async function exportConversionListCsv(
   const { data } = await client.get<unknown>(ADMIN_V2_CONVERSION_EXPORT_PATH, {
     params: query,
     responseType: "text",
-    transformResponse: [(raw: unknown) => raw],
+    transformResponse: [readText],
   });
   return csvText(data);
+}
+
+/**
+ * With `responseType: "text"` axios hands the body over as a raw string, error
+ * bodies included. Parse an error body (status 400 and up) so the page shows
+ * the API's words; keep the raw text when it is not JSON, and keep success
+ * text as it is.
+ */
+function readText(raw: unknown, _headers?: unknown, status?: number): unknown {
+  if (typeof raw !== "string" || (status ?? 0) < 400) return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
 }
 
 /**
  * The API sends text/csv. The admin mock route answers JSON only, so in mock
  * mode the CSV arrives as a JSON string literal (the static mock adapter
  * hands back the string itself). The file starts with the byte-order mark or
- * the header, never with a double quote, so a leading quote means JSON.
+ * the header, never with a double quote, so a leading quote means JSON. A
+ * browser drops a leading byte-order mark from a real response, so it is
+ * dropped here too; the page adds one when it saves.
  */
 function csvText(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  return raw.startsWith('"') ? (JSON.parse(raw) as string) : raw;
+  const text = raw.startsWith('"') ? (JSON.parse(raw) as string) : raw;
+  return text.replace(/^\uFEFF/, "");
 }
 
 export async function getMissingOrderList(

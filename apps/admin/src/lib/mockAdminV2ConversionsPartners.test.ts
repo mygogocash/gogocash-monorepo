@@ -165,18 +165,48 @@ describe("POST admin/rejection-reasons/map (rejection-note-map)", () => {
     );
   });
 
-  it("refuses a blank note or an unknown type with the route's message", () => {
-    for (const body of [
-      { note: "   ", type: "repeat" },
-      { note: "x", type: "nope" },
-    ]) {
-      expect(answer(save(body))).toEqual({
-        status: 400,
-        body: {
-          message: "Enter the partner note and one of the reason types.",
-        },
-      });
-    }
+  it("answers a blank note with the validation pipe's message", () => {
+    expect(answer(save({ note: "", type: "repeat" }))).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ["note must be longer than or equal to 1 characters"],
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers a note over 1000 characters with the validation pipe's message", () => {
+    expect(answer(save({ note: "x".repeat(1001), type: "repeat" }))).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ["note must be shorter than or equal to 1000 characters"],
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers an unknown type with the validation pipe's list of types", () => {
+    expect(answer(save({ note: "x", type: "nope" }))).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: [
+          "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, other",
+        ],
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers a whitespace-only note with the route's own message", () => {
+    expect(answer(save({ note: "   ", type: "repeat" }))).toEqual({
+      status: 400,
+      body: {
+        message: "Enter the partner note and one of the reason types.",
+      },
+    });
   });
 
   it("refuses an editor, whom the API refuses on rank", () => {
@@ -186,11 +216,11 @@ describe("POST admin/rejection-reasons/map (rejection-note-map)", () => {
     });
   });
 
-  it("answers a refused map write with the API's words, not the head-office ones", () => {
+  it("answers a refused map write with the head-office words, as the list reads do", () => {
     setState("rejection-note-map", "refused");
     expect(answer(save({ note: "Duplicate order.", type: "repeat" }))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: { statusCode: 403, message: HQ_ONLY, error: "Forbidden" },
     });
   });
 
@@ -335,21 +365,34 @@ describe("GET admin/conversion-all/export (conversions-export)", () => {
     ).toEqual(["600101", "600104"]);
   });
 
-  it("refuses an unknown search key with 400", () => {
+  it("refuses an unknown search key with the list's words, only with a search term", () => {
     expect(answer(exportCall({ key: "bad", search: "x" }))).toEqual({
       status: 400,
       body: {
         statusCode: 400,
-        message:
-          "search key must be one of aff_sub1, conversion_id, adv_sub1, adv_sub2, adv_sub3, adv_sub4",
+        message: "The search key you provided is not valid.",
         error: "Bad Request",
       },
     });
+    expect(answer(exportCall({ key: "bad" })).status).toBe(200);
   });
 
-  it("filters by market", () => {
+  it("reads one ISO-2 market, as the API's parseIso2 does", () => {
     expect(conversionIds(csvRows(exportCsv({ market: "VN" })))).toEqual([
       "600103",
+    ]);
+    expect(conversionIds(csvRows(exportCsv({ market: "vn" })))).toEqual([
+      "600103",
+    ]);
+  });
+
+  it("drops the market filter for a comma list, which parseIso2 cannot read", () => {
+    expect(conversionIds(csvRows(exportCsv({ market: "VN,XX" })))).toEqual([
+      "600101",
+      "600102",
+      "600103",
+      "600104",
+      "600105",
     ]);
   });
 
@@ -386,7 +429,7 @@ describe("GET admin/missing-orders (missing-orders)", () => {
   it("lists the seven claims, newest filed first", () => {
     const page = list();
     expect(page.data).toHaveLength(7);
-    expect(page.data[0].id).toBe("mo_new");
+    expect(page.data[0].id).toBe("665f0c0ffee00000000000c1");
   });
 
   it("carries trackedConversions on every row", () => {
@@ -399,15 +442,24 @@ describe("GET admin/missing-orders (missing-orders)", () => {
   });
 
   it("filters by stage", () => {
-    expect(claimIds({ stage: "to_send" })).toEqual(["mo_new", "mo_tracking"]);
-    expect(claimIds({ stage: "submitted" })).toEqual([
-      "mo_submitted",
-      "mo_no_answer",
+    expect(claimIds({ stage: "to_send" })).toEqual([
+      "665f0c0ffee00000000000c1",
+      "665f0c0ffee00000000000c2",
     ]);
-    expect(claimIds({ stage: "approved" })).toEqual(["mo_approved"]);
-    expect(claimIds({ stage: "paid" })).toEqual(["mo_paid"]);
-    expect(claimIds({ stage: "rejected" })).toEqual(["mo_rejected"]);
-    expect(claimIds({ stage: "no_answer" })).toEqual(["mo_no_answer"]);
+    expect(claimIds({ stage: "submitted" })).toEqual([
+      "665f0c0ffee00000000000c3",
+      "665f0c0ffee00000000000c4",
+    ]);
+    expect(claimIds({ stage: "approved" })).toEqual([
+      "665f0c0ffee00000000000c5",
+    ]);
+    expect(claimIds({ stage: "paid" })).toEqual(["665f0c0ffee00000000000c6"]);
+    expect(claimIds({ stage: "rejected" })).toEqual([
+      "665f0c0ffee00000000000c7",
+    ]);
+    expect(claimIds({ stage: "no_answer" })).toEqual([
+      "665f0c0ffee00000000000c4",
+    ]);
   });
 
   it("filters by a status list", () => {
@@ -419,16 +471,23 @@ describe("GET admin/missing-orders (missing-orders)", () => {
   });
 
   it("searches the order ID, a member's email and the partner", () => {
-    expect(claimIds({ search: "LZ-88812" })).toEqual(["mo_tracking"]);
-    expect(claimIds({ search: "nok@" })).toEqual(["mo_approved", "mo_paid"]);
-    expect(claimIds({ partner: "optimise" })).toEqual(["mo_paid"]);
+    expect(claimIds({ search: "LZ-88812" })).toEqual([
+      "665f0c0ffee00000000000c2",
+    ]);
+    expect(claimIds({ search: "nok@" })).toEqual([
+      "665f0c0ffee00000000000c5",
+      "665f0c0ffee00000000000c6",
+    ]);
+    expect(claimIds({ partner: "optimise" })).toEqual([
+      "665f0c0ffee00000000000c6",
+    ]);
   });
 
   it("pages like the API and cuts limit to 1..100", () => {
     const page2 = list({ limit: "2", page: "2" });
     expect(page2.data.map((claim) => claim.id)).toEqual([
-      "mo_submitted",
-      "mo_approved",
+      "665f0c0ffee00000000000c3",
+      "665f0c0ffee00000000000c5",
     ]);
     expect(page2.meta).toEqual({ total: 7, page: 2, limit: 2, totalPages: 4 });
     expect(list({ limit: "500" }).meta.limit).toBe(100);
@@ -462,6 +521,96 @@ describe("GET admin/missing-orders (missing-orders)", () => {
         error: "Bad Request",
       },
     });
+  });
+
+  it("reads a limit of 0 as the default page size, as the API does", () => {
+    expect(list({ limit: "0" }).meta.limit).toBe(20);
+  });
+
+  it("refuses a search longer than 120 characters with the API's words", () => {
+    expect(
+      answer(call("GET", "admin/missing-orders", { search: "x".repeat(121) })),
+    ).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: "The search you provided is not valid.",
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("compares a from or to bound as a full timestamp, and a date-only to as the whole day", () => {
+    const submitted = bodyOf<{ submittedDate: string }>(
+      call("GET", "admin/missing-orders/665f0c0ffee00000000000c3"),
+    ).submittedDate;
+    const aSecondLater = new Date(Date.parse(submitted) + 1000).toISOString();
+    expect(claimIds({ from: aSecondLater })).toEqual([
+      "665f0c0ffee00000000000c1",
+      "665f0c0ffee00000000000c2",
+    ]);
+    expect(claimIds({ from: submitted })).toEqual([
+      "665f0c0ffee00000000000c1",
+      "665f0c0ffee00000000000c2",
+      "665f0c0ffee00000000000c3",
+    ]);
+    expect(claimIds({ to: submitted.slice(0, 10) })).toEqual([
+      "665f0c0ffee00000000000c3",
+      "665f0c0ffee00000000000c5",
+      "665f0c0ffee00000000000c7",
+      "665f0c0ffee00000000000c6",
+      "665f0c0ffee00000000000c4",
+    ]);
+  });
+
+  it("refuses a from or to that is not an ISO 8601 date, with the validation pipe's words", () => {
+    expect(
+      answer(call("GET", "admin/missing-orders", { from: "garbage" })),
+    ).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ["from must be a valid ISO 8601 date string"],
+        error: "Bad Request",
+      },
+    });
+    expect(
+      answer(call("GET", "admin/missing-orders", { to: "2026-13-45" })),
+    ).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ["to must be a valid ISO 8601 date string"],
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("refuses an offerId that is not an ObjectId, with the API's words", () => {
+    expect(
+      answer(call("GET", "admin/missing-orders", { offerId: "nope" })),
+    ).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: "The offerId you provided is not valid.",
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers a member's claims for the mock member id, so member pages show them", () => {
+    expect(claimIds({ userId: "u1" })).toEqual([
+      "665f0c0ffee00000000000c1",
+      "665f0c0ffee00000000000c2",
+      "665f0c0ffee00000000000c3",
+      "665f0c0ffee00000000000c7",
+      "665f0c0ffee00000000000c4",
+    ]);
+    expect(claimIds({ userId: "u2" })).toEqual([
+      "665f0c0ffee00000000000c5",
+      "665f0c0ffee00000000000c6",
+    ]);
   });
 
   it("answers an empty page", () => {
@@ -519,7 +668,7 @@ describe("GET admin/missing-orders/stats (missing-order-stats)", () => {
 
   it("names the oldest pending claim by its filing day", () => {
     const tracking = bodyOf<{ submittedDate: string }>(
-      call("GET", "admin/missing-orders/mo_tracking"),
+      call("GET", "admin/missing-orders/665f0c0ffee00000000000c2"),
     );
     expect(stats().oldestPendingAt).toBe(tracking.submittedDate);
   });
@@ -568,17 +717,28 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
 
   it("answers the claim with its partner settlement", () => {
     const body = bodyOf<{ partnerSettlement: { partnerPaid: boolean } }>(
-      claim("mo_paid"),
+      claim("665f0c0ffee00000000000c6"),
     );
     expect(body.partnerSettlement.partnerPaid).toBe(true);
   });
 
-  it("answers 404 for an unknown claim", () => {
+  it("answers 400 for an id that is not an ObjectId, as the API does", () => {
     expect(answer(claim("nope"))).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: "The missing order id you provided is not valid.",
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers 404 for an unknown ObjectId", () => {
+    expect(answer(claim("665f0c0ffee00000000000ff"))).toEqual({
       status: 404,
       body: {
         statusCode: 404,
-        message: "Missing order nope not found",
+        message: "Missing order 665f0c0ffee00000000000ff not found",
         error: "Not Found",
       },
     });
@@ -586,17 +746,20 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
 
   it("answers 404 when the list is empty", () => {
     setState("missing-order", "empty");
-    expect(answer(claim("mo_paid")).status).toBe(404);
+    expect(answer(claim("665f0c0ffee00000000000c6")).status).toBe(404);
   });
 
   it("answers the drawn error", () => {
     setState("missing-order", "error");
-    expect(answer(claim("mo_paid"))).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(claim("665f0c0ffee00000000000c6"))).toEqual({
+      status: 500,
+      body: INTERNAL,
+    });
   });
 
   it("refuses with the API words", () => {
     setState("missing-order", "refused");
-    expect(answer(claim("mo_paid"))).toEqual({
+    expect(answer(claim("665f0c0ffee00000000000c6"))).toEqual({
       status: 403,
       body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
     });
@@ -608,10 +771,10 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
     call("PUT", `admin/missing-orders/${id}/submit`, {}, {});
 
   it("sends a New claim to the partner and answers the write shape", () => {
-    const result = answer(submit("mo_new"));
+    const result = answer(submit("665f0c0ffee00000000000c1"));
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
-      id: "mo_new",
+      id: "665f0c0ffee00000000000c1",
       status: "under_review",
       partnerSubmittedTo: "involve",
     });
@@ -619,8 +782,8 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
   });
 
   it("refuses a second submit: only a New claim can be submitted", () => {
-    submit("mo_new");
-    expect(answer(submit("mo_new"))).toEqual({
+    submit("665f0c0ffee00000000000c1");
+    expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
       status: 409,
       body: {
         statusCode: 409,
@@ -631,7 +794,7 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
   });
 
   it("refuses an order the member already tracks", () => {
-    expect(answer(submit("mo_tracking"))).toEqual({
+    expect(answer(submit("665f0c0ffee00000000000c2"))).toEqual({
       status: 409,
       body: {
         statusCode: 409,
@@ -642,12 +805,23 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
     });
   });
 
-  it("answers 404 for an unknown claim", () => {
+  it("answers 400 for an id that is not an ObjectId, as the API does", () => {
     expect(answer(submit("nope"))).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: "The missing order id you provided is not valid.",
+        error: "Bad Request",
+      },
+    });
+  });
+
+  it("answers 404 for an unknown ObjectId", () => {
+    expect(answer(submit("665f0c0ffee00000000000ff"))).toEqual({
       status: 404,
       body: {
         statusCode: 404,
-        message: "Missing order nope not found",
+        message: "Missing order 665f0c0ffee00000000000ff not found",
         error: "Not Found",
       },
     });
@@ -655,12 +829,15 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
 
   it("answers the drawn error", () => {
     setState("missing-order-submit", "error");
-    expect(answer(submit("mo_new"))).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
+      status: 500,
+      body: INTERNAL,
+    });
   });
 
   it("refuses with the API words", () => {
     setState("missing-order-submit", "refused");
-    expect(answer(submit("mo_new"))).toEqual({
+    expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
       status: 403,
       body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
     });
@@ -668,7 +845,7 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
 
   it("ignores an empty state, because a write always answers", () => {
     setState("missing-order-submit", "empty");
-    expect(answer(submit("mo_new")).status).toBe(200);
+    expect(answer(submit("665f0c0ffee00000000000c1")).status).toBe(200);
   });
 });
 
@@ -677,7 +854,9 @@ describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
     call("POST", `admin/missing-orders/${id}/notes`, {}, body);
 
   it("adds the note as the mock admin and answers the write shape", () => {
-    const result = answer(note("mo_rejected", { text: "Called the member" }));
+    const result = answer(
+      note("665f0c0ffee00000000000c7", { text: "Called the member" }),
+    );
     expect(result.status).toBe(200);
     const { notes } = result.body as {
       notes: { adminName: string; note: string }[];
@@ -688,8 +867,15 @@ describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
     });
   });
 
-  it("refuses a blank note", () => {
-    expect(answer(note("mo_rejected", { text: "" }))).toEqual({
+  it("accepts an empty note, as the API's AddNoteDto does", () => {
+    const result = answer(note("665f0c0ffee00000000000c7", { text: "" }));
+    expect(result.status).toBe(200);
+    const { notes } = result.body as { notes: { note: string }[] };
+    expect(notes[notes.length - 1].note).toBe("");
+  });
+
+  it("refuses a note that is not a string", () => {
+    expect(answer(note("665f0c0ffee00000000000c7", { text: 5 }))).toEqual({
       status: 400,
       body: {
         statusCode: 400,
@@ -701,7 +887,9 @@ describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
 
   it("answers the drawn error", () => {
     setState("missing-order-note", "error");
-    expect(answer(note("mo_rejected", { text: "Called the member" }))).toEqual({
+    expect(
+      answer(note("665f0c0ffee00000000000c7", { text: "Called the member" })),
+    ).toEqual({
       status: 500,
       body: INTERNAL,
     });
@@ -709,7 +897,9 @@ describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
 
   it("refuses with the API words", () => {
     setState("missing-order-note", "refused");
-    expect(answer(note("mo_rejected", { text: "Called the member" }))).toEqual({
+    expect(
+      answer(note("665f0c0ffee00000000000c7", { text: "Called the member" })),
+    ).toEqual({
       status: 403,
       body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
     });
