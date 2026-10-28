@@ -65,6 +65,7 @@ import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
   awaitingBank,
+  expiredBank,
   manualCrypto,
   pendingBank,
   summary,
@@ -140,6 +141,26 @@ describe("WithdrawPage: overview", () => {
       }),
     );
     expect(h.getWithdrawSummary).toHaveBeenCalledWith(undefined);
+  });
+
+  it("data > a request the expiry job ended reads Expired in the list, not Rejected (#3473, #4356)", async () => {
+    h.getWithdraws.mockResolvedValue(
+      page(
+        [
+          {
+            ...expiredBank,
+            status: "rejected",
+            rejection_code: "payout_details_expired" as const,
+          },
+        ],
+        1,
+      ),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(within(row).getByText("Expired")).toBeTruthy();
+    expect(within(row).queryByText("Rejected")).toBeNull();
   });
 
   it("data > All requests: member, pay to, transfer with its legs, and the guide's pill", async () => {

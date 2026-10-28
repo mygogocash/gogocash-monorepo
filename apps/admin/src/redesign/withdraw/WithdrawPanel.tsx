@@ -24,7 +24,6 @@ import {
 } from "./withdrawActions";
 import {
   amountLines,
-  canonicalStatus,
   correctionFieldsText,
   isBankTransfer,
   isManualPayoutDue,
@@ -34,6 +33,7 @@ import {
   payoutExpiry,
   payToLines,
   withdrawBoardPill,
+  withdrawDisplayStatus,
 } from "./withdrawModel";
 import {
   AmountBox,
@@ -99,7 +99,7 @@ export default function WithdrawPanel({
   onClose,
   onDone,
 }: Props) {
-  const status = canonicalStatus(row.status);
+  const status = withdrawDisplayStatus(row);
   const awaiting = status === "awaiting_payout_details";
   const bank = isBankTransfer(row);
   const deciding = canDecide && bank && isOpenRequest(status);
@@ -394,7 +394,7 @@ export default function WithdrawPanel({
       open
       density="roomy"
       title={title}
-      status={<StatusPill dot {...withdrawBoardPill(row.status)} />}
+      status={<StatusPill dot {...withdrawBoardPill(status)} />}
       meta={
         <>
           <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">

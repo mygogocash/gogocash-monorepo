@@ -17,6 +17,7 @@ import {
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "@/components/withdraw/withdrawAmountBreakdown";
+import { isPayoutDetailsExpired } from "@/lib/withdrawRowDisplay";
 import type { DataWithdrawsList } from "@/types/api";
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
@@ -40,6 +41,20 @@ const PILLS: Record<string, StatusName> = {
 
 export function canonicalStatus(raw: unknown): string {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+/**
+ * The status a piece shows for a row. The expiry job stores an ended request
+ * as `rejected` with `rejection_code: "payout_details_expired"` (#3473), and
+ * classic reads that as Expired, so the redesign does too (#4356).
+ */
+export function withdrawDisplayStatus(row: {
+  status?: unknown;
+  rejection_code?: unknown;
+}): string {
+  return isPayoutDetailsExpired(row.status, row.rejection_code)
+    ? "expired"
+    : canonicalStatus(row.status);
 }
 
 /** An unknown status keeps its own words on the neutral pill, never a settled colour. */

@@ -219,6 +219,17 @@ describe("withdrawal requests", () => {
     expect(requestLines([request({})], user)[0]?.statusNote).toBe("");
   });
 
+  it("given a request the expiry job ended > then its pill reads Expired (#3473, #4356)", () => {
+    const expired = {
+      ...request({ status: "rejected" }),
+      rejection_code: "payout_details_expired",
+    } as WithdrawList;
+    expect(requestLines([expired], user)[0]?.pill.label).toBe("Expired");
+    expect(
+      requestLines([request({ status: "rejected" })], user)[0]?.pill.label,
+    ).toBe("Rejected");
+  });
+
   it("settled MyCashback request > MCB, Attached, View", () => {
     const [line] = requestLines(
       [

@@ -801,6 +801,27 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
     ).getByText("Expired");
     expect(classesOf(pill)).toContain("bg-[#EEF1EF]");
   });
+
+  it("expired as the API stores it (rejected + payout_details_expired, #3473) > then Expired with its note, never a rejection (#4356)", () => {
+    renderPanel({
+      ...expiredBank,
+      status: "rejected",
+      rejection_code: "payout_details_expired",
+      rejection_reason: "Payout details not updated in time",
+      payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+    });
+    expect(
+      screen.getByText(
+        "Expired on 14/10/2026 11:20. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Reason for rejection")).toBeNull();
+    const pill = within(
+      screen.getByRole("heading", { name: "Withdrawal record" })
+        .parentElement as HTMLElement,
+    ).getByText("Expired");
+    expect(classesOf(pill)).toContain("bg-[#EEF1EF]");
+  });
 });
 
 describe("WithdrawPanel: records", () => {

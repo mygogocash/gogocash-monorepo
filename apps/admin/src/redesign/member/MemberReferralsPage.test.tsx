@@ -128,6 +128,24 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(screen.getByText("3 friends")).toBeTruthy();
   });
 
+  it("pending > money waiting for the partner shows beside Earned and on the friend's row (#3484, #4356)", async () => {
+    h.getUserReferralSummary.mockResolvedValue({
+      ...SUMMARY,
+      totals: { ...SUMMARY.totals, pending: 30 },
+      data: [{ ...SUMMARY.data[0], pending: 12.5 }],
+    });
+    renderPage();
+    expect(await screen.findByText("30.00 THB pending")).toBeTruthy();
+    expect(screen.getByText("THB · 12.50 pending")).toBeTruthy();
+  });
+
+  it("pending > nothing waiting, no pending words", async () => {
+    renderPage();
+    expect(await screen.findByText("120.00 THB")).toBeTruthy();
+    expect(screen.queryByText(/THB · .+ pending$/)).toBeNull();
+    expect(screen.queryByText(/ THB pending$/)).toBeNull();
+  });
+
   it("friends > the table, View opens the receipt, search asks the server", async () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "Invited friends" });
