@@ -39,6 +39,9 @@ async function bootstrap() {
   // verify HMAC signatures (e.g. catalog webhooks).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
+    // #4193: a request that arrives after shutdown starts gets a clean 503
+    // (Connection: close) instead of reaching an app that is closing.
+    return503OnClosing: true,
     ...bootstrapOptions,
   });
   const deploymentProof = getDeploymentProofIfAvailable();
@@ -152,7 +155,9 @@ async function bootstrap() {
   // and every Railway redeploy/scale-down drops buffered events and resets
   // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
   // handling, which stops accepting new connections and awaits app.close()
-  // (running destroy hooks) before exit.
+  // (running destroy hooks) before exit. GracefulDrainService (common/shutdown)
+  // waits for running handlers before MongoDB closes, so a deploy does not close
+  // the database under a request that is still running (#4193).
   app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 8080);
