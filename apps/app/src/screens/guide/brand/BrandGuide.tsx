@@ -254,11 +254,13 @@ export type BrandGuideBodyProps = {
   readonly onUseCoupon: (coupon: ShopCoupon) => void;
   readonly refreshControl: ReactElement<RefreshControlProps>;
   readonly shop: ShopDetail;
+  /** #2835: the programme's shops inside Shopee or Lazada; draws nothing without shops. */
+  readonly shopLinksSlot?: ReactNode;
   readonly topInset: number;
 };
 
 /** The brand page from the design guide (drawing "Brand"). The screen keeps the data, Shop Now, coupons and the redirect wall. */
-export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, topInset }: BrandGuideBodyProps) {
+export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, shopLinksSlot, topInset }: BrandGuideBodyProps) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
@@ -323,6 +325,7 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
           />
         </View>
         <View onLayout={(event) => (sectionsY.current = event.nativeEvent.layout.y)} style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
+          {shopLinksSlot}
           {shop.trackingPeriod.length > 0 ? (
             <GuideSection title={tc("Cashback Tracking Period")}>
               <TrackingSteps steps={shop.trackingPeriod} />

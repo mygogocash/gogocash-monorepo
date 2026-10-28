@@ -2157,5 +2157,7 @@
   "gototrackMerchantRemindsForShop": "GoGoTrack nhắc bạn khi bạn mở ứng dụng của cửa hàng này.",
   "gototrackMerchantStartInGoLink": "Hãy bắt đầu hoàn tiền trong GoGoLink trước khi mở cửa hàng này.",
   "gototrackMerchantNotFound": "Chưa tìm thấy cửa hàng này trong GoGoTrack.",
-  "gototrackGuideLoadFailed": "Hiện chưa tải được GoGoTrack."
+  "gototrackGuideLoadFailed": "Hiện chưa tải được GoGoTrack.",
+  "shopLinksSectionTitle": "Cửa hàng trong {brand}",
+  "shopLinksOpenShop": "Mua sắm tại {shop}"
 }

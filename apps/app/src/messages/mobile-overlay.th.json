@@ -2230,5 +2230,7 @@
   "gototrackMerchantRemindsForShop": "GoGoTrack จะเตือนคุณเมื่อคุณเปิดแอปของร้านนี้",
   "gototrackMerchantStartInGoLink": "เริ่มรับเงินคืนใน GoGoLink ก่อนเปิดร้านนี้",
   "gototrackMerchantNotFound": "ยังไม่พบร้านนี้ใน GoGoTrack",
-  "gototrackGuideLoadFailed": "ยังโหลด GoGoTrack ไม่ได้ในขณะนี้"
+  "gototrackGuideLoadFailed": "ยังโหลด GoGoTrack ไม่ได้ในขณะนี้",
+  "shopLinksSectionTitle": "ร้านค้าใน {brand}",
+  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}"
 }

@@ -2230,5 +2230,7 @@
   "gototrackMerchantRemindsForShop": "GoGoTrack reminds you when you open this shop's app.",
   "gototrackMerchantStartInGoLink": "Start cashback in GoGoLink before you open this shop.",
   "gototrackMerchantNotFound": "We couldn't find this shop in GoGoTrack yet.",
-  "gototrackGuideLoadFailed": "GoGoTrack can't load right now."
+  "gototrackGuideLoadFailed": "GoGoTrack can't load right now.",
+  "shopLinksSectionTitle": "Shops inside {brand}",
+  "shopLinksOpenShop": "Shop at {shop}"
 }
