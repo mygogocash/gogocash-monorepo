@@ -46,7 +46,11 @@ import {
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
-import { phoneSignInNumberReplaced } from './replaced-phone-login';
+import {
+  otherProviderOnPhoneLogin,
+  phoneSignInNumberReplaced,
+  phoneSignUpLoginWithOtherProvider,
+} from './replaced-phone-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -221,6 +225,21 @@ function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
     Number.isFinite(authTimeMs) &&
     nowMs - authTimeMs <= PHONE_ADD_SIGN_IN_MAX_AGE_MS
   );
+}
+
+/**
+ * #2816: the answer when a phone sign-in reaches an account through its number
+ * but was made more than PHONE_ADD_SIGN_IN_MAX_AGE_MS ago. The device sent an
+ * old Firebase sign-in, so a new code fixes it. 401 like PHONE_LINK_REQUIRED.
+ * The message has no "link" wording, so builds that do not know this code
+ * show their generic "sign in again" copy, not the link-your-phone copy.
+ */
+function phoneSignInStale(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'PHONE_SIGN_IN_STALE',
+    message:
+      'Your phone sign-in has expired. Request a new code and try again.',
+  });
 }
 
 /**
@@ -646,8 +665,10 @@ export class AuthService {
         resolvedByPasswordLink = Boolean(userExist);
       }
       let resolvedByPhoneLookup = false;
-      // A staging token never matches an account by phone.
-      if (!viaSecondary && !userExist && data.phone_number) {
+      // Only a Firebase phone sign-in finds an account by its number (#2816).
+      // A password, Google or Facebook login can carry a number too when one
+      // was added outside the app. A staging token never matches by phone.
+      if (!viaSecondary && !userExist && isPhoneSignIn && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
         resolvedByPhoneLookup = Boolean(userExist);
       }
@@ -671,11 +692,7 @@ export class AuthService {
           this.logger.warn(
             `Phone sign-in refused for user=${userExist._id.toString()}: a phone-number match needs a fresh sign-in (#2816)`,
           );
-          throw new UnauthorizedException({
-            code: 'PHONE_LINK_REQUIRED',
-            message:
-              'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
-          });
+          throw phoneSignInStale();
         }
         // #3664: an email change retires the old address's password login when
         // the same uid is still the account's main or a linked social login,
@@ -694,6 +711,25 @@ export class AuthService {
             message:
               'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
           });
+        }
+        // #2816: a phone sign-up's own login (its id_firebase) reaches it only
+        // through a phone sign-in. The app never adds another method to a
+        // phone login, but whoever still holds a session for a recycled
+        // number's old login can add a password or Google to it at Firebase,
+        // with no SMS, and those sign-ins carry a fresh auth_time.
+        if (
+          phoneSignUpLoginWithOtherProvider(
+            userExist,
+            data.uid,
+            data.firebase?.sign_in_provider,
+          )
+        ) {
+          this.logger.warn(
+            `Sign-in refused for user=${userExist._id.toString()}: another method on a phone sign-up's own login (#2816)`,
+          );
+          throw new UnauthorizedException(
+            "Your sign-in couldn't be verified. Please sign in again.",
+          );
         }
         // #2816: a phone login the account moved off still holds the old
         // number at Google, so whoever is given that number next signs in as
@@ -728,11 +764,7 @@ export class AuthService {
               this.logger.warn(
                 `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
               );
-              throw new UnauthorizedException({
-                code: 'PHONE_LINK_REQUIRED',
-                message:
-                  'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
-              });
+              throw phoneSignInStale();
             }
             if (holder.disabled) {
               throw new ForbiddenException(
@@ -971,6 +1003,21 @@ export class AuthService {
         });
       }
 
+      // #2816: a login that holds a phone number is a phone login, and the app
+      // never adds another method to one. A new account made from such a
+      // sign-in would bind a recycled number's old login to an account that
+      // the number's next holder then reaches by phone.
+      if (
+        otherProviderOnPhoneLogin(
+          data.firebase?.sign_in_provider,
+          data.phone_number,
+        )
+      ) {
+        throw new UnauthorizedException(
+          "Your sign-in couldn't be verified. Please sign in again.",
+        );
+      }
+
       // Thai majority (Terms §3.1): new accounts only. Existing users above
       // already returned without needing this flag.
       assertAgeAttestedForRegistration(payload?.age_attested);
@@ -1012,17 +1059,42 @@ export class AuthService {
         ...(isPhoneSignIn && data.phone_number
           ? { verified_phone_e164: data.phone_number }
           : {}),
+        // #2816: a phone login can be a recycled number's old login, and the
+        // number's previous holder may still hold a Firebase session for it.
+        // SEC-7 (here and in the guard) refuses every session of this account
+        // made before sessions_revoked_at. The comparison is strict and at
+        // whole seconds, so this sign-in and every later one still pass.
+        ...(isPhoneSignIn &&
+        typeof data.auth_time === 'number' &&
+        Number.isFinite(data.auth_time)
+          ? { sessions_revoked_at: new Date(data.auth_time * 1000) }
+          : {}),
         provider: data?.firebase?.sign_in_provider,
         age_attested_at: new Date(),
         ...termsAcceptance,
       };
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: registrationSource,
-          user: newUser,
-          referral_id: payload?.referral_id,
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: registrationSource,
+        user: newUser,
+        referral_id: payload?.referral_id,
+      });
+      const user = registration.user as UserDocument;
+      // #2816: a registration that raced another one for the same login gets
+      // that account back unchanged (created: false), without the stamp above.
+      // Hold this sign-in to that account's SEC-7 stamp as well.
+      if (
+        registration.created === false &&
+        firebaseLoginPredatesRevocation(
+          data.auth_time,
+          (user as { sessions_revoked_at?: unknown } | undefined)
+            ?.sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
 
       if (user?.disabled) {
         throw new ForbiddenException(

@@ -74,11 +74,18 @@ older than that stamp (`SESSION_REVOKED` on the exchange). Whole-second
 comparison, as Firebase's own `checkRevoked`.
 
 A phone sign-in proves only its own number (#2816). Once an account's
-`verified_phone_e164` is a different number, `signInFirebase` refuses a phone
-sign-in with any other number (`PHONE_LINK_REQUIRED`, the answer for a number
-on no account) and the guard refuses it as a bearer. The member's sign-up phone
-login still holds the old number at Google, so a recycled number would
-otherwise sign in as it. An account with no verified phone keeps the old path.
+`verified_phone_e164` is a different number, a phone sign-in with another
+number signs in the account that holds that number as its verified phone, or
+gets `PHONE_LINK_REQUIRED` when none does, and the guard refuses it as a
+bearer. The member's sign-up phone login still holds the old number at Google,
+so a recycled number would otherwise sign in as it. An account with no
+verified phone keeps the old path. A sign-in that reaches an account through
+its number, not its own uid, needs `auth_time` within five minutes
+(`PHONE_SIGN_IN_STALE` otherwise: the app signs Firebase out and asks for a
+new code), and only phone sign-ins are matched by number. A phone sign-up
+stores its own `auth_time` as `sessions_revoked_at`, so SEC-7 refuses older
+sessions of a recycled login, and its own login reaches it only through phone
+sign-ins.
 
 ## Changing a verified email (#3664)
 

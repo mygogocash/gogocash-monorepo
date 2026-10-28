@@ -35,3 +35,42 @@ export function phoneSignInNumberReplaced(
   if (!signedIn || !current) return false;
   return signedIn !== current;
 }
+
+/**
+ * #2816: true when a phone sign-up's own login (its `id_firebase`) arrives
+ * through any sign-in method other than phone.
+ *
+ * The app never adds a password, Google or Facebook login to a phone login.
+ * Whoever still holds a Firebase session for a recycled number's old login
+ * can add one through Firebase's own API, with no SMS, and every sign-in
+ * through it carries a fresh `auth_time`. Custom tokens are minted only with
+ * the service account (the QA login check uses one), so they are not refused.
+ */
+export function phoneSignUpLoginWithOtherProvider(
+  user: { id_firebase?: unknown; provider?: unknown } | null | undefined,
+  uid: unknown,
+  signInProvider: unknown,
+): boolean {
+  if (!user || signInProvider === 'phone' || signInProvider === 'custom') {
+    return false;
+  }
+  const login = text(uid);
+  return (
+    login !== '' &&
+    text(user.id_firebase) === login &&
+    text(user.provider).toLowerCase() === 'phone'
+  );
+}
+
+/**
+ * #2816: true when a sign-in that is not a phone sign-in comes from a login
+ * that holds a phone number. The app never creates such a login: its
+ * password and social logins are separate Firebase users with no number.
+ */
+export function otherProviderOnPhoneLogin(
+  signInProvider: unknown,
+  phoneNumber: unknown,
+): boolean {
+  if (signInProvider === 'phone' || signInProvider === 'custom') return false;
+  return text(phoneNumber) !== '';
+}
