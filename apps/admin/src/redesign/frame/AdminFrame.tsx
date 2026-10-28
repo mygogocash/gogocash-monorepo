@@ -280,6 +280,7 @@ function FrameNavPane({
         sections={sections}
         shownSection={menuCollapsed ? null : shownKey}
         menuCollapsed={menuCollapsed}
+        hasMenu={shownKey !== null}
         onPick={(key) => {
           setPick({ key, on: pathname });
           onExpandMenu();

@@ -495,6 +495,30 @@ describe("admin frame > the rail", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("given a collapsed menu on a page in the menu > then the rail offers Expand menu", () => {
+    renderFrame();
+    fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
+    const expand = screen.getAllByRole("button", { name: "Expand menu" })[0];
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given the menu collapsed and then a page outside the menu > then the rail offers neither button (nothing to expand)", () => {
+    const { rerender } = renderFrame();
+    fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
+    nav.pathname = "/profile";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryAllByRole("button", { name: "Expand menu" })).toEqual(
+      [],
+    );
+    expect(screen.queryAllByRole("button", { name: "Collapse menu" })).toEqual(
+      [],
+    );
+  });
+
   it("given the collapse button > then the menu hides, and a rail pick brings it back", () => {
     renderFrame();
 

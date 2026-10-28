@@ -26,6 +26,12 @@ type Props = {
   /** The section whose menu is showing; null when the menu is collapsed. */
   shownSection: FrameSectionKey | null;
   menuCollapsed: boolean;
+  /**
+   * True when the page has a section menu to collapse or expand: its own
+   * section, or one the admin picked on the rail. Pages outside the menu
+   * (/403, /profile, /account-settings) have none until a rail pick (#4354).
+   */
+  hasMenu: boolean;
   onPick: (key: FrameSectionKey) => void;
   onToggleMenu: () => void;
   onNavigate?: () => void;
@@ -40,6 +46,7 @@ export default function FrameRail({
   sections,
   shownSection,
   menuCollapsed,
+  hasMenu,
   onPick,
   onToggleMenu,
   onNavigate,
@@ -101,9 +108,10 @@ export default function FrameRail({
         </>
       ) : null}
       <div className="flex-1" />
-      {/* A page outside the menu shows no section, so there is nothing to
-          collapse until a rail pick shows one (#4354). */}
-      {shownSection !== null || menuCollapsed ? (
+      {/* A page outside the menu has no section menu, so there is nothing to
+          collapse or expand until a rail pick shows one (#4354). Gating on
+          menuCollapsed would let the button remove itself and drop focus. */}
+      {hasMenu ? (
         <button
           type="button"
           aria-label={menuCollapsed ? "Expand menu" : "Collapse menu"}
