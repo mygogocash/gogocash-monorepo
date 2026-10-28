@@ -3871,11 +3871,38 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
-      await this.offerModel.updateOne(
+      const written = await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
         withIntakeAnswer(update, intake),
         { upsert: intake.insert, ...writeOptions },
       );
+      // #3884: an answer the sync seeded on a NEW programme gets a system row,
+      // written with the same session as the insert, so admin can tell it from
+      // a person's answer. A refresh matches a stored row (no upsertedId).
+      if (
+        intake.insert &&
+        intake.cashbackAllowed !== null &&
+        written.upsertedId != null
+      ) {
+        const actor = catalogueSyncActor('involve');
+        await this.adminActivity?.appendRequired(
+          {
+            occurred_at: now,
+            actor_type: 'system',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'offer.cashback_allowed.updated',
+            entity_type: 'offer',
+            entity_id: String(written.upsertedId),
+            summary: `Set "Partner allows cashback" to ${intake.cashbackAllowed ? 'Yes' : 'No'} from the partner terms`,
+            metadata: {
+              cashback_allowed_before: null,
+              cashback_allowed: intake.cashbackAllowed,
+            },
+          },
+          session,
+        );
+      }
     }
     if (options?.markMissingUnavailable !== false) {
       // #3112 S1: "refuse to hide anything when the list is under ~80% of the

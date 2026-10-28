@@ -90,6 +90,62 @@ describe('programme intake rules (#3884)', () => {
       ).toEqual({ insert: true, cashbackAllowed: false });
     });
 
+    it('Involve: "not permitted" on a cashback item reads as prohibited, born No', () => {
+      expect(
+        involveProgrammeIntake(
+          {
+            description:
+              'Allowed methods:\n- Cashback (not permitted for app installs)',
+          },
+          ON,
+        ),
+      ).toEqual({ insert: true, cashbackAllowed: false });
+    });
+
+    it('Involve: "is not allowed" on a cashback line reads as prohibited, born No', () => {
+      expect(
+        involveProgrammeIntake(
+          {
+            description:
+              'Allowed: Cashback without prior approval is not allowed',
+          },
+          ON,
+        ),
+      ).toEqual({ insert: true, cashbackAllowed: false });
+    });
+
+    describe('a cashback Yes must read clean (review 4398)', () => {
+      const UNCLEAN: string[] = [
+        'Allowed traffic: Cashback\nAny cashback activity will result in commission reversal',
+        'Allowed: Cashback websites are banned',
+        'Promotion methods: All methods except Cashback',
+        "Cashback isn't allowed",
+        'Cashback isn’t allowed',
+        'Allowed methods:\n- Cashback\n- Avoid cashback sites',
+        "Allowed: Cashback won't be accepted",
+        'Allowed traffic: Avoid cashback sites',
+        'Allowed: Cashback, only for coupon sites',
+        'Allowed: Cashback with prior approval',
+      ];
+
+      it.each(UNCLEAN)('Involve: %j is not brought in', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: false,
+        });
+      });
+
+      it('Involve: a clean cashback list item is still born answered Yes', () => {
+        expect(
+          involveProgrammeIntake(
+            {
+              description: 'Allowed promotion methods:\n- Cashback\n- Coupons',
+            },
+            ON,
+          ),
+        ).toEqual({ insert: true, cashbackAllowed: true });
+      });
+    });
+
     it('AccessTrade: an affiliated campaign is brought in unanswered', () => {
       expect(accesstradeProgrammeIntake(true, ON)).toEqual({
         insert: true,

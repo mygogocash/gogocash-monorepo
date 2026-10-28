@@ -40,7 +40,10 @@ function setup(input: {
     })),
     updateOne: jest.fn(() => ({ exec: () => Promise.resolve({}) })),
   };
-  const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  const adminActivity = {
+    append: jest.fn().mockResolvedValue(undefined),
+    appendRequired: jest.fn().mockResolvedValue(undefined),
+  };
   const opsAlerts = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
@@ -163,6 +166,60 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
       expect(options).toEqual({ upsert: true });
       expect(update.$setOnInsert.cashback_allowed).toBe(null);
     }
+  });
+
+  it('#3884 > the switch is read on every run, not once when the service is built', async () => {
+    delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+    const { service, offerModel } = setup({ baseline: null, feed: FEED });
+
+    await service.findAll();
+    expect(writeFor(offerModel, 3)[2]).toEqual({ upsert: true });
+
+    offerModel.updateOne.mockClear();
+    process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+    await service.findAll();
+    expect(writeFor(offerModel, 3)[2]).toEqual({ upsert: false });
+  });
+
+  it('#3884 > a programme born with an answer writes one system activity row; a refresh writes none', async () => {
+    process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+    const { service, offerModel, adminActivity } = setup({
+      baseline: null,
+      feed: FEED,
+    });
+    // Mongo reports an upsertedId only when the upsert inserts a new document.
+    const stored = new Set<number>();
+    offerModel.updateOne.mockImplementation(
+      async (filter: Row, _update: unknown, options?: { upsert?: boolean }) => {
+        const offerId = (filter as { offer_id: number }).offer_id;
+        if (!options?.upsert || stored.has(offerId)) return {};
+        stored.add(offerId);
+        return { upsertedId: `oid-${offerId}` };
+      },
+    );
+
+    await service.findAll();
+
+    const written = adminActivity.appendRequired.mock.calls.map(
+      ([row]) => row as Row,
+    );
+    expect(written).toEqual([
+      expect.objectContaining({
+        actor_type: 'system',
+        actor_id: 'catalogue-sync:involve',
+        action: 'offer.cashback_allowed.updated',
+        entity_id: 'oid-1',
+        metadata: expect.objectContaining({ cashback_allowed: true }),
+      }),
+      expect.objectContaining({
+        entity_id: 'oid-2',
+        metadata: expect.objectContaining({ cashback_allowed: false }),
+      }),
+    ]);
+
+    adminActivity.appendRequired.mockClear();
+    await service.findAll();
+    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
   });
 
   it('#3884 > a programme left out by its terms still counts as listed', async () => {
