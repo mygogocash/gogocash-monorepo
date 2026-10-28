@@ -39,7 +39,8 @@ import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
  * approved but parked, so ThemeProvider holds the page light while it is on.
  *
  * Every page renders inside it unchanged; a page opts into the new look on its
- * own (PageHeader and the page's own design-mix piece).
+ * own (PageHeader and the page's own design-mix piece). A page outside the
+ * menu shows the rail only (#4354).
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -58,15 +59,36 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const [drawerOpenedOn, setDrawerOpenedOn] = useState<string | null>(null);
   const drawerOpen = drawerOpenedOn === pathname;
   const closeDrawer = useCallback(() => setDrawerOpenedOn(null), []);
+  // Pages outside the menu take only the rail's width (#4354).
+  const outsideMenu =
+    resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  // Escape and Close menu hand focus back to Open menu; following a link
+  // (closeDrawer) does not, the page changes.
+  const dismissDrawer = useCallback(() => {
+    setDrawerOpenedOn(null);
+    menuButtonRef.current?.focus();
+  }, []);
+  // The search shows only to an admin the menu offers Find linked records.
+  const showSearch = sections.some((section) =>
+    section.groups.some((group) =>
+      group.items.some((item) => item.path === "/ops-search"),
+    ),
+  );
 
   useEffect(() => {
     if (!drawerOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeDrawer();
+      if (event.key === "Escape") dismissDrawer();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, closeDrawer]);
+  }, [drawerOpen, dismissDrawer]);
+
+  useEffect(() => {
+    if (drawerOpen) drawerCloseRef.current?.focus();
+  }, [drawerOpen]);
 
   // Overlays that sit beside the menu read its right edge, as they do beside
   // the old sidebar.
@@ -122,7 +144,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       <div
         ref={paneRef}
         className={`sticky top-0 hidden h-dvh lg:flex ${
-          menuCollapsed ? "shrink-0" : "min-w-0 flex-[1_1_304px]"
+          menuCollapsed || outsideMenu ? "shrink-0" : "min-w-0 flex-[1_1_304px]"
         }`}
       >
         {pane(undefined, menuCollapsed)}
@@ -133,7 +155,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           <button
             type="button"
             aria-label="Close menu"
-            onClick={closeDrawer}
+            onClick={dismissDrawer}
             className="bg-ggc-ink/40 absolute inset-0 h-full w-full"
           />
           <div
@@ -144,9 +166,10 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           >
             {pane(closeDrawer)}
             <button
+              ref={drawerCloseRef}
               type="button"
               aria-label="Close menu"
-              onClick={closeDrawer}
+              onClick={dismissDrawer}
               className="rounded-ggc-md text-ggc-ink-muted hover:bg-ggc-line absolute top-3 right-3 flex h-9 w-9 items-center justify-center"
             >
               <FrameIcon name="close" size={18} />
@@ -158,6 +181,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border">
         <FrameTopBar
           onOpenMenu={() => setDrawerOpenedOn(pathname)}
+          menuButtonRef={menuButtonRef}
+          showSearch={showSearch}
           breadcrumb={
             <Suspense
               fallback={
@@ -241,10 +266,11 @@ function FrameNavPane({
     key: FrameSectionKey;
     on: string;
   } | null>(null);
+  // A page outside the menu (pages 82 and 83) shows the rail only, no section
+  // picked, until the admin picks one (#4354).
   const shownKey =
     (pick && pick.on === pathname ? pick.key : null) ??
     location?.section.key ??
-    sections[0]?.key ??
     null;
   const shown = sections.find((s) => s.key === shownKey) ?? null;
 

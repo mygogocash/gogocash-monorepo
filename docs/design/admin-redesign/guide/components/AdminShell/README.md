@@ -5,7 +5,7 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 ## When to use
 
 - On every admin page. The page chooses which section, nav item and crumbs are current; the frame itself does not change.
-- Not for the rail-only layout (member profile layout B in the drafts). The approved member profile is layout C.
+- A page outside the menu (`/403`, `/profile`, `/account-settings`; pages 82 and 83) gets the rail only: no section pressed, no section menu, no breadcrumb, until the admin picks a section (#4354).
 - Not inside the side panel or the photo viewer. Each has its own header.
 
 ## What you provide
@@ -37,6 +37,7 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 ## States
 
 - Rail button: default (transparent, `ink-muted` icon) or selected (`accent-soft` fill, `accent` icon, `aria-pressed="true"`).
+- Rail only: every rail button has `aria-pressed="false"`, and the pane is the rail's 64px.
 - Nav item: default (`ink` text, `ink-muted` icon) or current (`aria-current="page"`, `accent-soft` fill, `accent-strong` text, `accent` icon, weight 700).
 - Breadcrumb: earlier crumbs are buttons. The last crumb is plain text with `aria-current="page"`.
 - Search: idle with its placeholder. Focus shows the 2px `focus` ring with a 2px offset.
@@ -45,7 +46,8 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 
 - Do mark the current section in the rail and the current item in the nav, and end the breadcrumb with the page name.
 - Do use sentence case for nav labels and crumbs: "Brands and catalog", "Missing conversions".
-- Do keep the search placeholder and the ⌘K hint. Global search covers members, orders and partners.
+- Do keep the search placeholder and the ⌘K hint. Enter opens Find linked records (`/ops-search?q=`) with the query; the box is hidden for a role that cannot open that page (#4354).
+- The account button opens the profile menu (see FrameProfileMenu).
 - Don't add emoji, a second logo or a redrawn partner or bank mark. The only mark is the GO tile.
 - Don't put a page header or a filter row inside the breadcrumb bar. The page header comes directly below it.
 
