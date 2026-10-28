@@ -179,8 +179,9 @@ export interface AdminV2MyCashbackUsersSummary {
 }
 
 /**
- * Page 25: one count per tier, keyed by the stored tier (the value the list's
- * `tier` filter takes), plus `none` for members with no tier. `viewer`.
+ * Page 25: one count per tier. Keys are the stored tier name, case as stored
+ * (`Bronze`, `Silver`, `Gold`, `Platinum`), plus `none` for members with no
+ * tier. `viewer`.
  */
 export interface AdminV2CreditScoresSummary {
   counts: Record<string, number>;
@@ -431,8 +432,11 @@ export interface AdminV2FeatureStatusResponse {
 /* ---------- BE-05 (#4363): member lookup ---------- */
 
 /**
- * NEW route. `support` and up, 30 a minute per admin, logged as the read
- * action `member.lookup_viewed`. Exact match only, never a partial list.
+ * NEW route. `support` and up, plus the built-in Accountant (rewards and
+ * points; it ranks as viewer on the API's `@Roles`, so the API route is
+ * `@Roles('viewer')` with an explicit check). 30 a minute per admin, logged as
+ * the read action `member.lookup_viewed`. Exact match only, never a partial
+ * list.
  */
 export const ADMIN_V2_MEMBER_LOOKUP_PATH = "/admin/members/lookup";
 export const ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH = 254;

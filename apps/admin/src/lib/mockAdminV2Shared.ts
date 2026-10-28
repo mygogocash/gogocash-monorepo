@@ -23,7 +23,7 @@
  * It owns /admin/activity and /admin/feature-status in mock mode (the classic
  * pages read the same shape plus the new fields).
  *
- * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
+ * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, set when the dev server starts. A comma
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it: summaries all zero with
  *            empty items, no activity events, every switch off, no member
@@ -37,8 +37,8 @@
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  *
  * Roles, as the API: membership and subscription summaries are superadmin,
- * the member lookup is support and up. Reads at the viewer floor are not
- * checked.
+ * the member lookup is support and up, plus the built-in Accountant (rewards
+ * and points). Reads at the viewer floor are not checked.
  */
 
 import { mockCategories } from "@/app/api/mock/data";
@@ -211,7 +211,7 @@ function creditScoresReply(
   // Tiers are config: an empty answer names none, rather than listing zeros.
   const counts: Record<string, number> = empty
     ? {}
-    : { bronze: 950, silver: 410, gold: 120, platinum: 15, none: 37 };
+    : { Bronze: 950, Silver: 410, Gold: 120, Platinum: 15, none: 37 };
   return { summary: block(counts, NONE, NONE) };
 }
 
@@ -329,9 +329,9 @@ function activityFixture(now: number): AdminV2ActivityEvent[] {
             field: "system",
             country: "TH",
             from: 5,
-            from_unit: "percent",
+            from_unit: "%",
             to: 6,
-            to_unit: "percent",
+            to_unit: "%",
           },
         ],
         market: "TH",
@@ -344,8 +344,8 @@ function activityFixture(now: number): AdminV2ActivityEvent[] {
           country: "TH",
           before: 5,
           after: 6,
-          before_unit: "percent",
-          after_unit: "percent",
+          before_unit: "%",
+          after_unit: "%",
         },
       ],
     },
@@ -471,18 +471,38 @@ function parseIntOr(value: string | null, fallback: number): number {
   return Number.isNaN(parsed) ? fallback : parsed;
 }
 
+/** The API's `limit` validators (`Type(Number)`, `IsInt`, `Min(1)`, `Max(100)`), as their messages. */
+function limitProblems(raw: string | null): string[] {
+  if (raw === null) return [];
+  const value = Number(raw);
+  const problems: string[] = [];
+  if (!Number.isInteger(value))
+    problems.push("limit must be an integer number");
+  if (!(value >= 1)) problems.push("limit must not be less than 1");
+  if (!(value <= ADMIN_V2_ACTIVITY_MAX_LIMIT))
+    problems.push(
+      `limit must not be greater than ${ADMIN_V2_ACTIVITY_MAX_LIMIT}`,
+    );
+  return problems;
+}
+
 function activityReply(
   query: URLSearchParams,
   events: AdminV2ActivityEvent[],
-): AdminV2ActivityListResponse {
+): MockApiResult {
+  const problems = limitProblems(query.get("limit"));
+  if (problems.length > 0) {
+    return fail(400, {
+      statusCode: 400,
+      message: problems,
+      error: "Bad Request",
+    });
+  }
   const includeReads = query.get("include_reads") === "true";
   const search = (query.get("search") ?? "").trim().toLowerCase();
   const from = Date.parse(query.get("from") ?? "");
-  const to = query.get("to") ?? "";
-  // A date-only `to` includes the whole UTC day.
-  const until = /^\d{4}-\d{2}-\d{2}$/.test(to)
-    ? Date.parse(`${to}T23:59:59.999Z`)
-    : Date.parse(to);
+  // A date-only `to` is that day's midnight UTC, read as an exact time.
+  const until = Date.parse(query.get("to") ?? "");
 
   const matching = events.filter((event) => {
     if (!includeReads && event.access_kind === "read") return false;
@@ -494,12 +514,7 @@ function activityReply(
     if (!Number.isNaN(from) && at < from) return false;
     if (!Number.isNaN(until) && at > until) return false;
     if (search) {
-      const texts = [
-        event.summary,
-        event.actor_label,
-        event.action,
-        event.entity_type,
-      ];
+      const texts = [event.summary, event.actor_label, event.action];
       if (!texts.some((text) => (text ?? "").toLowerCase().includes(search)))
         return false;
     }
@@ -510,19 +525,17 @@ function activityReply(
     (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
   );
   const page = Math.max(1, parseIntOr(query.get("page"), 1));
-  const limit = Math.min(
-    ADMIN_V2_ACTIVITY_MAX_LIMIT,
-    Math.max(
-      1,
-      parseIntOr(query.get("limit"), ADMIN_V2_ACTIVITY_DEFAULT_LIMIT),
-    ),
-  );
-  return {
+  const limit =
+    query.get("limit") === null
+      ? ADMIN_V2_ACTIVITY_DEFAULT_LIMIT
+      : Number(query.get("limit"));
+  const reply: AdminV2ActivityListResponse = {
     data: sorted.slice((page - 1) * limit, page * limit),
     total: sorted.length,
     page,
     limit,
   };
+  return ok(reply);
 }
 
 /* ---------- Feature status (BE-04) ---------- */
@@ -776,7 +789,11 @@ export function tryMockAdminV2SharedRequest(
   ) {
     return fail(403, refusedBody(FORBIDDEN_MESSAGE));
   }
-  if (key === "member-lookup" && !meetsApiRoleFloor(role, "support")) {
+  // The Accountant gives rewards and points, so it looks members up too.
+  if (
+    key === "member-lookup" &&
+    !(meetsApiRoleFloor(role, "support") || role === "accountant")
+  ) {
     return fail(403, refusedBody(FORBIDDEN_MESSAGE));
   }
 
@@ -806,7 +823,7 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(marketsReply(empty)));
     case "activity":
       return respond(key, (empty) =>
-        ok(activityReply(query, empty ? [] : activityFixture(Date.now()))),
+        activityReply(query, empty ? [] : activityFixture(Date.now())),
       );
     case "feature-status":
       return respond(key, (empty) => ok(featureReply(empty)));

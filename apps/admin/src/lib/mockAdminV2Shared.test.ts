@@ -124,7 +124,7 @@ const SUMMARY_CASES: SummaryCase[] = [
     path: "admin/credit-scores/summary",
     key: "credit-scores-summary",
     success: {
-      counts: { bronze: 950, silver: 410, gold: 120, platinum: 15, none: 37 },
+      counts: { Bronze: 950, Silver: 410, Gold: 120, Platinum: 15, none: 37 },
       totals: {},
       items: {},
     },
@@ -325,8 +325,8 @@ describe("GET admin/activity", () => {
         country: "TH",
         before: 5,
         after: 6,
-        before_unit: "percent",
-        after_unit: "percent",
+        before_unit: "%",
+        after_unit: "%",
       },
     ]);
   });
@@ -346,13 +346,17 @@ describe("GET admin/activity", () => {
     ]);
   });
 
-  it("searches the summary, actor label, action and entity type, trimmed and in lower case", () => {
+  it("searches the summary, actor label and action, trimmed and in lower case, not the entity type", () => {
     expect(ids(call("admin/activity", { search: "flash" }))).toEqual([
       "act_flash",
     ]);
     expect(ids(call("admin/activity", { search: "  FLASH " }))).toEqual([
       "act_flash",
     ]);
+    // act_rejection's entity_type is `rejection_reason_note`; no other field says it.
+    expect(
+      ids(call("admin/activity", { search: "rejection_reason_note" })),
+    ).toEqual([]);
   });
 
   it("pages with page and limit", () => {
@@ -361,9 +365,47 @@ describe("GET admin/activity", () => {
     expect(r?.body).toMatchObject({ total: 5, page: 2, limit: 2 });
   });
 
-  it("clamps the limit to 100", () => {
-    const r = call("admin/activity", { limit: "500" });
-    expect(body(r)?.limit).toBe(100);
+  it("answers 400 for a limit outside 1 to 100, with the API's validator messages", () => {
+    expect(call("admin/activity", { limit: "500" })).toEqual({
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ["limit must not be greater than 100"],
+        error: "Bad Request",
+      },
+    });
+    expect(call("admin/activity", { limit: "0" })?.body).toEqual({
+      statusCode: 400,
+      message: ["limit must not be less than 1"],
+      error: "Bad Request",
+    });
+    expect(call("admin/activity", { limit: "2.5" })?.body).toEqual({
+      statusCode: 400,
+      message: ["limit must be an integer number"],
+      error: "Bad Request",
+    });
+    expect(body(call("admin/activity", { limit: "100" }))?.limit).toBe(100);
+  });
+
+  describe("a date-only `to` is that day's midnight UTC, not the end of the day", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-28T12:00:00.000Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps only the events at or before that midnight", () => {
+      expect(ids(call("admin/activity", { to: "2026-10-28" }))).toEqual([
+        "act_rejection",
+        "act_category",
+      ]);
+      expect(ids(call("admin/activity", { to: "2026-10-27" }))).toEqual([
+        "act_category",
+      ]);
+    });
   });
 
   it("gives a summary-only event an empty changes list", () => {
@@ -568,12 +610,11 @@ describe("GET admin/members/lookup", () => {
     expect(lookup("a".repeat(255))?.body).toEqual(badRequest);
   });
 
-  it("needs support or above: viewer and accountant are refused", () => {
-    for (const role of ["viewer", "accountant"]) {
-      const r = lookup("somchai@example.com", role);
-      expect(r?.status, role).toBe(403);
-      expect(r?.body, role).toEqual(REFUSED);
-    }
+  it("needs support or above, plus the Accountant: a viewer is refused", () => {
+    const viewer = lookup("somchai@example.com", "viewer");
+    expect(viewer?.status).toBe(403);
+    expect(viewer?.body).toEqual(REFUSED);
+    expect(lookup("somchai@example.com", "accountant")?.status).toBe(200);
     expect(lookup("somchai@example.com", "editor")?.status).toBe(200);
   });
 

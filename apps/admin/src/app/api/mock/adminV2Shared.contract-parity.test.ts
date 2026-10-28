@@ -154,6 +154,12 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
       const counts = summary.counts as Obj;
       if (countsName) {
         expectShape(counts, fields(CONTRACT, countsName), `${route} counts`);
+      } else if (
+        route === "productAccess" ||
+        route === "categories" ||
+        route === "markets"
+      ) {
+        expect(counts, `${route} counts`).toEqual({});
       } else {
         for (const [key, value] of Object.entries(counts))
           expect(typeof value, `${route} counts.${key}`).toBe("number");
