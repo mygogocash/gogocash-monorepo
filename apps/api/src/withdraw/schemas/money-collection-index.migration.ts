@@ -19,6 +19,11 @@
  * (`user_identities`, `deeplinks`, `withdrawmethods`, quest collections):
  * declarations describe intent, a reviewed migration creates.
  *
+ * `conversions` also owns `uniq_referral_bonus_payout` (#3484): a
+ * database-level guard against a double referral bonus payout. Production
+ * lacked it on 28 Oct 2026. A build over existing duplicates fails and
+ * creates no such index.
+ *
  * ADDITIVE-ONLY. The collection contract below deliberately exposes no
  * `dropIndex`: a live index that shares a name but not a definition is a
  * production decision this migration is not authorised to reverse, because
@@ -32,11 +37,15 @@
  *   npm run migrate:money-collection-indexes -- \
  *     --apply --confirm-audit-reviewed --confirm-target=<hosts>/<database>
  */
-import { ConversionSchema } from './conversion.schema';
+import {
+  ConversionSchema,
+  REFERRAL_BONUS_PAYOUT_INDEX_NAME,
+} from './conversion.schema';
 import { WithdrawSchema } from './withdraw.schema';
 
 /**
- * The one conversions index this migration owns.
+ * The market index: one of the two conversions indexes this migration owns,
+ * with `REFERRAL_BONUS_PAYOUT_INDEX_NAME` (#3484).
  *
  * NOT the whole schema: `user_id_1_conversion_status_1` has its own audited
  * rollout (`migrate:conversion-user-status-index`), and the unique
@@ -147,7 +156,9 @@ const MIGRATION_TARGETS: Array<{
   {
     collection: 'conversions',
     indexes: declaredIndexes(ConversionSchema).filter(
-      (index) => index.options.name === CONVERSION_MARKET_INDEX_NAME,
+      (index) =>
+        index.options.name === CONVERSION_MARKET_INDEX_NAME ||
+        index.options.name === REFERRAL_BONUS_PAYOUT_INDEX_NAME,
     ),
   },
 ];

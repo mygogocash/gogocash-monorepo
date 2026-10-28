@@ -132,6 +132,15 @@ bonus row. The receipt's totals, the admin "bonus paid" insight and the app's
 `bonus_earned` count paid bonuses only, and a pending bonus shows as pending. A
 daily ops digest lists the bonuses that have waited more than 45 days.
 
+The unique partial index `uniq_referral_bonus_payout` on
+`referral_bonus_payout_key` is a database-level guard against paying a bonus
+twice. `conversions` has `autoIndex: false`, so only
+`npm run migrate:money-collection-indexes` builds it (dry run first, then
+`--apply --confirm-audit-reviewed --confirm-target=<hosts>/<database>`; inside
+the api container, `cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/migrate-money-collection-indexes.ts`).
+Production did not have it on 28 Oct 2026, so build it before the referral
+programme is switched on or `REFERRAL_BONUS_SETTLE_ENABLED` is set to `1`.
+
 ## Why the cutoff exists (#998)
 
 Before #955, customers often saw **no Max cap** on brand pages even when admin

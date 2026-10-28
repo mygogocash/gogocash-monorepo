@@ -151,9 +151,10 @@ describe('money collection index migration', () => {
    * of that schema's inert declarations along. `user_id_1_conversion_status_1`
    * has its own audited rollout (`migrate:conversion-user-status-index`) and
    * the unique provider-identity index needs a duplicate audit this migration
-   * deliberately does not perform.
+   * deliberately does not perform. The referral bonus payout index (#3484) is
+   * the second name it owns, because the referral bonus mint depends on it.
    */
-  it('dry run > then covers the conversions market index and nothing else on that collection', async () => {
+  it('dry run > then covers the conversions market index and the referral bonus payout index and nothing else on that collection', async () => {
     const { database } = fixture();
 
     const report = await migrateMoneyCollectionIndexes(database as never, {
@@ -163,8 +164,9 @@ describe('money collection index migration', () => {
     expect(
       report.indexes
         .filter((index) => index.collection === 'conversions')
-        .map((index) => index.name),
-    ).toEqual(['market_1_conversion_status_1']);
+        .map((index) => index.name)
+        .sort(),
+    ).toEqual(['market_1_conversion_status_1', 'uniq_referral_bonus_payout']);
   });
 
   it('apply > then creates the missing indexes with their declared semantics', async () => {
@@ -214,6 +216,24 @@ describe('money collection index migration', () => {
     });
   });
 
+  it('apply > given no referral bonus payout index > then creates it unique and partial on string keys', async () => {
+    const { database, created } = fixture();
+
+    await migrateMoneyCollectionIndexes(database as never, { apply: true });
+
+    expect(created).toContainEqual({
+      collection: 'conversions',
+      key: { referral_bonus_payout_key: 1 },
+      options: {
+        name: 'uniq_referral_bonus_payout',
+        unique: true,
+        partialFilterExpression: {
+          referral_bonus_payout_key: { $type: 'string' },
+        },
+      },
+    });
+  });
+
   it('dry run > given production already matches the declarations > then ready', async () => {
     const { database, created } = fixture({
       withdraws: liveWithdrawIndexes(),
@@ -221,6 +241,14 @@ describe('money collection index migration', () => {
         {
           name: 'market_1_conversion_status_1',
           key: { market: 1, conversion_status: 1 },
+        },
+        {
+          name: 'uniq_referral_bonus_payout',
+          key: { referral_bonus_payout_key: 1 },
+          unique: true,
+          partialFilterExpression: {
+            referral_bonus_payout_key: { $type: 'string' },
+          },
         },
       ],
     });
@@ -276,6 +304,29 @@ describe('money collection index migration', () => {
       name: 'uniq_withdraw_tx_hash_ci',
       action: 'conflict',
     });
+  });
+
+  it('dry run > given a same-name referral bonus index that is not unique > then reports the conflict and creates nothing', async () => {
+    const { database, created } = fixture({
+      conversions: [
+        {
+          name: 'uniq_referral_bonus_payout',
+          key: { referral_bonus_payout_key: 1 },
+        },
+      ],
+    });
+
+    const report = await migrateMoneyCollectionIndexes(database as never, {
+      apply: false,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.indexes).toContainEqual({
+      collection: 'conversions',
+      name: 'uniq_referral_bonus_payout',
+      action: 'conflict',
+    });
+    expect(created).toEqual([]);
   });
 
   it('apply > given a collection that does not exist yet > then treats it as empty', async () => {

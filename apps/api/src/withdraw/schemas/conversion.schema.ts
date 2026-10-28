@@ -637,10 +637,12 @@ ConversionSchema.index(
     },
   },
 );
+// The referral bonus mint's database-level guard against a double payout; built by migrate:money-collection-indexes.
+export const REFERRAL_BONUS_PAYOUT_INDEX_NAME = 'uniq_referral_bonus_payout';
 ConversionSchema.index(
   { referral_bonus_payout_key: 1 },
   {
-    name: 'uniq_referral_bonus_payout',
+    name: REFERRAL_BONUS_PAYOUT_INDEX_NAME,
     unique: true,
     partialFilterExpression: {
       referral_bonus_payout_key: { $type: 'string' },
