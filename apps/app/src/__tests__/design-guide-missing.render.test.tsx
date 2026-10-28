@@ -161,7 +161,7 @@ describe("Missing orders guide · fill", () => {
     for (const rule of [
       "Send within 85 days of purchase",
       "Wait 3 days after purchase to report",
-      "Some commission types aren't covered",
+      "Only completed purchases count",
       "Start shopping from GoGoCash",
     ]) {
       expect(within(sheet).getByText(rule)).toBeTruthy();

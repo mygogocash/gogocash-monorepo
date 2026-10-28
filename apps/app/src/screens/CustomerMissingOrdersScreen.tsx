@@ -416,7 +416,7 @@ function MissingOrdersSubmitNotice() {
         />
         <Text style={styles.submitNoticeText}>
           {tc(
-            "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.",
+            "One visit from GoGoCash tracks one order. Before your next order, start from GoGoCash again, or it may not earn cashback.",
           )}
         </Text>
       </View>

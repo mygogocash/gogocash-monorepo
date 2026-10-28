@@ -459,8 +459,8 @@ function RulesSheet({ onClose }: { onClose(): void }) {
     <GuideSheet centerTitle gap={8} onClose={onClose} testID="missing-guide-rules" title={tc("Before you submit")} visible>
       <Rule icon={CalendarDays} sub={tc("Counted from the purchase date")} title={tc("Send within 85 days of purchase")} />
       <Rule icon={Clock3} sub={tc("Reports before 3 days can't be sent yet")} title={tc("Wait 3 days after purchase to report")} />
-      <Rule icon={AlertCircle} sub={tc("CPC, CPO, CPI, CPUC and CPIO")} title={tc("Some commission types aren't covered")} />
-      <Rule icon={ShoppingBag} sub={tc("Reordering in the shop's own app earns no cashback")} title={tc("Start shopping from GoGoCash")} />
+      <Rule icon={AlertCircle} sub={tc("Clicks, app downloads and installs earn no cashback")} title={tc("Only completed purchases count")} />
+      <Rule icon={ShoppingBag} sub={tc("One visit tracks one order. Start from GoGoCash again before each new order")} title={tc("Start shopping from GoGoCash")} />
       <View style={styles.rulesButton}>
         <GuideButton label={tc("Understood")} onPress={onClose} />
       </View>
