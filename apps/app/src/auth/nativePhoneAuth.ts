@@ -101,28 +101,66 @@ function samePhoneE164(left: string, right: string): boolean {
   return a.length >= 8 && a === b;
 }
 
-async function idTokenIfCurrentUserMatchesPhone(
-  auth: {
-    currentUser?: {
-      phoneNumber?: string | null;
-      getIdToken?: () => Promise<string>;
-    } | null;
-  },
+/**
+ * #2816: how recent the device's Firebase phone sign-in must be for its token
+ * to be sent instead of a sign-in with the code the member typed. The API
+ * accepts a sign-in that reaches an account through its number only for five
+ * minutes after it was made (`auth_time` survives token refreshes), so an
+ * older sign-in kept on the device would be refused there.
+ */
+const PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS = 120;
+
+type NativePhoneUser = {
+  phoneNumber?: string | null;
+  getIdTokenResult?: (forceRefresh?: boolean) => Promise<{
+    token?: unknown;
+    claims?: { auth_time?: unknown; iat?: unknown } | null;
+  }>;
+};
+
+type ExistingPhoneSignIn =
+  { kind: "fresh"; idToken: string } | { kind: "stale" } | { kind: "none" };
+
+/**
+ * The device's current Firebase sign-in for this number, if any, and whether
+ * it is recent enough to reuse. Its age is `iat - auth_time` of a token
+ * refreshed now. Both are Firebase's clock, so a wrong device clock cannot
+ * make an old sign-in look new. An unknown age is never reused, and never
+ * signed out either.
+ */
+async function existingPhoneSignIn(
+  auth: { currentUser?: NativePhoneUser | null },
   expectedE164: string | null | undefined,
-): Promise<string | null> {
+): Promise<ExistingPhoneSignIn> {
   if (typeof expectedE164 !== "string" || expectedE164.trim().length === 0) {
-    return null;
+    return { kind: "none" };
   }
   const user = auth.currentUser;
   const signedPhone =
     typeof user?.phoneNumber === "string" ? user.phoneNumber : "";
   if (!user || !samePhoneE164(signedPhone, expectedE164)) {
-    return null;
+    return { kind: "none" };
   }
-  if (typeof user.getIdToken !== "function") {
-    return null;
+  if (typeof user.getIdTokenResult !== "function") {
+    return { kind: "none" };
   }
-  return user.getIdToken();
+  let token = "";
+  let authTime = Number.NaN;
+  let issuedAt = Number.NaN;
+  try {
+    const result = await user.getIdTokenResult(true);
+    token = typeof result?.token === "string" ? result.token : "";
+    authTime = Number(result?.claims?.auth_time);
+    issuedAt = Number(result?.claims?.iat);
+  } catch {
+    return { kind: "none" };
+  }
+  if (!token || !Number.isFinite(authTime) || !Number.isFinite(issuedAt)) {
+    return { kind: "none" };
+  }
+  return issuedAt - authTime <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS
+    ? { kind: "fresh", idToken: token }
+    : { kind: "stale" };
 }
 
 /**
@@ -136,7 +174,9 @@ async function idTokenIfCurrentUserMatchesPhone(
  * Android Play Services can Instant-Verify / SMS-Retrieve and
  * `signInWithCredential` inside RNFB *before* JS runs confirm. A second
  * confirm then throws `auth/session-expired` (#2083). If currentUser is
- * already that same E.164, reuse its ID token.
+ * already that same E.164 and signed in at most two minutes ago, reuse its ID
+ * token. An older sign-in for that number is signed out and the typed code
+ * makes a new one (#2816).
  */
 export function confirmNativePhoneOtp(
   confirmation: PhoneOtpConfirmation,
@@ -160,12 +200,14 @@ async function confirmNativePhoneOtpOnce(
   }
 
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
-  const already = await idTokenIfCurrentUserMatchesPhone(
-    auth,
-    confirmation.phoneE164,
-  );
-  if (already) {
-    return { idToken: already };
+  const existing = await existingPhoneSignIn(auth, confirmation.phoneE164);
+  if (existing.kind === "fresh") {
+    return { idToken: existing.idToken };
+  }
+  if (existing.kind === "stale") {
+    // #2816: an old sign-in for this number is still on the device. The API
+    // would refuse its token, so sign it out and use the typed code instead.
+    await rnfbAuth.signOut(auth).catch(() => undefined);
   }
 
   const phoneCredential = rnfbAuth.PhoneAuthProvider.credential(
@@ -188,12 +230,9 @@ async function confirmNativePhoneOtpOnce(
     return { idToken };
   } catch (error) {
     if (isOtpCodeExpiredError(error)) {
-      const recovered = await idTokenIfCurrentUserMatchesPhone(
-        auth,
-        confirmation.phoneE164,
-      );
-      if (recovered) {
-        return { idToken: recovered };
+      const recovered = await existingPhoneSignIn(auth, confirmation.phoneE164);
+      if (recovered.kind === "fresh") {
+        return { idToken: recovered.idToken };
       }
     }
     throw error;

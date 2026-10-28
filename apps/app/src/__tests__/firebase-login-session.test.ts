@@ -6,8 +6,14 @@ import {
   getFirebaseLoginExchangeErrorKind,
   isPhoneLinkRequiredError,
   mapLoginResponseToMobileSession,
+  signOutRefusedFirebaseSignIn,
 } from "@mobile/auth/firebaseLogin";
 import { mobileSessionFields } from "@mobile/config/mobileAppConfig";
+
+const signOutFirebaseClient = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/auth/firebaseClient", () => ({
+  signOutFirebaseClient: (...args: unknown[]) => signOutFirebaseClient(...args),
+}));
 
 // Maps the backend POST /auth/log-in envelope into the persisted mobile session.
 // The session schema is pinned to mobileSessionFields (incl. refresh_token for
@@ -385,5 +391,70 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
         intent: "register",
       }),
     ).rejects.toMatchObject({ kind: "age-attestation", status: 400 });
+  });
+
+  it("maps PHONE_SIGN_IN_STALE to its own kind, not phone-link-required (#2816)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          code: "PHONE_SIGN_IN_STALE",
+          message:
+            "Your phone sign-in has expired. Request a new code and try again.",
+        }),
+      ok: false,
+      status: 401,
+    } as unknown as Response);
+
+    const error = await exchangeFirebaseIdToken({
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      idToken: "stale-phone-token",
+      intent: "register",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ kind: "phone-sign-in-stale", status: 401 });
+    expect(isPhoneLinkRequiredError(error)).toBe(false);
+  });
+
+  it("given a 401 with a code this build does not know and the stale message > then it is identity-verification, never link-required (#2816)", async () => {
+    // What a build without this slice shows for PHONE_SIGN_IN_STALE.
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          code: "A_CODE_THIS_BUILD_DOES_NOT_KNOW",
+          message:
+            "Your phone sign-in has expired. Request a new code and try again.",
+        }),
+      ok: false,
+      status: 401,
+    } as unknown as Response);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        idToken: "stale-phone-token",
+      }),
+    ).rejects.toMatchObject({ kind: "identity-verification", status: 401 });
+  });
+});
+
+describe("firebase login > signOutRefusedFirebaseSignIn (#2816)", () => {
+  it("signs the Firebase client out", async () => {
+    signOutFirebaseClient.mockReset();
+    signOutFirebaseClient.mockResolvedValue(undefined);
+
+    await signOutRefusedFirebaseSignIn();
+
+    expect(signOutFirebaseClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the sign-out fails > then it resolves anyway, so the screen still shows the refusal", async () => {
+    signOutFirebaseClient.mockReset();
+    signOutFirebaseClient.mockRejectedValue(
+      new Error("Firebase provider sign-out failed."),
+    );
+
+    await expect(signOutRefusedFirebaseSignIn()).resolves.toBeUndefined();
   });
 });

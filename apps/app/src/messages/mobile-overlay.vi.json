@@ -215,6 +215,7 @@
   "mobilePhoneAttemptExpired": "Lượt xác minh này đã hết hạn. Hãy bắt đầu xác minh số điện thoại lại.",
   "mobilePhoneCodeSent": "Chúng tôi đã gửi mã xác minh đến {phone}.",
   "mobilePhoneCodeInvalid": "Mã không hợp lệ hoặc đã hết hạn. Hãy kiểm tra mã hoặc yêu cầu mã mới.",
+  "mobilePhoneSignInStale": "Lượt đăng nhập bằng số điện thoại đã hết hạn. Hãy yêu cầu mã mới rồi thử lại.",
   "mobilePhoneAlreadyLinked": "Số điện thoại này đã được liên kết với tài khoản khác. Hãy tiếp tục dùng phương thức đăng nhập ban đầu hoặc liên hệ bộ phận hỗ trợ.",
   "mobilePhoneLinkRejected": "Chúng tôi không thể liên kết số điện thoại này với tài khoản của bạn. Hãy tiếp tục dùng phương thức đăng nhập ban đầu và thử lại, hoặc liên hệ bộ phận hỗ trợ.",
   "mobilePhoneSessionExpired": "Phiên đăng nhập của bạn đã hết hạn. Hãy đăng nhập lại bằng phương thức ban đầu, sau đó quay lại Hồ sơ > Xác minh số điện thoại.",
