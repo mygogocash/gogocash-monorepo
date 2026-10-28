@@ -35,6 +35,20 @@ describe("offerMaxCap (#2849)", () => {
     }
   });
 
+  it("bound > at most 7 whole digits, so a larger amount is refused, not rounded or sent as 1e+21", () => {
+    expect(isMaxCapDraft("9999999.99")).toBe(true);
+    expect(parseMaxCapAmount("9999999.99")).toBe(9999999.99);
+    for (const big of [
+      "12345678",
+      "123456789",
+      "99999999.5",
+      "1000000000000000000000",
+    ]) {
+      expect(isMaxCapDraft(big)).toBe(false);
+      expect(parseMaxCapAmount(big)).toBeNull();
+    }
+  });
+
   it("copy > Off names the platform-wide safety cap, and the refusal says what to do", () => {
     expect(MAX_CAP_OFF_COPY).toBe(
       "Off: no shop cap, so the platform-wide safety cap applies.",

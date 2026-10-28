@@ -33,12 +33,12 @@ export const MAX_CAP_REQUIRED_MESSAGE =
   "Enter a Max cap above 0, or switch Max cap Off.";
 
 /**
- * Whether the amount box may take `text` as typed: digits and one dot, up to
- * 2 decimals. "7." and "" pass so typing and clearing work; "5abc", "1.234"
- * and "1e3" do not.
+ * Whether the amount box may take `text` as typed: up to 7 digits and 2
+ * decimals. "7." and "" pass so typing and clearing work; "5abc", "1.234",
+ * "1e3" and "12345678" do not.
  */
 export function isMaxCapDraft(text: string): boolean {
-  return /^\d*\.?\d{0,2}$/.test(text);
+  return /^(?:\d{0,7}|\d{0,7}\.\d{0,2})$/.test(text);
 }
 
 /**

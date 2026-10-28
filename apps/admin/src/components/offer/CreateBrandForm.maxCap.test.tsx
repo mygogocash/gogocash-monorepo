@@ -75,14 +75,15 @@ async function submit() {
   fireEvent.click(screen.getByRole("button", { name: "Create brand" }));
 }
 
-function sentBody(): FormData | undefined {
-  return vi.mocked(apiClient.createBrandFromAffiliate).mock.calls[0]?.[0] as
+function sentBody(call = 0): FormData | undefined {
+  return vi.mocked(apiClient.createBrandFromAffiliate).mock.calls[call]?.[0] as
     FormData | undefined;
 }
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
 
-// #2849: the Create brand form uses the same Max cap switch as the edit card.
+// #2849: the Create brand form's Max cap is a switch. The brand edit card
+// still has the bare Max cap box (a follow-up).
 describe("CreateBrandForm > Max cap switch (#2849)", () => {
   beforeEach(() => {
     vi.mocked(apiClient.createBrandFromAffiliate)
@@ -224,5 +225,37 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
     expect(
       screen.getByTestId("create-brand-max-cap-currency"),
     ).toHaveTextContent("USD");
+  });
+
+  it("given Save and add another country is on and a cap was saved > then the next variant starts Off with no amount and sends no cap", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(document.getElementById("create-brand-add-another")!);
+    await userEvent.click(maxCapSwitch());
+    await userEvent.type(amountBox(), "50");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+
+    await waitFor(() =>
+      expect(apiClient.createBrandFromAffiliate).toHaveBeenCalledTimes(1),
+    );
+    expect(sentBody()?.get("max_cap")).toBe("50");
+    await waitFor(() =>
+      expect(maxCapSwitch()).toHaveAttribute("aria-checked", "false"),
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Max cap amount" }),
+    ).toBeNull();
+    await userEvent.click(maxCapSwitch());
+    expect(amountBox()).toHaveValue("");
+    await userEvent.click(maxCapSwitch());
+
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+
+    await waitFor(() =>
+      expect(apiClient.createBrandFromAffiliate).toHaveBeenCalledTimes(2),
+    );
+    expect(sentBody(1)?.has("max_cap")).toBe(false);
   });
 });
