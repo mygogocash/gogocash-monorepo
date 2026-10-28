@@ -153,6 +153,11 @@ import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
+import {
+  adminPaidOnlyFactsProjection,
+  labelAwaitingPartnerPayment,
+} from 'src/common/awaiting-partner-payment';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { parseIso2 } from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
@@ -2388,6 +2393,9 @@ export class AdminService {
     );
 
     const skip = (page - 1) * limit;
+    // #3107 follow-up 6: paid-only withdrawals. Unset is today's list
+    // exactly: no facts are projected and no row is marked.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
 
     const allConversions = await this.conversionModel
       .aggregate([
@@ -2496,10 +2504,17 @@ export class AdminService {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3107 follow-up 6: the facts the admin label reads, only while
+            // the cut-over is set. Deleted from every row below.
+            ...(paidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
           },
         },
       ])
       .exec();
+    // #3107 follow-up 6: an approved order that waits for the partner's
+    // payment is marked `awaiting_partner_payment: true`; its stored status
+    // stays as it is. The facts never leave this call.
+    if (paidOnlyFrom) labelAwaitingPartnerPayment(allConversions, paidOnlyFrom);
     const [data, counted] = await Promise.all([
       // this.conversionModel
       //   .find(filter)

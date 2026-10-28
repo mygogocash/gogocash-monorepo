@@ -4503,6 +4503,130 @@ describe('AdminService', () => {
       expect(project.ingest_fx_at).toBe(1);
     });
 
+    describe('paid-only label (#3107 follow-up 6)', () => {
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      const BEFORE = new Date('2026-11-01T03:00:00.000Z');
+      let previousPaidOnly: string | undefined;
+
+      beforeEach(() => {
+        previousPaidOnly = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+      });
+
+      afterEach(() => {
+        if (previousPaidOnly === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousPaidOnly;
+        }
+      });
+
+      /** A list row as Mongo returns it while the facts are projected. */
+      function listRow(
+        id: string,
+        facts: Record<string, unknown>,
+      ): Record<string, unknown> {
+        return {
+          _id: id,
+          conversion_id: id,
+          conversion_status: facts.conversion_status,
+          payout: 40,
+          payoutNew: 36,
+          admin_paid_only: { ...facts },
+        };
+      }
+
+      function listProject(): Record<string, unknown> {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        const stage = pipeline.find(
+          (s): s is { $project: Record<string, unknown> } =>
+            typeof s.$project === 'object' && s.$project !== null,
+        );
+        return stage!.$project;
+      }
+
+      it('getConversionAll > given the cut-over set > then the row projection carries the admin facts', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+        conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+        await service.getConversionAll();
+
+        expect(listProject().admin_paid_only).toEqual({
+          conversion_status: '$conversion_status',
+          source: '$source',
+          offer_name: '$offer_name',
+          quest_synthetic_reward: '$quest_synthetic_reward',
+          datetime_conversion: '$datetime_conversion',
+          partner_status: '$partner_status',
+          partner_paid_at: '$partner_paid_at',
+          partner_approved_at: '$partner_approved_at',
+        });
+      });
+
+      it('getConversionAll > given the cut-over set > then an Involve order approved after it and not paid is marked and keeps its stored status', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+        const involve = {
+          conversion_status: 'approved',
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          datetime_conversion: BEFORE,
+          partner_approved_at: AFTER,
+        };
+        conversionModel.aggregate
+          .mockReturnValueOnce(
+            makeQuery([
+              listRow('waiting', involve),
+              listRow('paid', { ...involve, partner_paid_at: AFTER }),
+              listRow('accesstrade', { ...involve, source: 'accesstrade' }),
+              listRow('pending', { ...involve, conversion_status: 'pending' }),
+            ]),
+          )
+          .mockReturnValueOnce(makeQuery([{ total: 4 }]));
+
+        const result = await service.getConversionAll();
+
+        const rows = result.data as Array<Record<string, unknown>>;
+        expect(
+          rows.map((r) => ({
+            id: r._id,
+            status: r.conversion_status,
+            marked: r.awaiting_partner_payment ?? null,
+            facts: 'admin_paid_only' in r,
+          })),
+        ).toEqual([
+          { id: 'waiting', status: 'approved', marked: true, facts: false },
+          { id: 'paid', status: 'approved', marked: null, facts: false },
+          { id: 'accesstrade', status: 'approved', marked: null, facts: false },
+          { id: 'pending', status: 'pending', marked: null, facts: false },
+        ]);
+        expect(result.pagination.total).toBe(4);
+      });
+
+      it('getConversionAll > given the cut-over unset > then the projection gains nothing and no row is marked', async () => {
+        const plain = {
+          _id: 'plain',
+          conversion_id: 'plain',
+          conversion_status: 'approved',
+          payout: 40,
+        };
+        conversionModel.aggregate
+          .mockReturnValueOnce(makeQuery([{ ...plain }]))
+          .mockReturnValueOnce(makeQuery([{ total: 1 }]));
+
+        const result = await service.getConversionAll();
+
+        expect({
+          projected: 'admin_paid_only' in listProject(),
+          rows: result.data,
+        }).toEqual({ projected: false, rows: [plain] });
+      });
+    });
+
     // #1890 — scope the conversion ledger to one launch market. Same
     // denormalisation as withdrawals: `market` is stamped on the row at ingest
     // so the $match stays a single indexed field test.

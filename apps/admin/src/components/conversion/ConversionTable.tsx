@@ -20,7 +20,9 @@ import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
+  AWAITING_PARTNER_PAYMENT_LABEL,
   canonicalConversionStatus,
+  isAwaitingPartnerPayment,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
 } from "@/lib/conversionStatus";
@@ -94,6 +96,16 @@ export default function ConversionTable() {
       STATUS_OPTIONS.find((opt) => opt.value === canonical)?.label ?? status
     );
   };
+
+  /**
+   * #3107 follow-up 6: a row's Status text. An order the API marks as
+   * waiting for the partner's payment reads "Approved, waiting for partner
+   * payment", not a plain Approved an operator would take as withdrawable.
+   */
+  const conversionRowStatusLabel = (row: DataConversion): string =>
+    isAwaitingPartnerPayment(row)
+      ? AWAITING_PARTNER_PAYMENT_LABEL
+      : conversionStatusLabel(row.conversion_status);
 
   const [pagination, setPagination] = useState({
     page: 1,
@@ -411,7 +423,9 @@ export default function ConversionTable() {
                   <div className="flex justify-between gap-4">
                     <dt className="text-gray-500 dark:text-gray-400">Status</dt>
                     <dd className="font-medium text-gray-900 capitalize dark:text-gray-100">
-                      {viewConversion.conversion_status}
+                      {isAwaitingPartnerPayment(viewConversion)
+                        ? AWAITING_PARTNER_PAYMENT_LABEL
+                        : viewConversion.conversion_status}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
@@ -799,7 +813,7 @@ export default function ConversionTable() {
                     title={`${conversionDisplayName(list)} (${list.conversion_id})`}
                     status={
                       <span className="text-sm text-gray-800 dark:text-gray-200">
-                        {conversionStatusLabel(list.conversion_status)}
+                        {conversionRowStatusLabel(list)}
                       </span>
                     }
                     facts={[
@@ -960,7 +974,7 @@ export default function ConversionTable() {
                       */}
                         <td className="px-6 py-4 whitespace-nowrap">
                           <span className="text-sm text-gray-800 dark:text-gray-200">
-                            {conversionStatusLabel(list.conversion_status)}
+                            {conversionRowStatusLabel(list)}
                           </span>
                           {/*
                           Release control, shown ONLY on a row this endpoint can

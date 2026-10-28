@@ -93,8 +93,10 @@ import { CheckPill, VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
+  AWAITING_PARTNER_PAYMENT_LABEL,
   canonicalConversionStatus,
   isApprovedConversionStatus,
+  isAwaitingPartnerPayment,
 } from "@/lib/conversionStatus";
 import {
   classifyConversionType,
@@ -559,11 +561,17 @@ const WithdrawDetail = () => {
         headerName: "Status",
         width: 100,
         renderCell: (params) => {
+          // #3107 follow-up 6: the API marks an approved order that still
+          // waits for the partner's payment. It is not withdrawable yet, so
+          // it reads in the pending colour with its label (full text in the
+          // tooltip: the column stays 100px wide).
+          const awaiting = isAwaitingPartnerPayment(params.row);
           return (
             <span
-              className={`${isApprovedConversionStatus(params.value) ? "text-green-600" : canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              className={`${isApprovedConversionStatus(params.value) && !awaiting ? "text-green-600" : awaiting || canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              title={awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : undefined}
             >
-              {params.value}
+              {awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : params.value}
             </span>
           );
         },

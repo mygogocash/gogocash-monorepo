@@ -82,6 +82,10 @@ import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import {
+  adminPaidOnlyFactsProjection,
+  labelAwaitingPartnerPayment,
+} from 'src/common/awaiting-partner-payment';
+import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
   WITHDRAW_RETURNED,
@@ -2407,6 +2411,13 @@ export class WithdrawService {
     const paidOnlyFrom = options.memberStatusWords
       ? resolvePaidOnlyWithdrawFrom()
       : null;
+    // #3107 follow-up 6: admin route only (`adminRewardRows` is set by
+    // `list-check-admin/:userId` alone). While the cut-over is set, an
+    // approved order that waits for the partner's payment is marked for the
+    // admin label; its stored status, buckets and totals are unchanged.
+    const adminPaidOnlyFrom = options.adminRewardRows
+      ? resolvePaidOnlyWithdrawFrom()
+      : null;
 
     // Wallet adjustments ride along: the balance gate applies every one, so the
     // summary reports their net (walletAdjustmentSumThb below).
@@ -2531,6 +2542,10 @@ export class WithdrawService {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3107 follow-up 6: the facts the admin label reads, on the admin
+            // route and only while the cut-over is set. Deleted from every row
+            // below.
+            ...(adminPaidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
             // #3095: the facts `isHoldStillUnderReview` reads, on the member
             // route only. Deleted from every row below, so no hold fact
             // reaches a response.
@@ -2612,6 +2627,14 @@ export class WithdrawService {
         (media && typeof media === 'object' && resolvePublicOfferLogo(media)) ||
         null;
       delete item.offer_media;
+    }
+    // #3107 follow-up 6: on the admin route, while the cut-over is set, an
+    // approved order that waits for the partner's payment is marked
+    // `awaiting_partner_payment: true` for the admin label, before the
+    // buckets below (they hold the same row objects). Its stored status,
+    // buckets and totals stay as they are. The facts never leave this call.
+    if (adminPaidOnlyFrom) {
+      labelAwaitingPartnerPayment(allConversions, adminPaidOnlyFrom);
     }
     const groupedByStatus: Record<
       string,

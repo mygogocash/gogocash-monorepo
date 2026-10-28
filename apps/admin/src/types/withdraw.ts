@@ -220,6 +220,12 @@ export interface AllConversion {
   base_payout: number;
   bonus_payout: number;
   conversion_status: Status;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
   createdAt: Date;
   currency: Currency;
   datetime_conversion: Date;

@@ -1458,6 +1458,12 @@ export interface DataConversion {
    * will fail the same way.
    */
   release_refused_reason?: string | null;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
