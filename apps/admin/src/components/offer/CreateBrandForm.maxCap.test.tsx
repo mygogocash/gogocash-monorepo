@@ -82,8 +82,8 @@ function sentBody(call = 0): FormData | undefined {
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
 
-// #2849: the Create brand form's Max cap is a switch. The brand edit card
-// still has the bare Max cap box (a follow-up).
+// #2849: the Create brand form's Max cap is a switch, the same one the brand
+// edit card uses (FormOffer.maxCap.test.tsx).
 describe("CreateBrandForm > Max cap switch (#2849)", () => {
   beforeEach(() => {
     vi.mocked(apiClient.createBrandFromAffiliate)
