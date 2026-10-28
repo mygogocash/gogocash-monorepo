@@ -73,6 +73,13 @@ the guard and `signInFirebase` refuse a Firebase login whose `auth_time` is
 older than that stamp (`SESSION_REVOKED` on the exchange). Whole-second
 comparison, as Firebase's own `checkRevoked`.
 
+A phone sign-in proves only its own number (#2816). Once an account's
+`verified_phone_e164` is a different number, `signInFirebase` refuses a phone
+sign-in with any other number (`PHONE_LINK_REQUIRED`, the answer for a number
+on no account) and the guard refuses it as a bearer. The member's sign-up phone
+login still holds the old number at Google, so a recycled number would
+otherwise sign in as it. An account with no verified phone keeps the old path.
+
 ## Changing a verified email (#3664)
 
 Three steps, all with the GoGoCash session in `Authorization`:
@@ -95,7 +102,7 @@ Three steps, all with the GoGoCash session in `Authorization`:
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
 one instead. Known gaps: the old password login stays at Firebase (not tracked
 for erasure), and for a password sign-up the old address still signs in through
-`id_firebase`, the same open founder decision as the old phone number in #3665.
+`id_firebase`. The old phone number is refused since #2816 (above).
 
 ## Providers offered
 

@@ -46,6 +46,7 @@ import {
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
+import { phoneSignInNumberReplaced } from './replaced-phone-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -655,6 +656,26 @@ export class AuthService {
               'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
           });
         }
+        // #2816: a phone login the account moved off still holds the old
+        // number at Google, so whoever is given that number next signs in as
+        // it. A phone sign-in whose number is not the verified phone gets the
+        // same answer as a number that is on no account, before any write.
+        if (
+          phoneSignInNumberReplaced(
+            userExist,
+            data.firebase?.sign_in_provider,
+            data.phone_number,
+          )
+        ) {
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: the number is not the account's verified phone (#2816)`,
+          );
+          throw new UnauthorizedException({
+            code: 'PHONE_LINK_REQUIRED',
+            message:
+              'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+          });
+        }
         // SEC-7: a Firebase login that existed when the account signed out
         // everywhere must not mint a fresh backend session. Checked before any
         // write, so a refused exchange leaves the account untouched.
@@ -722,9 +743,9 @@ export class AuthService {
         // #3665 — a phone sign-in proves the number it signed in with, not the
         // one the account already holds. Replacing a different verified number
         // needs a fresh code to that number first (POST /auth/reauth/phone,
-        // then POST /auth/firebase), so a sign-in never swaps it. That covers a
-        // phone login whose number was changed at Firebase, and an old number
-        // still signing in after the member moved to a new one.
+        // then POST /auth/firebase), so a sign-in never swaps it. #2816 now
+        // refuses such a sign-in earlier in this block, so this stays as a
+        // second guard: a sign-in never replaces the verified number.
         const accountPhone = verifiedPhoneOf(userExist);
         const signInWouldReplacePhone =
           isPhoneSignIn &&

@@ -463,39 +463,95 @@ describe('AuthService', () => {
       );
     });
 
-    it('signInFirebase > given a phone login whose number differs from the verified phone > then it signs in and keeps the verified phone (#3665)', async () => {
-      // The member moved to +66899999999; the old number still signs in as the
-      // account's original phone login. It must not swap the number back, and
-      // a phone login renumbered at Firebase must not swap it either.
+    it('signInFirebase > given a phone login whose number is not the verified phone > then it refuses it like an unlinked number and writes nothing (#2816)', async () => {
+      // The member moved to +66899999999. Their sign-up phone login still
+      // holds +66812345678 at Google, so whoever is given that number next
+      // signs in as this login. Both sign-in routes must refuse it.
       const phoneAccount = {
         ...makeUser({ id_firebase: 'phone-uid-main', provider: 'phone' }),
         verified_phone_e164: '+66899999999',
         mobile: '+66899999999',
       };
-      const { service, userService } = makeService({
-        userService: {
-          findOne: jest.fn().mockResolvedValueOnce(phoneAccount),
-          update: jest.fn().mockResolvedValue(phoneAccount),
-        },
-      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.id_firebase === 'phone-uid-main' ? phoneAccount : null,
+      );
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({
+          userService: {
+            findOne,
+            update: jest.fn().mockResolvedValue(phoneAccount),
+          },
+        });
       verifyIdTokenMock.mockResolvedValue({
         uid: 'phone-uid-main',
         phone_number: '+66812345678',
         firebase: { sign_in_provider: 'phone' },
       });
 
+      for (const allowPhoneRegistration of [true, false]) {
+        const error = await service
+          .signInFirebase('id-token', { country: 'TH' } as any, {
+            allowPhoneRegistration,
+          })
+          .then(
+            () => null,
+            (rejection: unknown) => rejection,
+          );
+        expect(error).toBeInstanceOf(UnauthorizedException);
+        expect((error as UnauthorizedException).getResponse()).toEqual({
+          code: 'PHONE_LINK_REQUIRED',
+          message:
+            'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+        });
+      }
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given the new number of a member who moved off their sign-up number > then it still signs in through the phone lookup (#2816)', async () => {
+      const phoneAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-main', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.verified_phone_e164 === '+66899999999' ? phoneAccount : null,
+      );
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne,
+          claimVerifiedPhone: jest.fn().mockResolvedValue(phoneAccount),
+          update: jest.fn().mockResolvedValue(phoneAccount),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-new',
+        phone_number: '+66899999999',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
       const result = await service.signInFirebase(
         'id-token',
         { country: 'TH' } as any,
-        { allowPhoneRegistration: false },
+        { allowPhoneRegistration: true },
       );
 
       expect(result.auth_flow).toBe('login');
-      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        phoneAccount._id,
+        '+66899999999',
+        'phone-uid-new',
+      );
       expect(userService.update).toHaveBeenCalledWith(
         phoneAccount._id,
-        expect.not.objectContaining({ mobile: expect.anything() }),
+        expect.objectContaining({
+          id_firebase: 'phone-uid-main',
+          provider: 'phone',
+        }),
       );
+      expect(jwtService.sign).toHaveBeenCalled();
     });
 
     it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {

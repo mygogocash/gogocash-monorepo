@@ -19,6 +19,7 @@ import {
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { firebaseSocialIdentityField } from './social-link-policy';
 import { passwordSignInRetired } from './retired-password-login';
+import { phoneSignInNumberReplaced } from './replaced-phone-login';
 
 type CachedDecode = { sub: string; firebaseId: string; expiresAt: number };
 
@@ -287,6 +288,7 @@ export class FirebaseAuthGuard implements CanActivate {
             retired_password_uids: 1,
             disabled: 1,
             sessions_revoked_at: 1,
+            verified_phone_e164: 1,
           },
         )
         .lean();
@@ -335,6 +337,17 @@ export class FirebaseAuthGuard implements CanActivate {
         )
       ) {
         throw new UnauthorizedException('Retired password login');
+      }
+      // #2816: a phone login the account moved off does not reach it (see
+      // signInFirebase). Other providers on the same uid are unaffected.
+      if (
+        phoneSignInNumberReplaced(
+          user,
+          decoded.firebase?.sign_in_provider,
+          decoded.phone_number,
+        )
+      ) {
+        throw new UnauthorizedException('Replaced phone login');
       }
       // On a linked-social match the stored uid SHOULD differ — that is the
       // whole point of the extra field — so only the email-fallback case is

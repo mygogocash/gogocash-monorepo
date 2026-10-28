@@ -502,4 +502,60 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
     });
   });
+
+  describe('a phone login the account moved off (#2816)', () => {
+    it('given a phone sign-in whose number is not the verified phone > then rejects it', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`replaced-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a phone sign-in with the verified phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`current-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
+    });
+
+    it('given an account with no verified phone > then a phone sign-in still resolves it', async () => {
+      storedState = {};
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context } = contextFor(`no-verified-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a Google sign-in on an account that moved its phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context } = contextFor(`moved-phone-google-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
 });
