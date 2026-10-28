@@ -39,10 +39,11 @@ import {
   CLICK_MATCH_WINDOW_MS,
   type ClickReport,
   type ClickReportRow,
+  type ClockReading,
+  clockReadingOf,
   matchClick,
   memberClickQuery,
   NEARBY_CLICK_WINDOW_MS,
-  nearestClickGap,
   orderQuery,
   parseClickReport,
   unattributedOrderEligibility,
@@ -64,7 +65,7 @@ const ORDER_REF_FIELDS = [
 ] as const;
 
 const BEFORE_ANY_ATTACH =
-  'Before any attach, a person checks PostHog for the proposed member: cashback_activation_started with source_section shop_detail_xtra and this programme offer_id, then affiliate_link_opened (inventory_kind xtra_shop; shop_id names the shop), at the partner click time and on the same device as the partner row. This script cannot read PostHog. Without that check, do not attach.';
+  "Before any attach, a person checks PostHog for the proposed member: cashback_activation_started with source_section shop_detail_xtra and the order's offer_id, at the partner click time and on the same device as the partner row. This script cannot read PostHog. Without that check, or if the event is missing, do not attach.";
 
 const SAME_PROGRAMME =
   'A match means the same programme (offer_id). Our Xtra click record does not name the shop.';
@@ -116,7 +117,7 @@ export async function runUnattributedClickMatch(
 
   const results: Record<string, unknown>[] = [];
   const heldByOffer = new Map<number, HeldOrder[]>();
-  const gaps: number[] = [];
+  const readings: ClockReading[] = [];
   let taggedOrders = 0;
 
   for (const row of report.rows) {
@@ -154,11 +155,10 @@ export async function runUnattributedClickMatch(
         limit: memberRead.limit,
       })
       .toArray();
-    const gap = nearestClickGap(row.click_at, tagged, memberClicks);
-    if (gap !== null) gaps.push(gap);
+    readings.push(clockReadingOf(row.click_at, tagged, memberClicks));
   }
 
-  const calibration = calibrateClock(taggedOrders, gaps);
+  const calibration = calibrateClock(taggedOrders, readings);
 
   for (const [offerId, orders] of heldByOffer) {
     if (calibration.calibrated === false) {

@@ -129,13 +129,16 @@ const xtraClick = (member: string, seconds: number[]): Row => ({
   click_date: seconds.map((value) => at(value)),
 });
 
-/** Tagged orders whose member's own click record sits `gapSeconds` from the report's click time. */
-function tagged(count: number, gapSeconds: number) {
+/**
+ * Tagged orders whose member's own click record sits `gapSeconds` from the
+ * report's click time. With `oneMember`, every order is the same member.
+ */
+function tagged(count: number, gapSeconds: number, oneMember = false) {
   const conversions: Row[] = [];
   const clicks: Row[] = [];
   const lines: string[] = [];
   for (let index = 0; index < count; index += 1) {
-    const member = hex(256 + index);
+    const member = hex(oneMember ? 256 : 256 + index);
     conversions.push({
       conversion_id: 900 + index,
       source: 'involve',
@@ -155,6 +158,13 @@ function tagged(count: number, gapSeconds: number) {
   }
   return { conversions, clicks, lines };
 }
+
+/** A member who taps every 10 seconds, from 14 hours before the click to 14 after. */
+const HALF_SPAN_MS = (14 * 3600 + 10) * 1000;
+const TAPS = Array.from(
+  { length: (2 * HALF_SPAN_MS) / 10_000 + 1 },
+  (_, index) => new Date(CLICK.getTime() - HALF_SPAN_MS + index * 10_000),
+);
 
 async function run(lines: string[], conversions: Row[], deeplinks: Row[]) {
   const { db, reads } = fakeDb({ conversions, deeplinks });
@@ -203,8 +213,9 @@ describe('runUnattributedClickMatch (#3108 review)', () => {
     expect((output.calibration as Row).rule).toContain(
       'at least 5 tagged orders',
     );
-    expect((output.calibration as Row).reason).toContain(
-      'This report has 4 of 4 tagged orders within 10 seconds and a median gap of -2 seconds.',
+    expect((output.calibration as Row).reason).toBe('members_below_minimum');
+    expect((output.calibration as Row).detail).toContain(
+      'This report has 4 members within 10 seconds (4 of 4 tagged orders) and a median gap of -2 seconds.',
     );
     expect(output.summary).toEqual({
       uncalibrated: 1,
@@ -316,5 +327,57 @@ describe('runUnattributedClickMatch (#3108 review)', () => {
       outcome: 'refused',
       reason: 'too_many_click_records',
     });
+  });
+
+  it('given five tagged orders all from one member agree with our clock > then the report is uncalibrated, and no member id is printed', async () => {
+    const calibration = tagged(5, -2, true);
+    const { output, text, result } = await run(
+      [HELD_LINE, ...calibration.lines],
+      [held(101), ...calibration.conversions],
+      [xtraClick(MEMBER_A, [30]), ...calibration.clicks],
+    );
+
+    expect(result('101')).toEqual({ ...EVIDENCE_101, outcome: 'uncalibrated' });
+    expect(output.calibration).toMatchObject({
+      calibrated: false,
+      reason: 'members_below_minimum',
+      within_10_seconds: 5,
+      members_within_10_seconds: 1,
+    });
+    expect(text).not.toContain(hex(256));
+  });
+
+  it('given five members who each tap every 10 seconds, so every whole-hour shift agrees as well as no shift > then the report is uncalibrated as hour_shift_ambiguous, and no member id is printed', async () => {
+    // A wrong +1 hour offset looks the same as the right one to a member who
+    // taps all the time, so the shifted times agree as well as the report's.
+    const calibration = tagged(5, -2);
+    const crowd = calibration.clicks.map((click) => ({
+      ...click,
+      click_date: TAPS,
+    }));
+    const { output, text, result } = await run(
+      [HELD_LINE, ...calibration.lines],
+      [held(101), ...calibration.conversions],
+      [xtraClick(MEMBER_A, [30]), ...crowd],
+    );
+
+    expect(result('101')).toEqual({ ...EVIDENCE_101, outcome: 'uncalibrated' });
+    expect(output.calibration).toMatchObject({
+      calibrated: false,
+      reason: 'hour_shift_ambiguous',
+      members_within_10_seconds: 5,
+    });
+    for (let index = 0; index < 5; index += 1) {
+      expect(text).not.toContain(hex(256 + index));
+    }
+  });
+
+  it('given the PostHog check before an attach > then it names an event the click window has, and no field that shipped after the clicks', async () => {
+    const { output } = await run([HELD_LINE], [held(101)], []);
+
+    expect(output.before_any_attach).toContain('cashback_activation_started');
+    expect(output.before_any_attach).toContain('shop_detail_xtra');
+    expect(output.before_any_attach).not.toContain('affiliate_link_opened');
+    expect(output.before_any_attach).not.toContain('inventory_kind');
   });
 });

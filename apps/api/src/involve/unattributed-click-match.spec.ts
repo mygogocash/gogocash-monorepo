@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 
 import {
-  CALIBRATION_MIN_ORDERS,
+  CALIBRATION_MIN_MEMBERS,
   calibrateClock,
   calibrationOrderOf,
   CLICK_MATCH_WINDOW_MS,
@@ -54,7 +54,7 @@ const matched = (
 describe('parseClickReport (#3095 step 2b)', () => {
   it('given a header in any order with extra columns > then it reads each order, its click time and the partner device, referrer and source', () => {
     const report = parseClickReport(
-      'Device,Click_Time,Conversion_ID,Referrer,Source\r\niOS,2026-07-28T14:03:12+08:00,123456789,gogocash.co,lazadaSmart_offer_page\n\n,2026-07-28T06:05:00Z,987654321,,\n',
+      'Device,Click_Time,Conversion_ID,Referrer,Source\r\niOS,2026-07-28T14:03:12+08:00,123456789,gogocash.co,lazadaSmart_offer_page\n\n,2026-07-28T14:05:00+08:00,987654321,,\n',
     );
 
     expect(report.refused).toEqual([]);
@@ -108,7 +108,7 @@ describe('parseClickReport (#3095 step 2b)', () => {
 
   it('given a date that does not exist > then that line is refused, never moved to another day', () => {
     const report = parseClickReport(
-      'conversion_id,click_time\n201,2026-02-30T10:00:00+07:00\n202,2026-13-01T00:00:00Z\n203,2026-07-28T24:00:00Z\n204,2026-07-28T13:03:12+07:00\n',
+      'conversion_id,click_time\n201,2026-02-30T10:00:00+07:00\n202,2026-13-01T00:00:00+07:00\n203,2026-07-28T24:00:00+07:00\n204,2026-07-28T13:03:12+07:00\n',
     );
 
     expect(report.rows).toEqual([{ conversion_id: '204', click_at: CLICK }]);
@@ -140,6 +140,16 @@ describe('parseClickReport (#3095 step 2b)', () => {
       { line: 2, reason: 'bad_cell_count' },
       { line: 3, reason: 'bad_cell_count' },
     ]);
+  });
+
+  it('given click times with more than one UTC offset > then the whole report is refused and the offsets found are named', () => {
+    expect(() =>
+      parseClickReport(
+        'conversion_id,click_time\n401,2026-07-28T13:03:12+07:00\n402,2026-07-28T14:03:12+08:00\n',
+      ),
+    ).toThrow(
+      'The click times carry more than one UTC offset (+07:00, +08:00).',
+    );
   });
 });
 
@@ -440,6 +450,13 @@ describe('the reads (#3108 review)', () => {
 });
 
 describe('the clock check (#3108 review)', () => {
+  /** A distinct member id per number. */
+  const memberNo = (value: number) => value.toString(16).padStart(24, '0');
+  /** A tagged order's reading with this gap at zero and no shift that agrees. */
+  const reading = (member: string, gapMs: number) => ({
+    user_id: member,
+    gaps_ms: new Map<number, number | null>([[0, gapMs]]),
+  });
   const tagged = (overrides: Record<string, unknown> = {}) => ({
     source: 'involve',
     conversion_status: 'approved',
@@ -509,23 +526,37 @@ describe('the clock check (#3108 review)', () => {
     ).toBeNull();
   });
 
-  it('given at least five tagged orders within ten seconds and a median within ten seconds > then the report is calibrated', () => {
-    expect(CALIBRATION_MIN_ORDERS).toBe(5);
-    expect(calibrateClock(7, [7_200_000, -2000, 4000, 0, -1000, 3000])).toEqual(
-      {
-        tagged_orders: 7,
-        with_click_record: 6,
-        within_10_seconds: 5,
-        median_gap_seconds: 1.5,
-        p10_gap_seconds: -2,
-        p90_gap_seconds: 7200,
-        calibrated: true,
-      },
-    );
+  it('given at least five tagged orders within ten seconds from five different members and a median within ten seconds > then the report is calibrated', () => {
+    expect(CALIBRATION_MIN_MEMBERS).toBe(5);
     expect(
-      calibrateClock(5, [10_000, -10_000, 10_000, -10_000, 10_000]),
+      calibrateClock(7, [
+        reading(memberNo(1), 7_200_000),
+        reading(memberNo(2), -2000),
+        reading(memberNo(3), 4000),
+        reading(memberNo(4), 0),
+        reading(memberNo(5), -1000),
+        reading(memberNo(6), 3000),
+      ]),
+    ).toEqual({
+      tagged_orders: 7,
+      with_click_record: 6,
+      within_10_seconds: 5,
+      members_within_10_seconds: 5,
+      median_gap_seconds: 1.5,
+      p10_gap_seconds: -2,
+      p90_gap_seconds: 7200,
+      calibrated: true,
+    });
+    expect(
+      calibrateClock(
+        5,
+        [10_000, -10_000, 10_000, -10_000, 10_000].map((gap, index) =>
+          reading(memberNo(index + 1), gap),
+        ),
+      ),
     ).toMatchObject({
       within_10_seconds: 5,
+      members_within_10_seconds: 5,
       median_gap_seconds: 10,
       calibrated: true,
     });
@@ -535,30 +566,52 @@ describe('the clock check (#3108 review)', () => {
     expect(
       calibrateClock(
         5,
-        [3_598_000, 3_600_000, 3_601_000, 3_602_000, 3_605_000],
+        [3_598_000, 3_600_000, 3_601_000, 3_602_000, 3_605_000].map(
+          (gap, index) => reading(memberNo(index + 1), gap),
+        ),
       ),
     ).toEqual({
       tagged_orders: 5,
       with_click_record: 5,
       within_10_seconds: 0,
+      members_within_10_seconds: 0,
       median_gap_seconds: 3601,
       p10_gap_seconds: 3598,
       p90_gap_seconds: 3605,
       calibrated: false,
-      reason:
-        'Member ids are printed only when at least 5 tagged orders are within 10 seconds of our click record and the median gap is within 10 seconds either side. This report has 0 of 5 tagged orders within 10 seconds and a median gap of 3601 seconds. Check the click time offset, or add the tagged orders of the same report window.',
+      reason: 'members_below_minimum',
+      detail:
+        "Member ids are printed only when at least 5 tagged orders from different members are within 10 seconds of our click record, the median gap is within 10 seconds either side, and no whole-hour shift (up to 14 hours) of the partner's click times agrees with as many members. This report has 0 members within 10 seconds (0 of 5 tagged orders) and a median gap of 3601 seconds. Check the click time offset, or add the tagged orders of the same report window.",
     });
   });
 
   it('given fewer than five tagged orders within ten seconds > then it is not calibrated, even with a small median', () => {
-    expect(calibrateClock(4, [-1000, 0, 1000, 2000])).toMatchObject({
+    expect(
+      calibrateClock(
+        4,
+        [-1000, 0, 1000, 2000].map((gap, index) =>
+          reading(memberNo(index + 1), gap),
+        ),
+      ),
+    ).toMatchObject({
       within_10_seconds: 4,
+      members_within_10_seconds: 4,
       median_gap_seconds: 0.5,
       calibrated: false,
+      reason: 'members_below_minimum',
     });
     expect(
-      calibrateClock(5, [10_001, 10_001, 10_001, 10_001, 10_001]),
-    ).toMatchObject({ within_10_seconds: 0, calibrated: false });
+      calibrateClock(
+        5,
+        [10_001, 10_001, 10_001, 10_001, 10_001].map((gap, index) =>
+          reading(memberNo(index + 1), gap),
+        ),
+      ),
+    ).toMatchObject({
+      within_10_seconds: 0,
+      members_within_10_seconds: 0,
+      calibrated: false,
+    });
   });
 
   it('given five tagged orders within ten seconds but most far off > then the median keeps it uncalibrated', () => {
@@ -568,12 +621,14 @@ describe('the clock check (#3108 review)', () => {
         [
           0, 0, 0, 0, 0, 5_000_000, 5_000_000, 5_000_000, 5_000_000, 5_000_000,
           5_000_000,
-        ],
+        ].map((gap, index) => reading(memberNo(index + 1), gap)),
       ),
     ).toMatchObject({
       within_10_seconds: 5,
+      members_within_10_seconds: 5,
       median_gap_seconds: 5000,
       calibrated: false,
+      reason: 'median_gap_too_large',
     });
   });
 
@@ -582,12 +637,14 @@ describe('the clock check (#3108 review)', () => {
       tagged_orders: 0,
       with_click_record: 0,
       within_10_seconds: 0,
+      members_within_10_seconds: 0,
       median_gap_seconds: null,
       p10_gap_seconds: null,
       p90_gap_seconds: null,
       calibrated: false,
-      reason:
-        'Member ids are printed only when at least 5 tagged orders are within 10 seconds of our click record and the median gap is within 10 seconds either side. This report has 0 of 0 tagged orders within 10 seconds and a median gap of none. Check the click time offset, or add the tagged orders of the same report window.',
+      reason: 'members_below_minimum',
+      detail:
+        "Member ids are printed only when at least 5 tagged orders from different members are within 10 seconds of our click record, the median gap is within 10 seconds either side, and no whole-hour shift (up to 14 hours) of the partner's click times agrees with as many members. This report has 0 members within 10 seconds (0 of 0 tagged orders) and a median gap of none. Check the click time offset, or add the tagged orders of the same report window.",
     });
   });
 });

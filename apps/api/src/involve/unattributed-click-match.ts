@@ -45,8 +45,20 @@ export const NEARBY_CLICK_WINDOW_MS = 15 * 60_000;
 /** A tagged order agrees with our clock when its gap is at most this. */
 const CALIBRATION_TOLERANCE_MS = 10_000;
 
-/** Tagged orders that must agree before any member id is printed. */
-export const CALIBRATION_MIN_ORDERS = 5;
+/**
+ * Different members whose tagged orders must agree before any member id is
+ * printed.
+ */
+export const CALIBRATION_MIN_MEMBERS = 5;
+
+/** Whole hours either way the partner's click times may be shifted. */
+const HOUR_SHIFT_LIMIT = 14;
+
+/** Zero first, then each whole-hour shift either way, nearest first. */
+const SHIFT_HOURS: number[] = [0];
+for (let hours = 1; hours <= HOUR_SHIFT_LIMIT; hours += 1) {
+  SHIFT_HOURS.push(hours, -hours);
+}
 
 /** How far either side of a tagged order's click time we look. */
 const CALIBRATION_SEARCH_MS = 24 * 60 * 60_000;
@@ -60,7 +72,7 @@ export const XTRA_CLICK_READ_LIMIT = 2000;
  */
 const MEMBER_CLICK_READ_LIMIT = 50;
 
-export const CALIBRATION_RULE = `Member ids are printed only when at least ${CALIBRATION_MIN_ORDERS} tagged orders are within ${CALIBRATION_TOLERANCE_MS / 1000} seconds of our click record and the median gap is within ${CALIBRATION_TOLERANCE_MS / 1000} seconds either side.`;
+export const CALIBRATION_RULE = `Member ids are printed only when at least ${CALIBRATION_MIN_MEMBERS} tagged orders from different members are within ${CALIBRATION_TOLERANCE_MS / 1000} seconds of our click record, the median gap is within ${CALIBRATION_TOLERANCE_MS / 1000} seconds either side, and no whole-hour shift (up to ${HOUR_SHIFT_LIMIT} hours) of the partner's click times agrees with as many members.`;
 
 /** Sources an Involve click is recorded under: a mint, a legacy row, Xtra. */
 const INVOLVE_CLICK_SOURCES: unknown[] = ['involve', XTRA_CLICK_SOURCE, null];
@@ -105,20 +117,37 @@ const PARTNER_COLUMNS = [
 ] as const;
 
 /**
+ * The offset of a click time in minutes east of UTC (Z is zero), or null when
+ * the text carries no explicit offset.
+ */
+function offsetMinutesOf(text: string): number | null {
+  const match = CLICK_TIME.exec(text);
+  if (!match) return null;
+  if (match[2] === 'Z') return 0;
+  return (
+    (match[3] === '-' ? -1 : 1) * (Number(match[4]) * 60 + Number(match[5]))
+  );
+}
+
+/** An offset in minutes east of UTC, written as +hh:mm. */
+function formatOffset(minutes: number): string {
+  const sign = minutes < 0 ? '-' : '+';
+  const size = Math.abs(minutes);
+  const hours = String(Math.floor(size / 60)).padStart(2, '0');
+  const rest = String(size % 60).padStart(2, '0');
+  return `${sign}${hours}:${rest}`;
+}
+
+/**
  * The click time as written, or null. The offset must be explicit, and the
  * time must read back as written: V8 moves 30 February to 2 March and 24:00
  * to the next day, so those are refused rather than moved.
  */
 function parseClickTime(text: string): Date | null {
-  const match = CLICK_TIME.exec(text);
-  if (!match) return null;
+  const offsetMinutes = offsetMinutesOf(text);
+  if (offsetMinutes === null) return null;
   const parsed = new Date(text);
   if (!Number.isFinite(parsed.getTime())) return null;
-  const offsetMinutes =
-    match[2] === 'Z'
-      ? 0
-      : (match[3] === '-' ? -1 : 1) *
-        (Number(match[4]) * 60 + Number(match[5]));
   const asWritten = new Date(parsed.getTime() + offsetMinutes * 60_000)
     .toISOString()
     .slice(0, 19);
@@ -132,7 +161,9 @@ function parseClickTime(text: string): Date | null {
  * with as many cells as the header. Put the report's tagged orders in the
  * same file: they check its clock (calibrateClock). A click time without an
  * offset is refused here; an offset that is present but wrong is not, and the
- * clock check catches it.
+ * clock check catches it. Every click time in the file must carry the same
+ * offset, so a file that mixes two is refused whole, and the error names the
+ * offsets found.
  */
 export function parseClickReport(csv: string): ClickReport {
   const lines = csv.split(/\r?\n/);
@@ -148,6 +179,7 @@ export function parseClickReport(csv: string): ClickReport {
   const rows: ClickReportRow[] = [];
   const refused: ClickReportRefusal[] = [];
   const seen = new Set<string>();
+  const offsets = new Set<number>();
   for (let index = headerIndex + 1; index < lines.length; index += 1) {
     if (lines[index].trim() === '') continue;
     const cells = lines[index].split(',').map((cell) => cell.trim());
@@ -156,6 +188,8 @@ export function parseClickReport(csv: string): ClickReport {
       refused.push({ line, reason: 'bad_cell_count' });
       continue;
     }
+    const offset = offsetMinutesOf(cells[timeColumn]);
+    if (offset !== null) offsets.add(offset);
     const conversionId = cells[idColumn];
     if (!CONVERSION_ID.test(conversionId)) {
       refused.push({ line, reason: 'bad_conversion_id' });
@@ -182,6 +216,15 @@ export function parseClickReport(csv: string): ClickReport {
       }
     }
     rows.push(row);
+  }
+  if (offsets.size > 1) {
+    const found = [...offsets]
+      .sort((left, right) => left - right)
+      .map(formatOffset)
+      .join(', ');
+    throw new Error(
+      `The click times carry more than one UTC offset (${found}). One report must come from one Involve export, with the same offset on every click time.`,
+    );
   }
   return { rows, refused };
 }
@@ -491,40 +534,105 @@ export function nearestClickGap(
   return nearest;
 }
 
+/** Why the clock check refused a report, in the order the checks run. */
+type ClockRefusal =
+  'members_below_minimum' | 'median_gap_too_large' | 'hour_shift_ambiguous';
+
 export type ClockCalibration = {
   tagged_orders: number;
   with_click_record: number;
   within_10_seconds: number;
+  members_within_10_seconds: number;
   median_gap_seconds: number | null;
   p10_gap_seconds: number | null;
   p90_gap_seconds: number | null;
-} & ({ calibrated: true } | { calibrated: false; reason: string });
+} & (
+  | { calibrated: true }
+  | { calibrated: false; reason: ClockRefusal; detail: string }
+);
+
+/**
+ * One tagged order's clock reading: its member, and the signed gap in ms from
+ * the partner's click time to the member's nearest click record, for each
+ * whole-hour shift of that time in SHIFT_HOURS. The gap is null when the member
+ * has no click record within a day.
+ */
+export type ClockReading = {
+  user_id: string;
+  gaps_ms: ReadonlyMap<number, number | null>;
+};
 
 /** Milliseconds as seconds with one decimal. */
 function seconds(ms: number): number {
   return Math.round(ms / 100) / 10;
 }
 
+/** A count with its noun, in the plural unless the count is one. */
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * The tagged orders whose gap at this shift is within the tolerance, and how
+ * many distinct members they belong to.
+ */
+function agreementAt(
+  readings: ClockReading[],
+  hours: number,
+): { orders: number; members: number } {
+  const members = new Set<string>();
+  let orders = 0;
+  for (const reading of readings) {
+    const gap = reading.gaps_ms.get(hours) ?? null;
+    if (gap === null || Math.abs(gap) > CALIBRATION_TOLERANCE_MS) continue;
+    orders += 1;
+    members.add(reading.user_id);
+  }
+  return { orders, members: members.size };
+}
+
+/**
+ * The clock reading of one tagged order. The member's nearest click record is
+ * found again for the partner's click time moved by each whole-hour shift. The
+ * member read covers a day either side of the click, which holds every click
+ * within the tolerance of a shift of up to HOUR_SHIFT_LIMIT hours.
+ */
+export function clockReadingOf(
+  clickAt: Date,
+  order: TaggedOrder,
+  clicks: ClickRecord[],
+): ClockReading {
+  const gaps = new Map<number, number | null>();
+  for (const hours of SHIFT_HOURS) {
+    const shifted = new Date(clickAt.getTime() + hours * 3_600_000);
+    gaps.set(hours, nearestClickGap(shifted, order, clicks));
+  }
+  return { user_id: order.user_id, gaps_ms: gaps };
+}
+
 /**
  * The clock check (#3108 review). An offset that is present but wrong moves
  * every click window, and a lone member in the wrong window looks exactly like
  * a match. Each tagged order's gap to its own member's click record shows the
- * offset. The report is calibrated only when at least CALIBRATION_MIN_ORDERS
- * gaps are within the tolerance AND the median gap is within it either side;
- * until then no member id is printed. `taggedOrders` counts the tagged orders
- * read, `gapsMs` holds the gaps found.
+ * offset. Member ids are printed only when the report passes three checks, in
+ * this order: at least CALIBRATION_MIN_MEMBERS different members have a gap
+ * within the tolerance; the median gap is within it either side; and no
+ * whole-hour shift of the partner's click times agrees with as many members.
+ * The last check catches a member who taps all the time, whose clicks agree
+ * with every shift alike. `taggedOrders` counts the tagged orders read, and
+ * `readings` holds one reading per tagged order that names a member and a
+ * programme.
  */
 export function calibrateClock(
   taggedOrders: number,
-  gapsMs: number[],
+  readings: ClockReading[],
 ): ClockCalibration {
-  const sorted = gapsMs
-    .filter((gap) => Number.isFinite(gap))
+  const sorted = readings
+    .map((reading) => reading.gaps_ms.get(0) ?? null)
+    .filter((gap): gap is number => gap !== null && Number.isFinite(gap))
     .sort((left, right) => left - right);
   const count = sorted.length;
-  const within = sorted.filter(
-    (gap) => Math.abs(gap) <= CALIBRATION_TOLERANCE_MS,
-  ).length;
+  const own = agreementAt(readings, 0);
   const median =
     count === 0
       ? null
@@ -534,26 +642,51 @@ export function calibrateClock(
   const numbers = {
     tagged_orders: taggedOrders,
     with_click_record: count,
-    within_10_seconds: within,
+    within_10_seconds: own.orders,
+    members_within_10_seconds: own.members,
     median_gap_seconds: median === null ? null : seconds(median),
     p10_gap_seconds:
       count === 0 ? null : seconds(sorted[Math.ceil(count / 10) - 1]),
     p90_gap_seconds:
       count === 0 ? null : seconds(sorted[Math.ceil((count * 9) / 10) - 1]),
   };
-  if (
-    within >= CALIBRATION_MIN_ORDERS &&
-    median !== null &&
-    Math.abs(median) <= CALIBRATION_TOLERANCE_MS
-  ) {
-    return { ...numbers, calibrated: true };
-  }
   const medianText = median === null ? 'none' : `${seconds(median)} seconds`;
-  return {
-    ...numbers,
-    calibrated: false,
-    reason: `${CALIBRATION_RULE} This report has ${within} of ${taggedOrders} tagged orders within ${CALIBRATION_TOLERANCE_MS / 1000} seconds and a median gap of ${medianText}. Check the click time offset, or add the tagged orders of the same report window.`,
-  };
+  const observed = `This report has ${plural(own.members, 'member')} within ${CALIBRATION_TOLERANCE_MS / 1000} seconds (${own.orders} of ${plural(taggedOrders, 'tagged order')}) and a median gap of ${medianText}.`;
+  const advice =
+    'Check the click time offset, or add the tagged orders of the same report window.';
+  if (own.members < CALIBRATION_MIN_MEMBERS) {
+    return {
+      ...numbers,
+      calibrated: false,
+      reason: 'members_below_minimum',
+      detail: `${CALIBRATION_RULE} ${observed} ${advice}`,
+    };
+  }
+  if (median === null || Math.abs(median) > CALIBRATION_TOLERANCE_MS) {
+    return {
+      ...numbers,
+      calibrated: false,
+      reason: 'median_gap_too_large',
+      detail: `${CALIBRATION_RULE} ${observed} ${advice}`,
+    };
+  }
+  let strongest = { hours: 0, members: -1 };
+  for (const hours of SHIFT_HOURS) {
+    if (hours === 0) continue;
+    const members = agreementAt(readings, hours).members;
+    if (members > strongest.members) strongest = { hours, members };
+  }
+  if (strongest.members >= own.members) {
+    const signed =
+      strongest.hours > 0 ? `+${strongest.hours}` : `${strongest.hours}`;
+    return {
+      ...numbers,
+      calibrated: false,
+      reason: 'hour_shift_ambiguous',
+      detail: `${CALIBRATION_RULE} A ${signed} hour shift of the partner's click times agrees with ${plural(strongest.members, 'member')}, as many as the report's own times (${plural(own.members, 'member')}), so the offset cannot be told apart from that shift. ${advice}`,
+    };
+  }
+  return { ...numbers, calibrated: true };
 }
 
 export type ReadQuery = {
@@ -599,8 +732,9 @@ const CLICK_PROJECTION: Record<string, 1 | 0> = {
 };
 
 /**
- * The order read: a point read on the unique `conversion_id_1` index. Two rows
- * are asked for, so a conversion id stored twice is seen and refused.
+ * The order read: a point read on the `conversion_id_1` index, which is not
+ * unique. The read is limited to two rows, so a conversion id stored twice is
+ * seen and refused.
  */
 export function orderQuery(conversionId: string): ReadQuery {
   return {
