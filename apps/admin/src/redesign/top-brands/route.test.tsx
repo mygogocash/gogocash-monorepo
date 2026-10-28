@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  isValidElement,
+  Suspense,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import OffersPage from "@/app/(admin)/(others-pages)/brands/page";
@@ -48,6 +53,15 @@ describe("/brands?tab=top-brands: the design-mix switch (#4357)", () => {
   it("given the stub > then today's tab renders unchanged", () => {
     render(<TopBrandsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+  });
+
+  it("given every piece of this route off > then the page is today's page, untouched", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    const page = (await OffersPage(props)) as ReactElement<{
+      children: ReactElement;
+    }>;
+    expect(page.type).toBe(Suspense);
+    expect(page.props.children.type).toBe(OffersManagementPageContent);
   });
 
   it("given the brands piece and a tab piece on > then BrandsRoute stays outermost", async () => {
