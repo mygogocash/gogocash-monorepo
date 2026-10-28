@@ -18,6 +18,7 @@ import { InvolveService } from './involve.service';
 describe('POST /involve/create-affiliate abuse boundaries', () => {
   let app: INestApplication;
   const createAffiliate = jest.fn().mockResolvedValue({ deeplink: 'safe' });
+  const checkLegacyMintDestination = jest.fn().mockResolvedValue(undefined);
   const capture = jest.fn().mockResolvedValue(undefined);
 
   beforeAll(async () => {
@@ -38,7 +39,10 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       providers: [
         RateLimitGuard,
         Reflector,
-        { provide: InvolveService, useValue: { createAffiliate } },
+        {
+          provide: InvolveService,
+          useValue: { createAffiliate, checkLegacyMintDestination },
+        },
         { provide: AnalyticsService, useValue: { capture } },
         {
           provide: ConversionIngestService,

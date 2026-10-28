@@ -42,6 +42,7 @@ describe('InvolveController tracking taps (#2873)', () => {
   it('create-affiliate: records a success row', async () => {
     const { controller, taps, create } = build({
       createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+      checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
     });
     await controller.createAffiliate(
       { offer_id: 4648, merchant_id: 12, deeplink: '' },
@@ -66,6 +67,7 @@ describe('InvolveController tracking taps (#2873)', () => {
     });
     const { controller, taps, create } = build({
       createAffiliate: jest.fn().mockRejectedValue(error),
+      checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
     });
     await expect(
       controller.createAffiliate(
@@ -84,7 +86,10 @@ describe('InvolveController tracking taps (#2873)', () => {
 
   it('create-affiliate: a failing tap write does not fail the redirect', async () => {
     const { controller, taps } = build(
-      { createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }) },
+      {
+        createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
+      },
       jest.fn().mockRejectedValue(new Error('mongo down')),
     );
     await expect(
@@ -178,6 +183,7 @@ describe('InvolveController tracking taps (#2873)', () => {
     it('create-affiliate: stores the build from X-GoGoCash-Client', async () => {
       const { controller, taps, create } = build({
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
       });
       await controller.createAffiliate(
         { offer_id: 4648, merchant_id: 12, deeplink: '' },
@@ -248,6 +254,7 @@ describe('InvolveController tracking taps (#2873)', () => {
     it('a malformed header is dropped and the tap is still written', async () => {
       const { controller, taps, create } = build({
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
       });
       await expect(
         controller.createAffiliate(
@@ -280,6 +287,7 @@ describe('InvolveController tracking taps (#2873)', () => {
       delete process.env[SLOT_ENV];
       const { controller, taps } = build({
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: LINK }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
         registerXtraClick: jest.fn().mockResolvedValue({ deeplink: LINK }),
         activateManualOffer: jest
           .fn()
@@ -307,6 +315,7 @@ describe('InvolveController tracking taps (#2873)', () => {
       process.env[SLOT_ENV] = '1';
       const { controller, taps, create } = build({
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: LINK }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
         registerXtraClick: jest.fn().mockResolvedValue({
           deeplink: LINK,
           merchantId: 9,
@@ -357,6 +366,7 @@ describe('InvolveController tracking taps (#2873)', () => {
       const error = new ServiceUnavailableException();
       const { controller, taps, create } = build({
         createAffiliate: jest.fn().mockRejectedValue(error),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
       });
       await expect(
         controller.createAffiliate(
@@ -374,6 +384,7 @@ describe('InvolveController tracking taps (#2873)', () => {
     const controller = new InvolveController(
       {
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+        checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
       } as never,
       { capture: jest.fn() } as never,
       {} as never,

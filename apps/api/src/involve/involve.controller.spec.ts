@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { BadRequestException } from '@nestjs/common';
 import { Request } from 'express';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
@@ -54,6 +55,7 @@ describe('InvolveController', () => {
     update: jest.Mock;
     remove: jest.Mock;
     createAffiliate: jest.Mock;
+    checkLegacyMintDestination: jest.Mock;
     createAffiliateAi: jest.Mock;
     activateManualOffer: jest.Mock;
     registerXtraClick: jest.Mock;
@@ -79,6 +81,7 @@ describe('InvolveController', () => {
       update: jest.fn().mockReturnValue({ updated: true }),
       remove: jest.fn().mockReturnValue({ removed: true }),
       createAffiliate: jest.fn().mockResolvedValue('https://deeplink.test/abc'),
+      checkLegacyMintDestination: jest.fn().mockResolvedValue(undefined),
       createAffiliateAi: jest.fn().mockResolvedValue({ ok: true }),
       activateManualOffer: jest.fn().mockResolvedValue({
         activationEventId: 'activation-1',
@@ -360,6 +363,36 @@ describe('InvolveController', () => {
         'firebase-uid-1',
       );
       expect(result).toBe('https://deeplink.test/abc');
+    });
+
+    // #2835: the destination checks the member mint makes run before any mint.
+    it('createAffiliate > given a destination the member mint refuses > then it mints nothing and the refusal reaches the caller', async () => {
+      involveService.checkLegacyMintDestination.mockRejectedValueOnce(
+        new BadRequestException(
+          'deeplink host does not match the selected merchant',
+        ),
+      );
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await expect(controller.createAffiliate(dto, req)).rejects.toThrow(
+        'deeplink host does not match the selected merchant',
+      );
+      expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    });
+
+    it("createAffiliate > checks the request body's destination before minting", async () => {
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await controller.createAffiliate(dto, req);
+
+      expect(involveService.checkLegacyMintDestination).toHaveBeenCalledWith(
+        dto,
+      );
+      expect(
+        involveService.checkLegacyMintDestination.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        involveService.createAffiliate.mock.invocationCallOrder[0],
+      );
     });
 
     // Same attribution boundary as createAffiliate, and higher stakes here: this
