@@ -72,6 +72,8 @@ export type WithdrawGuideProps = {
   /** The plain fee per withdrawal, for the rules. */
   baseFee: number;
   minimum: number;
+  /** The business-day range shown to the member, for example "3-5". */
+  processingDays: string;
   /** MyCashback added to this withdrawal; 0 when none is. */
   myCashback: number;
   /** The member has MyCashback linked with some available. */
@@ -377,7 +379,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           <View style={styles.note}>
             <ShieldCheck color={g.ink3} size={16} />
             <GText color={g.ink2} size={12} style={styles.noteWords}>
-              {tc("Our accountant checks every request, then pays into your account within 3 business days")}
+              {tc("Our accountant checks every request, then pays into your account within {days} business days", { days: props.processingDays })}
             </GText>
           </View>
           <Errors errors={props.errors} />
@@ -612,7 +614,7 @@ function RulesSheet({ onClose, props }: { onClose: () => void; props: WithdrawGu
       <Rule icon={Wallet} sub={tc("And no more than your withdrawable amount")} title={tc("Minimum withdrawal {amount} THB", { amount: cutThb(props.minimum) })} />
       <Rule icon={ReceiptText} sub={tc("A coupon code can lower the fee")} title={tc("Fee {amount} THB per withdrawal", { amount: cutThb(props.baseFee) })} />
       <Rule icon={ShieldCheck} sub={tc("Account details must be complete and correct")} title={tc("Our accountant checks every request")} />
-      <Rule icon={CalendarDays} sub={tc("Weekends and public holidays don't count")} title={tc("Paid into your account within 3 business days")} />
+      <Rule icon={CalendarDays} sub={tc("Weekends and public holidays don't count")} title={tc("Paid into your account within {days} business days", { days: props.processingDays })} />
       {props.hasMyCashback ? (
         <>
           <Rule icon={Coins} sub={tc("No fee · no more than your GoGoCash amount")} title={tc("MyCashback is added automatically")} />
@@ -685,7 +687,7 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
           <View style={styles.card}>
             <Step done sub={`${walletLongDate(receipt.at, locale === "th" ? "th" : "en")} · ${time}`} title={tc("Withdrawal requested")} />
             <Step done={false} sub={tc("Our accountant checks your request")} title={tc("Processing your withdrawal")} />
-            <Step done={false} last sub={tc("Within 3 business days")} title={tc("Paid out")} />
+            <Step done={false} last sub={tc("Within {days} business days", { days: props.processingDays })} title={tc("Paid out")} />
           </View>
         </View>
         <View style={[styles.card, styles.sentDetails]}>

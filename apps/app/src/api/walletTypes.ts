@@ -31,6 +31,10 @@ export type CheckWithdrawResponse = {
       feeWithdraw?: number;
       minimumWithdraw?: number;
     }[];
+    /** Business days the payout takes (1 to 30). Older servers omit it. */
+    withdraw_processing_days_min?: number;
+    /** Upper end of the business-day range (2 to 30, not below the min). */
+    withdraw_processing_days_max?: number;
   };
 };
 
@@ -71,6 +75,13 @@ function readWithdrawRegions(
     ];
   });
   return rules.length > 0 ? rules : undefined;
+}
+
+/** A processing-day count is a whole number from 1 to 30; anything else reads as absent. */
+function readProcessingDays(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 30
+    ? value
+    : undefined;
 }
 
 /** Normalize POST /withdraw/check payloads before resource + UI guards run. */
@@ -119,6 +130,8 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
                 ? feeRaw.global_withdraw_currency
                 : undefined,
             withdraw_regions: readWithdrawRegions(feeRaw.withdraw_regions),
+            withdraw_processing_days_min: readProcessingDays(feeRaw.withdraw_processing_days_min),
+            withdraw_processing_days_max: readProcessingDays(feeRaw.withdraw_processing_days_max),
           },
         }
       : {}),
@@ -128,6 +141,28 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
 /** Narrow an unknown backend payload to the withdraw-check totals. */
 export function isCheckWithdrawResponse(payload: unknown): payload is CheckWithdrawResponse {
   return normalizeCheckWithdrawResponse(payload) !== null;
+}
+
+/** Business-day range the withdraw guide shows; "3-5", the API default, when the fields are missing or invalid. */
+export function withdrawProcessingDaysLabel(fee?: {
+  withdraw_processing_days_min?: number;
+  withdraw_processing_days_max?: number;
+}): string {
+  const min = fee?.withdraw_processing_days_min;
+  const max = fee?.withdraw_processing_days_max;
+  if (
+    typeof min !== "number" ||
+    typeof max !== "number" ||
+    !Number.isInteger(min) ||
+    !Number.isInteger(max) ||
+    min < 1 ||
+    min > max ||
+    max > 30 ||
+    max < 2
+  ) {
+    return "3-5";
+  }
+  return min === max ? `${min}` : `${min}-${max}`;
 }
 
 /**

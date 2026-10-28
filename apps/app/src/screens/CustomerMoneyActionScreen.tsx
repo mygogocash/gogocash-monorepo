@@ -83,6 +83,7 @@ import {
 } from "@mobile/withdraw/playIntegrity";
 import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
+import { isCheckWithdrawResponse, withdrawProcessingDaysLabel } from "@mobile/api/walletTypes";
 import {
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
@@ -1890,6 +1891,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             setSelectedMethodId(methodId);
             clearWithdrawMethodValidation();
           }}
+          processingDays={withdrawProcessingDaysLabel(
+            isCheckWithdrawResponse(walletResource.data)
+              ? walletResource.data.fee
+              : undefined,
+          )}
           receipt={guideReceipt}
           receive={youWillReceive}
           selectedMethodId={selectedMethodId}

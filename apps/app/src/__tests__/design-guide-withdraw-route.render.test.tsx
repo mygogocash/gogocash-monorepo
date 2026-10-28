@@ -13,7 +13,7 @@ const backend = vi.hoisted(() => ({ post: vi.fn() }));
 const nav = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
 const linked = vi.hoisted(() => ({ mcb: null as number | null }));
-const wallet = vi.hoisted(() => ({ status: "ready" }));
+const wallet = vi.hoisted(() => ({ fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 } as Record<string, unknown>, status: "ready" }));
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 const BANK = { accountName: "Ada Lovelace", accountNo: "1234567890", bankName: "Bangkok Bank", id: "bank-1", isDefault: true, type: "bank" };
 const PROMPTPAY = { accountName: "Ada Lovelace", accountNo: "0812344321", bankName: "PromptPay (Phone)", id: "pp-1", isDefault: false, type: "promptpay" };
@@ -73,7 +73,7 @@ vi.mock("@mobile/analytics/events", () => ({
 vi.mock("@mobile/account/customerAccountResource", () => ({
   useCustomerAccountResource: () => ({
     data: {
-      fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 },
+      fee: wallet.fee,
       netAmount: 3_000,
       netAmountTHB: 3_000,
       totalPayoutTHB: 0,
@@ -134,11 +134,23 @@ function bankTransferBody(): Record<string, unknown> {
   return (call?.[1] ?? {}) as Record<string, unknown>;
 }
 
+/** Fills 500, takes Next and confirms; the request-sent frame is then showing. */
+async function sendFiveHundred() {
+  renderWithdraw();
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await act(async () => {
+    fireEvent.click(within(screen.getByTestId("withdraw-guide-check")).getByRole("button", { name: "Confirm and withdraw" }));
+  });
+  await waitFor(() => expect(screen.getByTestId("withdraw-guide-sent")).toBeTruthy());
+}
+
 beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideWithdraw";
   screenSize.width = 390;
   linked.mcb = null;
   wallet.status = "ready";
+  wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 };
   route.params = {};
   payout.methods = [BANK, PROMPTPAY];
   auth.getSession.mockResolvedValue(auth.session);
@@ -286,6 +298,17 @@ describe("Withdraw · design B on the real page", () => {
     await waitFor(() => expect(screen.getByTestId("withdraw-guide-sent")).toBeTruthy());
     expect(bankTransferBody()).toMatchObject({ amount_net: 500, include_mycashback: true });
     expect(screen.getByText("600.50")).toBeTruthy();
+  });
+
+  it("sent > given the fee carries the processing days > the request says that business-day range", async () => {
+    wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 6, withdraw_processing_days_min: 4 };
+    await sendFiveHundred();
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+  });
+
+  it("sent > given the fee has no processing days > the request says 3-5 business days", async () => {
+    await sendFiveHundred();
+    expect(screen.getByText("Within 3-5 business days")).toBeTruthy();
   });
 
   it("sent > given the history button > opens the withdrawals list", async () => {

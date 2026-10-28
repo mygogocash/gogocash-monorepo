@@ -57,6 +57,7 @@ function props(overrides: Partial<WithdrawGuideProps> = {}): WithdrawGuideProps 
     onManageMethods: vi.fn(),
     onNext: vi.fn(() => true),
     onSelectMethod: vi.fn(),
+    processingDays: "3-5",
     receipt: null,
     receive: 480,
     selectedMethodId: KBANK.id,
@@ -317,13 +318,13 @@ describe("Withdraw · design B · check and confirm", () => {
 });
 
 describe("Withdraw · design B · rules", () => {
-  it("rules > given ? > lists the real minimum and fee, the accountant check and the 3 business days", () => {
+  it("rules > given ? > lists the real minimum and fee, the accountant check and the 3-5 business days", () => {
     renderGuide();
     fireEvent.click(screen.getByRole("button", { name: "Withdrawal rules" }));
     expect(screen.getByText("Minimum withdrawal 50.00 THB")).toBeTruthy();
     expect(screen.getByText("Fee 20.00 THB per withdrawal")).toBeTruthy();
     expect(screen.getByText("Our accountant checks every request")).toBeTruthy();
-    expect(screen.getByText("Paid into your account within 3 business days")).toBeTruthy();
+    expect(screen.getByText("Paid into your account within 3-5 business days")).toBeTruthy();
     expect(screen.queryByText("MyCashback is added automatically")).toBeNull();
   });
 
@@ -346,7 +347,7 @@ describe("Withdraw · design B · request sent", () => {
     expect(screen.getByText("To Kasikorn Bank ****7890")).toBeTruthy();
     expect(screen.getByText("Processing your withdrawal")).toBeTruthy();
     expect(screen.getByText("Paid out")).toBeTruthy();
-    expect(screen.getByText("Within 3 business days")).toBeTruthy();
+    expect(screen.getByText("Within 3-5 business days")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
