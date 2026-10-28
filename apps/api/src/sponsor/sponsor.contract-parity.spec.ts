@@ -106,6 +106,12 @@ describe('sponsor contract parity', () => {
 
   it('agrees on thb/satang helpers', () => {
     expect(contracts.thbToSatang(12.34)).toBe(apiContract.thbToSatang(12.34));
+    for (const thb of [12.349, 6.37, 0.1 + 0.2, 99.999]) {
+      expect({ thb, satang: contracts.thbToSatang(thb) }).toEqual({
+        thb,
+        satang: apiContract.thbToSatang(thb),
+      });
+    }
     expect(contracts.satangToThb(1234)).toBe(apiContract.satangToThb(1234));
   });
 });

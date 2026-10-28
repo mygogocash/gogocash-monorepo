@@ -8,7 +8,7 @@
 
 import { ConflictException } from '@nestjs/common';
 
-import { cutMoney2 } from './cut-money';
+import { cutMoney2, sumMoneyLines } from './cut-money';
 import {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
@@ -48,7 +48,12 @@ export type DualPayoutSettlementFail = {
 export type DualPayoutSettlementResult =
   DualPayoutSettlementOk | DualPayoutSettlementFail;
 
-/** Money is compared at 2dp so binary drift never settles a shortfall. */
+/**
+ * The fee leg of the wire amount only. The withdrawal fee is charged in
+ * whole minor units when the withdrawal is booked (`resolve-withdraw-fee.ts`)
+ * and that charge still rounds (an open #3106 follow-up), so the wire amount
+ * reads the stored fee the same way.
+ */
 function money2(value: unknown): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
@@ -57,14 +62,15 @@ function money2(value: unknown): number {
 
 /**
  * Pairing rule: withdraw X pays min(X, available MCB) on the companion leg.
+ * Both sides are cut to 2 decimals, never rounded (#3106).
  * Returns 0 when either side is missing or non-positive.
  */
 export function expectedMyCashbackCompanionAmount(
   requestAmount: number,
   availableMcb: number,
 ): number {
-  const request = money2(requestAmount);
-  const available = money2(availableMcb);
+  const request = cutMoney2(Number(requestAmount));
+  const available = cutMoney2(Number(availableMcb));
   if (request <= 0 || available <= 0) return 0;
   return Math.min(request, available);
 }
@@ -75,7 +81,7 @@ export function expectedMyCashbackCompanionAmount(
  *
  * #3106 (founder approval 2026-10-21): each leg is cut to 2 decimals, never
  * rounded, like the amount operators paste into the bank app. The fee keeps
- * `money2`; this is not the dual-payout completion check below.
+ * `money2` (see there).
  */
 export function bankTransferPayoutAmount(
   ggc: unknown,
@@ -94,10 +100,11 @@ function liveCompanions<T extends DualPayoutCompanionRow>(
   return companions.filter((row) => row.mycashback_voided_at == null);
 }
 
+/** One companion leg, cut to 2 decimals, never rounded (#3106). */
 function companionLegAmount(row: DualPayoutCompanionRow): number {
   const net = Number(row.amount_net);
-  if (Number.isFinite(net)) return money2(net);
-  return money2(row.amount_total);
+  if (Number.isFinite(net)) return cutMoney2(net);
+  return cutMoney2(Number(row.amount_total));
 }
 
 export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
@@ -131,6 +138,11 @@ function fail(
 /**
  * Fail-closed check before a parent may be marked settled (approved/paid).
  *
+ * #3106: both sides are cut to 2 decimals, never rounded. Each live leg is
+ * cut and the legs are added in whole satang (`sumMoneyLines`); the expected
+ * half is cut. The check compares the amount the wire transfer pays for the
+ * MyCashback half (`bankTransferPayoutAmount`).
+ *
  * `expectedCompanionAmount`:
  * - `> 0`: the matching MCB half MUST exist at that amount
  * - `0`: opt-out / no MCB half required
@@ -149,13 +161,13 @@ export function evaluateDualPayoutSettlement(input: {
   const next = canonicalWithdrawStatus(input.nextStatus);
   const previous = canonicalWithdrawStatus(input.previousStatus);
   const live = liveCompanions(input.companions);
-  const actualAmount = money2(
-    live.reduce((sum, row) => sum + companionLegAmount(row), 0),
+  const actualAmount = sumMoneyLines(
+    live.map((row) => companionLegAmount(row)),
   );
   const expected =
     input.expectedCompanionAmount == null
       ? null
-      : money2(input.expectedCompanionAmount);
+      : cutMoney2(Number(input.expectedCompanionAmount));
   const requiredAmount = expected ?? actualAmount;
 
   if (!isSettledWithdrawStatus(next)) {

@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
 
 import {
   DEFAULT_SPONSOR_ATTR_WINDOW_DAYS,
@@ -110,8 +111,9 @@ export class SponsorAttributionService {
       quest_id: lastClick.quest_id,
       mission_id: lastClick.mission_id,
       sponsor_campaign_id: lastClick.sponsor_campaign_id,
+      // #3106: the order value in whole satang, cut, never rounded.
       ...(typeof priced.sale_amount === 'number'
-        ? { gmv_satang: Math.round(priced.sale_amount * 100) }
+        ? { gmv_satang: cutMoneyToMinor(priced.sale_amount) }
         : typeof priced.gmv_satang === 'number'
           ? { gmv_satang: priced.gmv_satang }
           : {}),

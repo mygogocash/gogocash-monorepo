@@ -148,4 +148,64 @@ describe('SponsorAttributionService', () => {
     expect(eventModel.findOne).toHaveBeenCalled();
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
+
+  it('stores the order value in satang cut, never rounded (#3106)', async () => {
+    const { service, findOneAndUpdate } = build();
+    await service.observeConversion({
+      conversion_id: 'conv_gmv_cut',
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${userId}`,
+      offer_id: 101,
+      merchant_id: 202,
+      datetime_conversion: new Date().toISOString(),
+      sale_amount: 99.999,
+    });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { type: 'confirm', conversion_id: 'conv_gmv_cut' },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({ gmv_satang: 9999 }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('settles float noise in the order value, so a whole satang is never lost (#3106)', async () => {
+    const { service, findOneAndUpdate } = build();
+    await service.observeConversion({
+      conversion_id: 'conv_gmv_noise',
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${userId}`,
+      offer_id: 101,
+      merchant_id: 202,
+      datetime_conversion: new Date().toISOString(),
+      sale_amount: 6.37,
+    });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { type: 'confirm', conversion_id: 'conv_gmv_noise' },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({ gmv_satang: 637 }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('stores a non-finite order value as 0 satang, never NaN (#3106)', async () => {
+    const { service, findOneAndUpdate } = build();
+    await service.observeConversion({
+      conversion_id: 'conv_gmv_nan',
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${userId}`,
+      offer_id: 101,
+      merchant_id: 202,
+      datetime_conversion: new Date().toISOString(),
+      sale_amount: Number.NaN,
+    });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { type: 'confirm', conversion_id: 'conv_gmv_nan' },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({ gmv_satang: 0 }),
+      }),
+      expect.any(Object),
+    );
+  });
 });

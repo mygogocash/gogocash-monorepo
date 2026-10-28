@@ -21,6 +21,10 @@
  *   never valued at zero and never at a guessed rate. The caller decides
  *   whether to store it as pending or refuse it; the next pull/postback that
  *   finds a rate fills in USD. Delay is acceptable; wrong or zero money is not.
+ * - #3106: a converted amount is cut toward zero to whole micro-USD (six
+ *   places), never rounded. A re-pull at the pinned rate keeps the USD
+ *   amount an earlier ingest stored from the same partner amount, so nothing
+ *   stored is re-priced.
  * - Non-numeric money is UNPRICEABLE: retrying cannot help.
  */
 
@@ -45,10 +49,21 @@ const CONVERTIBLE_AMOUNT_FIELDS = [
   'bonus_payout',
 ] as const;
 
+/** Micro-USD per USD: a converted amount keeps six places (#3106). */
+const MICRO_USD_PER_USD = 1_000_000;
+
 export type PinnedIngestFx = {
   original_currency?: unknown;
   ingest_fx_rate?: unknown;
   ingest_fx_pending?: unknown;
+  /**
+   * #3106: the USD amounts stored at the pinned rate, read back so a re-pull
+   * keeps what an earlier ingest stored (see `convertedUsdAmount`).
+   */
+  payout?: unknown;
+  sale_amount?: unknown;
+  base_payout?: unknown;
+  bonus_payout?: unknown;
 };
 
 export type ConversionCurrencyNormalization =
@@ -76,25 +91,21 @@ function canonicalCurrency(value: unknown): string {
 }
 
 /**
- * Resolve the FX rate to apply: the rate pinned on the existing document at
- * first ingest wins; a fresh quote is only fetched for a never-before-seen
- * conversion. A pinned rate is reused only when the original currency still
- * matches — a provider changing a conversion's currency across pulls is not
- * a repricing we invent an answer for; it re-prices at a fresh rate and the
- * caller's audit fields record the change.
+ * The FX rate pinned on the existing document at first ingest, or null when
+ * a fresh quote is needed. A pinned rate is reused only when the original
+ * currency still matches — a provider changing a conversion's currency across
+ * pulls is not a repricing we invent an answer for; it re-prices at a fresh
+ * rate and the caller's audit fields record the change.
  *
  * A row stored while waiting for a rate (`ingest_fx_pending`) was never pinned
  * at its current currency — any `ingest_fx_rate` left on it belongs to an
  * earlier currency — so it always takes a fresh quote (#3097).
  */
-async function resolveUsdRate(
+function pinnedUsdRate(
   currency: string,
   existing: PinnedIngestFx | null | undefined,
-  fxToUsd: FxToUsd,
-): Promise<number | null> {
-  if (existing?.ingest_fx_pending === true) {
-    return freshUsdRate(currency, fxToUsd);
-  }
+): number | null {
+  if (existing?.ingest_fx_pending === true) return null;
   const pinnedRate = Number(existing?.ingest_fx_rate);
   const pinnedCurrency =
     typeof existing?.original_currency === 'string'
@@ -107,7 +118,7 @@ async function resolveUsdRate(
   ) {
     return pinnedRate;
   }
-  return freshUsdRate(currency, fxToUsd);
+  return null;
 }
 
 async function freshUsdRate(
@@ -117,6 +128,47 @@ async function freshUsdRate(
   const quoted = await fxToUsd(currency, 1);
   const rate = Number(quoted.exchangeRate);
   return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/**
+ * #3106 — a converted amount cut toward zero to whole micro-USD, never
+ * rounded. Float noise is settled first at a thousandth of a micro-USD, so
+ * 147 PHP x 0.028 (4.115999... in binary) stays 4.116. Three digits rather
+ * than the six `cutMoneyToMinor` uses: at this scale a 10,000 USD amount is
+ * 1e10 micro-USD, where one binary step is already about 2e-6.
+ */
+function cutToMicroUsd(value: number): number {
+  const micro = Math.trunc(Number((value * MICRO_USD_PER_USD).toFixed(3)));
+  return micro === 0 ? 0 : micro / MICRO_USD_PER_USD;
+}
+
+/**
+ * The rounding ingest applied before #3106, bit for bit. Used only to
+ * recognise a value an earlier ingest stored, never to produce a new one.
+ */
+function legacyRoundedMicroUsd(value: number): number {
+  return Math.round(value * MICRO_USD_PER_USD) / MICRO_USD_PER_USD;
+}
+
+/**
+ * The USD amount stored for one partner amount. At the pinned rate, a stored
+ * value equal to the old rounding of the same partner amount is kept as it
+ * is, so a re-pull that changes nothing never re-prices a stored amount
+ * (#3106). A first ingest, a fresh rate or a changed partner amount is cut.
+ */
+function convertedUsdAmount(
+  amount: number,
+  rate: number,
+  storedAtPinnedRate: unknown,
+): number {
+  const usd = amount * rate;
+  if (
+    typeof storedAtPinnedRate === 'number' &&
+    storedAtPinnedRate === legacyRoundedMicroUsd(usd)
+  ) {
+    return storedAtPinnedRate;
+  }
+  return cutToMicroUsd(usd);
 }
 
 /**
@@ -161,7 +213,8 @@ export async function normalizeConversionCurrency(
     };
   }
 
-  const rate = await resolveUsdRate(currency, existing, fxToUsd);
+  const pinnedRate = pinnedUsdRate(currency, existing);
+  const rate = pinnedRate ?? (await freshUsdRate(currency, fxToUsd));
   if (rate === null) {
     const deferred = deferUnpricedConversion(conversion, currency);
     return deferred
@@ -188,9 +241,13 @@ export async function normalizeConversionCurrency(
     }
     converted[`original_${field}`] = amount;
     // Micro-USD precision (1e-6) — the same minor-unit scale the withdraw
-    // lane uses for stablecoins — so float multiplication artifacts never
-    // reach stored money values.
-    converted[field] = Math.round(amount * rate * 1e6) / 1e6;
+    // lane uses for stablecoins — cut, never rounded (#3106). Only a rate
+    // pinned on the stored row may keep that row's stored amount.
+    converted[field] = convertedUsdAmount(
+      amount,
+      rate,
+      pinnedRate === null ? undefined : existing?.[field],
+    );
   }
   return { outcome: 'converted', conversion: converted, rate };
 }

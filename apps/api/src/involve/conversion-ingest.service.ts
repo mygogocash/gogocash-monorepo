@@ -2758,6 +2758,12 @@ export class ConversionIngestService {
               ingest_fx_pending: 1,
               flagged: 1,
               flag_reason: 1,
+              // #3106: the stored USD amounts, so a re-pull at the pinned rate
+              // keeps what an earlier ingest stored (no re-pricing).
+              payout: 1,
+              sale_amount: 1,
+              base_payout: 1,
+              bonus_payout: 1,
             },
           )
           .lean()

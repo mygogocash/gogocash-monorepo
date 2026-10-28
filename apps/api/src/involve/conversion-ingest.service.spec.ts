@@ -2972,6 +2972,55 @@ describe('ConversionIngestService', () => {
     });
   });
 
+  describe('FX at ingest keeps what an earlier ingest stored (#3106)', () => {
+    it('reads the stored USD amounts with the pinned rate, so a re-pull keeps them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+      mockedConvertToUSD.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9201,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 123_456,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(conversionModel.findOne).toHaveBeenCalledWith(
+        { conversion_id: 9201 },
+        expect.objectContaining({
+          ingest_fx_rate: 1,
+          original_currency: 1,
+          ingest_fx_pending: 1,
+          payout: 1,
+          sale_amount: 1,
+          base_payout: 1,
+          bonus_payout: 1,
+        }),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 4.851821,
+          original_payout: 123_456,
+          ingest_fx_rate: 0.0000393,
+        }),
+      );
+    });
+  });
+
   /**
    * #1890 — the denormalised launch market on a conversion row.
    *
