@@ -27,6 +27,8 @@ import {
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
 import { registerApiBodyParsers } from './common/register-api-body-parsers';
+import { DrainingExpressAdapter } from './common/shutdown/draining-express-adapter';
+import { GracefulDrainService } from './common/shutdown/graceful-drain.service';
 
 async function bootstrap() {
   // Safety prologue shared with src/worker.ts (withdrawal containment assert,
@@ -37,13 +39,20 @@ async function bootstrap() {
   runHttpBootstrapPreflight();
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    rawBody: true,
-    // #4193: a request that arrives after shutdown starts gets a clean 503
-    // (Connection: close) instead of reaching an app that is closing.
-    return503OnClosing: true,
-    ...bootstrapOptions,
-  });
+  // #4193: the adapter waits for running handlers in beforeClose(), which Nest
+  // awaits before the destroy hooks. Its waitForHandlers is wired before shutdown.
+  const adapter = new DrainingExpressAdapter();
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    adapter,
+    {
+      rawBody: true,
+      // #4193: a request that arrives after shutdown starts gets a clean 503
+      // (Connection: close) instead of reaching an app that is closing.
+      return503OnClosing: true,
+      ...bootstrapOptions,
+    },
+  );
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {
     app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -155,9 +164,11 @@ async function bootstrap() {
   // and every Railway redeploy/scale-down drops buffered events and resets
   // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
   // handling, which stops accepting new connections and awaits app.close()
-  // (running destroy hooks) before exit. GracefulDrainService (common/shutdown)
-  // waits for running handlers before MongoDB closes, so a deploy does not close
-  // the database under a request that is still running (#4193).
+  // (running destroy hooks) before exit. The draining HTTP adapter waits for
+  // running handlers in beforeClose(), before any destroy hook, so they finish
+  // against a live store and database (#4193). MongoDB closes last, so no
+  // request is left running against a closed client.
+  adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
   app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 8080);

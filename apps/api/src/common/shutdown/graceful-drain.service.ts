@@ -1,19 +1,21 @@
-import { BeforeApplicationShutdown, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InflightRequests } from './inflight-requests';
 
-// Railway's drainingSeconds is 30 (apps/api/railway.json). Waiting at most 25 s
-// leaves time for the remaining shutdown hooks before SIGKILL.
-export const SHUTDOWN_DRAIN_TIMEOUT_MS = 25_000;
+// The drain runs first, before the destroy hooks. After it, the destroy hooks
+// can take about 5 s: the GA4 flush has a 2 s send timeout, then PostHog's
+// shutdown waits up to 3 s (analytics.service.ts:471 and :479). The HTTP close
+// and the MongoDB close follow, and all of it has to fit inside Railway's
+// drainingSeconds of 30 (apps/api/railway.json) before SIGKILL.
+export const SHUTDOWN_DRAIN_TIMEOUT_MS = 20_000;
 
-// Runs after the onModuleDestroy hooks and before the HTTP server and MongoDB
-// close, so a handler still running finishes against an open database (#4193).
 @Injectable()
-export class GracefulDrainService implements BeforeApplicationShutdown {
+export class GracefulDrainService {
   private readonly logger = new Logger(GracefulDrainService.name);
 
   constructor(private readonly inflight: InflightRequests) {}
 
-  async beforeApplicationShutdown(_signal?: string): Promise<void> {
+  // Called from the HTTP adapter's beforeClose(), see draining-express-adapter.ts.
+  async drain(): Promise<void> {
     const result = await this.inflight.drain(SHUTDOWN_DRAIN_TIMEOUT_MS);
     if (!result.drained) {
       this.logger.warn(

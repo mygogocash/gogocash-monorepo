@@ -1,19 +1,18 @@
-import { Global, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { GracefulDrainService } from './graceful-drain.service';
 import { InflightRequests } from './inflight-requests';
 import { InflightRequestsInterceptor } from './inflight-requests.interceptor';
 
-// Counts running HTTP handlers and drains them before MongoDB closes (#4193).
-// The worker boots the same AppModule without HTTP, so its drain finds nothing
-// running and returns at once.
-@Global()
+// Counts running HTTP handlers (#4193). main.ts drains them from the HTTP
+// adapter's beforeClose(), before the destroy hooks. The worker has no HTTP
+// adapter, so the drain never runs there.
 @Module({
   providers: [
     InflightRequests,
     GracefulDrainService,
     { provide: APP_INTERCEPTOR, useClass: InflightRequestsInterceptor },
   ],
-  exports: [InflightRequests],
+  exports: [InflightRequests, GracefulDrainService],
 })
 export class ShutdownModule {}

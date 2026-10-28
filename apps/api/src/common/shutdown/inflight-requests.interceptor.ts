@@ -4,14 +4,14 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
-import { Observable } from 'rxjs';
+import { defer, finalize, Observable } from 'rxjs';
 import { InflightRequests } from './inflight-requests';
 
-// Counts each HTTP handler from the moment it starts until its promise settles
-// (#4193). The count follows the handler, not the response subscription: Nest
-// tears down a handler's output on client disconnect only when the handler
-// itself returned an Observable, so an async handler keeps running after a
-// client abort. An early unsubscribe must therefore not end the count.
+// Counts each HTTP handler from the moment the response subscribes to it until
+// it completes, errors or is unsubscribed (#4193). Nest cancels an Observable
+// handler when the client disconnects (router-execution-context.js: takeUntil),
+// so finalize ends its count then. A promise handler is never unsubscribed, so
+// it is counted until it settles.
 @Injectable()
 export class InflightRequestsInterceptor implements NestInterceptor {
   constructor(private readonly inflight: InflightRequests) {}
@@ -20,22 +20,11 @@ export class InflightRequestsInterceptor implements NestInterceptor {
     if (context.getType() !== 'http') {
       return next.handle();
     }
-    return new Observable((subscriber) => {
+    // begin() runs on subscribe, so a response that is never subscribed cannot
+    // leave the count stuck above zero.
+    return defer(() => {
       const end = this.inflight.begin();
-      next.handle().subscribe({
-        next: (value) => subscriber.next(value),
-        error: (error: unknown) => {
-          end();
-          subscriber.error(error);
-        },
-        complete: () => {
-          end();
-          subscriber.complete();
-        },
-      });
-      // No teardown on purpose. Returning the inner subscription here would
-      // cancel it on an early unsubscribe, so complete would never run and the
-      // count would never end.
+      return next.handle().pipe(finalize(end));
     });
   }
 }

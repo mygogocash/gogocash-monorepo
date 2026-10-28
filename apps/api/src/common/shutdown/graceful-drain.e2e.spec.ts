@@ -7,9 +7,11 @@ import {
   Logger,
   Module,
   OnApplicationShutdown,
+  OnModuleDestroy,
   Type,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { DrainingExpressAdapter } from './draining-express-adapter';
 import {
   GracefulDrainService,
   SHUTDOWN_DRAIN_TIMEOUT_MS,
@@ -51,9 +53,24 @@ class FakeDb implements OnApplicationShutdown {
   }
 }
 
+// Stands in for analytics, FX persistence and the rate-limit store, which Nest
+// tears down in onModuleDestroy, before the shutdown hooks run.
+@Injectable()
+class FakeStore implements OnModuleDestroy {
+  detached = false;
+
+  onModuleDestroy(): void {
+    this.detached = true;
+    events.push('store detached');
+  }
+}
+
 @Controller()
 class SlowController {
-  constructor(private readonly db: FakeDb) {}
+  constructor(
+    private readonly db: FakeDb,
+    private readonly store: FakeStore,
+  ) {}
 
   @Get('slow')
   async slow(): Promise<{ ok: true }> {
@@ -61,11 +78,14 @@ class SlowController {
     try {
       await releaseHandler.promise;
       await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_MS));
+      const db = this.db.closed ? 'closed' : 'open';
+      const store = this.store.detached ? 'detached' : 'attached';
+      const state = `db ${db}, store ${store}`;
       if (this.db.closed) {
-        events.push('handler read a closed db');
+        events.push(`handler threw: ${state}`);
         throw new Error('client was closed');
       }
-      events.push('handler finished reading db');
+      events.push(`handler done: ${state}`);
       return { ok: true };
     } finally {
       handlerFinished.resolve();
@@ -73,16 +93,22 @@ class SlowController {
   }
 }
 
-@Module({ controllers: [SlowController], providers: [FakeDb] })
+@Module({ controllers: [SlowController], providers: [FakeDb, FakeStore] })
 class TestModule {}
 
 // The edge drops the client, then the app starts closing. The handler is
-// released just after that, while it is still running.
-async function closeWhileSlowRequestRuns(
-  imports: Type<unknown>[],
-): Promise<void> {
+// released just after that, while it is still running. With the drain module,
+// the adapter's wait is wired the same way main.ts wires it.
+async function closeWhileSlowRequestRuns(withDrain: boolean): Promise<void> {
+  const adapter = new DrainingExpressAdapter();
+  const imports: Type<unknown>[] = withDrain
+    ? [ShutdownModule, TestModule]
+    : [TestModule];
   const moduleRef = await Test.createTestingModule({ imports }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication(adapter, { logger: false });
+  if (withDrain) {
+    adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
+  }
   await app.listen(0);
   const { port } = app.getHttpServer().address() as AddressInfo;
 
@@ -106,18 +132,26 @@ describe('graceful drain on shutdown (#4193)', () => {
   });
 
   describe('without the drain module', () => {
-    it("closes the db under the running handler (today's order)", async () => {
-      await closeWhileSlowRequestRuns([TestModule]);
+    it("tears the store and the db down under the running handler (today's order)", async () => {
+      await closeWhileSlowRequestRuns(false);
 
-      expect(events).toEqual(['db closed', 'handler read a closed db']);
+      expect(events).toEqual([
+        'store detached',
+        'db closed',
+        'handler threw: db closed, store detached',
+      ]);
     });
   });
 
   describe('with the drain module', () => {
-    it('lets the handler read the db before the db closes, without a throw', async () => {
-      await closeWhileSlowRequestRuns([ShutdownModule, TestModule]);
+    it('lets the handler finish with the db open and the store attached, before either is torn down', async () => {
+      await closeWhileSlowRequestRuns(true);
 
-      expect(events).toEqual(['handler finished reading db', 'db closed']);
+      expect(events).toEqual([
+        'handler done: db open, store attached',
+        'store detached',
+        'db closed',
+      ]);
     });
   });
 });
@@ -140,7 +174,7 @@ describe('GracefulDrainService at the timeout', () => {
 
     jest.useFakeTimers();
     inflight.begin();
-    const closing = drain.beforeApplicationShutdown('SIGTERM');
+    const closing = drain.drain();
     await jest.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_TIMEOUT_MS);
     await closing;
 
@@ -161,7 +195,7 @@ describe('GracefulDrainService at the timeout', () => {
       .mockImplementation(() => undefined);
 
     const end = inflight.begin();
-    const closing = drain.beforeApplicationShutdown('SIGTERM');
+    const closing = drain.drain();
     end();
     await closing;
 
