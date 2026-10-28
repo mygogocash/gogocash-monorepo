@@ -1,9 +1,10 @@
 /**
- * Thai banks for the payout page's bank list (owner picked B, 2026-10-09).
- * Members pick instead of typing; the pick is saved as `en`, so every record
- * the accountant reads names a bank the same way. `short` (3 letters at most,
- * to fit the 32 circle) and `colour` draw a plain round mark: the banks' own
- * logos need their owners' OK first.
+ * Thai banks for the payout page's bank list (owner picked B, 2026-10-09;
+ * Option A, built into the app, D23 on #3415). Members pick instead of typing;
+ * the pick is saved as `en`, so every record the accountant reads names a bank
+ * the same way. `short` (3 letters at most, to fit the 32 circle) and `colour`
+ * draw a plain round mark until the banks' own logos arrive with their owners'
+ * OK. SME D Bank's colour is a neutral placeholder, not its brand colour.
  */
 export type ThaiBank = {
   id: string;
@@ -23,6 +24,7 @@ export const THAI_BANKS: readonly ThaiBank[] = [
   { id: "gsb", short: "GSB", th: "ออมสิน", en: "Government Savings Bank", colour: "#EB198D" },
   { id: "baac", short: "ธกส", th: "ธ.ก.ส.", en: "Bank for Agriculture and Agricultural Cooperatives", colour: "#4B9B2F" },
   { id: "ghb", short: "GHB", th: "อาคารสงเคราะห์", en: "Government Housing Bank", colour: "#F57F20" },
+  { id: "smebank", short: "SME", th: "เอสเอ็มอีดีแบงก์ (ธพว.)", en: "SME D Bank", colour: "#3A4A5C" },
   { id: "uob", short: "UOB", th: "ยูโอบี", en: "UOB", colour: "#0B3979" },
   { id: "cimb", short: "CMB", th: "ซีไอเอ็มบี ไทย", en: "CIMB Thai", colour: "#7E2F36" },
   { id: "kkp", short: "KKP", th: "เกียรตินาคินภัทร", en: "Kiatnakin Phatra Bank", colour: "#635AA6" },
