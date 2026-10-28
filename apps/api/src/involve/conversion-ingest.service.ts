@@ -506,6 +506,47 @@ function movedIntoApproved(
 }
 
 /**
+ * #3107 D36 (founder decision): only the daily pull approves. The order-notice
+ * log reason for an Involve postback that would have approved an order we
+ * store, or recorded the partner's `paid` word for one, and so wrote nothing.
+ */
+const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
+
+/**
+ * #3107 D36: true when an Involve postback must change nothing and wait for the
+ * authenticated daily pull. A postback carries one shared token and is easier
+ * to forge than our own pull of the partner's API, so for an order we already
+ * store it may no longer:
+ *  - move it to approved (from pending, processing, a hold, rejected or a blank
+ *    status), or
+ *  - carry Involve's `paid` word, which sets the partner-paid signal
+ *    (`partner_status`, `partner_paid_at`) that paid-only withdrawals and the
+ *    referral bonus release money on.
+ * A first-seen order is not judged here: it is stored, and a first-seen
+ * approval is held by SEC-9 (`unconfirmed_first_approval`) until the pull
+ * confirms it. A notice that keeps the order open, rejects it, or that an
+ * earlier guard holds (`incomingStatus` is then `quarantined`) is written as
+ * before.
+ *
+ * Brake: `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that literal string
+ * only) restores the earlier rule. Read on every postback.
+ */
+function postbackAwaitsPull(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  partnerWord: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  if (partnerWord === 'paid') return true;
+  return (
+    canonicalConversionStatus(incomingStatus) === 'approved' &&
+    canonicalConversionStatus(stored.conversion_status) !== 'approved'
+  );
+}
+
+/**
  * The partner's own status word for one ingest, read before the paid -> approved
  * fold (#3484). An Involve pull passes the provider object, so its
  * `conversion_status` is the word. The AccessTrade and Optimise mappers fold
@@ -1924,17 +1965,35 @@ export class ConversionIngestService {
         claimAttachment,
       );
 
+      // #3484: the partner's own word from the query. The mapper folds it into
+      // conversion_status, so it is read here, before the write.
+      const partnerWord = partnerStatusWord(
+        firstQueryValue(sanitized, 'status', 'conversion_status'),
+      );
+      // #3107 D36: only the daily pull approves. A postback that would approve
+      // an order we store, or record the partner's `paid` word for one, writes
+      // nothing: it is noted as dropped and answered 200. The order stays as
+      // stored, so a pending one stays in the nightly re-read, which applies
+      // the partner's own status and word. See `postbackAwaitsPull`.
+      if (postbackAwaitsPull(stored, guarded.conversion_status, partnerWord)) {
+        this.logger.warn(
+          `${POSTBACK_AWAITS_PULL_REASON} source=involve conversion_id=${String(payload.conversion_id)} stored_status=${canonicalConversionStatus(stored.conversion_status) || 'none'} paid_word=${partnerWord === 'paid' ? 'yes' : 'no'}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
       // An FX outage no longer refuses here: the row is stored as pending in its
       // original currency (#3097). A null is a refusal: nothing was written, so the
       // old `?? guarded` fallback was telling the member "we tracked your
       // purchase" and emitting conversion_recorded about a row that does not
       // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
       phase = 'save';
-      // #3484: the partner's own word from the query. The mapper folds it into
-      // conversion_status, so it is read here, before the write.
-      const partnerWord = partnerStatusWord(
-        firstQueryValue(sanitized, 'status', 'conversion_status'),
-      );
       finalized = await this.upsertConversion(
         guarded,
         { adapter: 'postback', authoritative: false },

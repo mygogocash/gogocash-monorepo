@@ -3,6 +3,12 @@ import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /*
  * #3484 S1: every partner ingest records the partner's own status word before
  * the paid -> approved fold, `partner_paid_at` is written only by a guarded
@@ -389,6 +395,8 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
   });
 
   it('an Involve postback sends its query word through the lifecycle outcome gate (#3484 M2c)', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     conversionModel.findOne.mockImplementation(() =>
       queryReturning({ conversion_status: 'pending' }),
     );
