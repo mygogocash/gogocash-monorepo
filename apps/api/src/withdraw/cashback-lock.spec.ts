@@ -20,10 +20,26 @@ const confirmed = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/**
+ * A Mongo-like read: with a projection it returns `_id` and the projected fields
+ * the row holds, so a field the lock stops projecting reads as absent (#3106).
+ */
+function projectRow(
+  row: Record<string, unknown>,
+  projection?: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!projection) return { ...row };
+  const out: Record<string, unknown> = { _id: row._id };
+  for (const key of Object.keys(projection)) {
+    if (key in row) out[key] = row[key];
+  }
+  return out;
+}
+
 function store(row: Record<string, unknown> | null, modifiedCount = 1) {
   return {
-    findOne: jest.fn(() => ({
-      lean: async () => (row ? { ...row } : null),
+    findOne: jest.fn((_filter, projection) => ({
+      lean: async () => (row ? projectRow(row, projection) : null),
     })) as jest.Mock,
     updateOne: jest.fn(async () => ({ modifiedCount })) as jest.Mock,
   };
@@ -217,6 +233,8 @@ describe('lockConfirmedCashback (#3106)', () => {
       feeReader(null),
       feeReader({ system: 30, max_cap: 0 }),
       feeReader({ system: 30 }),
+      feeReader({ system: 30, max_cap: Number.NaN }),
+      feeReader({ system: 30, max_cap: Number.POSITIVE_INFINITY }),
       null,
     ];
     for (const fees of readers) {
@@ -244,6 +262,59 @@ describe('lockConfirmedCashback (#3106)', () => {
 
     expect(await lock(model)).toBe('missing');
     expect(model.updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('lockConfirmedCashback reads the fields it projects (#3106)', () => {
+  // The #3107 cut-over: an Involve order approved after it needs the paid word.
+  const CUT = { ...ON, PAID_ONLY_WITHDRAW_FROM: '2026-10-20T00:00:00+07:00' };
+
+  it('locks a non-Involve order approved after the cut-over, with no paid word', async () => {
+    const model = store(
+      confirmed({
+        source: 'optimise',
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+      }),
+    );
+
+    expect(await lock(model, CUT)).toBe('locked');
+  });
+
+  it('waits for the paid word on an Involve order bought after the cut-over', async () => {
+    const model = store(
+      confirmed({
+        source: 'involve',
+        datetime_conversion: new Date('2026-10-25T00:00:00.000Z'),
+      }),
+    );
+
+    expect(await lock(model, CUT)).toBe('not_confirmed');
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('reads the approval time, not the purchase time, of an Involve order approved after the cut-over', async () => {
+    const model = store(
+      confirmed({
+        source: 'involve',
+        datetime_conversion: new Date('2026-10-10T00:00:00.000Z'),
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+      }),
+    );
+
+    expect(await lock(model, CUT)).toBe('not_confirmed');
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('locks an Involve order whose partner_status reads paid', async () => {
+    const model = store(
+      confirmed({
+        source: 'involve',
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+        partner_status: 'paid',
+      }),
+    );
+
+    expect(await lock(model, CUT)).toBe('locked');
   });
 });
 

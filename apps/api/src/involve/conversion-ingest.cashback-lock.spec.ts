@@ -35,6 +35,22 @@ function matches(
   });
 }
 
+/**
+ * A Mongo-like read: with a projection it returns `_id` and the projected fields
+ * the row holds, so the lock reads only the fields it projects (#3106).
+ */
+function projectRow(
+  row: Record<string, unknown>,
+  projection?: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!projection) return { ...row };
+  const out: Record<string, unknown> = { _id: row._id };
+  for (const key of Object.keys(projection)) {
+    if (key in row) out[key] = row[key];
+  }
+  return out;
+}
+
 const PURCHASED = new Date('2026-10-20T10:00:00.000Z');
 const OFFER = {
   offer_id: 42,
@@ -108,12 +124,14 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
           : { _id: 'row-1', ...write, createdAt: new Date() };
         return stored;
       }),
-      // The stored-row read chains select (findPostbackPredecessor, #3114).
-      findOne: jest.fn(() => ({
+      // The stored-row read chains select (findPostbackPredecessor, #3114). A
+      // projection passed to findOne keeps `_id` and the projected fields only,
+      // as Mongo does, so the lock's read is held to the fields it projects.
+      findOne: jest.fn((_filter, projection) => ({
         select: () => ({
           lean: async () => (stored ? { ...stored } : null),
         }),
-        lean: async () => (stored ? { ...stored } : null),
+        lean: async () => (stored ? projectRow(stored, projection) : null),
       })),
       updateOne: jest.fn(async (filter: Record<string, unknown>, update) => {
         if (!stored || !matches(stored, filter)) {
@@ -304,6 +322,98 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       conversion_status: 'approved',
       locked_cashback: 28,
       locked_payout: 40,
+    });
+  });
+
+  /** A lifecycle stub that writes the payload, as the real write does, and reports `outcome`. */
+  const lifecycleReporting = (outcome: Record<string, unknown>) => ({
+    ingest: jest.fn(async (payload: Record<string, unknown>) => {
+      stored = { ...(stored ?? {}), ...payload };
+      return outcome;
+    }),
+  });
+
+  it('in the lifecycle branch, an Involve order this write approves is locked only once its approval time is stamped (#3107)', async () => {
+    process.env.PAID_ONLY_WITHDRAW_FROM = '2026-10-21T00:00:00+07:00';
+    await build(
+      lifecycleReporting({
+        outcome: 'applied',
+        from_status: 'pending',
+        to_status: 'approved',
+        transition_version: 2,
+      }),
+    );
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'pending', payout: 40 }),
+      source: 'involve',
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 40 }),
+      undefined,
+      { network: 'involve', word: 'approved' },
+    );
+
+    expect(stored?.partner_approved_at).toBeInstanceOf(Date);
+    expect(stored).not.toHaveProperty('locked_cashback');
+  });
+
+  it('in the lifecycle branch, a paid word on an approved Involve order locks it after the word is recorded (#3107)', async () => {
+    process.env.PAID_ONLY_WITHDRAW_FROM = '2026-10-21T00:00:00+07:00';
+    await build(
+      lifecycleReporting({
+        outcome: 'duplicate',
+        from_status: 'approved',
+        to_status: 'approved',
+        transition_version: 3,
+      }),
+    );
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved', payout: 40 }),
+      source: 'involve',
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+      createdAt: PURCHASED,
+    };
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'paid', payout: 40 }),
+      undefined,
+      { network: 'involve', word: 'paid' },
+    );
+
+    expect(stored).toMatchObject({
+      partner_status: 'paid',
+      locked_cashback: 28,
+      locked_payout: 40,
+    });
+  });
+
+  it('locks an order on an Off saved cap at the live global limit, read through the Fee Structure', async () => {
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved', payout: 2000 }),
+      source: 'involve',
+      terms_fee_percent: 30,
+      terms_max_cap: 0,
+      createdAt: PURCHASED,
+    };
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 2000 }),
+    );
+
+    // 2000 x 0.7 = 1400, capped at the live limit of 1000 set in beforeEach.
+    expect(stored).toMatchObject({
+      terms_max_cap: 0,
+      locked_cashback: 1000,
+      locked_payout: 2000,
     });
   });
 });
