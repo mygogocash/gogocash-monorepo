@@ -86,6 +86,7 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -6565,6 +6566,10 @@ function requiredWritePermission(
     return "legal:manage";
   }
 
+  // #4376: rejection note types. The API is approver + conversion:manage; the
+  // v2 mock module also refuses an editor, whom the API refuses on rank.
+  if (p0 === "admin" && p1 === "rejection-reasons") return "conversion:manage";
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -6986,6 +6991,12 @@ export async function handleMockApiRequest(
       message: `Forbidden: this action requires the "${writePermission}" permission.`,
     });
   }
+
+  // Admin redesign v2 Phase 2 contracts (#4376). First, because it owns routes
+  // older modules also answer; it returns null for everything else.
+  const adminV2ConversionsPartnersHit =
+    tryMockAdminV2ConversionsPartnersRequest(input);
+  if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
