@@ -82,6 +82,8 @@ describe("#2835 > programme shop links (GET /shop-links answer)", () => {
   it("given rows without an id or a shop name > then those rows are dropped", () => {
     const payload = {
       shops: [
+        null,
+        "not a row",
         { ...SHOP_A, id: "" },
         { ...SHOP_A, id: "y2", shop_name: "   " },
         { ...SHOP_A, id: undefined },

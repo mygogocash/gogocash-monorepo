@@ -184,26 +184,53 @@ function setViewportWidth(width: number) {
   act(() => window.dispatchEvent(new Event("resize")));
 }
 
+function shopTree(
+  queryClient: QueryClient,
+  props: { isXtra?: boolean; xtraShopId?: number } = {},
+) {
+  return createElement(
+    QueryClientProvider,
+    { client: queryClient },
+    createElement(
+      ToastProvider,
+      {},
+      createElement(CustomerShopDetailScreen, { shopId: OFFER_ID, ...props }),
+    ),
+  );
+}
+
+// The client is returned so a test can rerender the same tree on it with
+// shopTree(queryClient, ...): the shop-link cache then outlives one render.
 function renderShop(
   designMix: string,
   props: { isXtra?: boolean; xtraShopId?: number } = {},
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
 ) {
   process.env.EXPO_PUBLIC_DESIGN_MIX = designMix;
   setViewportWidth(390);
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  return { ...render(shopTree(queryClient, props)), queryClient };
+}
+
+// Registers a PH analytics adapter with product analytics consented and
+// returns the mock that records what the adapter receives.
+async function recordPhEvents() {
+  const capture = vi.fn();
+  _resetConsentCacheForTesting();
+  _resetAnalyticsAmbientForTesting();
+  unregisterAnalyticsAdapter("PH");
+  registerAnalyticsAdapter({
+    name: "PH",
+    track: (event, props) => {
+      capture(event, props);
+    },
   });
-  return render(
-    createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      createElement(
-        ToastProvider,
-        {},
-        createElement(CustomerShopDetailScreen, { shopId: OFFER_ID, ...props }),
-      ),
-    ),
+  vi.mocked(globalThis.fetch).mockResolvedValue(
+    new Response(JSON.stringify({ recorded: true }), { status: 200 }),
   );
+  await writeGranularConsent({ product_analytics: true });
+  return capture;
 }
 
 beforeEach(() => {
@@ -370,20 +397,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
   });
 
   it("a tap files cashback_activation_started with the shop's name and host, not its path", async () => {
-    const capture = vi.fn();
-    _resetConsentCacheForTesting();
-    _resetAnalyticsAmbientForTesting();
-    unregisterAnalyticsAdapter("PH");
-    registerAnalyticsAdapter({
-      name: "PH",
-      track: (event, props) => {
-        capture(event, props);
-      },
-    });
-    vi.mocked(globalThis.fetch).mockResolvedValue(
-      new Response(JSON.stringify({ recorded: true }), { status: 200 }),
-    );
-    await writeGranularConsent({ product_analytics: true });
+    const capture = await recordPhEvents();
     renderShop("none");
 
     const tile = await screen.findByRole("button", {
@@ -421,6 +435,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
       { merchant_id: undefined, offer_id: undefined },
     ],
     ["a zero offer id", { offer_id: 0 }],
+    ["a fractional offer id", { offer_id: 5031.5 }],
   ])("%s > no GET /shop-links and no rail", async (_name, fields) => {
     harness.merchant.data = partnerOffer(fields);
     renderShop("none");
@@ -454,5 +469,107 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     await act(async () => {});
 
     expect(shopLinkCalls()).toEqual([]);
+  });
+
+  it("a second tap while a shop mint is in flight > mints once and opens once", async () => {
+    let release: (link: string | null) => void = () => {};
+    harness.mint.mockReset();
+    harness.mint.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    renderShop("none");
+
+    const first = await screen.findByRole("button", {
+      name: "Shop at Mint Home Store",
+    });
+    const second = screen.getByRole("button", {
+      name: "Shop at Bangkok Gadgets",
+    });
+    await act(async () => {});
+    fireEvent.click(first);
+    fireEvent.click(first);
+    fireEvent.click(second);
+    await act(async () => {});
+
+    expect(harness.mint).toHaveBeenCalledTimes(1);
+    expect(harness.mint.mock.calls[0]?.[0]).toMatchObject({
+      deeplink: "https://shopee.co.th/minthomestore",
+    });
+    await act(async () => {
+      release(MINTED);
+    });
+    await waitFor(() =>
+      expect(window.location.assign).toHaveBeenCalledWith(MINTED),
+    );
+    expect(window.location.assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("an Xtra page on the same client as a live page > shows no shop links", async () => {
+    const { queryClient, rerender } = renderShop("none");
+    await screen.findByRole("button", { name: "Shop at Mint Home Store" });
+
+    process.env.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "1";
+    rerender(shopTree(queryClient, { isXtra: true, xtraShopId: 77 }));
+    await act(async () => {});
+
+    expect(screen.queryByTestId("shop-links-section")).toBeNull();
+  });
+
+  it("the same page on the same client after its offer changes > reads that offer's shop links", async () => {
+    const { queryClient, rerender } = renderShop("none");
+    await screen.findByRole("button", { name: "Shop at Mint Home Store" });
+
+    harness.merchant.data = partnerOffer({
+      offer_id: 6000,
+      merchant_id: 12345,
+    });
+    rerender(shopTree(queryClient));
+
+    await waitFor(() =>
+      expect(shopLinkCalls().map(([path]) => path)).toContain(
+        "/shop-links?source=involve&offer_id=6000&merchant_id=12345",
+      ),
+    );
+  });
+
+  it("a tap after the account changed > mints nothing and opens nothing", async () => {
+    const { queryClient, rerender } = renderShop("none");
+    await screen.findByRole("button", { name: "Shop at Mint Home Store" });
+    await act(async () => {});
+
+    harness.session.current = { access_token: "other-jwt", _id: "member-2" };
+    rerender(shopTree(queryClient));
+    await act(async () => {});
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop at Mint Home Store" }),
+    );
+    await act(async () => {});
+
+    expect(harness.mint).not.toHaveBeenCalled();
+    expect(window.location.assign).not.toHaveBeenCalled();
+  });
+
+  it("a shop tap before the sign-in state is known > waits: no mint, no sign-in redirect, no activation event", async () => {
+    harness.auth.ready = false;
+    const capture = await recordPhEvents();
+    renderShop("none");
+
+    const tile = await screen.findByRole("button", {
+      name: "Shop at Mint Home Store",
+    });
+    await act(async () => {});
+    fireEvent.click(tile);
+    await act(async () => {});
+
+    expect(harness.mint).not.toHaveBeenCalled();
+    expect(harness.routerPush).not.toHaveBeenCalled();
+    expect(
+      capture.mock.calls.some(
+        ([event]) => event === "cashback_activation_started",
+      ),
+    ).toBe(false);
   });
 });
