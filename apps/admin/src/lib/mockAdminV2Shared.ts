@@ -1,0 +1,824 @@
+/**
+ * Admin redesign v2, Phase 1 mock (#4375): answers the routes typed in
+ * `packages/contracts/src/admin-v2-shared.ts`, so the v2 pages build against
+ * the mock while the API lands. Fixture-only and read-only; `/api/backend`
+ * (real API) never reaches this module.
+ *
+ * Routes (all GET) and their switch keys:
+ *   /admin/customer-inbox/summary                 inbox-summary
+ *   /admin/referral-payouts/summary               referral-payouts-summary
+ *   /admin/conversion-all/summary                 conversions-summary
+ *   /admin/list-mycashback-users/summary          mycashback-users-summary
+ *   /admin/credit-scores/summary                  credit-scores-summary
+ *   /admin/membership/users/summary               membership-summary
+ *   /admin/subscription/subscriptions/summary     subscriptions-summary
+ *   /admin/product-access/summary                 product-access-summary
+ *   /offer/admin/category/list/summary            categories-summary
+ *   /admin/withdraw-fee-coupons/summary           fee-coupons-summary
+ *   /admin/market-availability/summary            markets-summary
+ *   /admin/activity                               activity
+ *   /admin/feature-status                         feature-status
+ *   /admin/members/lookup?q=                      member-lookup
+ *   /point/admin-quest/:id/live-scoring           quest-live-scoring
+ * It owns /admin/activity and /admin/feature-status in mock mode (the classic
+ * pages read the same shape plus the new fields).
+ *
+ * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
+ * list of <key>:<state>, where state is
+ *   empty    the success shape with nothing in it: summaries all zero with
+ *            empty items, no activity events, every switch off, no member
+ *            found, live scoring not switched on;
+ *   error    500 { statusCode: 500, message: "Internal server error" }
+ *            (the drawn "Could not load");
+ *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" }.
+ * "*" applies to every key; an exact key wins over "*". Unknown keys and
+ * states are ignored. Example:
+ *   NEXT_PUBLIC_ADMIN_V2_MOCK="feature-status:empty,member-lookup:refused" npm run dev
+ * Unset: every route answers success. Tests set it with vi.stubEnv.
+ *
+ * Roles, as the API: membership and subscription summaries are superadmin,
+ * the member lookup is support and up. Reads at the viewer floor are not
+ * checked.
+ */
+
+import { mockCategories } from "@/app/api/mock/data";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import {
+  ADMIN_V2_ACTIVITY_DEFAULT_LIMIT,
+  ADMIN_V2_ACTIVITY_MAX_LIMIT,
+  ADMIN_V2_FEATURE_KEYS,
+  ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
+  ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH,
+  adminV2MemberName,
+} from "@gogocash/contracts";
+import type {
+  AdminV2ActivityEvent,
+  AdminV2ActivityListResponse,
+  AdminV2CategoriesSummary,
+  AdminV2CategorySummaryItem,
+  AdminV2ConversionListCounts,
+  AdminV2ConversionListSummary,
+  AdminV2CreditScoresSummary,
+  AdminV2CustomerInboxCounts,
+  AdminV2CustomerInboxSummary,
+  AdminV2FeatureKey,
+  AdminV2FeatureStatus,
+  AdminV2FeatureStatusResponse,
+  AdminV2FeeCouponsSummary,
+  AdminV2MarketsSummary,
+  AdminV2MemberLookupHit,
+  AdminV2MemberLookupMatch,
+  AdminV2MemberLookupResponse,
+  AdminV2MembershipCounts,
+  AdminV2MembershipSummary,
+  AdminV2MoneyTotal,
+  AdminV2MyCashbackUsersCounts,
+  AdminV2MyCashbackUsersSummary,
+  AdminV2ProductAccessSummary,
+  AdminV2QuestLiveScoring,
+  AdminV2ReferralPayoutsCounts,
+  AdminV2ReferralPayoutsSummary,
+  AdminV2SharedErrorBody,
+  AdminV2SubscriptionsCounts,
+  AdminV2SubscriptionsSummary,
+  AdminV2SummaryNone,
+  AdminV2SummaryResponse,
+} from "@gogocash/contracts";
+
+/**
+ * Same shapes as `MockApiInput` and `MockApiResult` in mockApiCore. Importing
+ * them would close a cycle (mockApiCore imports this module), which the
+ * no-circular-deps guard rejects; `mockAdminFeatures.ts` does the same.
+ */
+type MockApiInput = {
+  method: string;
+  path: string[];
+  searchParams: URLSearchParams;
+  body: unknown | undefined;
+  role?: string;
+};
+
+type MockApiResult = { status: number; body: unknown };
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const FORBIDDEN_MESSAGE =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+const NOT_YET = "Not available on this environment yet.";
+const NONE: AdminV2SummaryNone = {};
+
+/* ---------- Drawn states and responses ---------- */
+
+type Drawn = "empty" | "error" | "refused";
+
+function isDrawn(state: string): state is Drawn {
+  return state === "empty" || state === "error" || state === "refused";
+}
+
+/** The state drawn for `key`: an exact key wins over "*"; null means success. */
+function stateFor(key: string): Drawn | null {
+  const drawn = new Map<string, Drawn>();
+  for (const pair of (process.env.NEXT_PUBLIC_ADMIN_V2_MOCK ?? "").split(",")) {
+    const [name = "", state = ""] = pair.split(":").map((part) => part.trim());
+    if (name && isDrawn(state)) drawn.set(name, state);
+  }
+  return drawn.get(key) ?? drawn.get("*") ?? null;
+}
+
+const ok = (body: unknown): MockApiResult => ({ status: 200, body });
+const fail = (status: number, body: unknown): MockApiResult => ({
+  status,
+  body,
+});
+
+function refusedBody(message: string): AdminV2SharedErrorBody {
+  return { statusCode: 403, message, error: "Forbidden" };
+}
+
+function errorBody(): AdminV2SharedErrorBody {
+  return { statusCode: 500, message: "Internal server error" };
+}
+
+/** A drawn refusal or failure wins; otherwise the route answers `reply`, empty when drawn empty. */
+function respond(
+  key: string,
+  reply: (empty: boolean) => MockApiResult,
+): MockApiResult {
+  const state = stateFor(key);
+  if (state === "error") return fail(500, errorBody());
+  if (state === "refused") return fail(403, refusedBody(FORBIDDEN_MESSAGE));
+  return reply(state === "empty");
+}
+
+const money = (amount: number): AdminV2MoneyTotal => ({
+  amount,
+  currency: "THB",
+});
+
+/** Every summary block has the same four keys; `asOf` is stamped when it is answered. */
+function block<TCounts, TTotals, TItems>(
+  counts: TCounts,
+  totals: TTotals,
+  items: TItems,
+) {
+  return { counts, totals, items, asOf: new Date().toISOString() };
+}
+
+/* ---------- Summaries (BE-02) ---------- */
+
+function inboxReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2CustomerInboxSummary> {
+  const counts: AdminV2CustomerInboxCounts = empty
+    ? { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 }
+    : { all: 42, waiting: 7, in_app: 12, line_oa: 21, messenger: 9 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function referralPayoutsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary> {
+  const counts: AdminV2ReferralPayoutsCounts = empty
+    ? { paid: 0, not_paid: 0 }
+    : { paid: 128, not_paid: 6 };
+  return {
+    summary: block(counts, { paid: money(empty ? 0 : 6420.5) }, NONE),
+  };
+}
+
+function conversionsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2ConversionListSummary> {
+  const counts: AdminV2ConversionListCounts = empty
+    ? { pending: 0, approved: 0, rejected: 0 }
+    : { pending: 1834, approved: 83120, rejected: 757 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function myCashbackUsersReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2MyCashbackUsersSummary> {
+  const counts: AdminV2MyCashbackUsersCounts = empty
+    ? { linked: 0, unlinked: 0, banned: 0 }
+    : { linked: 312, unlinked: 1450, banned: 18 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function creditScoresReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2CreditScoresSummary> {
+  // Tiers are config: an empty answer names none, rather than listing zeros.
+  const counts: Record<string, number> = empty
+    ? {}
+    : { bronze: 950, silver: 410, gold: 120, platinum: 15, none: 37 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function membershipReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2MembershipSummary> {
+  const counts: AdminV2MembershipCounts = empty
+    ? { left_this_month: 0, paid_this_month: 0 }
+    : { left_this_month: 3, paid_this_month: 41 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function subscriptionsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2SubscriptionsSummary> {
+  const counts: AdminV2SubscriptionsCounts = { free_trial: empty ? 0 : 12 };
+  return { summary: block(counts, NONE, NONE) };
+}
+
+function productAccessReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2ProductAccessSummary> {
+  const everyoneReach = empty ? 0 : 15890;
+  return {
+    summary: block(NONE, NONE, {
+      spend: { counts: { everyone_reach: everyoneReach } },
+      compare: { counts: { everyone_reach: everyoneReach } },
+    }),
+  };
+}
+
+function categoriesReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2CategoriesSummary> {
+  const items: Record<string, AdminV2CategorySummaryItem> = empty
+    ? {}
+    : Object.fromEntries(
+        mockCategories.map(
+          (category, index): [string, AdminV2CategorySummaryItem] => {
+            const brands = 3 + ((index * 7) % 40);
+            return [
+              category._id,
+              { counts: { brands, terms_brands: brands - (index % 3) } },
+            ];
+          },
+        ),
+      );
+  return { summary: block(NONE, NONE, items) };
+}
+
+function feeCouponsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2FeeCouponsSummary> {
+  if (empty) {
+    return {
+      summary: block(
+        { live: 0, ended: 0, used_this_month: 0 },
+        { waived_this_month: money(0) },
+        {},
+      ),
+    };
+  }
+  return {
+    summary: block(
+      { live: 2, ended: 1, used_this_month: 37 },
+      { waived_this_month: money(740) },
+      {
+        "wfc-team-12": {
+          counts: { used_this_month: 37 },
+          totals: { waived: money(2260) },
+        },
+      },
+    ),
+  };
+}
+
+function marketsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2MarketsSummary> {
+  if (empty) return { summary: block(NONE, NONE, {}) };
+  return {
+    summary: block(NONE, NONE, {
+      TH: {
+        counts: { members: 15890, signups_7d: 214, withdrawals_in_review: 9 },
+      },
+      VN: {
+        counts: { members: 1203, signups_7d: 31, withdrawals_in_review: 2 },
+      },
+      PH: { counts: { members: 0, signups_7d: 0, withdrawals_in_review: 0 } },
+      LA: { counts: { members: 0, signups_7d: 0, withdrawals_in_review: 0 } },
+    }),
+  };
+}
+
+/* ---------- Platform activity (BE-03) ---------- */
+
+/** The seeded events, times relative to `now`; `changes` is what the API's parser gives. */
+function activityFixture(now: number): AdminV2ActivityEvent[] {
+  const hoursAgo = (hours: number) =>
+    new Date(now - hours * HOUR_MS).toISOString();
+  return [
+    {
+      _id: "act_fee",
+      occurred_at: hoursAgo(1),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "fee.rate_updated",
+      entity_type: "fee_rate",
+      entity_id: "fee-1",
+      summary: "Changed the withdrawal fee",
+      metadata: {
+        changes: [
+          {
+            field: "system",
+            country: "TH",
+            from: 5,
+            from_unit: "percent",
+            to: 6,
+            to_unit: "percent",
+          },
+        ],
+        market: "TH",
+      },
+      access_kind: "write",
+      __v: 0,
+      changes: [
+        {
+          field: "system",
+          country: "TH",
+          before: 5,
+          after: 6,
+          before_unit: "percent",
+          after_unit: "percent",
+        },
+      ],
+    },
+    {
+      _id: "act_read",
+      occurred_at: hoursAgo(2),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "member.activity_viewed",
+      entity_type: "user",
+      entity_id: "665f0c0ffee00000000000a1",
+      summary: "Viewed a member's activity",
+      metadata: { result_count: 12 },
+      access_kind: "read",
+      expire_at: new Date(now + 365 * DAY_MS).toISOString(),
+      __v: 0,
+      changes: [],
+    },
+    {
+      _id: "act_withdraw",
+      occurred_at: hoursAgo(3),
+      actor_type: "admin",
+      actor_id: "a2",
+      actor_label: "mod@gogocash.co",
+      action: "withdraw.status_changed",
+      entity_type: "withdraw",
+      entity_id: "wd-1001",
+      summary: "Approved a withdrawal",
+      metadata: { from: "pending", to: "approved" },
+      access_kind: "write",
+      __v: 0,
+      changes: [
+        {
+          field: null,
+          country: null,
+          before: "pending",
+          after: "approved",
+          before_unit: null,
+          after_unit: null,
+        },
+      ],
+    },
+    {
+      _id: "act_flash",
+      occurred_at: hoursAgo(6),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "flash_sale.updated",
+      entity_type: "flash_sale",
+      entity_id: "fs-7",
+      summary: "Moved a flash sale",
+      metadata: {
+        previous: { starts_at: "2026-10-30T02:00:00.000Z" },
+        starts_at: "2026-10-31T02:00:00.000Z",
+        market: "TH",
+      },
+      access_kind: "write",
+      __v: 0,
+      changes: [
+        {
+          field: "starts_at",
+          country: null,
+          before: "2026-10-30T02:00:00.000Z",
+          after: "2026-10-31T02:00:00.000Z",
+          before_unit: null,
+          after_unit: null,
+        },
+      ],
+    },
+    {
+      _id: "act_rejection",
+      occurred_at: hoursAgo(24),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "rejection_reason.note_mapped",
+      entity_type: "rejection_reason_note",
+      entity_id: "returned item",
+      summary: "Set the rejection reason type for a partner note to other",
+      metadata: { type: "other", previous_type: "cancelled_or_returned" },
+      access_kind: "write",
+      __v: 0,
+      changes: [
+        {
+          field: "type",
+          country: null,
+          before: "cancelled_or_returned",
+          after: "other",
+          before_unit: null,
+          after_unit: null,
+        },
+      ],
+    },
+    {
+      _id: "act_category",
+      occurred_at: hoursAgo(48),
+      actor_type: "admin",
+      actor_id: "a2",
+      actor_label: "mod@gogocash.co",
+      action: "category.created",
+      entity_type: "category",
+      entity_id: "cat1",
+      summary: "Created a category",
+      metadata: { market: "TH" },
+      access_kind: "write",
+      __v: 0,
+      changes: [],
+    },
+  ];
+}
+
+const EXACT_ACTIVITY_FILTERS = [
+  "action",
+  "entity_type",
+  "entity_id",
+  "actor_id",
+] as const;
+
+function parseIntOr(value: string | null, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function activityReply(
+  query: URLSearchParams,
+  events: AdminV2ActivityEvent[],
+): AdminV2ActivityListResponse {
+  const includeReads = query.get("include_reads") === "true";
+  const search = (query.get("search") ?? "").trim().toLowerCase();
+  const from = Date.parse(query.get("from") ?? "");
+  const to = query.get("to") ?? "";
+  // A date-only `to` includes the whole UTC day.
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(to)
+    ? Date.parse(`${to}T23:59:59.999Z`)
+    : Date.parse(to);
+
+  const matching = events.filter((event) => {
+    if (!includeReads && event.access_kind === "read") return false;
+    for (const name of EXACT_ACTIVITY_FILTERS) {
+      const wanted = query.get(name);
+      if (wanted && event[name] !== wanted) return false;
+    }
+    const at = Date.parse(event.occurred_at);
+    if (!Number.isNaN(from) && at < from) return false;
+    if (!Number.isNaN(until) && at > until) return false;
+    if (search) {
+      const texts = [
+        event.summary,
+        event.actor_label,
+        event.action,
+        event.entity_type,
+      ];
+      if (!texts.some((text) => (text ?? "").toLowerCase().includes(search)))
+        return false;
+    }
+    return true;
+  });
+
+  const sorted = matching.sort(
+    (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+  );
+  const page = Math.max(1, parseIntOr(query.get("page"), 1));
+  const limit = Math.min(
+    ADMIN_V2_ACTIVITY_MAX_LIMIT,
+    Math.max(
+      1,
+      parseIntOr(query.get("limit"), ADMIN_V2_ACTIVITY_DEFAULT_LIMIT),
+    ),
+  );
+  return {
+    data: sorted.slice((page - 1) * limit, page * limit),
+    total: sorted.length,
+    page,
+    limit,
+  };
+}
+
+/* ---------- Feature status (BE-04) ---------- */
+
+type FeatureFixture = Omit<AdminV2FeatureStatus, "key">;
+
+/** Typed by key, so a switch without a fixture fails typecheck. */
+const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
+  notification_campaign_sending: {
+    label: "Send notification campaigns",
+    enabled: false,
+    when_off: NOT_YET,
+  },
+  quest_revisions: {
+    label: "Change a running quest's rewards (future revisions)",
+    enabled: false,
+    when_off: NOT_YET,
+  },
+  brand_affiliate_linking: {
+    label: "Link a brand to Involve or a tracking URL",
+    enabled: false,
+    when_off: NOT_YET,
+  },
+  missing_order_evidence: {
+    label: "Customer proof on missing-order claims",
+    enabled: false,
+    when_off: NOT_YET,
+  },
+  floating_widget: {
+    label: "Floating bubble on the app home",
+    enabled: true,
+    when_off: "Members see no floating bubble. Engineering turns it on.",
+  },
+  quest_tasks_v2: {
+    label: "New quest tasks",
+    enabled: true,
+    when_off:
+      "Quests keep the old task list; the new task types cannot be saved.",
+  },
+  partner_reread: {
+    label: "Nightly partner re-read",
+    enabled: true,
+    when_off:
+      "Partner changes are not read again at night until it is back on.",
+  },
+  support_chat: {
+    label: "In-app chat",
+    enabled: true,
+    when_off:
+      "Members cannot start a chat in the app. Chats already open stay readable here.",
+  },
+  gogopass: {
+    label: "GoGoPass purchases",
+    enabled: false,
+    when_off:
+      "Members cannot buy or renew GoGoPass. Current members keep their benefits until they end.",
+  },
+  mycashback_adjudication: {
+    label: "Link a MyCashback account to its owner",
+    enabled: false,
+    when_off:
+      "Link owner answers that it is switched off. The contested list still works.",
+  },
+};
+
+function featureReply(empty: boolean): AdminV2FeatureStatusResponse {
+  // The contract's key order; an empty answer keeps the same ten, all off.
+  const features = ADMIN_V2_FEATURE_KEYS.map((key) => ({
+    key,
+    ...FEATURES[key],
+    enabled: !empty && FEATURES[key].enabled,
+  }));
+  return { features };
+}
+
+/* ---------- Member lookup (BE-05) ---------- */
+
+/** A seeded member; `username` is "" when the account has none. */
+type MemberRow = {
+  userId: string;
+  username: string;
+  email: string;
+  phone: string;
+  disabled: boolean;
+  walletFrozen: boolean;
+  walletFrozenAt: string | null;
+};
+
+const MEMBER_ROWS: MemberRow[] = [
+  {
+    userId: "665f0c0ffee00000000000a1",
+    username: "somchai.k",
+    email: "somchai@example.com",
+    phone: "+66812345678",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
+  {
+    userId: "665f0c0ffee00000000000a2",
+    username: "nok.p",
+    email: "nok@example.com",
+    phone: "+66898765432",
+    disabled: false,
+    walletFrozen: true,
+    walletFrozenAt: "2026-10-20T04:00:00.000Z",
+  },
+  {
+    userId: "665f0c0ffee00000000000a3",
+    username: "",
+    email: "noname@example.com",
+    phone: "+66811112222",
+    disabled: true,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
+  {
+    userId: "665f0c0ffee00000000000a4",
+    username: "twin.a",
+    email: "twin@example.com",
+    phone: "+66855555555",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
+  {
+    userId: "665f0c0ffee00000000000a5",
+    username: "twin.b",
+    email: "twin@example.com",
+    phone: "+66866666666",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
+];
+
+const compactPhone = (value: string) => value.replace(/[\s\-()]/g, "");
+
+/** How a row matches `q`, or null: 24 hex is a member ID, "@" an email, anything else a phone. */
+function matchOf(row: MemberRow, q: string): AdminV2MemberLookupMatch | null {
+  if (/^[0-9a-f]{24}$/i.test(q))
+    return q.toLowerCase() === row.userId ? "user_id" : null;
+  if (q.includes("@"))
+    return q.toLowerCase() === row.email.toLowerCase() ? "email" : null;
+  return compactPhone(row.phone) === compactPhone(q) ? "phone" : null;
+}
+
+function memberOf(
+  row: MemberRow,
+  matchedBy: AdminV2MemberLookupMatch,
+): AdminV2MemberLookupHit {
+  return {
+    userId: row.userId,
+    name: adminV2MemberName(row.username),
+    status: row.disabled ? "disabled" : "active",
+    walletFrozen: row.walletFrozen,
+    walletFrozenAt: row.walletFrozenAt,
+    matchedBy,
+  };
+}
+
+function lookupReply(q: string, rows: MemberRow[]): MockApiResult {
+  if (q === "" || q.length > ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH) {
+    return fail(400, {
+      statusCode: 400,
+      message: ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
+      error: "Bad Request",
+    });
+  }
+  const hits = rows.flatMap((row) => {
+    const matchedBy = matchOf(row, q);
+    return matchedBy ? [{ row, matchedBy }] : [];
+  });
+  const [hit] = hits;
+  const reply: AdminV2MemberLookupResponse =
+    hits.length > 1
+      ? { member: null, ambiguous: true }
+      : hit
+        ? { member: memberOf(hit.row, hit.matchedBy), ambiguous: false }
+        : { member: null, ambiguous: false };
+  return ok(reply);
+}
+
+/* ---------- Quest live scoring (BE-14) ---------- */
+
+function liveScoringReply(
+  questId: string,
+  empty: boolean,
+): AdminV2QuestLiveScoring {
+  if (empty || questId === "q_off")
+    return { quest_id: questId, configured: false, mode: "off", live: false };
+  if (questId === "q_shadow")
+    return { quest_id: questId, configured: true, mode: "shadow", live: false };
+  return { quest_id: questId, configured: true, mode: "live", live: true };
+}
+
+function decodeId(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/* ---------- Routing ---------- */
+
+/** The fixed routes, by their joined path (a Map, so no inherited key matches). */
+const ROUTE_KEYS = new Map<string, string>([
+  ["admin/customer-inbox/summary", "inbox-summary"],
+  ["admin/referral-payouts/summary", "referral-payouts-summary"],
+  ["admin/conversion-all/summary", "conversions-summary"],
+  ["admin/list-mycashback-users/summary", "mycashback-users-summary"],
+  ["admin/credit-scores/summary", "credit-scores-summary"],
+  ["admin/membership/users/summary", "membership-summary"],
+  ["admin/subscription/subscriptions/summary", "subscriptions-summary"],
+  ["admin/product-access/summary", "product-access-summary"],
+  ["offer/admin/category/list/summary", "categories-summary"],
+  ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
+  ["admin/market-availability/summary", "markets-summary"],
+  ["admin/activity", "activity"],
+  ["admin/feature-status", "feature-status"],
+  ["admin/members/lookup", "member-lookup"],
+]);
+
+function routeKey(path: string[]): string | null {
+  const fixed = ROUTE_KEYS.get(path.join("/"));
+  if (fixed) return fixed;
+  const [root, section, id, action] = path;
+  return path.length === 4 &&
+    root === "point" &&
+    section === "admin-quest" &&
+    action === "live-scoring" &&
+    id
+    ? "quest-live-scoring"
+    : null;
+}
+
+export function tryMockAdminV2SharedRequest(
+  input: MockApiInput,
+): MockApiResult | null {
+  if (input.method.toUpperCase() !== "GET") return null;
+  const key = routeKey(input.path);
+  if (!key) return null;
+
+  // The API's role floors: membership and subscriptions are superadmin, the
+  // member lookup is support and up.
+  const role = input.role ?? "viewer";
+  if (
+    (key === "membership-summary" || key === "subscriptions-summary") &&
+    !meetsApiRoleFloor(role, "superadmin")
+  ) {
+    return fail(403, refusedBody(FORBIDDEN_MESSAGE));
+  }
+  if (key === "member-lookup" && !meetsApiRoleFloor(role, "support")) {
+    return fail(403, refusedBody(FORBIDDEN_MESSAGE));
+  }
+
+  const query = input.searchParams;
+  switch (key) {
+    case "inbox-summary":
+      return respond(key, (empty) => ok(inboxReply(empty)));
+    case "referral-payouts-summary":
+      return respond(key, (empty) => ok(referralPayoutsReply(empty)));
+    case "conversions-summary":
+      return respond(key, (empty) => ok(conversionsReply(empty)));
+    case "mycashback-users-summary":
+      return respond(key, (empty) => ok(myCashbackUsersReply(empty)));
+    case "credit-scores-summary":
+      return respond(key, (empty) => ok(creditScoresReply(empty)));
+    case "membership-summary":
+      return respond(key, (empty) => ok(membershipReply(empty)));
+    case "subscriptions-summary":
+      return respond(key, (empty) => ok(subscriptionsReply(empty)));
+    case "product-access-summary":
+      return respond(key, (empty) => ok(productAccessReply(empty)));
+    case "categories-summary":
+      return respond(key, (empty) => ok(categoriesReply(empty)));
+    case "fee-coupons-summary":
+      return respond(key, (empty) => ok(feeCouponsReply(empty)));
+    case "markets-summary":
+      return respond(key, (empty) => ok(marketsReply(empty)));
+    case "activity":
+      return respond(key, (empty) =>
+        ok(activityReply(query, empty ? [] : activityFixture(Date.now()))),
+      );
+    case "feature-status":
+      return respond(key, (empty) => ok(featureReply(empty)));
+    case "member-lookup": {
+      const q = (query.get("q") ?? "").trim();
+      return respond(key, (empty) => lookupReply(q, empty ? [] : MEMBER_ROWS));
+    }
+    case "quest-live-scoring": {
+      const questId = decodeId(input.path[2] ?? "");
+      return respond(key, (empty) => ok(liveScoringReply(questId, empty)));
+    }
+    default:
+      return null;
+  }
+}

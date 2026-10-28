@@ -85,6 +85,7 @@ import {
   buildDashboardSummaryExtended,
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
@@ -6986,6 +6987,11 @@ export async function handleMockApiRequest(
       message: `Forbidden: this action requires the "${writePermission}" permission.`,
     });
   }
+
+  // Admin redesign v2 Phase 1 contracts (#4375). First, because it owns routes
+  // older modules also answer; it returns null for everything else.
+  const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
+  if (adminV2SharedHit) return adminV2SharedHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
