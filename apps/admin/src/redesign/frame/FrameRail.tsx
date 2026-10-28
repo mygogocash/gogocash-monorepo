@@ -101,16 +101,20 @@ export default function FrameRail({
         </>
       ) : null}
       <div className="flex-1" />
-      <button
-        type="button"
-        aria-label={menuCollapsed ? "Expand menu" : "Collapse menu"}
-        title={menuCollapsed ? "Expand menu" : "Collapse menu"}
-        aria-expanded={!menuCollapsed}
-        onClick={onToggleMenu}
-        className={`${RAIL_BUTTON} ${RAIL_BUTTON_OFF} max-lg:hidden`}
-      >
-        <FrameIcon name="collapse" />
-      </button>
+      {/* A page outside the menu shows no section, so there is nothing to
+          collapse until a rail pick shows one (#4354). */}
+      {shownSection !== null || menuCollapsed ? (
+        <button
+          type="button"
+          aria-label={menuCollapsed ? "Expand menu" : "Collapse menu"}
+          title={menuCollapsed ? "Expand menu" : "Collapse menu"}
+          aria-expanded={!menuCollapsed}
+          onClick={onToggleMenu}
+          className={`${RAIL_BUTTON} ${RAIL_BUTTON_OFF} max-lg:hidden`}
+        >
+          <FrameIcon name="collapse" />
+        </button>
+      ) : null}
     </div>
   );
 }

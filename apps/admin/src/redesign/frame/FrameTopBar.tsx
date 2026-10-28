@@ -68,8 +68,10 @@ export default function FrameTopBar({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        // Without a search box (no conversion:view) the browser keeps Cmd+K.
+        if (!inputRef.current) return;
         event.preventDefault();
-        inputRef.current?.focus();
+        inputRef.current.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);

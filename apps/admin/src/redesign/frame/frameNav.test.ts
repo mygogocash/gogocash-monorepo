@@ -365,7 +365,7 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
     });
   });
 
-  it("given Quest tasks, Winners and Rank prizes > then they open the classic quest editor until pages 60 to 62 ship (#4354)", () => {
+  it("given Quest tasks, Winners and Rank prizes > then they open the classic quest list until pages 60 to 62 ship (#4354)", () => {
     const byLabel = new Map(
       FRAME_SECTIONS.flatMap((s) =>
         s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),

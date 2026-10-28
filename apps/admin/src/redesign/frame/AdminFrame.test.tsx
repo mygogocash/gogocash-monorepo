@@ -272,6 +272,18 @@ describe("admin frame > the open page", () => {
     },
   );
 
+  it("given a page outside the menu > then the rail offers no collapse button until a section is shown", () => {
+    nav.pathname = "/profile";
+    renderFrame();
+    expect(screen.queryAllByRole("button", { name: "Collapse menu" })).toEqual(
+      [],
+    );
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+    expect(
+      screen.getAllByRole("button", { name: "Collapse menu" }).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("given a rail pick on a page outside the menu > then that section's menu shows", () => {
     nav.pathname = "/profile";
     renderFrame();
@@ -330,6 +342,23 @@ describe("admin frame > the top search (#4354)", () => {
     expect(
       within(screen.getByRole("banner")).queryByRole("searchbox"),
     ).toBeNull();
+  });
+
+  it("given no search box > then the browser keeps its own Cmd+K", () => {
+    permissions.can = (p: Permission) => p !== "conversion:view";
+    renderFrame();
+    // fireEvent returns false only when a handler called preventDefault.
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(true);
+  });
+
+  it("given the search box > then Cmd+K focuses it instead of the browser's own", () => {
+    renderFrame();
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox"),
+    );
   });
 
   it("given the account button > then it opens the profile menu: Admin guide, Profile, Account settings, Sign out", () => {
