@@ -14,12 +14,20 @@ export type FxRateSnapshotValue = {
   readonly fetchedAt: Date;
 };
 
+/** The `source` stored with a table exchangerate-api.com priced. */
+export const EXCHANGERATE_API_FX_SOURCE = 'exchangerate-api.com/v4/latest';
+
 export type FxRatePersistence = {
   loadLastGood(base: string): Promise<FxRateSnapshotValue | null>;
+  /**
+   * `source` names the provider that priced the table (#3097 D7): the Bank of
+   * Thailand or exchangerate-api.com.
+   */
   saveLastGood(
     base: string,
     rates: Record<string, number>,
     fetchedAt: Date,
+    source: string,
   ): Promise<void>;
   /**
    * Fired when the live fetch failed AND neither process memory nor the stored

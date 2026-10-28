@@ -1,0 +1,405 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  BOT_FX_RETRY_AFTER_FAILURE_MS,
+  BOT_FX_TABLE_TTL_MS,
+  fetchBotFxRates,
+  isBotFxEnabled,
+  resetBotFxStateForTests,
+} from './bot-fx-rates';
+
+const FIXTURE: unknown = JSON.parse(
+  readFileSync(join(__dirname, 'fixtures/bot-daily-avg-exg-rate.json'), 'utf8'),
+);
+/** Saturday 12:00 in Bangkok: BOT has no weekend row; Friday 2026-10-02 is the latest day. */
+const SATURDAY_BANGKOK_NOON = new Date('2026-10-03T05:00:00.000Z');
+const TEST_KEY = 'test-bot-fx-key-not-a-secret';
+const ENV: NodeJS.ProcessEnv = {
+  BOT_FX_ENABLED: '1',
+  BOT_FX_API_KEY: TEST_KEY,
+};
+
+const NAMES: Record<string, string> = {
+  USD: 'USA : DOLLAR (USD)',
+  MYR: 'MALAYSIA : RINGGIT (MYR)',
+  SGD: 'SINGAPORE : DOLLAR (SGD)',
+  VND: 'VIET NAM : DONG(VND)',
+};
+
+type BotRowSpec = readonly [
+  period: string,
+  code: string,
+  mid: string,
+  name?: string,
+];
+
+/** A BOT answer with one data_detail row per spec. */
+function botPayload(rows: readonly BotRowSpec[]): {
+  result: { data: { data_detail: unknown[] } };
+} {
+  return {
+    result: {
+      data: {
+        data_detail: rows.map(([period, code, mid, name]) => ({
+          period,
+          currency_id: code,
+          currency_name_eng: name ?? NAMES[code],
+          mid_rate: mid,
+        })),
+      },
+    },
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+function botFetch(answer: () => Promise<Response>) {
+  return jest.fn(async (_input: string, _init?: RequestInit) => answer());
+}
+
+function ctx(
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+  now: Date = SATURDAY_BANGKOK_NOON,
+  env: NodeJS.ProcessEnv = ENV,
+) {
+  return { now, fetchImpl, env };
+}
+
+function later(ms: number): Date {
+  return new Date(SATURDAY_BANGKOK_NOON.getTime() + ms);
+}
+
+function warnings(): string[] {
+  return (console.warn as jest.Mock).mock.calls.map((args: unknown[]) =>
+    args.map(String).join(' '),
+  );
+}
+
+describe('Bank of Thailand daily rate (#3097 D7)', () => {
+  beforeEach(() => {
+    resetBotFxStateForTests();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    resetBotFxStateForTests();
+  });
+
+  it('is switched on only by the literal 1', () => {
+    for (const value of [undefined, '', '0', 'true', ' 1 ', '1 ', 'yes']) {
+      expect({ value, on: isBotFxEnabled({ BOT_FX_ENABLED: value }) }).toEqual({
+        value,
+        on: false,
+      });
+    }
+    expect(isBotFxEnabled({ BOT_FX_ENABLED: '1' })).toBe(true);
+  });
+
+  it('without a key it never asks BOT and says so once per process', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    await expect(
+      fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, SATURDAY_BANGKOK_NOON, {
+          BOT_FX_ENABLED: '1',
+          BOT_FX_API_KEY: '   ',
+        }),
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      fetchBotFxRates(
+        'PHP',
+        ctx(fetchImpl, SATURDAY_BANGKOK_NOON, { BOT_FX_ENABLED: '1' }),
+      ),
+    ).resolves.toBeNull();
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(
+      warnings().filter((line) => line.includes('BOT_FX_API_KEY is not set')),
+    ).toHaveLength(1);
+  });
+
+  it('asks the daily average endpoint once, with the raw key in the Authorization header and never in the URL', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    await fetchBotFxRates('MYR', ctx(fetchImpl));
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [input, init] = fetchImpl.mock.calls[0];
+    const url = new URL(input);
+    expect(`${url.origin}${url.pathname}`).toBe(
+      'https://gateway.api.bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE/',
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      start_period: '2026-09-23',
+      end_period: '2026-10-03',
+    });
+    expect(input).not.toContain(TEST_KEY);
+    expect(init?.method).toBe('GET');
+    expect(init?.headers).toEqual({
+      Authorization: TEST_KEY,
+      Accept: 'application/json',
+    });
+  });
+
+  it('on a Saturday it prices MYR from Friday, the latest day with both MYR and USD', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+  });
+
+  it('prices USD and THB from the USD row of that day', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    await expect(fetchBotFxRates('USD', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 35 },
+    });
+    // 1 / 35 cut at 18 fraction digits; lower-case input is accepted.
+    await expect(fetchBotFxRates('thb', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { USD: Number('0.028571428571428571') },
+    });
+  });
+
+  it('reads IDR per 1,000, and cuts every cross it derives', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+    const priced = async (code: string) =>
+      (await fetchBotFxRates(code, ctx(fetchImpl)))?.rates;
+
+    // 2.0 THB per 1,000 IDR is 0.002 THB per IDR; / 35 cut at 18 digits.
+    await expect(priced('IDR')).resolves.toEqual({
+      THB: 0.002,
+      USD: Number('0.000057142857142857'),
+    });
+    await expect(priced('PHP')).resolves.toEqual({
+      THB: 0.6,
+      USD: Number('0.017142857142857142'),
+    });
+    await expect(priced('SGD')).resolves.toEqual({
+      THB: 27,
+      USD: Number('0.771428571428571428'),
+    });
+    await expect(priced('VND')).resolves.toEqual({ THB: 0.0014, USD: 0.00004 });
+    await expect(priced('LAK')).resolves.toEqual({
+      THB: 0.0017,
+      USD: Number('0.000048571428571428'),
+    });
+    await expect(priced('KHR')).resolves.toEqual({
+      THB: 0.0086,
+      USD: Number('0.000245714285714285'),
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves currencies it does not price to exchangerate-api.com without asking BOT', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    for (const code of ['EUR', 'JPY', 'TWD', 'MMK', '']) {
+      await expect(fetchBotFxRates(code, ctx(fetchImpl))).resolves.toBeNull();
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('never mixes two days in one cross', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-01', 'USD', '34.5000000'],
+          ['2026-10-01', 'MYR', '6.9000000'],
+          ['2026-10-02', 'MYR', '7.0000000'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-01',
+      rates: { THB: 6.9, USD: 0.2 },
+    });
+  });
+
+  it('ignores junk rows, rows after today in Bangkok, rows before the lookback and malformed days', async () => {
+    const answer = botPayload([
+      ['2026-09-20', 'USD', '30.0000000'],
+      ['2026-09-20', 'SGD', '25.0000000'],
+      ['2026-10-02', 'USD', '35.0000000'],
+      ['2026-10-02', 'MYR', '7.0000000'],
+      ['2026-10-02x', 'USD', '30.0000000'],
+      ['2026-10-02x', 'MYR', '9.0000000'],
+      ['2026-10-04', 'USD', '36.0000000'],
+      ['2026-10-04', 'MYR', '7.2000000'],
+    ]);
+    answer.result.data.data_detail.unshift(null, 'junk', 42);
+    const fetchImpl = botFetch(async () => jsonResponse(answer));
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+    await expect(fetchBotFxRates('SGD', ctx(fetchImpl))).resolves.toBeNull();
+  });
+
+  it('refuses an IDR row whose name no longer states 1,000, instead of pricing it 1,000 times off', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          ['2026-10-02', 'IDR', '2.0000000', 'INDONESIA : RUPIAH (IDR)'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toBeNull();
+    await expect(fetchBotFxRates('USD', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 35 },
+    });
+  });
+
+  it('refuses a rate outside the sanity band, such as a per-1,000 VND figure labelled per 1', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          ['2026-10-02', 'VND', '1.4000000'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('VND', ctx(fetchImpl))).resolves.toBeNull();
+  });
+
+  it('treats an answer with no usable USD row as a failure', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'MYR', '7.0000000'],
+          ['2026-10-02', 'USD', ''],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toBeNull();
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        'FX rates for MYR: the Bank of Thailand rate failed (no usable USD rate in the last 10 days)',
+      ),
+    ]);
+  });
+
+  it('shares one request between concurrent currencies and reuses the answer for an hour', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    const [myr, php] = await Promise.all([
+      fetchBotFxRates('MYR', ctx(fetchImpl, later(0))),
+      fetchBotFxRates('PHP', ctx(fetchImpl, later(0))),
+    ]);
+    expect([myr?.rates.USD, php?.rates.THB]).toEqual([0.2, 0.6]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    await fetchBotFxRates(
+      'USD',
+      ctx(fetchImpl, later(BOT_FX_TABLE_TTL_MS - 1)),
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    await fetchBotFxRates('USD', ctx(fetchImpl, later(BOT_FX_TABLE_TTL_MS)));
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again on a new Bangkok day', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    await fetchBotFxRates(
+      'MYR',
+      ctx(fetchImpl, new Date('2026-10-03T16:59:00.000Z')),
+    );
+    await fetchBotFxRates(
+      'MYR',
+      ctx(fetchImpl, new Date('2026-10-03T17:01:00.000Z')),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(
+      new URL(fetchImpl.mock.calls[1][0]).searchParams.get('end_period'),
+    ).toBe('2026-10-04');
+  });
+
+  it('after a failure it does not ask BOT for a minute, warns once per currency, and says when BOT answers again', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse({ error: 'unavailable' }, 503),
+    );
+
+    await expect(
+      fetchBotFxRates('MYR', ctx(fetchImpl, later(0))),
+    ).resolves.toBeNull();
+    await expect(
+      fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS - 1)),
+      ),
+    ).resolves.toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    await expect(
+      fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS)),
+      ),
+    ).resolves.toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        'FX rates for MYR: the Bank of Thailand rate failed (HTTP 503)',
+      ),
+    ]);
+
+    fetchImpl.mockImplementation(async () => jsonResponse(FIXTURE));
+    await expect(
+      fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, later(2 * BOT_FX_RETRY_AFTER_FAILURE_MS)),
+      ),
+    ).resolves.toEqual({ period: '2026-10-02', rates: { THB: 7, USD: 0.2 } });
+    expect(console.log).toHaveBeenCalledWith(
+      'FX rates for MYR: the Bank of Thailand rate answers again',
+    );
+  });
+
+  it('never logs the key, and names a timeout plainly', async () => {
+    const leaky = botFetch(async () => {
+      throw new Error(
+        `Headers.append: "${TEST_KEY}" is an invalid header value.`,
+      );
+    });
+    await expect(fetchBotFxRates('MYR', ctx(leaky))).resolves.toBeNull();
+
+    resetBotFxStateForTests();
+    const slow = botFetch(async () => {
+      throw Object.assign(new Error('This operation was aborted'), {
+        name: 'AbortError',
+      });
+    });
+    await expect(fetchBotFxRates('PHP', ctx(slow))).resolves.toBeNull();
+
+    const logged = warnings();
+    expect(logged).toHaveLength(2);
+    expect(logged.join('\n')).not.toContain(TEST_KEY);
+    expect(logged[0]).toContain('[redacted]');
+    expect(logged[1]).toContain(
+      'FX rates for PHP: the Bank of Thailand rate failed (no answer within 5000 ms)',
+    );
+  });
+});

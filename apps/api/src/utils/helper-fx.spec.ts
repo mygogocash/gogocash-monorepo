@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BOT_FX_SOURCE } from 'src/fx/bot-fx-rates';
 import {
   configureFxRatePersistence,
+  EXCHANGERATE_API_FX_SOURCE,
   type FxRateSnapshotValue,
 } from 'src/fx/fx-rate-persistence';
 import {
@@ -44,15 +48,17 @@ describe('FX helpers resilience', () => {
   /** In-memory stand-in for the Mongo store, with a controllable clock. */
   function memoryStore() {
     const saved = new Map<string, FxRateSnapshotValue>();
+    const sources = new Map<string, string>();
     const onCold = jest.fn();
     configureFxRatePersistence({
       loadLastGood: async (base) => saved.get(base) ?? null,
-      saveLastGood: async (base, rates, fetchedAt) => {
+      saveLastGood: async (base, rates, fetchedAt, source) => {
         saved.set(base, { rates, fetchedAt });
+        sources.set(base, source);
       },
       onColdFetchFailure: onCold,
     });
-    return { saved, onCold };
+    return { saved, sources, onCold };
   }
 
   it('caches rates so repeated conversions hit the network once', async () => {
@@ -348,5 +354,187 @@ describe('FX helpers resilience', () => {
     const rates = await rateCurrencyUSD();
 
     expect((rates as unknown as Record<string, number>)['THB']).toBe(34.5);
+  });
+
+  describe('Bank of Thailand first (#3097 D7)', () => {
+    const SATURDAY_BANGKOK_NOON = Date.parse('2026-10-03T05:00:00.000Z');
+    const TEST_KEY = 'test-bot-fx-key-not-a-secret';
+    const BOT_FIXTURE: unknown = JSON.parse(
+      readFileSync(
+        join(__dirname, '../fx/fixtures/bot-daily-avg-exg-rate.json'),
+        'utf8',
+      ),
+    );
+    const previousEnabled = process.env.BOT_FX_ENABLED;
+    const previousKey = process.env.BOT_FX_API_KEY;
+
+    function restoreEnv(
+      name: 'BOT_FX_ENABLED' | 'BOT_FX_API_KEY',
+      value: string | undefined,
+    ) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+
+    beforeEach(() => {
+      delete process.env.BOT_FX_ENABLED;
+      delete process.env.BOT_FX_API_KEY;
+      jest.spyOn(Date, 'now').mockReturnValue(SATURDAY_BANGKOK_NOON);
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      restoreEnv('BOT_FX_ENABLED', previousEnabled);
+      restoreEnv('BOT_FX_API_KEY', previousKey);
+    });
+
+    /** BOT answers with the recorded payload or fails; exchangerate-api.com answers `freeRates` or fails. */
+    function routeFetch({
+      bot,
+      freeRates,
+    }: {
+      bot: 'ok' | 'down';
+      freeRates?: Record<string, number>;
+    }) {
+      fetchMock.mockImplementation(async (input: unknown) => {
+        const url = String(input);
+        if (url.startsWith('https://gateway.api.bot.or.th/')) {
+          if (bot === 'down') throw new Error('BOT unreachable');
+          return { ok: true, status: 200, json: async () => BOT_FIXTURE };
+        }
+        if (url.startsWith('https://api.exchangerate-api.com/') && freeRates) {
+          return okResponse(freeRates);
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      });
+    }
+
+    function askedHosts(): string[] {
+      return fetchMock.mock.calls.map(([input]) => new URL(String(input)).host);
+    }
+
+    function switchOn(withKey = true) {
+      process.env.BOT_FX_ENABLED = '1';
+      if (withKey) process.env.BOT_FX_API_KEY = TEST_KEY;
+    }
+
+    it('given the switch off > then only exchangerate-api.com is asked, even with a key, and the table is stored under its source', async () => {
+      process.env.BOT_FX_API_KEY = TEST_KEY;
+      const { sources } = memoryStore();
+      routeFetch({ bot: 'ok', freeRates: { USD: 0.22 } });
+
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 2.2,
+        exchangeRate: 0.22,
+      });
+      await Promise.resolve();
+
+      expect(askedHosts()).toEqual(['api.exchangerate-api.com']);
+      expect(sources.get('MYR')).toBe(EXCHANGERATE_API_FX_SOURCE);
+    });
+
+    it('given BOT fails > then exchangerate-api.com prices it, the table is stored under that source, and BOT waits a minute', async () => {
+      switchOn();
+      const { sources } = memoryStore();
+      routeFetch({ bot: 'down', freeRates: { USD: 0.22 } });
+
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 2.2,
+        exchangeRate: 0.22,
+      });
+      await expect(convertToUSD('PHP', 10)).resolves.toEqual({
+        usdAmount: 2.2,
+        exchangeRate: 0.22,
+      });
+      await Promise.resolve();
+
+      expect(askedHosts()).toEqual([
+        'gateway.api.bot.or.th',
+        'api.exchangerate-api.com',
+        'api.exchangerate-api.com',
+      ]);
+      expect(sources.get('MYR')).toBe(EXCHANGERATE_API_FX_SOURCE);
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'FX rates for MYR: the Bank of Thailand rate failed (BOT unreachable)',
+        ),
+      );
+    });
+
+    it('given the switch on and a key > then MYR is priced from the Bank of Thailand and stored under its source', async () => {
+      switchOn();
+      const { saved, sources } = memoryStore();
+      routeFetch({ bot: 'ok' });
+
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 2,
+        exchangeRate: 0.2,
+      });
+      await Promise.resolve();
+
+      expect(askedHosts()).toEqual(['gateway.api.bot.or.th']);
+      expect(saved.get('MYR')?.rates).toEqual({ THB: 7, USD: 0.2 });
+      expect(sources.get('MYR')).toBe(BOT_FX_SOURCE);
+    });
+
+    it('given the switch on > then the USD table the wallet and withdrawals read comes from the BOT USD row', async () => {
+      switchOn();
+      routeFetch({ bot: 'ok' });
+
+      const rate = await rateCurrencyUSD();
+
+      expect(rate['THB']).toBe(35);
+      await expect(convertToTHB('USD', 2)).resolves.toEqual({
+        amount: 70,
+        exchangeRate: 35,
+      });
+      expect(askedHosts()).toEqual(['gateway.api.bot.or.th']);
+    });
+
+    it('given the switch on and no key > then exchangerate-api.com prices every currency and the missing key is logged once', async () => {
+      switchOn(false);
+      routeFetch({ bot: 'ok', freeRates: { USD: 0.22 } });
+
+      await convertToUSD('MYR', 10);
+      await convertToUSD('PHP', 10);
+
+      expect(askedHosts()).toEqual([
+        'api.exchangerate-api.com',
+        'api.exchangerate-api.com',
+      ]);
+      const keyWarnings = (console.warn as jest.Mock).mock.calls.filter(
+        ([message]) => String(message).includes('BOT_FX_API_KEY is not set'),
+      );
+      expect(keyWarnings).toHaveLength(1);
+    });
+
+    it('given a currency BOT does not price here > then exchangerate-api.com is asked and BOT is not', async () => {
+      switchOn();
+      routeFetch({ bot: 'ok', freeRates: { USD: 0.03 } });
+
+      await expect(convertToUSD('TWD', 100)).resolves.toEqual({
+        usdAmount: 3,
+        exchangeRate: 0.03,
+      });
+      expect(askedHosts()).toEqual(['api.exchangerate-api.com']);
+    });
+
+    it('given BOT and exchangerate-api.com both down > then a stored table under a day old still prices it and no alert fires', async () => {
+      switchOn();
+      const { saved, onCold } = memoryStore();
+      saved.set('MYR', {
+        rates: { USD: 0.21 },
+        fetchedAt: new Date(SATURDAY_BANGKOK_NOON - 60 * 60 * 1000),
+      });
+      routeFetch({ bot: 'down' });
+
+      const result = await convertToUSD('MYR', 10);
+
+      expect(result.exchangeRate).toBe(0.21);
+      expect(result.usdAmount).toBeCloseTo(2.1, 10);
+      expect(onCold).not.toHaveBeenCalled();
+    });
   });
 });
