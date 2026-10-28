@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+
 import { unsettledBonusFilter } from './referral-bonus-sweep';
 import {
   BACKFILL_BATCH_SIZE,
@@ -602,6 +605,47 @@ describe('planReferralBonusBackfill (#3101)', () => {
       hold: true,
     });
   });
+
+  it('given no programme record > then the switch reads as off, so --apply-off is not refused', async () => {
+    const state = mixedState({ programme: null });
+    const { collections } = fakeDatabase(state);
+
+    const plan = await planReferralBonusBackfill({
+      collections,
+      runStartedAt: RUN_STARTED_AT,
+    });
+
+    expect({
+      switchOn: plan.report.programme_switch_on,
+      refused: plan.report.apply_off_refused,
+      startLine: plan.report.programme_start_line,
+    }).toEqual({ switchOn: false, refused: null, startLine: null });
+  });
+
+  it('given an inviter stored as a number > then the account is counted, but not as invited', async () => {
+    const state = mixedState();
+    state.users.push({
+      _id: 'u-num-inv',
+      createdAt: IN_WINDOW,
+      referred_by: 12345,
+    });
+    const { collections } = fakeDatabase(state);
+
+    const plan = await planReferralBonusBackfill({
+      collections,
+      runStartedAt: RUN_STARTED_AT,
+    });
+
+    expect({
+      ids: plan.stampTrueIds,
+      accounts: plan.report.stamp_true_in_window.accounts,
+      invited: plan.report.stamp_true_in_window.invited_accounts,
+    }).toEqual({
+      ids: ['u-in-inv', 'u-in-solo', 'u-num-inv'],
+      accounts: 3,
+      invited: 1,
+    });
+  });
 });
 
 describe('runReferralBonusEligibleBackfill (#3101)', () => {
@@ -730,6 +774,44 @@ describe('runReferralBonusEligibleBackfill (#3101)', () => {
     });
   });
 
+  it('given --apply-off alone would refuse > then it throws before any write', async () => {
+    const state = mixedState({
+      programme: {
+        inviter_bonus_started_at: null,
+        referral_bonus_enabled: true,
+        referral_bonus_paused: false,
+      },
+    });
+    const before = stampsOf(state);
+    const { result, calls } = run(state, { applyOn: false, applyOff: true });
+
+    await expect(result).rejects.toThrow('--apply-off refused:');
+    expect({ updates: calls.updates.length, stamps: stampsOf(state) }).toEqual({
+      updates: 0,
+      stamps: before,
+    });
+  });
+
+  it('given --apply alone while --apply-off would refuse > then the window is still stamped true', async () => {
+    const state = mixedState({
+      programme: {
+        inviter_bonus_started_at: null,
+        referral_bonus_enabled: true,
+        referral_bonus_paused: false,
+      },
+    });
+    const { result, calls } = run(state, { applyOn: true, applyOff: false });
+
+    const outcome = await result;
+
+    expect({
+      ids: calls.updates.map(
+        (call) => (call.filter._id as { $in: unknown[] }).$in,
+      ),
+      stampedTrue: outcome.stampedTrue,
+    }).toEqual({ ids: [['u-in-inv', 'u-in-solo']], stampedTrue: 2 });
+  });
+
   it('given more accounts than one batch > then no statement carries more than BACKFILL_BATCH_SIZE ids', async () => {
     const users: BackfillAccountRow[] = Array.from({ length: 501 }, (_, i) => ({
       _id: `b-${i}`,
@@ -773,4 +855,39 @@ describe('runReferralBonusEligibleBackfill (#3101)', () => {
       stampedFalse: outcome.stampedFalse,
     }).toEqual({ kept: true, stampedFalse: 2 });
   });
+});
+
+describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
+  const REFUSAL = 'failed: Apply requires --confirm-target=127.0.0.1:1/none.';
+
+  it.each(['--apply', '--apply-off'])(
+    'given %s and no --confirm-target > then it refuses before it connects',
+    (flag) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '-r',
+          './scripts/register-swc-runtime.cjs',
+          'scripts/backfill-referral-bonus-eligible.ts',
+          flag,
+        ],
+        {
+          cwd: path.resolve(__dirname, '../..'),
+          env: {
+            ...process.env,
+            MONGO_URI:
+              'mongodb://127.0.0.1:1/none?serverSelectionTimeoutMS=500',
+          },
+          encoding: 'utf8',
+        },
+      );
+
+      expect({
+        status: result.status,
+        // The refusal line, or the whole stderr when the refusal is missing.
+        refusal: result.stderr.includes(REFUSAL) ? REFUSAL : result.stderr,
+        announcedApply: result.stdout.includes('mode: apply'),
+      }).toEqual({ status: 1, refusal: REFUSAL, announcedApply: false });
+    },
+  );
 });
