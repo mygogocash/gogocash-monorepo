@@ -337,7 +337,7 @@ describe("Withdraw · design B · rules", () => {
 });
 
 describe("Withdraw · design B · request sent", () => {
-  const receipt = { amount: 500, at: new Date(2026, 9, 14, 15, 20).getTime(), fee: 20, id: "6a7b8c9d0e1f", method: KBANK, myCashback: 120.5, receive: 600.5 };
+  const receipt = { amount: 500, at: new Date(2026, 9, 14, 15, 20).getTime(), fee: 20, id: "6a7b8c9d0e1f", method: KBANK, myCashback: 120.5, processingDays: "3-5", receive: 600.5 };
 
   it("sent > given a receipt > shows the amount, where it goes and the 3 steps, the first done", () => {
     renderGuide({ receipt });
@@ -358,6 +358,12 @@ describe("Withdraw · design B · request sent", () => {
     expect(screen.getByText("From MyCashback")).toBeTruthy();
   });
 
+  it("sent > given a receipt promised 4-6 while the page now says 3-5 > the step keeps the receipt's range", () => {
+    renderGuide({ processingDays: "3-5", receipt: { ...receipt, processingDays: "4-6" } });
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+    expect(screen.queryByText("Within 3-5 business days")).toBeNull();
+  });
+
   it("sent > given no server id (a sample build) > leaves the reference line out", () => {
     renderGuide({ receipt: { ...receipt, id: null } });
     expect(screen.queryByText("Reference no.")).toBeNull();
@@ -371,5 +377,29 @@ describe("Withdraw · design B · request sent", () => {
     expect(value.onHistory).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(value.onBackToWallet).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Withdraw · design B · a non-default range on every line", () => {
+  const receipt = { amount: 500, at: new Date(2026, 9, 14, 15, 20).getTime(), fee: 20, id: "6a7b8c9d0e1f", method: KBANK, myCashback: 0, processingDays: "4-6", receive: 480 };
+
+  it("range > given 4-6 > the check sheet's note quotes it, with no literal {days}", () => {
+    renderGuide({ processingDays: "4-6" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("Our accountant checks every request, then pays into your account within 4-6 business days")).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toContain("{days}");
+  });
+
+  it("range > given 4-6 > the rules sheet's title quotes it, with no literal {days}", () => {
+    renderGuide({ processingDays: "4-6" });
+    fireEvent.click(screen.getByRole("button", { name: "Withdrawal rules" }));
+    expect(screen.getByText("Paid into your account within 4-6 business days")).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toContain("{days}");
+  });
+
+  it("range > given 4-6 on the receipt > the sent step quotes it, with no literal {days}", () => {
+    renderGuide({ processingDays: "4-6", receipt });
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toContain("{days}");
   });
 });

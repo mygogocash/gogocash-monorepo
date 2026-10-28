@@ -718,6 +718,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ],
   );
 
+  // The business-day range the guide quotes, from the same wallet check as the fee.
+  // The receipt takes this same value, so the sent page keeps what the member was shown.
+  const withdrawProcessingDays = withdrawProcessingDaysLabel(
+    isCheckWithdrawResponse(walletResource.data) ? walletResource.data.fee : undefined,
+  );
+
   // Form states (methodCreate)
   const [createTab, setCreateTab] = useState<PayoutMethodTab>(defaultPayoutTab);
   const [ppIdType, setPpIdType] = useState<"phone" | "citizen">("phone");
@@ -1476,7 +1482,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   };
 
   // What design B's "request sent" page shows, taken when the server (or a
-  // fixtures build, with no id) accepts the withdrawal.
+  // fixtures build, with no id) accepts the withdrawal. The range is the one the
+  // check sheet quoted when the member confirmed, not a later wallet refetch.
   const recordGuideReceipt = (amount: number, method: PayoutMethod, id: string | null) =>
     setGuideReceipt({
       amount,
@@ -1485,6 +1492,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       id,
       method,
       myCashback: includeMyCashbackNow ? myCashbackIncludedTHB : 0,
+      processingDays: withdrawProcessingDays,
       receive: youWillReceive,
     });
 
@@ -1891,11 +1899,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             setSelectedMethodId(methodId);
             clearWithdrawMethodValidation();
           }}
-          processingDays={withdrawProcessingDaysLabel(
-            isCheckWithdrawResponse(walletResource.data)
-              ? walletResource.data.fee
-              : undefined,
-          )}
+          processingDays={withdrawProcessingDays}
           receipt={guideReceipt}
           receive={youWillReceive}
           selectedMethodId={selectedMethodId}

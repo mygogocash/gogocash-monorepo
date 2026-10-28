@@ -687,7 +687,7 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
           <View style={styles.card}>
             <Step done sub={`${walletLongDate(receipt.at, locale === "th" ? "th" : "en")} · ${time}`} title={tc("Withdrawal requested")} />
             <Step done={false} sub={tc("Our accountant checks your request")} title={tc("Processing your withdrawal")} />
-            <Step done={false} last sub={tc("Within {days} business days", { days: props.processingDays })} title={tc("Paid out")} />
+            <Step done={false} last sub={tc("Within {days} business days", { days: receipt.processingDays })} title={tc("Paid out")} />
           </View>
         </View>
         <View style={[styles.card, styles.sentDetails]}>

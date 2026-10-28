@@ -311,6 +311,21 @@ describe("Withdraw · design B on the real page", () => {
     expect(screen.getByText("Within 3-5 business days")).toBeTruthy();
   });
 
+  it("sent > given the wallet changes after the withdrawal > the request keeps the range the member was promised", async () => {
+    wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 6, withdraw_processing_days_min: 4 };
+    const answer = backend.post.getMockImplementation();
+    backend.post.mockImplementation(async (path: string, body?: { amount?: number }) => {
+      // The wallet refetch that follows the withdrawal now reports a different range.
+      if (path === "/withdraw/bank-transfer") {
+        wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 4, withdraw_processing_days_min: 2 };
+      }
+      return answer?.(path, body);
+    });
+    await sendFiveHundred();
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+    expect(screen.queryByText("Within 2-4 business days")).toBeNull();
+  });
+
   it("sent > given the history button > opens the withdrawals list", async () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });

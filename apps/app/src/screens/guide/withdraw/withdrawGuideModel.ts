@@ -43,4 +43,6 @@ export type WithdrawGuideReceipt = {
   receive: number | null;
   method: PayoutMethod;
   at: number;
+  /** The business-day range the member was promised, as the check sheet quoted it when they confirmed. */
+  processingDays: string;
 };
