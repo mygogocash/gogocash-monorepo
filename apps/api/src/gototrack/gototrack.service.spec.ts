@@ -7,7 +7,10 @@ import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
 import { GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS } from './schemas/gototrack-detection-event.schema';
 import { defaultGototrackMerchants } from './seeds/default-gototrack-merchants';
-import { programmeRows } from 'src/test-support/offer-programme-rows';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 
 const TEST_USER_ID = '507f1f77bcf86cd799439011';
 const TEST_DETECTION_EVENT_ID = '507f1f77bcf86cd799439012';
@@ -58,6 +61,7 @@ function makeService(trackingTaps?: unknown) {
   const offerModel = {
     find: jest.fn().mockReturnValue(makeQueryResult([])),
     exists: jest.fn().mockResolvedValue(null),
+    distinct: jest.fn().mockResolvedValue([]),
   };
   const merchantModel = {
     find: jest
@@ -1174,6 +1178,7 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     {
       find: jest.fn().mockReturnValue(makeQueryResult([])),
       exists: jest.fn().mockResolvedValue(null),
+      distinct: jest.fn().mockResolvedValue([]),
     } as any,
   );
 
@@ -2458,6 +2463,34 @@ describe('GototrackService activate: the partner does not allow cashback (#3118)
     activationEventModel.findOne.mockReturnValueOnce(
       storedActivation({ offer_id: 4635 }),
     );
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('activation > given a stored link for a relinked card whose wrapped programme the partner refuses (#3118) > then it rejects before returning the link', async () => {
+    const rows = [
+      {
+        source: 'involve',
+        offer_id: 101,
+        provider_offer_id: 4635,
+        provider_merchant_id: 94635,
+      },
+      { source: 'involve', offer_id: 4635, cashback_allowed: false },
+    ];
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(rows));
+    offerModel.distinct.mockImplementation(programmeDistinct(rows));
+    activationEventModel.findOne.mockReturnValueOnce(storedActivation());
 
     const error = await service
       .activate(TEST_USER_ID, request)

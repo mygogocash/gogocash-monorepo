@@ -16,11 +16,13 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AccesstradeModule } from 'src/accesstrade/accesstrade.module';
+import { ImpactModule } from 'src/impact/impact.module';
 import {
   UserContactOtp,
   UserContactOtpSchema,
 } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
@@ -104,6 +106,8 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     InvolveModule,
     OptimiseModule,
     AccesstradeModule,
+    // #3111: JobService's nightly re-read reads Impact orders.
+    ImpactModule,
     AdminActivityModule,
     AdminRoleModule,
     AdminScopeModule,
@@ -160,6 +164,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     WithdrawService,
     StablecoinWithdrawFeeSeed,
     UserContactOtpService,
+    AdminMemberErasureService,
     JwtService,
     TasksService,
     JobService,

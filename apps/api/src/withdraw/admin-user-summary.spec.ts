@@ -173,4 +173,36 @@ describe('buildWithdrawUserSummary', () => {
       expect(summary.hasLinkedMyCashback).toBe(false);
     });
   });
+
+  it('given a deletion that is scheduled > then the summary carries the request and purge dates (#4066)', () => {
+    const summary = buildWithdrawUserSummary({
+      ...baseUser,
+      deletion_requested_at: new Date('2026-10-28T10:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-11-27T10:00:00.000Z'),
+      anonymized_at: null,
+    });
+
+    expect(summary).toMatchObject({
+      deletionRequestedAt: '2026-10-28T10:00:00.000Z',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    });
+  });
+
+  it('given no deletion > then the three fields are null, never missing', () => {
+    const summary = buildWithdrawUserSummary(baseUser);
+
+    expect(summary.deletionRequestedAt).toBeNull();
+    expect(summary.deletionScheduledFor).toBeNull();
+    expect(summary.anonymizedAt).toBeNull();
+  });
+
+  it('given an anonymized account > then anonymizedAt is set', () => {
+    const summary = buildWithdrawUserSummary({
+      ...baseUser,
+      anonymized_at: new Date('2026-12-01T20:00:00.000Z'),
+    });
+
+    expect(summary.anonymizedAt).toBe('2026-12-01T20:00:00.000Z');
+  });
 });

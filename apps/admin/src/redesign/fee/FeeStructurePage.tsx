@@ -14,6 +14,7 @@ import Notice from "../ui/Notice";
 import SummaryFrames from "../ui/SummaryFrames";
 import CashbackFeeSection from "./CashbackFeeSection";
 import FeeChangeHistory, { FEE_HISTORY_QUERY_KEY } from "./FeeChangeHistory";
+import ProcessingTimeSection from "./ProcessingTimeSection";
 import WithdrawalFeeSection from "./WithdrawalFeeSection";
 import { summaryTotals, toFeeStructure } from "./feeModel";
 
@@ -21,17 +22,19 @@ const FEE_STRUCTURE_QUERY_KEY = ["admin", "fee-structure"] as const;
 /** `useSystemFeePercent`'s cache: the brand editors read the cashback fee from it. */
 const SYSTEM_FEE_PERCENT_QUERY_KEY = ["admin", "system-fee-percent"] as const;
 
-type SectionKey = "cashback" | "withdrawal";
+type SectionKey = "cashback" | "withdrawal" | "processing";
 
 const SECTION_NAMES: Record<SectionKey, string> = {
   cashback: "cashback fee",
   withdrawal: "withdrawal fee",
+  processing: "withdrawal processing time",
 };
 
 /**
  * Fee structure (redesign tab 8; boards 8A, 8B, 8C). The one fee record for
  * every brand and withdrawal: three summary frames, the Cashback fee and
- * Withdrawal fee sections, each with its own Edit, and the change history.
+ * Withdrawal fee sections, the withdrawal processing time when the API carries
+ * it, each with its own Edit, and the change history.
  *
  * Same data and rules as the old Fee Structure form: `GET
  * /admin/get-fee-rate` to read, `PATCH /admin/update-fee-rate/:id` to save.
@@ -126,6 +129,18 @@ export default function FeeStructurePage() {
           onCancel={() => setEditing(null)}
           onSaved={onSaved}
         />
+        {fee.processingDays ? (
+          <ProcessingTimeSection
+            fee={fee}
+            processingDays={fee.processingDays}
+            canEdit={mayEdit}
+            editing={editing === "processing"}
+            editBlockedReason={blockedReason("processing")}
+            onEdit={() => open("processing")}
+            onCancel={() => setEditing(null)}
+            onSaved={onSaved}
+          />
+        ) : null}
         <FeeChangeHistory />
       </>
     );

@@ -149,4 +149,81 @@ describe('partner-reread-health (#3110)', () => {
       expect(state.consecutiveZeroRowRuns).toBe(1);
     }
   });
+
+  it('a skipped run keeps the counters, records its reason, and never alerts', () => {
+    const failed = advancePartnerRereadHealth(
+      emptyPartnerRereadHealthState(),
+      { kind: 'failed', failedMonths: [] },
+      t0,
+    );
+
+    const skipped = advancePartnerRereadHealth(
+      failed.state,
+      { kind: 'skipped', reason: 'switch_on_gate_or_credentials_missing' },
+      new Date(t0.getTime() + 12 * HOUR),
+    );
+
+    expect(skipped.state).toMatchObject({
+      consecutiveFailures: 1,
+      consecutiveZeroRowRuns: 0,
+      lastOutcome: 'skipped',
+      lastReason: 'switch_on_gate_or_credentials_missing',
+    });
+    expect(skipped.alert).toBeNull();
+  });
+
+  it('carries the closed reason of a failed run into the alert and the state', () => {
+    const first = advancePartnerRereadHealth(
+      emptyPartnerRereadHealthState(),
+      {
+        kind: 'failed',
+        failedMonths: [],
+        reason: 'IMPACT_UPSTREAM_ERROR upstream_status=403',
+      },
+      t0,
+    );
+
+    const second = advancePartnerRereadHealth(
+      first.state,
+      {
+        kind: 'failed',
+        failedMonths: ['2026-08'],
+        reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+      },
+      new Date(t0.getTime() + 12 * HOUR),
+    );
+
+    expect(second.alert).toEqual({
+      type: 'consecutive_failures',
+      consecutiveFailures: 2,
+      failedMonths: ['2026-08'],
+      reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+    });
+    expect(second.state).toMatchObject({
+      lastReason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+    });
+  });
+
+  it('records how many Actions the run dropped for a missing currency, and 0 for a run that dropped none', () => {
+    const counted = advancePartnerRereadHealth(
+      emptyPartnerRereadHealthState(),
+      { kind: 'ok', ingested: 3, droppedNoCurrency: 2 },
+      t0,
+    );
+    expect(counted.state).toMatchObject({ droppedNoCurrency: 2 });
+
+    const next = advancePartnerRereadHealth(
+      counted.state,
+      { kind: 'ok', ingested: 3 },
+      t0,
+    );
+    expect(next.state).toMatchObject({ droppedNoCurrency: 0 });
+
+    const skipped = advancePartnerRereadHealth(
+      counted.state,
+      { kind: 'skipped', reason: 'switch_on_gate_or_credentials_missing' },
+      t0,
+    );
+    expect(skipped.state).toMatchObject({ droppedNoCurrency: 0 });
+  });
 });

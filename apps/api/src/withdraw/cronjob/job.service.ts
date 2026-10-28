@@ -1,10 +1,15 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
+import {
+  ImpactService,
+  type ImpactReadReport,
+} from 'src/impact/impact.service';
+import { isImpactEnabled } from 'src/impact/impact.provider';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
   Conversion,
@@ -115,8 +120,8 @@ export type ReconcileInvolveHistoricalCohortsResult = {
   discoveryFailed?: boolean;
 };
 
-/** Networks other than Involve that the nightly re-read can cover (#3110). */
-export type OtherRereadNetwork = 'optimise' | 'accesstrade';
+/** Networks other than Involve that the nightly re-read can cover (#3110; Impact #3111). */
+export type OtherRereadNetwork = 'optimise' | 'accesstrade' | 'impact';
 
 /**
  * #3110: per-run limits for the Optimise / AccessTrade re-read, so a partner
@@ -125,8 +130,8 @@ export type OtherRereadNetwork = 'optimise' | 'accesstrade';
 const OTHER_NETWORK_REREAD_BOUNDS = {
   /** Whole months re-read per run: the window that covers 30 and 90 days. */
   months: INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
-  /** Partner pages per month (Optimise answers 50 rows a page, AccessTrade 20). */
-  maxPagesPerMonth: { optimise: 50, accesstrade: 250 },
+  /** Partner pages per month (Optimise answers 50 rows a page, AccessTrade 20, Impact the 500 we ask for). */
+  maxPagesPerMonth: { optimise: 50, accesstrade: 250, impact: 20 },
   /** Wall-clock budget per network, checked before each month. */
   budgetMs: 20 * 60 * 1000,
   /** Consecutive row failures that end a month (likely a systemic fault). */
@@ -146,6 +151,13 @@ export type OtherNetworkReRead = {
   failedRows: number;
   /** Months whose partner read failed; nothing was written for them. */
   failedMonths: string[];
+  /**
+   * The closed causes of the failed months (#3111), distinct, joined by `; `.
+   * Set only when a failure carried a code, such as Impact's upstream status.
+   */
+  failureReason?: string;
+  /** Impact Actions dropped for a missing currency this run: a count (#3111). */
+  droppedNoCurrency: number;
   /** Months left for the next run by the time budget. */
   deferredMonths: string[];
 };
@@ -196,6 +208,31 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** A bare error code: upper case words joined by `_`, so no free text fits. */
+const CLOSED_CODE = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * The closed cause of a failed partner read (#3111): the error's code, with
+ * the upstream HTTP status when the error carries one. Never a message, body,
+ * header or URL, so it is safe in logs and in the health record.
+ */
+function closedFailureCode(err: unknown): string | undefined {
+  if (err instanceof HttpException) {
+    const body = err.getResponse();
+    if (!body || typeof body !== 'object') return undefined;
+    const { code, upstreamStatusCode } = body as {
+      code?: unknown;
+      upstreamStatusCode?: unknown;
+    };
+    if (typeof code !== 'string' || !CLOSED_CODE.test(code)) return undefined;
+    return typeof upstreamStatusCode === 'number'
+      ? `${code} upstream_status=${upstreamStatusCode}`
+      : code;
+  }
+  const message = errorMessage(err);
+  return CLOSED_CODE.test(message) ? message : undefined;
+}
+
 @Injectable()
 export class JobService {
   private readonly logger = new Logger(JobService.name);
@@ -235,6 +272,12 @@ export class JobService {
      * skip logs status=not_wired.
      */
     private readonly opsAlerts?: OpsAlertService,
+    /**
+     * #3111: the Impact order read for the nightly re-read. @Optional() like
+     * the Optimise and AccessTrade services: only WithdrawModule, which runs
+     * the re-read, imports ImpactModule (impact.module.spec.ts guards it).
+     */
+    @Optional() private readonly impactService?: ImpactService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -1121,6 +1164,7 @@ export class JobService {
    * whose lifecycle keeps statuses moving forward and makes a repeated row a
    * no-op. A month whose partner read fails writes nothing and is retried by
    * the next run. A network runs only while its own ingestion switch is on.
+   * #3111: Impact too, behind ENABLE_IMPACT_CONVERSION_INGESTION and isImpactEnabled().
    *
    * Not covered yet: their Pending rows older than the window, which first
    * need a collision-free identity for these networks' rows.
@@ -1137,7 +1181,7 @@ export class JobService {
     const networks: Array<{
       network: OtherRereadNetwork;
       enabled: boolean;
-      service?: OptimiseService | AccesstradeService;
+      service?: OptimiseService | AccesstradeService | ImpactService;
     }> = [
       {
         network: 'optimise',
@@ -1148,6 +1192,15 @@ export class JobService {
         network: 'accesstrade',
         enabled: process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION === 'true',
         service: this.accesstradeService,
+      },
+      {
+        network: 'impact',
+        // #3111: Impact also needs its credentials and the Active-contract
+        // gate (isImpactEnabled), like every other Impact production path.
+        enabled:
+          process.env.ENABLE_IMPACT_CONVERSION_INGESTION === 'true' &&
+          isImpactEnabled(),
+        service: this.impactService,
       },
     ];
     const results: OtherNetworkReRead[] = [];
@@ -1160,6 +1213,7 @@ export class JobService {
         failedRows: 0,
         failedMonths: [],
         deferredMonths: [],
+        droppedNoCurrency: 0,
       };
       results.push(result);
       if (!enabled || !service) continue;
@@ -1167,6 +1221,7 @@ export class JobService {
       result.months = [...months];
       const deadline =
         Date.now() + (options.budgetMs ?? OTHER_NETWORK_REREAD_BOUNDS.budgetMs);
+      const causes = new Set<string>();
       for (const month of months) {
         if (Date.now() >= deadline) {
           result.deferredMonths.push(month);
@@ -1182,11 +1237,14 @@ export class JobService {
           );
         } catch (err) {
           result.failedMonths.push(month);
+          const cause = closedFailureCode(err);
+          if (cause) causes.add(cause);
           this.logger.error(
-            `partner_reread_month_failed network=${network} month=${month} reason=${errorMessage(err)}`,
+            `partner_reread_month_failed network=${network} month=${month} reason=${cause ?? errorMessage(err)}`,
           );
         }
       }
+      if (causes.size > 0) result.failureReason = [...causes].join('; ');
       this.logger.log(
         `partner_reread_done network=${network} ingested=${result.ingested}` +
           ` failed_rows=${result.failedRows}` +
@@ -1199,7 +1257,7 @@ export class JobService {
 
   private async reReadOtherNetworkMonth(
     network: OtherRereadNetwork,
-    service: OptimiseService | AccesstradeService,
+    service: OptimiseService | AccesstradeService | ImpactService,
     month: string,
     today: string,
     result: OtherNetworkReRead,
@@ -1207,9 +1265,17 @@ export class JobService {
     const { start_date: start, end_date: monthEnd } = involveCohortRange(month);
     // The current month ends today: never ask a partner for future days.
     const end = monthEnd > today ? today : monthEnd;
-    const rows = await service.getConversions(start, end, {
-      maxPages: OTHER_NETWORK_REREAD_BOUNDS.maxPagesPerMonth[network],
-    });
+    // #3111: Impact also reports the Actions it dropped for a missing currency.
+    // The count is kept even when the month fails.
+    const report: ImpactReadReport = { droppedNoCurrency: 0 };
+    const rows = await service
+      .getConversions(start, end, {
+        maxPages: OTHER_NETWORK_REREAD_BOUNDS.maxPagesPerMonth[network],
+        ...(network === 'impact' ? { report } : {}),
+      })
+      .finally(() => {
+        result.droppedNoCurrency += report.droppedNoCurrency;
+      });
     let consecutiveRowFailures = 0;
     for (const row of rows) {
       try {

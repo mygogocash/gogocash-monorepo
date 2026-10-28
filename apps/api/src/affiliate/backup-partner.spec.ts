@@ -481,6 +481,67 @@ describe('BackupPartnerResolver (#2880)', () => {
       });
     });
 
+    it('a relinked primary whose own row is unflagged but whose wrapped programme records "No" gets no backup (#3118)', async () => {
+      const { resolver, offerFind, offerExists } = build({
+        primary: {
+          ...lazadaInvolve,
+          offer_id: 9001,
+          provider_offer_id: 4648,
+          provider_merchant_id: 11,
+        },
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [
+          { offer_id: 9001 },
+          { provider_offer_id: 9001 },
+          { offer_id: 4648 },
+          { provider_offer_id: 4648 },
+        ],
+      });
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
+    it('a relinked primary whose wrapped programme says Yes, null or nothing keeps its backup (#3118)', async () => {
+      for (const answer of [true, null, undefined]) {
+        const { resolver } = build({
+          primary: {
+            ...lazadaInvolve,
+            offer_id: 9001,
+            provider_offer_id: 4648,
+            provider_merchant_id: 11,
+          },
+          programme: [
+            { source: 'involve', offer_id: 4648, cashback_allowed: answer },
+          ],
+        });
+        await expect(
+          resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+        ).resolves.toMatchObject({ source: 'accesstrade', offer_id: 520 });
+      }
+    });
+
+    it('a primary that wraps its own programme reads the one-id flag filter (#3118)', async () => {
+      const { resolver, offerExists } = build({
+        primary: { ...lazadaInvolve, provider_offer_id: 4648 },
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toMatchObject({ offer_id: 520 });
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 4648 }, { provider_offer_id: 4648 }],
+      });
+    });
+
     it('answers "no backup" when the cashback-flag read fails (fail closed)', async () => {
       const { resolver, offerExists, offerFind } = build({});
       offerExists.mockImplementationOnce(() => {

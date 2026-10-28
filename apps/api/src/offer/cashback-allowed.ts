@@ -65,9 +65,10 @@ const CASHBACK_NOT_ALLOWED = 'CASHBACK_NOT_ALLOWED';
  * 4. the Shop Now status poll, which reads the cached link through
  *    `readCachedAffiliateForUser`.
  * Each now calls its check before it reads the cache or the stored row. Paths
- * 1, 2 and 4 call this function. Path 3 calls
- * `assertInvolveWrappedProgrammeAllowsCashback`, which also matches the
- * programme's `provider_offer_id`.
+ * 1, 2 and 4 call `assertInvolveCardAllowsCashback`, which applies this
+ * function to the card's own id and to every programme the card wraps (#3118
+ * follow-up). Path 3 calls `assertInvolveWrappedProgrammeAllowsCashback`, which
+ * also matches the programme's `provider_offer_id`.
  *
  * The rule: any Involve row for the programme that records "No" refuses it,
  * even when a second row for the same offer id says otherwise. The flag
@@ -94,6 +95,69 @@ export async function assertInvolveProgrammeAllowsCashback(
 }
 
 /**
+ * #3118 follow-up (fresh review of #4346, 28 Oct 2026): the check before an
+ * Involve card's link is handed out or minted. An in-place relinked card
+ * keeps its catalogue `offer_id` and mints the programme stored in its
+ * `provider_offer_id` (`liveInvolveGenerateIds`,
+ * involve-tracking-identity-relink.ts), so the partner's "No" can sit on that
+ * wrapped programme's own row while the card's row says nothing. The card is
+ * refused when its own id is flagged, or when any programme that one of its
+ * Involve rows (source `involve` or no source) wraps is flagged under that
+ * programme's own offer id. Both reads use the offer_id indexes.
+ * `provider_offer_id` has no index yet, so rows that wrap the card's
+ * programme are not read on this hot path; the manual-link and backup checks
+ * read them.
+ */
+export async function assertInvolveCardAllowsCashback(
+  offerModel: Pick<Model<Offer>, 'exists' | 'distinct'>,
+  offerId: number,
+): Promise<void> {
+  await assertInvolveProgrammeAllowsCashback(offerModel, offerId);
+  const wrapped = await offerModel.distinct('provider_offer_id', {
+    offer_id: offerId,
+    source: { $in: ['involve', null] },
+  });
+  for (const programmeId of wrappedProgrammeIds(wrapped, offerId)) {
+    await assertInvolveProgrammeAllowsCashback(offerModel, programmeId);
+  }
+}
+
+/**
+ * The programme ids a card's rows wrap, read the way `liveInvolveGenerateIds`
+ * reads `provider_offer_id` (a positive whole number; a numeric string
+ * counts), without the card's own id and without repeats.
+ */
+function wrappedProgrammeIds(
+  values: readonly unknown[],
+  offerId: number,
+): number[] {
+  const ids = new Set<number>();
+  for (const value of values) {
+    const id = typeof value === 'number' ? value : Number(value);
+    if (Number.isSafeInteger(id) && id > 0 && id !== offerId) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * Whether any Involve row (source `involve` or no source) says "Partner
+ * allows cashback: No" for the programme, under its offer id or as the
+ * programme a relinked row wraps (`provider_offer_id`). One query. The
+ * manual-link check and the in-mint relink read it (#3118).
+ */
+export async function involveProgrammeForbidsCashback(
+  offerModel: Pick<Model<Offer>, 'exists'>,
+  programmeId: number,
+): Promise<boolean> {
+  const flagged = await offerModel.exists({
+    source: { $in: ['involve', null] },
+    cashback_allowed: false,
+    $or: [{ offer_id: programmeId }, { provider_offer_id: programmeId }],
+  });
+  return flagged !== null;
+}
+
+/**
  * #3118: the manual-link check. A manual link wraps a live Involve programme by
  * `provider_offer_id`. An in-place relinked Involve row keeps its catalogue
  * `offer_id` and stores the live programme in `provider_offer_id`
@@ -105,16 +169,9 @@ export async function assertInvolveWrappedProgrammeAllowsCashback(
   offerModel: Pick<Model<Offer>, 'exists'>,
   providerOfferId: number,
 ): Promise<void> {
-  const flagged = await offerModel.exists({
-    source: { $in: ['involve', null] },
-    cashback_allowed: false,
-    $or: [
-      { offer_id: providerOfferId },
-      { provider_offer_id: providerOfferId },
-    ],
-  });
-  if (flagged === null) return;
-  throw cashbackNotAllowedRefusal();
+  if (await involveProgrammeForbidsCashback(offerModel, providerOfferId)) {
+    throw cashbackNotAllowedRefusal();
+  }
 }
 
 /** The 422 every path answers with for a flagged programme (#2874, #3118). */

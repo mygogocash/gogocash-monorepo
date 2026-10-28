@@ -49,10 +49,103 @@ describe("resolveAdminDesignMix", () => {
       "brands",
       "dashboard",
       "fee",
+      "merge",
+      "executive-overview",
+      "platform-activity",
+      "customer-inbox",
+      "referral-payouts",
+      "contested",
+      "cash-flow",
+      "transactions",
+      "held",
+      "untagged",
+      "rejection-notes",
+      "conversions",
+      "created-conversions",
+      "refresh",
+      "linked-records",
+      "mycashback-users",
+      "credit-score",
+      "membership",
+      "subscription",
+      "gogopass",
+      "product-access",
+      "no-offer-brands",
+      "top-brands",
+      "landing-rails",
+      "category",
+      "discover",
+      "search-rules",
+      "commission",
+      "program-rules",
+      "terms",
+      "marketplace-shops",
+      "tracking-links",
+      "stuck-links",
+      "tracking-liveness",
+      "bulk-attach",
+      "referral-program",
+      "referral-offer",
+      "invite-funnel",
+      "invite-claims",
+      "coupons",
+      "fee-coupons",
+      "campaigns",
+      "flash-sale",
+      "home-banner",
+      "page-banners",
+      "popups",
+      "popup-status",
+      "floating-widget",
+      "quest-home",
+      "quest-list",
+      "create-quest",
+      "quest-tasks",
+      "quest-winners",
+      "rank-prizes",
+      "give-points",
+      "sponsors",
+      "store-overview",
+      "store-banners",
+      "store-shops",
+      "store-products",
+      "store-inventory",
+      "store-orders",
+      "markets",
+      "sign-in-options",
+      "legal",
+      "feature-status",
+      "partner-apps",
+      "admin-users",
+      "roles",
+      "alert-routing",
+      "transactional-emails",
+      "admin-guide",
+      "auth",
+      "errors",
+      "account",
     ]);
     expect([...resolveAdminDesignMix("frame, withdraw")]).toEqual([
       "frame",
       "withdraw",
+    ]);
+  });
+
+  it("given the registered pieces > then there are 83, all unique, lowercase kebab-case, and none is a reserved word", () => {
+    const pieces: string[] = [...ADMIN_DESIGN_MIX_PIECES];
+    expect(pieces).toHaveLength(83);
+    expect(new Set(pieces).size).toBe(83);
+    expect(pieces.filter((name) => !/^[a-z]+(-[a-z]+)*$/.test(name))).toEqual(
+      [],
+    );
+    expect(pieces).not.toContain("all");
+    expect(pieces).not.toContain("none");
+  });
+
+  it("given a v2 piece listed with a v1 piece > then both are on", () => {
+    expect([...resolveAdminDesignMix("brands, top-brands")]).toEqual([
+      "brands",
+      "top-brands",
     ]);
   });
 

@@ -62,6 +62,9 @@ import {
 import NoData from "@/components/common/NoData";
 import CashbackApprovalNotice from "@/components/wallet/CashbackApprovalNotice";
 import UserWalletPanel from "@/components/wallet/UserWalletPanel";
+import { usePermissions } from "@/hooks/usePermissions";
+import type { Permission } from "@/lib/rbac";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
@@ -229,8 +232,25 @@ const ensureLegacyContactRowShape = (
   };
 };
 
+/**
+ * #4359: who may answer an "Extra cashback" request. Mirrors the API route
+ * (POST /admin/wallets/cashback-request/:id): `@Roles('superadmin')`, with the
+ * Accountant admitted by `@MoneyApproval('handler')` (#3113). Everyone else is
+ * refused there, so the panel is not offered. A custom role holding
+ * `withdraw:approve` is offered it too, as `canDecideWithdrawals` in
+ * redesign/withdraw/withdrawActions.ts does: the API admits that role only
+ * while WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1, and the browser cannot see it.
+ */
+function canResolveCashbackRequests(
+  apiRole: unknown,
+  can: (p: Permission) => boolean,
+): boolean {
+  return meetsApiRoleFloor(apiRole, "superadmin") || can("withdraw:approve");
+}
+
 const WithdrawDetail = () => {
   const queryClient = useQueryClient();
+  const { apiRole, can } = usePermissions();
   const { id } = useParams();
   const searchParams = useSearchParams();
   const editUserFromQuery = searchParams.get("editUser") === "1";
@@ -380,6 +400,7 @@ const WithdrawDetail = () => {
   const cashbackRequests = pendingExtraCashbackRequests(
     withdrawDetail?.allConversions ?? [],
   );
+  const canResolveCashback = canResolveCashbackRequests(apiRole, can);
 
   const resolveRequest = async (
     conversionId: number,
@@ -1192,7 +1213,9 @@ const WithdrawDetail = () => {
     setDeleteUserDataLoading(true);
     try {
       await deleteWithdrawUserData({ userId: withdrawUserId });
-      toast.success("User data removed for this profile.");
+      toast.success(
+        "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
+      );
       setDeleteConfirmText("");
       await fetchWithdrawDetail();
       await fetchMCBDetail();
@@ -1869,11 +1892,13 @@ const WithdrawDetail = () => {
                   )}
                 </button>
               </div>
-              <CashbackApprovalNotice
-                requests={cashbackRequests}
-                resolvingId={resolvingId}
-                onResolve={resolveRequest}
-              />
+              {canResolveCashback && (
+                <CashbackApprovalNotice
+                  requests={cashbackRequests}
+                  resolvingId={resolvingId}
+                  onResolve={resolveRequest}
+                />
+              )}
               {showWalletEdit && (
                 <UserWalletPanel
                   userId={routeUserId}

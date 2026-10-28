@@ -70,6 +70,11 @@ vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
   default: () => null,
 }));
 
+// #4359: the page reads the signed-in admin's role; this file has no session.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin", can: () => true }),
+}));
+
 import WithdrawDetail from "./WithdrawDetail";
 
 function renderDetail() {

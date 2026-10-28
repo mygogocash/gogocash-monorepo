@@ -23,8 +23,10 @@ Active** in the Impact portal for GOGO HOLDING.
 
 `ImpactAffiliateProvider.isEnabled()` requires credentials **and** the Active
 gate. Until then the shared sync cron logs `impact skipped (disabled)` and
-other networks keep running. The skeleton never invents commission rates and
-never calls live Impact APIs.
+other networks keep running. The skeleton never invents commission rates. With
+`ENABLE_IMPACT_CONVERSION_INGESTION=true` the nightly worker does call the live
+Partner API: it reads Impact Actions month by month and page by page (see
+Order intake below).
 
 ## Admin Live gate
 
@@ -38,6 +40,8 @@ only): [affiliate-networks](./affiliate-networks.md).
 ## Related code
 
 - `apps/api/src/impact/impact.provider.ts`
+- `apps/api/src/impact/impact.service.ts` (the Partner API order read)
+- `apps/api/src/impact/impact.mappers.ts` (Action to conversion mapping)
 - `apps/api/src/affiliate/affiliate.module.ts` (registry registration)
 - `OfferSource` / `NetworkSource` enums include `impact`
 
@@ -79,7 +83,21 @@ never replaces a rate an admin has reviewed. The dry run and `--write-seed`
 read no database and use the 30% default fee; `--apply` reads Fee Structure
 first and logs the fee it used.
 
+## Order intake (#3111)
+
+The nightly re-read reads `GET /Mediapartners/{AccountSID}/Actions` by last
+update, one month at a time (a month can take up to 20 page requests), and
+passes each order to the authoritative ingest. Paging follows the page count
+Impact declares (`@numpages`). An Action with no `Currency` is not ingested,
+and a month where every Action lacks one fails. Each such Action is logged as
+a count (`impact_actions_dropped_no_currency`) and kept as `dropped_no_currency`
+on the run's `partner_reread_health` record. A mint writes a `deeplinks` receipt (`source: 'impact'`) and requires
+a member id, so an order counts only when it came through a member's own
+link. Switches: `ENABLE_IMPACT_CONVERSION_INGESTION=true` and
+`PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1` on the worker, plus the credentials
+and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is not built yet.
+
 ## Not this skeleton
 
-SKU sync, weekly digest, and Event Notification postback — blocked on Phase 2
+SKU sync, weekly digest, and Event Notification postback (#3111, a later slice): blocked on Phase 2
 eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.

@@ -1,5 +1,6 @@
 import {
   isDerivedIdNetwork,
+  isLegacyIdNetwork,
   legacyNetworkConversionId,
   networkConversionId,
 } from './network-conversion-id';
@@ -27,7 +28,7 @@ describe('networkConversionId (#3110)', () => {
       'x'.repeat(10_000),
       ...Array.from({ length: 2_000 }, (_, i) => `C-${i}`),
     ];
-    for (const network of ['optimise', 'accesstrade'] as const) {
+    for (const network of ['optimise', 'accesstrade', 'impact'] as const) {
       for (const id of samples) {
         const value = networkConversionId(network, id);
         expect(Number.isSafeInteger(value)).toBe(true);
@@ -39,12 +40,12 @@ describe('networkConversionId (#3110)', () => {
 
   it('given 100,000 order ids per network > then no two share an id, within or across networks', () => {
     const seen = new Set<number>();
-    for (const network of ['optimise', 'accesstrade'] as const) {
+    for (const network of ['optimise', 'accesstrade', 'impact'] as const) {
       for (let i = 0; i < 100_000; i += 1) {
         seen.add(networkConversionId(network, `${i}`));
       }
     }
-    expect(seen.size).toBe(200_000);
+    expect(seen.size).toBe(300_000);
   });
 
   it('given the two order ids the old hash could not tell apart > then they get different ids', () => {
@@ -54,6 +55,13 @@ describe('networkConversionId (#3110)', () => {
     expect(networkConversionId('optimise', 'Aa')).not.toBe(
       networkConversionId('optimise', 'BB'),
     );
+  });
+
+  it('given the Impact action ids > then the ids are pinned (#3111)', () => {
+    expect(networkConversionId('impact', '19816.5432.123456')).toBe(
+      7721718207479464,
+    );
+    expect(networkConversionId('impact', 'IR-1')).toBe(8275961246587124);
   });
 });
 
@@ -69,11 +77,21 @@ describe('legacyNetworkConversionId (#3110)', () => {
 });
 
 describe('isDerivedIdNetwork (#3110)', () => {
-  it('given each source > then only Optimise and AccessTrade derive their id', () => {
+  it('given each source > then only Optimise, AccessTrade and Impact derive their id', () => {
     expect(isDerivedIdNetwork('optimise')).toBe(true);
     expect(isDerivedIdNetwork('accesstrade')).toBe(true);
     expect(isDerivedIdNetwork('involve')).toBe(false);
-    expect(isDerivedIdNetwork('impact')).toBe(false);
+    expect(isDerivedIdNetwork('impact')).toBe(true);
     expect(isDerivedIdNetwork(undefined)).toBe(false);
+  });
+});
+
+describe('isLegacyIdNetwork (#3111)', () => {
+  it('given each source > then only Optimise and AccessTrade have a legacy 31-bit id', () => {
+    expect(isLegacyIdNetwork('optimise')).toBe(true);
+    expect(isLegacyIdNetwork('accesstrade')).toBe(true);
+    expect(isLegacyIdNetwork('impact')).toBe(false);
+    expect(isLegacyIdNetwork('involve')).toBe(false);
+    expect(isLegacyIdNetwork(undefined)).toBe(false);
   });
 });

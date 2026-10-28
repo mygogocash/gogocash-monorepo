@@ -508,3 +508,108 @@ describe("FeeStructurePage: withdrawal fee (8C)", () => {
     expect(api.patchFee).not.toHaveBeenCalled();
   });
 });
+
+describe("FeeStructurePage: withdrawal processing time", () => {
+  const processingFee = (from: number, to: number) =>
+    liveFee({
+      withdraw_processing_days_min: from,
+      withdraw_processing_days_max: to,
+    });
+
+  it("absent: a fee without the two keys renders no processing-time section", async () => {
+    renderPage();
+    await screen.findByRole("region", { name: "Withdrawal fee" });
+    expect(
+      screen.queryByRole("region", { name: "Withdrawal processing time" }),
+    ).toBeNull();
+  });
+
+  it("read: a fee with 3 and 5 shows 3 to 5 business days, after the withdrawal fee", async () => {
+    api.getFee.mockResolvedValue([processingFee(3, 5)]);
+    renderPage();
+
+    const processing = await screen.findByRole("region", {
+      name: "Withdrawal processing time",
+    });
+    expect(within(processing).getByText("3 to 5 business days")).toBeTruthy();
+    const withdrawal = screen.getByRole("region", { name: "Withdrawal fee" });
+    expect(
+      withdrawal.compareDocumentPosition(processing) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("edit: an admin with fee:manage opens the section, saves 4 and 7, and the PATCH carries exactly the two keys", async () => {
+    // The first read shows 3 to 5; the reads after the save show what the server now holds.
+    api.getFee
+      .mockResolvedValueOnce([processingFee(3, 5)])
+      .mockResolvedValue([processingFee(4, 7)]);
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit withdrawal processing time",
+      }),
+    );
+    const withdrawalEdit = screen.getByRole("button", {
+      name: "Edit withdrawal fee",
+    }) as HTMLButtonElement;
+    expect(withdrawalEdit.disabled).toBe(true);
+
+    const from = screen.getByRole("spinbutton", { name: "From" });
+    await userEvent.clear(from);
+    await userEvent.type(from, "4");
+    const to = screen.getByRole("spinbutton", { name: "To" });
+    await userEvent.clear(to);
+    await userEvent.type(to, "7");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save processing time" }),
+    );
+
+    expect(api.patchFee).toHaveBeenCalledTimes(1);
+    const [id, body] = api.patchFee.mock.calls[0];
+    expect(id).toBe("fee-1");
+    expect(body).toEqual({
+      withdraw_processing_days_min: 4,
+      withdraw_processing_days_max: 7,
+    });
+    expect(
+      await screen.findByText(
+        "You changed the withdrawal processing time to 4 to 7 business days.",
+      ),
+    ).toBeTruthy();
+    const processing = screen.getByRole("region", {
+      name: "Withdrawal processing time",
+    });
+    expect(within(processing).getByText("4 to 7 business days")).toBeTruthy();
+  });
+
+  it("view only: without fee:manage the section shows the value and no Edit", async () => {
+    perms.manage = false;
+    api.getFee.mockResolvedValue([processingFee(3, 5)]);
+    renderPage();
+
+    const processing = await screen.findByRole("region", {
+      name: "Withdrawal processing time",
+    });
+    expect(within(processing).getByText("3 to 5 business days")).toBeTruthy();
+    expect(
+      within(processing).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
+
+    // fee:manage alone is not enough: a country account cannot change the
+    // global fee setting either (the page's mayEdit rule).
+    cleanup();
+    perms.manage = true;
+    perms.global = false;
+    renderPage();
+    const countryView = await screen.findByRole("region", {
+      name: "Withdrawal processing time",
+    });
+    expect(
+      within(countryView).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
+  });
+});

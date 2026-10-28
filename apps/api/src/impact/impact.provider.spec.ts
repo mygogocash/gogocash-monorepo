@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Types } from 'mongoose';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   ImpactAffiliateProvider,
@@ -12,11 +16,16 @@ import {
   isImpactEnabled,
 } from './impact.provider';
 
+const MEMBER = '64b7f0c2a1b2c3d4e5f60718';
+
 describe('ImpactAffiliateProvider', () => {
   let provider: ImpactAffiliateProvider;
   const OLD_ENV = { ...process.env };
   const mockOfferModel = {
     findOne: jest.fn(),
+  };
+  const mockDeeplinkModel = {
+    updateOne: jest.fn().mockResolvedValue({}),
   };
 
   beforeEach(async () => {
@@ -32,6 +41,10 @@ describe('ImpactAffiliateProvider', () => {
         {
           provide: getModelToken(Offer.name),
           useValue: mockOfferModel,
+        },
+        {
+          provide: getModelToken(Deeplink.name),
+          useValue: mockDeeplinkModel,
         },
       ],
     }).compile();
@@ -164,7 +177,7 @@ describe('ImpactAffiliateProvider', () => {
 
       await expect(
         provider.mintTrackingLink({
-          userId: 'usr_123',
+          userId: MEMBER,
           offerId: 99999,
           merchantId: 99999,
         }),
@@ -185,12 +198,12 @@ describe('ImpactAffiliateProvider', () => {
       });
 
       const result = await provider.mintTrackingLink({
-        userId: 'user_abc',
+        userId: MEMBER,
         offerId: 50251,
         merchantId: 50251,
       });
 
-      expect(result.deeplink).toContain('subId1=user_abc');
+      expect(result.deeplink).toContain(`subId1=${MEMBER}`);
       expect(result.deeplink).toContain('sheetspopaipro.sjv.io');
     });
 
@@ -208,13 +221,13 @@ describe('ImpactAffiliateProvider', () => {
       });
 
       const result = await provider.mintTrackingLink({
-        userId: 'user_abc',
+        userId: MEMBER,
         offerId: 50251,
         merchantId: 50251,
         targetUrl: 'https://www.popai.pro/pricing',
       });
 
-      expect(result.deeplink).toContain('subId1=user_abc');
+      expect(result.deeplink).toContain(`subId1=${MEMBER}`);
       expect(result.deeplink).toContain(
         'u=https%3A%2F%2Fwww.popai.pro%2Fpricing',
       );
@@ -234,14 +247,130 @@ describe('ImpactAffiliateProvider', () => {
       });
 
       const result = await provider.mintTrackingLink({
-        userId: 'user_abc',
+        userId: MEMBER,
         offerId: 50251,
         merchantId: 50251,
         targetUrl: 'https://www.popai.pro/pricing',
       });
 
-      expect(result.deeplink).toContain('subId1=user_abc');
+      expect(result.deeplink).toContain(`subId1=${MEMBER}`);
       expect(result.deeplink).not.toContain('u=');
+    });
+
+    it('#3111 > records the issued-link receipt the order re-read checks', async () => {
+      const trackingLink =
+        'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251';
+      mockOfferModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            offer_id: 50251,
+            source: 'impact',
+            tracking_link: trackingLink,
+            allows_deep_linking: true,
+          }),
+        }),
+      });
+
+      const result = await provider.mintTrackingLink({
+        userId: MEMBER,
+        offerId: 50251,
+        merchantId: 50251,
+      });
+
+      expect(mockDeeplinkModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(mockDeeplinkModel.updateOne).toHaveBeenCalledWith(
+        {
+          source: 'impact',
+          user_id: new Types.ObjectId(MEMBER),
+          offer_id: 50251,
+          merchant_id: 50251,
+          destination_hash: createHash('sha256')
+            .update(trackingLink, 'utf8')
+            .digest('hex'),
+        },
+        {
+          $set: { deeplink: result.deeplink, destination_url: trackingLink },
+          $push: { click_date: expect.any(Date) },
+        },
+        { upsert: true },
+      );
+    });
+
+    it('#3111 > records the target page as the receipt destination when a target is deep-linked', async () => {
+      const trackingLink =
+        'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251';
+      const targetUrl = 'https://www.popai.pro/pricing';
+      mockOfferModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            offer_id: 50251,
+            source: 'impact',
+            tracking_link: trackingLink,
+            allows_deep_linking: true,
+          }),
+        }),
+      });
+
+      await provider.mintTrackingLink({
+        userId: MEMBER,
+        offerId: 50251,
+        merchantId: 50251,
+        targetUrl,
+      });
+
+      expect(mockDeeplinkModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination_hash: createHash('sha256')
+            .update(targetUrl, 'utf8')
+            .digest('hex'),
+        }),
+        expect.objectContaining({
+          $set: expect.objectContaining({ destination_url: targetUrl }),
+        }),
+        { upsert: true },
+      );
+    });
+
+    it('#3111 > refuses a member id that is not a user id', async () => {
+      const error = await provider
+        .mintTrackingLink({
+          userId: 'user_abc',
+          offerId: 50251,
+          merchantId: 50251,
+        })
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UnprocessableEntityException);
+      expect(
+        (error as UnprocessableEntityException).getResponse(),
+      ).toMatchObject({ code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE' });
+      expect(mockOfferModel.findOne).not.toHaveBeenCalled();
+      expect(mockDeeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('#3111 > fails the mint when the receipt write fails', async () => {
+      mockOfferModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            offer_id: 50251,
+            source: 'impact',
+            tracking_link:
+              'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
+            allows_deep_linking: true,
+          }),
+        }),
+      });
+      mockDeeplinkModel.updateOne.mockRejectedValueOnce(
+        new Error('write failed'),
+      );
+
+      await expect(
+        provider.mintTrackingLink({
+          userId: MEMBER,
+          offerId: 50251,
+          merchantId: 50251,
+        }),
+      ).rejects.toThrow('write failed');
     });
   });
 

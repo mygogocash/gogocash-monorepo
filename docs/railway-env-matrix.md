@@ -129,6 +129,9 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # only, and each network also needs its ingestion switch on the worker:
 # railway variables --set 'ENABLE_OPTIMISE_CONVERSION_INGESTION=true' --service gogocash-worker
 # railway variables --set 'ENABLE_ACCESSTRADE_CONVERSION_INGESTION=true' --service gogocash-worker
+# #3111 Impact re-read, same stack. Its switch also needs IMPACT_ACCOUNT_SID,
+# IMPACT_AUTH_TOKEN and IMPACT_ACTIVE_CONTRACT_GATE=1 set on the worker:
+# railway variables --set 'ENABLE_IMPACT_CONVERSION_INGESTION=true' --service gogocash-worker
 # railway variables --set 'PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api

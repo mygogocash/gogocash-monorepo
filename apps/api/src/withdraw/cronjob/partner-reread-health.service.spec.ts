@@ -60,6 +60,8 @@ describe('PartnerRereadHealthService (#3110)', () => {
           consecutive_zero_row_runs: 0,
           first_zero_row_at: null,
           last_outcome: 'failed',
+          last_reason: null,
+          dropped_no_currency: 0,
         },
       },
       { upsert: true },
@@ -153,5 +155,82 @@ describe('PartnerRereadHealthService (#3110)', () => {
         t0,
       ),
     ).resolves.toMatchObject({ alert: { type: 'consecutive_failures' } });
+  });
+
+  it('names the closed failure reason in the email and stores it on the health record', async () => {
+    const { service, opsAlerts, healthModel } = build({
+      consecutive_failures: 1,
+    });
+
+    await service.recordRun(
+      'impact',
+      {
+        kind: 'failed',
+        failedMonths: ['2026-07'],
+        reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+      },
+      t0,
+    );
+
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        occurrenceId: 'partner-reread-failing:impact:2026-10-21',
+        vars: expect.objectContaining({
+          partner: 'Impact',
+          reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+        }),
+      }),
+    );
+    expect(healthModel.updateOne).toHaveBeenCalledWith(
+      { _id: 'impact' },
+      {
+        $set: expect.objectContaining({
+          last_outcome: 'failed',
+          last_reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
+  it('stores a skipped run with its reason and emails nobody', async () => {
+    const { service, opsAlerts, healthModel } = build({
+      consecutive_failures: 0,
+    });
+
+    const { alert } = await service.recordRun(
+      'impact',
+      { kind: 'skipped', reason: 'switch_on_gate_or_credentials_missing' },
+      t0,
+    );
+
+    expect(alert).toBeNull();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    expect(healthModel.updateOne).toHaveBeenCalledWith(
+      { _id: 'impact' },
+      {
+        $set: expect.objectContaining({
+          last_outcome: 'skipped',
+          last_reason: 'switch_on_gate_or_credentials_missing',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
+  it('stores how many Actions the run dropped for a missing currency on the health record', async () => {
+    const { service, healthModel } = build({ consecutive_failures: 0 });
+
+    await service.recordRun(
+      'impact',
+      { kind: 'ok', ingested: 2, droppedNoCurrency: 2 },
+      t0,
+    );
+
+    expect(healthModel.updateOne).toHaveBeenCalledWith(
+      { _id: 'impact' },
+      { $set: expect.objectContaining({ dropped_no_currency: 2 }) },
+      { upsert: true },
+    );
   });
 });

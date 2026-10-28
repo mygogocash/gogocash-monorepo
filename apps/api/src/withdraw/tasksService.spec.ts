@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TasksService } from './tasksService';
@@ -220,6 +221,10 @@ describe('partner re-read flags and health (#3110)', () => {
     'INVOLVE_RECONCILIATION_ENABLED',
     'PARTNER_REREAD_BY_STATUS_ENABLED',
     'PARTNER_REREAD_OTHER_NETWORKS_ENABLED',
+    'ENABLE_IMPACT_CONVERSION_INGESTION',
+    'IMPACT_ACCOUNT_SID',
+    'IMPACT_AUTH_TOKEN',
+    'IMPACT_ACTIVE_CONTRACT_GATE',
   ] as const;
   const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -452,6 +457,118 @@ describe('partner re-read flags and health (#3110)', () => {
     expect(down.partnerHealth.recordRun).toHaveBeenCalledWith('involve', {
       kind: 'failed',
       failedMonths: [],
+    });
+  });
+
+  it('#3111 > records Impact as skipped, with one warn line naming what is missing, when its switch is on but a credential or the gate is not', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    process.env.ENABLE_IMPACT_CONVERSION_INGESTION = 'true';
+    process.env.IMPACT_ACCOUNT_SID = 'IR123';
+    const h = build(undefined, [
+      {
+        network: 'impact',
+        ran: false,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+      },
+    ]);
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('impact', {
+      kind: 'skipped',
+      reason: 'switch_on_gate_or_credentials_missing',
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain('partner_reread_skipped network=impact');
+    expect(line).toContain('IMPACT_AUTH_TOKEN');
+    expect(line).toContain('IMPACT_ACTIVE_CONTRACT_GATE');
+    expect(line).not.toContain('IMPACT_ACCOUNT_SID=');
+    expect(line).not.toContain('IR123');
+    warn.mockRestore();
+  });
+
+  it('#3111 > leaves Impact unrecorded and quiet while its switch is off', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    process.env.IMPACT_ACCOUNT_SID = 'IR123';
+    const h = build(undefined, [
+      {
+        network: 'impact',
+        ran: false,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+      },
+    ]);
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(h.partnerHealth.recordRun).not.toHaveBeenCalledWith(
+      'impact',
+      expect.anything(),
+    );
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('#3111 > passes the closed reason of an Impact failed month to its health record', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const h = build(undefined, [
+      {
+        network: 'impact',
+        ran: true,
+        months: [],
+        ingested: 0,
+        failedRows: 0,
+        failedMonths: ['2026-07'],
+        deferredMonths: [],
+        failureReason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+      },
+    ]);
+
+    await expect(h.service.handleHistoricalReconciliation()).rejects.toThrow(
+      /impact.*2026-07/,
+    );
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('impact', {
+      kind: 'failed',
+      failedMonths: ['2026-07'],
+      reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+    });
+  });
+
+  it('#3111 > records how many Impact Actions were dropped for a missing currency in its run health', async () => {
+    process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+    const h = build(undefined, [
+      {
+        network: 'impact',
+        ran: true,
+        months: [],
+        ingested: 1,
+        failedRows: 0,
+        failedMonths: [],
+        deferredMonths: [],
+        droppedNoCurrency: 2,
+      },
+    ]);
+
+    await h.service.handleHistoricalReconciliation();
+
+    expect(h.partnerHealth.recordRun).toHaveBeenCalledWith('impact', {
+      kind: 'ok',
+      ingested: 1,
+      droppedNoCurrency: 2,
     });
   });
 });

@@ -8,6 +8,7 @@ import {
   membersExample,
   membersGet,
   newCountryDraft,
+  processingDaysPayload,
   summaryTotals,
   toCents,
   toFeeStructure,
@@ -298,5 +299,63 @@ describe("describeFeeChange", () => {
         to_unit: "THB",
       }).detail,
     ).toBe("Not set → 20.00 THB");
+  });
+});
+
+describe("withdrawal processing time", () => {
+  it("reads the two keys as a range, and null when the API does not carry them", () => {
+    expect(
+      toFeeStructure(
+        liveFee({
+          withdraw_processing_days_min: 3,
+          withdraw_processing_days_max: 5,
+        }),
+      ).processingDays,
+    ).toEqual({ from: 3, to: 5 });
+    expect(toFeeStructure(liveFee()).processingDays).toBeNull();
+  });
+
+  it("reads a null or text value as no range, so the page never shows null to null", () => {
+    // hasProcessingDays accepts numbers only; the response is cast because the type says number.
+    const nulls = {
+      ...liveFee(),
+      withdraw_processing_days_min: null,
+      withdraw_processing_days_max: null,
+    } as unknown as ResponseFee;
+    const text = {
+      ...liveFee(),
+      withdraw_processing_days_min: "3",
+      withdraw_processing_days_max: "5",
+    } as unknown as ResponseFee;
+    expect(toFeeStructure(nulls).processingDays).toBeNull();
+    expect(toFeeStructure(text).processingDays).toBeNull();
+  });
+
+  it("saves the two keys and nothing else", () => {
+    expect(processingDaysPayload(4, 7)).toEqual({
+      withdraw_processing_days_min: 4,
+      withdraw_processing_days_max: 7,
+    });
+  });
+
+  it("names the two history rows, and keeps the day counts plain numbers, not money or percent", () => {
+    expect(
+      describeFeeChange({
+        field: "withdraw_processing_days_max",
+        from: 5,
+        to: 7,
+        from_unit: "business days",
+        to_unit: "business days",
+      }),
+    ).toEqual({ title: "Withdrawal processing time, to", detail: "5 → 7" });
+    expect(
+      describeFeeChange({
+        field: "withdraw_processing_days_min",
+        from: 3,
+        to: 4,
+        from_unit: "business days",
+        to_unit: "business days",
+      }),
+    ).toEqual({ title: "Withdrawal processing time, from", detail: "3 → 4" });
   });
 });

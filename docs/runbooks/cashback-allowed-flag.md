@@ -28,6 +28,12 @@ sites as prohibited.
 - manual links that wrap the programme through `provider_offer_id`: their
   activation is refused while an Involve row for the programme (matched by
   `offer_id` or `provider_offer_id`) says No;
+- an Involve card relinked in place onto the programme (#3118 follow-up, 28
+  Oct 2026): the card keeps its catalogue `offer_id` and mints the programme
+  stored in its `provider_offer_id`, so the mint, the cached-link reads above
+  and GoGoTrack refuse the card when that programme's own Involve row says
+  No, even when the card's own row does not. The backup partner (#2880)
+  refuses it too;
 - the quest brand list and legacy quest points from the Offer catalogue, as
   for a brand switched off.
 
@@ -64,6 +70,10 @@ For each programme it prints its state (`guarded`, `LIVE IN APP - not
 flagged`, `hidden now - not flagged`, or `no offer row`), the manual links
 that wrap it, and purchase counts by status. The five #3118 programmes are
 marked `reported, NOT confirmed`.
+
+`npm run audit:relinked-flagged-programmes` lists the live relinked cards
+that wrap a flagged programme (the mint refuses them) and counts the hidden
+ones. Ids are masked to their last 4 characters.
 
 ## 2. Confirm first (#3118)
 
@@ -142,6 +152,8 @@ db.offers.updateOne(
   { $unset: { cashback_allowed: "" } },
 );
 ```
+
+Unflagging a programme also lets every card relinked onto it earn again.
 
 ## What flagging does not do
 

@@ -75,9 +75,10 @@ import type {
 } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
-  assertInvolveProgrammeAllowsCashback,
+  assertInvolveCardAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
   CASHBACK_ALLOWED_CLAUSE,
+  involveProgrammeForbidsCashback,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
@@ -99,6 +100,10 @@ import {
   resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  involveProgrammeIntake,
+  withIntakeAnswer,
+} from 'src/affiliate/programme-intake-rules';
 import {
   auditCatalogueVisibility,
   catalogueRowName,
@@ -1107,8 +1112,9 @@ export class InvolveService implements OnModuleInit {
       );
     }
     // #3118: the poll hands back a cached link, so it refuses a programme the
-    // partner forbids cashback on, as a new mint does. It only reads.
-    await assertInvolveProgrammeAllowsCashback(
+    // partner forbids cashback on, as a new mint does, including the programme
+    // a relinked card wraps. It only reads.
+    await assertInvolveCardAllowsCashback(
       this.offerModel,
       Number(createInvolveDto.offer_id),
     );
@@ -1134,10 +1140,7 @@ export class InvolveService implements OnModuleInit {
       );
     }
     const identity = this.destinationIdentity(createInvolveDto, userId);
-    await assertInvolveProgrammeAllowsCashback(
-      this.offerModel,
-      identity.offer_id,
-    );
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
     const exact = await this.findExactDestination(identity);
     if (exact) {
       return {
@@ -2857,10 +2860,11 @@ export class InvolveService implements OnModuleInit {
     // partner's "No" and would otherwise be handed back unchecked. A new mint is
     // refused here too, before any quota or reservation is spent. The check is
     // not inside findExactDestination: the mint ledger calls that as well.
-    await assertInvolveProgrammeAllowsCashback(
-      this.offerModel,
-      identity.offer_id,
-    );
+    // #3118 follow-up: an in-place relinked card mints the programme in its
+    // provider_offer_id (runOwnedMintAttempt, liveInvolveGenerateIds), so that
+    // programme's own "No" refuses the card too, even when the card's row is
+    // unflagged.
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact
@@ -3409,6 +3413,17 @@ export class InvolveService implements OnModuleInit {
     if (!replacement) return null;
     const built = buildInPlaceInvolveTrackingRelinkPatch(replacement);
     if (!built) return null;
+    // #3118: never move a card onto a programme the partner forbids cashback
+    // on. Returning null makes the caller answer with the partner's own
+    // refusal, exactly as when no replacement is found.
+    if (
+      await involveProgrammeForbidsCashback(
+        this.offerModel,
+        built.provider_offer_id,
+      )
+    ) {
+      return null;
+    }
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
@@ -3863,11 +3878,44 @@ export class InvolveService implements OnModuleInit {
         );
         continue;
       }
-      await this.offerModel.updateOne(
+      // #3884: a NEW programme enters by the partner's own terms
+      // (programme-intake-rules.ts). Off, or a programme already stored:
+      // exactly as before. A skipped insert still refreshes a stored row.
+      const intake = involveProgrammeIntake(mapped);
+      const written = await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        update,
-        { upsert: true, ...writeOptions },
+        withIntakeAnswer(update, intake),
+        { upsert: intake.insert, ...writeOptions },
       );
+      // #3884: an answer the sync seeded on a NEW programme gets a system row,
+      // so admin can tell it from a person's answer. On the transactional path
+      // the row takes the insert's session; the legacy path has none, so there
+      // the row is not atomic with the insert. A refresh matches a stored row
+      // (no upsertedId).
+      if (
+        intake.insert &&
+        intake.cashbackAllowed !== null &&
+        written.upsertedId != null
+      ) {
+        const actor = catalogueSyncActor('involve');
+        await this.adminActivity?.appendRequired(
+          {
+            occurred_at: now,
+            actor_type: 'system',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'offer.cashback_allowed.updated',
+            entity_type: 'offer',
+            entity_id: String(written.upsertedId),
+            summary: `Set "Partner allows cashback" to ${intake.cashbackAllowed ? 'Yes' : 'No'} from the partner terms`,
+            metadata: {
+              cashback_allowed_before: null,
+              cashback_allowed: intake.cashbackAllowed,
+            },
+          },
+          session,
+        );
+      }
     }
     if (options?.markMissingUnavailable !== false) {
       // #3112 S1: "refuse to hide anything when the list is under ~80% of the

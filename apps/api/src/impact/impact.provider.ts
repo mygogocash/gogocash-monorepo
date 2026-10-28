@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
@@ -5,13 +6,18 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
 } from 'src/affiliate/affiliate-provider.interface';
+import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+
+/** The member tag is the user's ObjectId hex, as the order mapper reads it back. */
+const MEMBER_ID = /^[a-f0-9]{24}$/i;
 
 /**
  * Impact.com affiliate network adapter.
@@ -20,15 +26,21 @@ import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
  * Do NOT enable production mint or postback until ≥1 Impact contract is
  * Active in the Impact portal for GOGO HOLDING. Credentials alone are not
  * enough. Set `IMPACT_ACTIVE_CONTRACT_GATE=1` only after portal proof of an
- * Active contract. Catalogue sync that writes real rates, live Partner API
- * calls, and Event Notification postback ingest ship in a later phase —
- * this adapter never invents commission rates and never calls unauthorized Impact APIs.
+ * Active contract. Catalogue sync that writes real rates and the Event
+ * Notification postback ingest ship in a later phase. Order reads from the
+ * Partner API are the nightly re-read (#3111, through ImpactService), and run
+ * only with ENABLE_IMPACT_CONVERSION_INGESTION=true and this gate open. This
+ * adapter never invents commission rates and never calls unauthorized Impact
+ * APIs.
  *
  * Until that gate opens, `isEnabled()` is false so the shared affiliate sync
  * cron logs `skipped (disabled)` and other networks keep running.
  *
  * Callers: AffiliateModule AFFILIATE_PROVIDERS factory → AffiliateProviderRegistry
  * → syncEnabledAffiliateProviders / AffiliateTrackingService.
+ *
+ * #3111: order intake is the nightly re-read (ImpactService, read by
+ * JobService); the Event Notification notice route is a later slice.
  *
  * @see knowledge/cashback/impact-source.md
  */
@@ -84,6 +96,9 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   constructor(
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<OfferDocument>,
+    // #3111: the issued-link receipt the order re-read checks.
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel?: Model<Deeplink>,
   ) {}
 
   isEnabled(): boolean {
@@ -117,9 +132,20 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   }): Promise<{ deeplink: string }> {
     assertImpactProductionReady();
 
+    // #3111: the member tag (subId1) must be the member's user id, the only
+    // value the order re-read can credit. Anything else gets no link.
+    if (!MEMBER_ID.test(String(req.userId ?? ''))) {
+      throw memberTagUnavailable();
+    }
+
     if (!this.offerModel) {
       throw new ServiceUnavailableException(
         'Impact offerModel is not available for minting',
+      );
+    }
+    if (!this.deeplinkModel) {
+      throw new ServiceUnavailableException(
+        'Impact deeplinkModel is not available for minting',
       );
     }
 
@@ -140,12 +166,50 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
 
     const url = new URL(baseLink);
     url.searchParams.set('subId1', req.userId);
-
-    if (req.targetUrl && offer.allows_deep_linking !== false) {
-      url.searchParams.set('u', req.targetUrl);
+    const deepLinked =
+      Boolean(req.targetUrl) && offer.allows_deep_linking !== false;
+    if (deepLinked) {
+      url.searchParams.set('u', req.targetUrl as string);
     }
+    const deeplink = url.toString();
+    await this.recordMintReceipt(
+      req,
+      deeplink,
+      deepLinked ? (req.targetUrl as string) : baseLink,
+    );
+    return { deeplink };
+  }
 
-    return { deeplink: url.toString() };
+  /**
+   * #3111: the issued-link receipt the order re-read checks
+   * (`ConversionIngestService.hasIssuedMint`: source, member, offer and
+   * merchant). Without it every Impact order is held as unattributed. One row
+   * per member, programme and destination; each tap adds its time, as the
+   * other networks do. A failed write fails the mint: a link we cannot prove
+   * we issued is not handed out.
+   */
+  private async recordMintReceipt(
+    req: { userId: string; offerId: number; merchantId: number },
+    deeplink: string,
+    destination: string,
+  ): Promise<void> {
+    const destinationHash = createHash('sha256')
+      .update(destination, 'utf8')
+      .digest('hex');
+    await this.deeplinkModel!.updateOne(
+      {
+        source: 'impact',
+        user_id: new Types.ObjectId(req.userId),
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        destination_hash: destinationHash,
+      },
+      {
+        $set: { deeplink, destination_url: destination },
+        $push: { click_date: new Date() },
+      },
+      { upsert: true },
+    );
   }
 
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {

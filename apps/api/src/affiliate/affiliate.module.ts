@@ -11,6 +11,7 @@ import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { InvolveAffiliateProvider } from './involve.provider';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JwtService } from '@nestjs/jwt';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -55,6 +56,8 @@ import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
+      // #3111: ImpactAffiliateProvider, declared in this module, writes the mint receipt.
+      { name: Deeplink.name, schema: DeeplinkSchema },
       { name: User.name, schema: UserSchema },
       // #2880: the backup partner reads the brand's main links.
       { name: Brand.name, schema: BrandSchema },

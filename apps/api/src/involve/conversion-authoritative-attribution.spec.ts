@@ -50,6 +50,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
     return {
+      conversionModel,
       deeplinkModel,
       offerModel,
       persisted,
@@ -376,6 +377,70 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       conversion_status: 'quarantined',
       flagged: true,
       flag_reason: 'amount_out_of_range',
+    });
+  });
+
+  it('#3111 > accepts an Impact pull only when the same user/source/offer receipt exists', async () => {
+    const { service, deeplinkModel, persisted } = build(true);
+
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 509,
+        conversion_status: 'approved',
+        offer_id: 42,
+        merchant_id: 42,
+        offer_name: 'Impact Shop',
+        datetime_conversion: new Date('2026-08-03T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        aff_sub1: `user_id:${userId}`,
+        source: 'impact',
+      },
+      'impact',
+    );
+
+    expect(deeplinkModel.exists).toHaveBeenCalledWith({
+      source: 'impact',
+      user_id: new Types.ObjectId(userId),
+      offer_id: 42,
+      merchant_id: 42,
+    });
+    expect(persisted[0]).toMatchObject({
+      conversion_status: 'approved',
+      source: 'impact',
+      user_id: new Types.ObjectId(userId),
+    });
+    expect(persisted[0].raw).toMatchObject({
+      attribution_receipt_source: 'impact',
+    });
+  });
+
+  it('#3111 > looks an Impact order up under its derived id only', async () => {
+    const { service, conversionModel } = build(true);
+
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 8275961246587124,
+        provider_conversion_id: 'IR-1',
+        conversion_status: 'approved',
+        offer_id: 42,
+        merchant_id: 42,
+        offer_name: 'Impact Shop',
+        datetime_conversion: new Date('2026-08-03T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        aff_sub1: `user_id:${userId}`,
+        source: 'impact',
+      },
+      'impact',
+    );
+
+    expect(conversionModel.findOne).toHaveBeenCalledWith({
+      conversion_id: { $in: [8275961246587124] },
+      source: 'impact',
+      provider_conversion_id: 'IR-1',
     });
   });
 });
