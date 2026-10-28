@@ -549,6 +549,23 @@ export function referralScopeKey(
 }
 
 /**
+ * A progress row that has paid its beneficiary at some point: active now,
+ * completed, or awarded in an earlier epoch (#2819 C6). The one definition:
+ * the referral fences in this file use it, and so does the admin inviter
+ * repair's undo (#2608 D17), which must refuse once the repaired inviter has
+ * been paid quest points for the friend.
+ */
+export function everAwardedProgressFilter() {
+  return {
+    $or: [
+      { active_award: true },
+      { completed: true },
+      { award_epoch: { $gt: 0 } },
+    ],
+  };
+}
+
+/**
  * `account_created` pays the whole task value the moment the friend joins.
  * `first_earning_conversion` splits it in half.
  *
@@ -1365,13 +1382,7 @@ export class QuestTaskProgressService {
   }
 
   private everAwardedFilter() {
-    return {
-      $or: [
-        { active_award: true },
-        { completed: true },
-        { award_epoch: { $gt: 0 } },
-      ],
-    };
+    return everAwardedProgressFilter();
   }
 
   private async acquireAwardCapacity(

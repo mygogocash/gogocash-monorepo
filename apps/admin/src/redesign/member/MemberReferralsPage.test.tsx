@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   previewAttributionRepair: vi.fn(),
   applyAttributionRepair: vi.fn(),
   undoAttributionRepair: vi.fn(),
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => ({
@@ -31,6 +32,9 @@ vi.mock("@/lib/api/referralRepairApi", () => ({
   previewAttributionRepair: h.previewAttributionRepair,
   applyAttributionRepair: h.applyAttributionRepair,
   undoAttributionRepair: h.undoAttributionRepair,
+}));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: h.apiRole }),
 }));
 
 const SUMMARY = {
@@ -57,6 +61,7 @@ const SUMMARY = {
 };
 
 beforeEach(() => {
+  h.apiRole = "superadmin";
   h.getUserReferralSummary.mockResolvedValue(SUMMARY);
   h.getReferralReceipt.mockReturnValue(new Promise(() => {}));
   h.getAttributionRepairs.mockResolvedValue([
@@ -324,5 +329,50 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
         "Code belonged to another member",
       ),
     );
+  });
+
+  // 31 RED: main renders Apply for every role
+  it("repair > an Admin can preview but is not offered Apply, and is told who can (#2608 D17)", async () => {
+    h.apiRole = "admin";
+    renderPage();
+    expect(screen.queryByRole("button", { name: "Apply repair" })).toBeNull();
+    expect(screen.queryByLabelText("Reason (required)")).toBeNull();
+    expect(
+      screen.getByText("Only a Super Admin can apply or undo a repair."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Inviter ID or code"), {
+      target: { value: "M8XK2P" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(
+      await screen.findByText("Mali Thongdee · 66e9a0b1c2d3e4f5a6b7c8d9"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply repair" })).toBeNull();
+    expect(h.applyAttributionRepair).not.toHaveBeenCalled();
+  });
+
+  // 32 RED: main shows Undo
+  it("repair history > an Admin sees a repair in place but no Undo (#2608 D17)", async () => {
+    h.apiRole = "admin";
+    h.getAttributionRepairs.mockResolvedValue([
+      {
+        id: "r1",
+        seq: 1,
+        action: "set",
+        friend_id: "u1",
+        from_inviter: null,
+        to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+        actor_label: "nok.s",
+        reason: "Ticket 4410 · wrong code given by support",
+        occurred_at: "2026-09-20T09:40:00.000Z",
+        reverts: null,
+        hash_ok: true,
+        undone: false,
+      },
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Repair history" });
+    expect(within(table).getByText("In place")).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });

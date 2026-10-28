@@ -146,12 +146,17 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     ]) {
       expect(rolesOnMethod(ReferralsController, method)).toContain('viewer');
     }
-    // Adding a missing inviter changes who earns from whom (#2608): both
-    // writes stay at the claim-settling bar; history and preview write nothing.
+    // Adding a missing inviter changes who earns from whom (#2608). Founder
+    // decision D17: applying a repair, and undoing it, is superadmin only,
+    // with no permission a custom role could use to get below it. History
+    // and preview write nothing and stay `viewer`.
     for (const method of ['apply', 'undo']) {
       expect(
         rolesOnMethod(ReferralAttributionRepairController, method),
-      ).toContain('approver');
+      ).toEqual(['superadmin']);
+      expect(
+        permissionsOnMethod(ReferralAttributionRepairController, method),
+      ).toEqual([]);
     }
     for (const method of ['history', 'preview']) {
       expect(

@@ -18,6 +18,10 @@ import {
   QuestOutbox,
   QuestOutboxSchema,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  QuestTaskProgress,
+  QuestTaskProgressSchema,
+} from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -390,9 +394,13 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
         schema: ReferralAttributionRepairSchema,
       },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
-      // Written, not read: an approved missing-inviter claim queues the
-      // inviter's quest join points here (#2819).
+      // An approved missing-inviter claim (#2819) and an inviter repair
+      // (#2608 D17) queue the inviter's quest join points here; the repair's
+      // undo also reads it for an account event still waiting.
       { name: QuestOutbox.name, schema: QuestOutboxSchema },
+      // Read, not written: an inviter repair's undo asks whether the repaired
+      // inviter was ever paid quest points for the friend (#2608 D17).
+      { name: QuestTaskProgress.name, schema: QuestTaskProgressSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },

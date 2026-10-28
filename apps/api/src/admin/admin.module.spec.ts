@@ -10,6 +10,8 @@ import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activa
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
+import { ReferralAttributionRepairService } from 'src/admin/referrals/referral-attribution-repair.service';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
@@ -84,6 +86,22 @@ describe('AdminModule compensation wiring', () => {
 describe('AdminModule referral claim approval wiring', () => {
   it('registers the quest outbox the claim approval queues join points on', () => {
     expect(featureModelTokens()).toContain(getModelToken(QuestOutbox.name));
+  });
+});
+
+/*
+ * #2608 D17 — the inviter repair queues join points on the quest outbox, and
+ * its undo reads quest progress. Both are plain constructor dependencies, so a
+ * missing registration stops the boot; this test names the cause.
+ */
+describe('AdminModule inviter repair wiring', () => {
+  it('registers the quest outbox and the quest progress models the repair uses', () => {
+    expect(providersOf(AdminModule)).toContain(
+      ReferralAttributionRepairService,
+    );
+    for (const name of [QuestOutbox.name, QuestTaskProgress.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });
 

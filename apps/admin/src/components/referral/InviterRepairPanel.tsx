@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import toast from "react-hot-toast";
 
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   applyAttributionRepair,
   getAttributionRepairs,
@@ -13,6 +14,7 @@ import {
   type AttributionRepairRecord,
 } from "@/lib/api/referralRepairApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 /**
  * Repairing a friend's recorded inviter (#2608), on the friend's member page.
@@ -27,6 +29,9 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
  *  - REFUSALS AS WRITTEN. A blocked preview shows the server's own sentence,
  *    and a refused write is toasted through getApiErrorMessage — never a
  *    generic "something went wrong".
+ *  - SUPER ADMIN ONLY (founder decision D17). The API refuses Apply and Undo
+ *    for every other role, so only a Super Admin is offered them; everyone
+ *    else can preview and read the history, and is told who can apply.
  *
  * Only a MISSING inviter can be added (owner decision on #2608). A friend who
  * already has one, or for whom any referral reward has been paid, is refused
@@ -34,6 +39,9 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
  */
 
 const REASON_MIN = 5;
+
+/** Shown to every role the API refuses for apply and undo (#2608 D17). */
+const SUPERADMIN_ONLY = "Only a Super Admin can apply or undo a repair.";
 
 const FIELD =
   "text-head-sm mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-gray-900 dark:border-gray-800 dark:text-white";
@@ -54,13 +62,16 @@ function HistoryRow({
   record,
   onUndo,
   busy,
+  canWrite,
 }: {
   record: AttributionRepairRecord;
   onUndo: (reason: string) => void;
   busy: boolean;
+  /** Only a Super Admin may undo (#2608 D17). */
+  canWrite: boolean;
 }) {
   const [reason, setReason] = useState("");
-  const canUndo = record.action === "set" && !record.undone;
+  const canUndo = canWrite && record.action === "set" && !record.undone;
   const inputId = `undo-reason-${record.id}`;
 
   return (
@@ -143,6 +154,10 @@ function PreviewBox({ preview }: { preview: AttributionRepairPreview }) {
 
 export default function InviterRepairPanel({ friendId }: { friendId: string }) {
   const queryClient = useQueryClient();
+  // #2608 D17: apply and undo are @Roles('superadmin') on the API, so only a
+  // Super Admin is offered them. Every role can still preview and read history.
+  const { apiRole } = usePermissions();
+  const canWrite = isSuperadminApiRole(apiRole);
   const [inviter, setInviter] = useState("");
   const [reason, setReason] = useState("");
   const [previewed, setPreviewed] = useState<{
@@ -215,6 +230,11 @@ export default function InviterRepairPanel({ friendId }: { friendId: string }) {
         Adds a missing inviter for this member. It never moves a friend from one
         inviter to another and never pays or takes back money.
       </p>
+      {canWrite ? null : (
+        <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+          {SUPERADMIN_ONLY}
+        </p>
+      )}
 
       <label className={LABEL} htmlFor={`repair-inviter-${friendId}`}>
         Inviter ID or code
@@ -236,7 +256,7 @@ export default function InviterRepairPanel({ friendId }: { friendId: string }) {
 
       {current ? <PreviewBox preview={current} /> : null}
 
-      {current?.allowed ? (
+      {current?.allowed && canWrite ? (
         <>
           <label className={LABEL} htmlFor={`repair-reason-${friendId}`}>
             Reason (required)
@@ -278,6 +298,7 @@ export default function InviterRepairPanel({ friendId }: { friendId: string }) {
           {history.map((record) => (
             <HistoryRow
               busy={undo.isPending}
+              canWrite={canWrite}
               key={record.id}
               onUndo={(value) =>
                 undo.mutate({ repairId: record.id, reason: value })

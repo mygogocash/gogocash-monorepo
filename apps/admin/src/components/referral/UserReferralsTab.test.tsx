@@ -37,6 +37,11 @@ vi.mock("@/lib/api/referralRepairApi", () => ({
   applyAttributionRepair: vi.fn(),
   undoAttributionRepair: vi.fn(),
 }));
+// The repair panel offers apply and undo by role (#2608 D17); this tab's tests
+// sign in as a Super Admin so the panel renders as before.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin" }),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));

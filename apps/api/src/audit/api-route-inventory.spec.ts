@@ -698,9 +698,11 @@ describe('API route inventory', () => {
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2608):
       // ReferralAttributionRepairController. GET (history, `viewer`) and POST
-      // (apply, `approver`) /admin/referrals/{friendId}/attribution-repairs,
-      // POST .../preview (`viewer`, writes nothing) and POST
-      // /admin/referral-attribution-repairs/{repairId}/undo (`approver`).
+      // (apply) /admin/referrals/{friendId}/attribution-repairs, POST
+      // .../preview (`viewer`, writes nothing) and POST
+      // /admin/referral-attribution-repairs/{repairId}/undo. Apply and undo
+      // were `approver`; since 2026-10-28 (#2608, founder decision D17) both
+      // are `superadmin`. Still role_gated, so no count moved.
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2850
       // port): BrandPagesController, described above.
       // +1 path / +1 total / +1 authenticated 2026-10-20 (#3665):
