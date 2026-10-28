@@ -251,6 +251,24 @@ export class UpdateFeeRateDto {
   @Min(0)
   @Max(100)
   referral_bonus_percent?: number;
+
+  /** Member withdrawal processing time, business days: lower bound (1-30). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  withdraw_processing_days_min?: number;
+
+  /** Member withdrawal processing time, business days: upper bound (2-30). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(30)
+  withdraw_processing_days_max?: number;
 }
 
 export class UpdateRequestWithdrawDto {

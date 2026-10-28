@@ -105,6 +105,16 @@ const SCALAR_FIELDS: readonly ScalarSpec[] = [
   { field: 'minimum_withdraw_thb', unit: fixed('THB'), mirrorsRegions: true },
   { field: 'fee_withdraw_usd', unit: fixed('USD'), mirrorsRegions: true },
   { field: 'minimum_withdraw_usd', unit: fixed('USD'), mirrorsRegions: true },
+  {
+    field: 'withdraw_processing_days_min',
+    unit: fixed('business days'),
+    fallback: 3,
+  },
+  {
+    field: 'withdraw_processing_days_max',
+    unit: fixed('business days'),
+    fallback: 5,
+  },
 ];
 
 type RegionRow = {
@@ -310,6 +320,10 @@ const FIELD_LABELS: Record<string, string> = {
   minimum_withdraw_thb: 'Minimum withdrawal (THB)',
   fee_withdraw_usd: 'Withdrawal fee (USD)',
   minimum_withdraw_usd: 'Minimum withdrawal (USD)',
+  withdraw_processing_days_min:
+    'Withdrawal processing time, from (business days)',
+  withdraw_processing_days_max:
+    'Withdrawal processing time, to (business days)',
   'withdraw_regions.countryCode': 'Country',
   'withdraw_regions.currency': 'Currency',
   'withdraw_regions.feeWithdraw': 'Withdrawal fee',

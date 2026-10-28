@@ -195,6 +195,34 @@ function CashbackMaxCapFields({
   );
 }
 
+/**
+ * The refusals the API gives for the withdrawal processing-time pair
+ * (apps/api/src/admin/fee-rate-update.ts), worded the same, so the form
+ * refuses a save the server would reject.
+ */
+function withdrawProcessingDaysError(
+  from: number | undefined,
+  to: number | undefined,
+): string | null {
+  if (from === undefined && to === undefined) return null;
+  if (from === undefined || to === undefined) {
+    return "withdrawal processing days need both from and to";
+  }
+  if (!Number.isInteger(from) || !Number.isInteger(to)) {
+    return "withdrawal processing days must be whole numbers";
+  }
+  if (from < 1 || from > 30) {
+    return "withdrawal processing days from must be between 1 and 30";
+  }
+  if (to < 2 || to > 30) {
+    return "withdrawal processing days to must be between 2 and 30";
+  }
+  if (from > to) {
+    return "withdrawal processing days from cannot be more than to";
+  }
+  return null;
+}
+
 export default function FeeForm() {
   const { canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
@@ -214,6 +242,8 @@ export default function FeeForm() {
     global_minimum_withdraw: 0,
     global_withdraw_currency: "THB",
     referral_bonus_percent: 15,
+    withdraw_processing_days_min: 3,
+    withdraw_processing_days_max: 5,
   });
 
   const [presetValue, setPresetValue] = useState("");
@@ -264,6 +294,8 @@ export default function FeeForm() {
       global_minimum_withdraw: withdrawalDefaults.minimum,
       global_withdraw_currency: withdrawalDefaults.currency,
       referral_bonus_percent: res.referral_bonus_percent ?? 15,
+      withdraw_processing_days_min: res.withdraw_processing_days_min ?? 3,
+      withdraw_processing_days_max: res.withdraw_processing_days_max ?? 5,
     };
     setForms(loaded);
     // Baseline reflects the LOADED entity so Save stays disabled until edited.
@@ -419,6 +451,14 @@ export default function FeeForm() {
     });
     if (globalWithdrawalError) {
       toast.error(globalWithdrawalError);
+      return;
+    }
+    const processingDaysError = withdrawProcessingDaysError(
+      forms.withdraw_processing_days_min,
+      forms.withdraw_processing_days_max,
+    );
+    if (processingDaysError) {
+      toast.error(processingDaysError);
       return;
     }
     const legacy = deriveLegacyWithdrawFields(normalized);
@@ -829,6 +869,48 @@ export default function FeeForm() {
                       className="mt-2 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 uppercase dark:border-gray-600 dark:bg-gray-800 dark:text-white"
                     />
                   )}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <Label className="mb-1">
+                Withdrawal processing time (business days)
+              </Label>
+              <div className="grid gap-5 md:grid-cols-3">
+                <div>
+                  <Label className="mb-1">From</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="30"
+                    value={forms.withdraw_processing_days_min}
+                    onChange={(event) =>
+                      setForms((current) => ({
+                        ...current,
+                        withdraw_processing_days_min: parseNum(
+                          event.target.value,
+                        ),
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1">To</Label>
+                  <Input
+                    type="number"
+                    min="2"
+                    max="30"
+                    value={forms.withdraw_processing_days_max}
+                    onChange={(event) =>
+                      setForms((current) => ({
+                        ...current,
+                        withdraw_processing_days_max: parseNum(
+                          event.target.value,
+                        ),
+                      }))
+                    }
+                  />
                 </div>
               </div>
             </div>

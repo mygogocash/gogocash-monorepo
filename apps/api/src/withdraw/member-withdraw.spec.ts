@@ -210,6 +210,26 @@ describe('toMemberCheckWithdraw', () => {
     expect(member.fee).toBe(fee);
   });
 
+  it('given the withdrawal processing time on fee > then both days come back unchanged', () => {
+    const fee = {
+      system: 30,
+      withdraw_processing_days_min: 3,
+      withdraw_processing_days_max: 5,
+    };
+    const member = toMemberCheckWithdraw({
+      netAmountTHB: 100,
+      totalPayoutTHB: 120,
+      fee,
+      data: [storedCheckRow()],
+    });
+
+    expect(member.fee).toBe(fee);
+    expect(member.fee).toMatchObject({
+      withdraw_processing_days_min: 3,
+      withdraw_processing_days_max: 5,
+    });
+  });
+
   it('given a field that is undefined on the row > then that key stays absent', () => {
     const member = toMemberCheckWithdraw({
       data: [{ conversion_id: 'c1', offer_name: undefined }],

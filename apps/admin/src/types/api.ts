@@ -1529,6 +1529,10 @@ export interface ResponseFee {
   global_withdraw_currency?: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent?: number;
+  /** Member withdrawal processing time in business days, lower bound (1-30). */
+  withdraw_processing_days_min?: number;
+  /** Member withdrawal processing time in business days, upper bound (2-30). */
+  withdraw_processing_days_max?: number;
 }
 
 /** One network row from `GET /admin/affiliate/catalog-coverage`. */
@@ -1595,6 +1599,10 @@ export interface FeeSettingsForm {
   global_withdraw_currency: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent: number;
+  /** Member withdrawal processing time in business days, lower bound (1-30). */
+  withdraw_processing_days_min?: number;
+  /** Member withdrawal processing time in business days, upper bound (2-30). */
+  withdraw_processing_days_max?: number;
 }
 
 /**

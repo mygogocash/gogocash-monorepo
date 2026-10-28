@@ -184,6 +184,41 @@ export function buildFeeRateUpdate(
     }
   }
 
+  // The processing-time pair is checked as a whole: both or neither, whole
+  // numbers, from 1-30, to 2-30, and from no more than to. It sits outside
+  // NUMERIC_FIELDS because the rules compare the two values.
+  const processingFrom = dto.withdraw_processing_days_min ?? undefined;
+  const processingTo = dto.withdraw_processing_days_max ?? undefined;
+  if (processingFrom !== undefined || processingTo !== undefined) {
+    if (processingFrom === undefined || processingTo === undefined) {
+      throw new BadRequestException(
+        'withdrawal processing days need both from and to',
+      );
+    }
+    if (!Number.isInteger(processingFrom) || !Number.isInteger(processingTo)) {
+      throw new BadRequestException(
+        'withdrawal processing days must be whole numbers',
+      );
+    }
+    if (processingFrom < 1 || processingFrom > 30) {
+      throw new BadRequestException(
+        'withdrawal processing days from must be between 1 and 30',
+      );
+    }
+    if (processingTo < 2 || processingTo > 30) {
+      throw new BadRequestException(
+        'withdrawal processing days to must be between 2 and 30',
+      );
+    }
+    if (processingFrom > processingTo) {
+      throw new BadRequestException(
+        'withdrawal processing days from cannot be more than to',
+      );
+    }
+    fields.withdraw_processing_days_min = processingFrom;
+    fields.withdraw_processing_days_max = processingTo;
+  }
+
   return fields;
 }
 

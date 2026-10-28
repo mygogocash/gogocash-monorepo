@@ -200,6 +200,42 @@ describe('diffFeeRate', () => {
       { field: 'system', from: null, to: 30, from_unit: '%', to_unit: '%' },
     ]);
   });
+
+  it('records a changed withdrawal processing time in business days', () => {
+    expect(
+      diffFeeRate(stored, {
+        withdraw_processing_days_min: 4,
+        withdraw_processing_days_max: 5,
+      }),
+    ).toEqual([
+      {
+        field: 'withdraw_processing_days_min',
+        from: 3,
+        to: 4,
+        from_unit: 'business days',
+        to_unit: 'business days',
+      },
+    ]);
+  });
+
+  it('names the processing time change with its label', () => {
+    const changes = diffFeeRate(stored, {
+      withdraw_processing_days_min: 4,
+      withdraw_processing_days_max: 5,
+    });
+    expect(summarizeFeeRateChanges(changes)).toBe(
+      'Fee structure: Withdrawal processing time, from (business days) 3 business days → 4 business days',
+    );
+  });
+
+  it('records no change when a record that predates the fields is saved with 3 and 5', () => {
+    expect(
+      diffFeeRate(stored, {
+        withdraw_processing_days_min: 3,
+        withdraw_processing_days_max: 5,
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe('summarizeFeeRateChanges', () => {

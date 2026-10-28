@@ -106,4 +106,44 @@ describe('UpdateFeeRateDto persistent fee structure contract', () => {
         ],
       })
       .expect(400));
+
+  it('accepts whole-number withdrawal processing days', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/fee-rate-test')
+      .send({
+        withdraw_processing_days_min: '3',
+        withdraw_processing_days_max: 5,
+      })
+      .expect(200);
+
+    expect(response.body).toEqual({
+      withdraw_processing_days_min: 3,
+      withdraw_processing_days_max: 5,
+    });
+  });
+
+  it.each([
+    [
+      'withdraw_processing_days_min',
+      2.5,
+      'withdraw_processing_days_min must be an integer number',
+    ],
+    [
+      'withdraw_processing_days_min',
+      0,
+      'withdraw_processing_days_min must not be less than 1',
+    ],
+    [
+      'withdraw_processing_days_max',
+      1,
+      'withdraw_processing_days_max must not be less than 2',
+    ],
+  ])('refuses %s set to %p', async (field, value, message) => {
+    const response = await request(app.getHttpServer())
+      .patch('/fee-rate-test')
+      .send({ [field]: value })
+      .expect(400);
+
+    expect(response.body.message).toContain(message);
+  });
 });

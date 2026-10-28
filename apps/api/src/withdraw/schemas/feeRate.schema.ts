@@ -109,6 +109,14 @@ export class FeeRate {
   })
   global_withdraw_currency?: string;
 
+  /** Member withdrawal processing time, business days: lower bound. */
+  @Prop({ type: Number, default: 3, min: 1, max: 30 })
+  withdraw_processing_days_min: number;
+
+  /** Member withdrawal processing time, business days: upper bound, at least 2. */
+  @Prop({ type: Number, default: 5, min: 2, max: 30 })
+  withdraw_processing_days_max: number;
+
   /**
    * Referral bonus payout rate (MONEY / R0): the referrer earns this percentage
    * of a referred friend's approved cashback. Single source of truth for the

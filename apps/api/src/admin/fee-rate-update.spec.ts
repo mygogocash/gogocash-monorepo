@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
 
 describe('buildFeeRateUpdate', () => {
@@ -133,6 +134,70 @@ describe('buildFeeRateUpdate', () => {
 
   it('omits referral_bonus_percent from the update when not supplied', () => {
     expect(buildFeeRateUpdate({ system: 5 })).toEqual({ system: 5 });
+  });
+
+  describe('withdrawal processing days', () => {
+    const both = (from: number, to: number) =>
+      buildFeeRateUpdate({
+        withdraw_processing_days_min: from,
+        withdraw_processing_days_max: to,
+      });
+    const needBoth = 'withdrawal processing days need both from and to';
+
+    it('sets both fields when both are whole numbers within range', () => {
+      expect(both(3, 5)).toEqual({
+        withdraw_processing_days_min: 3,
+        withdraw_processing_days_max: 5,
+      });
+      expect(both(1, 2)).toEqual({
+        withdraw_processing_days_min: 1,
+        withdraw_processing_days_max: 2,
+      });
+      expect(both(30, 30)).toEqual({
+        withdraw_processing_days_min: 30,
+        withdraw_processing_days_max: 30,
+      });
+    });
+
+    it('leaves both fields out when neither is sent', () => {
+      expect(buildFeeRateUpdate({ system: 5 })).toEqual({ system: 5 });
+    });
+
+    it('refuses one of the pair sent without the other', () => {
+      expect(() =>
+        buildFeeRateUpdate({ withdraw_processing_days_min: 3 }),
+      ).toThrow(new BadRequestException(needBoth));
+      expect(() =>
+        buildFeeRateUpdate({ withdraw_processing_days_max: 5 }),
+      ).toThrow(new BadRequestException(needBoth));
+    });
+
+    it('refuses values that are not whole numbers', () => {
+      const message = 'withdrawal processing days must be whole numbers';
+      expect(() => both(2.5, 5)).toThrow(new BadRequestException(message));
+      expect(() => both(3, 5.5)).toThrow(new BadRequestException(message));
+    });
+
+    it('refuses from outside 1 to 30', () => {
+      const message =
+        'withdrawal processing days from must be between 1 and 30';
+      expect(() => both(0, 5)).toThrow(new BadRequestException(message));
+      expect(() => both(31, 31)).toThrow(new BadRequestException(message));
+    });
+
+    it('refuses to outside 2 to 30', () => {
+      const message = 'withdrawal processing days to must be between 2 and 30';
+      expect(() => both(1, 1)).toThrow(new BadRequestException(message));
+      expect(() => both(3, 31)).toThrow(new BadRequestException(message));
+    });
+
+    it('refuses from above to', () => {
+      expect(() => both(6, 5)).toThrow(
+        new BadRequestException(
+          'withdrawal processing days from cannot be more than to',
+        ),
+      );
+    });
   });
 });
 
