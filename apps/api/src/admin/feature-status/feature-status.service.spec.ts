@@ -191,7 +191,7 @@ describe('FeatureStatusService (#2886)', () => {
     expect(featureByKey('gogopass')).toMatchObject({
       label: 'GoGoPass purchases',
       when_off:
-        'Members cannot buy or renew GoGoPass. Current members keep their benefits until they end.',
+        "Members cannot buy or renew GoGoPass. Current members' benefits stop within a day, because their membership is no longer checked.",
     });
     expect(featureByKey('mycashback_adjudication')).toMatchObject({
       label: 'Link a MyCashback account to its owner',

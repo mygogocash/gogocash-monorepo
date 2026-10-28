@@ -154,6 +154,24 @@ describe('UserService', () => {
     });
   });
 
+  it.each([undefined, '', 'false', '1'])(
+    'with task-v2 off (QUEST_TASK_V2_ENABLED=%p), direct account creation is not refused and saves the account',
+    async (value) => {
+      if (value === undefined) delete process.env.QUEST_TASK_V2_ENABLED;
+      else process.env.QUEST_TASK_V2_ENABLED = value;
+      const saved = { id_firebase: 'direct' };
+      findOneAndUpdate.mockResolvedValue(saved);
+      await expect(
+        service.createFromFirebase({ id_firebase: 'direct' } as never),
+      ).resolves.toBe(saved);
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { id_firebase: 'direct' },
+        expect.anything(),
+        { upsert: true, returnDocument: 'after' },
+      );
+    },
+  );
+
   describe('incrementSessionVersion', () => {
     it('given sign out everywhere > then the version bump and the revocation time land in one atomic write (SEC-7)', async () => {
       // Firebase ID tokens carry no session_version, so the revocation TIME is

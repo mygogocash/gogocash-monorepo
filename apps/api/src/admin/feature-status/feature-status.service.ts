@@ -100,7 +100,9 @@ const FEATURES: readonly FeatureDefinition[] = [
     key: 'gogopass',
     label: 'GoGoPass purchases',
     when_off:
-      'Members cannot buy or renew GoGoPass. Current members keep their benefits until they end.',
+      // With the switch off nothing refreshes last_verified_at, and benefits
+      // need a check from the last 24 hours (revenuecat-benefit-eligibility).
+      "Members cannot buy or renew GoGoPass. Current members' benefits stop within a day, because their membership is no longer checked.",
     isEnabled: () => areRevenueCatEntitlementsEnabled(),
   },
   {
