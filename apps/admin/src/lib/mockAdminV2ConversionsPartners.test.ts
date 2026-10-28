@@ -637,8 +637,18 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     });
   });
 
-  it("counts the search's length in characters, so 120 emoji pass and 121 do not", () => {
-    expect(list({ search: EMOJI.repeat(120) }).data).toEqual([]);
+  it("counts the search in characters at the pipe and in UTF-16 units at the service, so 60 emoji pass, 61 to 120 get the service's words and 121 the pipe's", () => {
+    const serviceRefusal = {
+      status: 400,
+      body: apiError(
+        400,
+        "The search you provided is not valid.",
+        pathWith("search"),
+      ),
+    };
+    expect(list({ search: EMOJI.repeat(60) }).data).toEqual([]);
+    expect(listError({ search: EMOJI.repeat(61) })).toEqual(serviceRefusal);
+    expect(listError({ search: EMOJI.repeat(120) })).toEqual(serviceRefusal);
     expect(listError({ search: EMOJI.repeat(121) })).toEqual({
       status: 400,
       body: apiError(
@@ -647,6 +657,92 @@ describe("GET admin/missing-orders (missing-orders)", () => {
         pathWith("search"),
       ),
     });
+  });
+
+  it("measures the service's search length after trimming, as the API does", () => {
+    expect(list({ search: ` ${EMOJI.repeat(60)} ` }).data).toEqual([]);
+  });
+
+  it("answers an empty page when the status and the stage share no status, before it reads the search or the dates", () => {
+    const emptyPage = (page: number, limit: number) => ({
+      data: [],
+      meta: { total: 0, page, limit, totalPages: 0 },
+    });
+    expect(list({ status: "pending", stage: "paid" })).toEqual(
+      emptyPage(1, 20),
+    );
+    expect(
+      list({ status: "pending", stage: "paid", page: "3", limit: "5" }),
+    ).toEqual(emptyPage(3, 5));
+    expect(
+      list({ status: "pending", stage: "paid", search: EMOJI.repeat(61) }),
+    ).toEqual(emptyPage(1, 20));
+    expect(
+      list({ status: "pending", stage: "paid", from: "2026-W44" }),
+    ).toEqual(emptyPage(1, 20));
+  });
+
+  it("still answers the pipe's words and a bad offerId before the status and stage overlap", () => {
+    expect(
+      listError({ status: "pending", stage: "paid", from: "garbage" }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "from must be a valid ISO 8601 date string",
+        pathWith("status", "stage", "from"),
+      ),
+    });
+    expect(
+      listError({ offerId: "nope", status: "pending", stage: "paid" }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "The offerId you provided is not valid.",
+        pathWith("offerId", "status", "stage"),
+      ),
+    });
+  });
+
+  it("frames each stage with the status the API stores for it (STAGE_STORED_STATUS)", () => {
+    const framedBy = {
+      to_send: "pending",
+      submitted: "under_review",
+      approved: "approved",
+      paid: "approved",
+      rejected: "rejected",
+      no_answer: "under_review",
+    } as const;
+    for (const [stage, framed] of Object.entries(framedBy)) {
+      for (const status of [
+        "pending",
+        "under_review",
+        "approved",
+        "rejected",
+      ]) {
+        // The pipe passes this date and the service refuses it, so a 400
+        // means the request got past the overlap check.
+        const result = answer(
+          call("GET", "admin/missing-orders", {
+            status,
+            stage,
+            from: "2026-W44",
+          }),
+        );
+        expect(result.status, `status=${status}&stage=${stage}`).toBe(
+          status === framed ? 400 : 200,
+        );
+      }
+    }
+  });
+
+  it("keeps a stage's claims when the status list includes the stage's status", () => {
+    const toSend = claimIds({ stage: "to_send" });
+    expect(toSend.length).toBeGreaterThan(0);
+    expect(claimIds({ status: "approved,pending", stage: "to_send" })).toEqual(
+      toSend,
+    );
   });
 
   it("answers the pipe's number-string messages for page and limit, in declaration order", () => {

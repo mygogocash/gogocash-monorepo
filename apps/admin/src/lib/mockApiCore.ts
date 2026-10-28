@@ -6998,8 +6998,9 @@ export async function handleMockApiRequest(
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
 
-  // Admin redesign v2 Phase 2 contracts (#4376). First, because it owns routes
-  // older modules also answer; it returns null for everything else.
+  // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else. It shares no routes with Phase 1, so their order does not matter.
   const adminV2ConversionsPartnersHit =
     tryMockAdminV2ConversionsPartnersRequest(input);
   if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;

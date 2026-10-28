@@ -43,6 +43,12 @@
  * ObjectId, because the mock members are `u<n>` ids (the API answers 400 for
  * one). Claim ids are ObjectIds here, so the detail, submit and note routes
  * answer a non-ObjectId id with the API's 400.
+ *
+ * Also not modelled: the API's pipe forbids unknown query keys
+ * (`forbidNonWhitelisted`), so `?page=a&foo=1` is a 400 there ("property foo
+ * should not exist, page must be a number string"); the mock ignores unknown
+ * keys. The typed client cannot send one, because the contract types match
+ * the DTOs key for key.
  */
 import {
   ADMIN_V2_CONVERSION_EXPORT_COLUMNS,
@@ -114,6 +120,21 @@ const ISO_8601 =
 /** A date-only from or to: the service reads it as a whole UTC day. */
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+/**
+ * The list search's limit. The pipe counts it in characters, the service in
+ * UTF-16 units (`term.length`) after trimming, so 61 to 120 emoji pass the
+ * pipe and the service refuses them.
+ */
+const MAX_LIST_SEARCH_LENGTH = 120;
+/** The stored status each stage frames, as the API's STAGE_STORED_STATUS. */
+const STAGE_STATUS: Record<AdminV2MissingOrderStage, MissingOrderStatus> = {
+  to_send: "pending",
+  submitted: "under_review",
+  approved: "approved",
+  paid: "approved",
+  rejected: "rejected",
+  no_answer: "under_review",
+};
 /** The API's MAX_PARTNER_NOTE_KEY_LENGTH (500), doubled for the map body's note. */
 const MAX_MAP_NOTE_LENGTH = 1000;
 /** validator's isLength counts: a variation selector and a surrogate pair each subtract one. */
@@ -836,8 +857,10 @@ function listQueryMessages(searchParams: URLSearchParams): string[] {
     );
   }
   const search = searchParams.get("search");
-  if (search !== null && validatorLength(search) > 120) {
-    messages.push("search must be shorter than or equal to 120 characters");
+  if (search !== null && validatorLength(search) > MAX_LIST_SEARCH_LENGTH) {
+    messages.push(
+      `search must be shorter than or equal to ${MAX_LIST_SEARCH_LENGTH} characters`,
+    );
   }
   for (const name of ["from", "to"] as const) {
     const value = searchParams.get(name);
@@ -914,19 +937,6 @@ function listMissingOrders(
 ): MockApiResult {
   const messages = listQueryMessages(searchParams);
   if (messages.length > 0) return apiError(400, messages, path);
-  // The service's own checks, after the pipe: a bad offer id, then the dates.
-  const offerId = searchParams.get("offerId");
-  if (offerId && !OBJECT_ID_HEX.test(offerId)) {
-    return apiError(400, "The offerId you provided is not valid.", path);
-  }
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-  if (from && Number.isNaN(boundAt(from, false))) {
-    return apiError(400, "The from date is not valid.", path);
-  }
-  if (to && Number.isNaN(boundAt(to, true))) {
-    return apiError(400, "The to date is not valid.", path);
-  }
   // `Number(x) || default`, as the service reads page and limit: 0 means the default.
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
   const limit = Math.min(
@@ -937,19 +947,42 @@ function listMissingOrders(
         ADMIN_V2_MISSING_ORDERS_DEFAULT_LIMIT,
     ),
   );
-  if (state === "empty") {
-    const body: AdminV2MissingOrderListResponse = {
-      data: [],
-      meta: { total: 0, page, limit, totalPages: 0 },
-    };
-    return ok(body);
+  const emptyPage: AdminV2MissingOrderListResponse = {
+    data: [],
+    meta: { total: 0, page, limit, totalPages: 0 },
+  };
+  // The service's own checks, after the pipe and in its order: a bad offer
+  // id; a status and a stage with no status in common, which is an empty
+  // page; the search's length in UTF-16 units; then the dates.
+  const offerId = searchParams.get("offerId");
+  if (offerId && !OBJECT_ID_HEX.test(offerId)) {
+    return apiError(400, "The offerId you provided is not valid.", path);
   }
   const status = searchParams.get("status");
   const stage = searchParams.get("stage");
-  const partner = searchParams.get("partner");
   const statuses = status === null ? null : new Set(status.split(","));
-  const userId = searchParams.get("userId");
+  if (
+    statuses &&
+    isMissingOrderStage(stage) &&
+    !statuses.has(STAGE_STATUS[stage])
+  ) {
+    return ok(emptyPage);
+  }
   const search = (searchParams.get("search") ?? "").trim();
+  if (search.length > MAX_LIST_SEARCH_LENGTH) {
+    return apiError(400, "The search you provided is not valid.", path);
+  }
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  if (from && Number.isNaN(boundAt(from, false))) {
+    return apiError(400, "The from date is not valid.", path);
+  }
+  if (to && Number.isNaN(boundAt(to, true))) {
+    return apiError(400, "The to date is not valid.", path);
+  }
+  if (state === "empty") return ok(emptyPage);
+  const partner = searchParams.get("partner");
+  const userId = searchParams.get("userId");
   const fromAt = from ? boundAt(from, false) : null;
   const toAt = to ? boundAt(to, true) : null;
   const rows = claims
