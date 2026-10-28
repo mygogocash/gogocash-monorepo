@@ -7,7 +7,10 @@ import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
 import { Point } from 'src/point/schemas/point.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
 
-import { reverseQuestTaskAdDouble } from './ad-double-reversal';
+import {
+  currentQuestTaskAward,
+  reverseQuestTaskAdDoubleIfAwardReversed,
+} from './ad-double-reversal';
 import {
   DOUBLEABLE_SOURCE_ACTIONS,
   DOUBLE_REWARD_ACTIONS,
@@ -364,51 +367,6 @@ export class RewardedAdsDoubleService {
   }
 
   /**
-   * The member's current award for a plain quest task: the highest-epoch
-   * `quest_task_v2` add row under `{identity}:epoch:`, and whether that epoch
-   * was reversed (a `:compensation` row exists for it). Null when there is none.
-   */
-  private async currentQuestTaskAward(
-    member: Types.ObjectId,
-    identity: string,
-  ): Promise<{ row: LedgerRow; ledgerKey: string; reversed: boolean } | null> {
-    const prefix = `${identity}:epoch:`;
-    const rows = (await this.pointModel
-      .find({
-        idempotency_key: {
-          $gte: prefix,
-          $lt: `${prefix}\uffff`,
-          $type: 'string',
-        },
-        user_id: member,
-      })
-      .lean()
-      .exec()) as LedgerRow[];
-    const memberHex = member.toHexString();
-    let award: { row: LedgerRow; epoch: number } | null = null;
-    for (const row of rows) {
-      const parsed = parseQuestTaskAwardKey(row.idempotency_key, memberHex);
-      if (
-        !parsed ||
-        parsed.identity !== identity ||
-        row.type !== 'add' ||
-        row.action !== DOUBLEABLE_SOURCE_ACTIONS.quest_task ||
-        !sameMember(row, member)
-      ) {
-        continue;
-      }
-      if (!award || parsed.epoch > award.epoch)
-        award = { row, epoch: parsed.epoch };
-    }
-    if (!award) return null;
-    const ledgerKey = award.row.idempotency_key as string;
-    const reversed = rows.some(
-      (row) => row.idempotency_key === `${ledgerKey}:compensation`,
-    );
-    return { row: award.row, ledgerKey, reversed };
-  }
-
-  /**
    * The member's current award for a plain quest task, when it may be doubled
    * on `dayKey`: granted that day and not reversed.
    */
@@ -420,7 +378,11 @@ export class RewardedAdsDoubleService {
     | { ok: true; identity: string; ledgerKey: string; basePoints: number }
     | { ok: false; reason: DoubleRewardRefusal }
   > {
-    const award = await this.currentQuestTaskAward(member, identity);
+    const award = await currentQuestTaskAward({
+      pointModel: this.pointModel,
+      member,
+      identity,
+    });
     if (!award) return { ok: false, reason: 'not_found' };
     if (award.reversed) return { ok: false, reason: 'reversed' };
     const grantedAt = award.row.createdAt;
@@ -434,21 +396,17 @@ export class RewardedAdsDoubleService {
 
   /**
    * #4012: a double minted after its quest task reward was already reversed is
-   * reversed at once. The award is read with the rules `findQuestTaskGrant`
-   * uses, without the day check, and the double is reversed only when that
-   * award carries a reversal.
+   * reversed at once, under the same current-award rule the after-commit pass
+   * uses (reverseQuestTaskAdDoubleIfAwardReversed).
    */
   async reverseDoubleIfAwardReversed(
     member: Types.ObjectId,
     identity: string,
   ): Promise<{ reversed: boolean; points: number; created: boolean }> {
-    const award = await this.currentQuestTaskAward(member, identity);
-    if (!award?.reversed) {
-      return { reversed: false, points: 0, created: false };
-    }
-    return reverseQuestTaskAdDouble({
+    return reverseQuestTaskAdDoubleIfAwardReversed({
       pointModel: this.pointModel,
-      awardIdentity: identity,
+      member,
+      identity,
     });
   }
 }

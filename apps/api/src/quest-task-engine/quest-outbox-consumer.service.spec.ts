@@ -403,6 +403,25 @@ describe('QuestOutboxConsumerService', () => {
         idempotency_key: DOUBLE_KEY,
       });
 
+    /** The committed award and reversal of epoch 0: the state the pass reads. */
+    const seedCommittedReversal = (
+      store: ReturnType<typeof service>['store'],
+    ) => {
+      for (const [key, type] of [
+        [`${IDENTITY}:epoch:0`, 'add'],
+        [`${IDENTITY}:epoch:0:compensation`, 'remove'],
+      ] as const) {
+        store.points.insert({
+          user_id: new Types.ObjectId(MEMBER),
+          point: 30,
+          conversion_id: 0,
+          type,
+          action: 'quest_task_v2',
+          idempotency_key: key,
+        });
+      }
+    };
+
     afterEach(() => {
       jest.restoreAllMocks();
     });
@@ -410,6 +429,7 @@ describe('QuestOutboxConsumerService', () => {
     it('given a committed removal of a plain task whose double exists > then the double is reversed after the commit, with no session', async () => {
       const mocks = service();
       seedDouble(mocks.store);
+      seedCommittedReversal(mocks.store);
       const updateOne = jest.spyOn(mocks.store.pointModel, 'updateOne');
       mocks.progress.applyOutboxInSession.mockResolvedValue({
         effect_count: 1,
@@ -437,6 +457,37 @@ describe('QuestOutboxConsumerService', () => {
       expect(updateOne.mock.invocationCallOrder[0]).toBeGreaterThan(
         mocks.session.endSession.mock.invocationCallOrder[0],
       );
+    });
+
+    it('given a replayed reversal of epoch 0 after epoch 1 was re-earned and doubled > then the live double is not reversed', async () => {
+      const mocks = service();
+      seedCommittedReversal(mocks.store);
+      // Epoch 1 is re-earned and live. The double is one per identity, so the
+      // double it earned is the very row the replayed epoch-0 removal names.
+      mocks.store.points.insert({
+        user_id: new Types.ObjectId(MEMBER),
+        point: 30,
+        conversion_id: 0,
+        type: 'add',
+        action: 'quest_task_v2',
+        idempotency_key: `${IDENTITY}:epoch:1`,
+      });
+      seedDouble(mocks.store);
+      // A replayed outbox row answers with its stored outcome, so the epoch-0
+      // removal is applied again after the award was doubled.
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        duplicate: true,
+        effect_count: 1,
+        effects: [removedEffect(`${IDENTITY}:epoch:0:compensation`)],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(
+        mocks.store.points.docs.filter(
+          (row) => row.idempotency_key === `${DOUBLE_KEY}:compensation`,
+        ),
+      ).toEqual([]);
     });
 
     it('given an award (add) > then no double is looked up', async () => {
@@ -479,9 +530,10 @@ describe('QuestOutboxConsumerService', () => {
       },
     );
 
-    it('given the double reversal fails > then the drain still succeeds and logs the event name only', async () => {
+    it('given the double reversal fails > then the drain still succeeds and logs the outbox id and error name only', async () => {
       const mocks = service();
       seedDouble(mocks.store);
+      seedCommittedReversal(mocks.store);
       jest
         .spyOn(mocks.store.pointModel, 'findOne')
         .mockRejectedValueOnce(new Error('ledger unavailable'));
@@ -496,13 +548,14 @@ describe('QuestOutboxConsumerService', () => {
       await expect(mocks.consumer.drainOne()).resolves.toBe(true);
 
       expect(error).toHaveBeenCalledWith(
-        'rewarded_ads_double_reverse_after_commit_failed',
+        'rewarded_ads_double_reverse_after_commit_failed outbox=outbox-1 error=Error',
       );
     });
 
     it('given the double reversal row is written here > then one reversal warning is logged', async () => {
       const mocks = service();
       seedDouble(mocks.store);
+      seedCommittedReversal(mocks.store);
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
@@ -524,6 +577,7 @@ describe('QuestOutboxConsumerService', () => {
     it('given the double was already reversed > then no reversal warning is logged', async () => {
       const mocks = service();
       seedDouble(mocks.store);
+      seedCommittedReversal(mocks.store);
       mocks.store.points.insert({
         user_id: new Types.ObjectId(MEMBER),
         point: 30,

@@ -1,4 +1,4 @@
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 
 import {
   assertSamePointLedgerEffect,
@@ -9,7 +9,9 @@ import type { Point } from 'src/point/schemas/point.schema';
 import { AD_REWARD_CONVERSION_ID } from './rewarded-ads-enabled';
 import {
   DOUBLE_REWARD_ACTIONS,
+  DOUBLEABLE_SOURCE_ACTIONS,
   doubleRewardLedgerKey,
+  parseQuestTaskAwardKey,
 } from './rewarded-ads-double';
 
 /*
@@ -19,7 +21,9 @@ import {
  *
  * One reversal per double. The double is one per grant identity across every
  * award epoch, so a task that is reversed and then re-earned cannot be doubled
- * again. That is the conservative choice.
+ * again. That is the conservative choice. For the same reason a reversal takes
+ * the double back only when the member's current award is the reversed one, so
+ * a replayed reversal of an older epoch never takes back a live epoch's double.
  *
  * The reversal row sits under `ad_double:v1:`, outside every prize-rank range,
  * so reversing a double never moves a member on a leaderboard.
@@ -28,11 +32,79 @@ import {
  * partial unique index on points.idempotency_key serves it.
  */
 
-/** The two Point calls the reversal makes. The Point model satisfies it. */
-type AdDoubleReversalPointModel = Pick<Model<Point>, 'findOne' | 'updateOne'>;
+/** A points ledger row as the award read sees it. */
+type AwardRow = {
+  user_id?: unknown;
+  point?: unknown;
+  type?: unknown;
+  action?: unknown;
+  idempotency_key?: unknown;
+  createdAt?: unknown;
+};
+
+/** The reads and writes a double reversal makes. The Point model satisfies it. */
+type AdDoubleReversalPointModel = Pick<
+  Model<Point>,
+  'find' | 'findOne' | 'updateOne'
+>;
 
 export function adDoubleReversalLedgerKey(doubleLedgerKey: string): string {
   return `${doubleLedgerKey}:compensation`;
+}
+
+/**
+ * The member's current award for a plain quest task: the highest-epoch
+ * `quest_task_v2` add row under `{identity}:epoch:`, and whether that epoch was
+ * reversed (a `:compensation` row exists for it). Null when there is none. The
+ * grant lookup and the reversal both read the award here, so the rules live in
+ * one place.
+ */
+export async function currentQuestTaskAward(input: {
+  pointModel: Pick<Model<Point>, 'find'>;
+  member: Types.ObjectId;
+  identity: string;
+}): Promise<{
+  row: AwardRow;
+  ledgerKey: string;
+  reversed: boolean;
+} | null> {
+  const { pointModel, member, identity } = input;
+  const prefix = `${identity}:epoch:`;
+  const rows = (await pointModel
+    .find({
+      idempotency_key: {
+        $gte: prefix,
+        $lt: `${prefix}￿`,
+        $type: 'string',
+      },
+      user_id: member,
+    })
+    .lean()
+    .exec()) as AwardRow[];
+  const memberHex = member.toHexString();
+  let award: { row: AwardRow; epoch: number } | null = null;
+  for (const row of rows) {
+    const parsed = parseQuestTaskAwardKey(row.idempotency_key, memberHex);
+    if (
+      !parsed ||
+      parsed.identity !== identity ||
+      row.type !== 'add' ||
+      row.action !== DOUBLEABLE_SOURCE_ACTIONS.quest_task ||
+      row.user_id == null ||
+      String(row.user_id) !== memberHex
+    ) {
+      continue;
+    }
+    if (!award || parsed.epoch > award.epoch) {
+      award = { row, epoch: parsed.epoch };
+    }
+  }
+  if (!award) return null;
+  const ledgerKey = award.row.idempotency_key as string;
+  const reversed = rows.some(
+    (row) => row.idempotency_key === `${ledgerKey}:compensation`,
+  );
+  return { row: award.row, ledgerKey, reversed };
 }
 
 /**
@@ -98,4 +170,27 @@ export async function reverseQuestTaskAdDouble(input: {
   if (!winner) throw new Error('Ad double reversal produced no ledger row.');
   assertSamePointLedgerEffect(winner, expected);
   return { reversed: true, points, created };
+}
+
+/**
+ * Reverses the double of a plain quest task only when the member's CURRENT
+ * award carries its reversal. The double is one per identity across epochs, so
+ * a replayed reversal of an older epoch must not take back a double that a
+ * re-earned, live epoch earned.
+ */
+export async function reverseQuestTaskAdDoubleIfAwardReversed(input: {
+  pointModel: AdDoubleReversalPointModel;
+  member: Types.ObjectId;
+  identity: string;
+}): Promise<{ reversed: boolean; points: number; created: boolean }> {
+  const award = await currentQuestTaskAward({
+    pointModel: input.pointModel,
+    member: input.member,
+    identity: input.identity,
+  });
+  if (!award?.reversed) return { reversed: false, points: 0, created: false };
+  return reverseQuestTaskAdDouble({
+    pointModel: input.pointModel,
+    awardIdentity: input.identity,
+  });
 }

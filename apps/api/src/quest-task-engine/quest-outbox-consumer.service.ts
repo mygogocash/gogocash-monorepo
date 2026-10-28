@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
 
-import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
+import { reverseQuestTaskAdDoubleIfAwardReversed } from 'src/ads/ad-double-reversal';
 import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
@@ -162,7 +162,7 @@ export class QuestOutboxConsumerService {
     // rule: never emit from applyEffect inside the retryable transaction.
     await this.notifyQuestAwards(outcome);
     await this.captureQuestAnalytics(outcome);
-    await this.reverseAdDoublesAfterCommit(outcome);
+    await this.reverseAdDoublesAfterCommit(outcome, String(leased._id));
     return true;
   }
 
@@ -294,11 +294,14 @@ export class QuestOutboxConsumerService {
    * #4012: a reversed plain task award takes its rewarded-ad double back once
    * this event has committed. A double minted while the reversal ran is visible
    * now, and a reversal that committed first is visible to the after-mint check,
-   * so whichever write lands second sees the first. No session: the reversal is
-   * its own write, and a failure here never fails the drain.
+   * so whichever write lands second sees the first. The same current-award rule
+   * applies, so a replayed outcome for an older epoch reverses nothing. No
+   * session: the reversal is its own write, and a failure here never fails the
+   * drain. The failure event carries the outbox id and the error name only.
    */
   private async reverseAdDoublesAfterCommit(
     outcome: Record<string, unknown> | undefined,
+    outboxId: string,
   ): Promise<void> {
     if (!outcome) return;
     const effects = Array.isArray(outcome.effects) ? outcome.effects : [];
@@ -309,21 +312,26 @@ export class QuestOutboxConsumerService {
         beneficiary_user_id?: string;
       };
       if (removal.ledger_type !== 'remove') continue;
+      const memberHex = String(removal.beneficiary_user_id ?? '');
       const award = parseQuestTaskAwardKey(
         String(removal.ledger_key ?? '').replace(/:compensation$/, ''),
-        String(removal.beneficiary_user_id ?? ''),
+        memberHex,
       );
       if (!award) continue;
       try {
-        const reversal = await reverseQuestTaskAdDouble({
+        const reversal = await reverseQuestTaskAdDoubleIfAwardReversed({
           pointModel: this.pointModel,
-          awardIdentity: award.identity,
+          member: new Types.ObjectId(memberHex),
+          identity: award.identity,
         });
         if (reversal.created) {
           this.logger.warn('rewarded_ads_double_reversed_after_commit');
         }
-      } catch {
-        this.logger.error('rewarded_ads_double_reverse_after_commit_failed');
+      } catch (error) {
+        const name = error instanceof Error ? error.name : 'unknown error';
+        this.logger.error(
+          `rewarded_ads_double_reverse_after_commit_failed outbox=${outboxId} error=${name}`,
+        );
       }
     }
   }
