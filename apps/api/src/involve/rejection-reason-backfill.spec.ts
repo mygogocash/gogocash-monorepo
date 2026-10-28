@@ -216,13 +216,16 @@ describe('rejection reason backfill (#3131)', () => {
     );
     expect(report.typed).toEqual({ item_no_earn: 1, cancelled_or_returned: 1 });
     const projection = (find.mock.calls[0] as unknown[])[1];
-    expect(projection).toEqual(
-      expect.objectContaining({
-        source: 1,
-        'raw.status': 1,
-        'raw.conversion_status': 1,
-        'raw.rejectionCode': 1,
-      }),
-    );
+    expect(projection).toEqual({
+      _id: 1,
+      conversion_id: 1,
+      conversion_status: 1,
+      affiliate_remarks: 1,
+      rejection_reason_type: 1,
+      source: 1,
+      'raw.status': 1,
+      'raw.conversion_status': 1,
+      'raw.rejectionCode': 1,
+    });
   });
 });

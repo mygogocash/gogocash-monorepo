@@ -234,7 +234,7 @@ describe('mapOptimiseConversionToConversionPayload', () => {
     expect((payload?.raw as Record<string, unknown>)?.rejectionCode).toBe(320);
   });
 
-  it('PIN: gives an open or approved order no note, nor a rejected order with a blank reason', () => {
+  it('PIN: sends an empty note for an open or approved order, and for a rejected order with a blank reason', () => {
     for (const status of ['pending', 'approved', 'validated']) {
       expect(
         mapOptimiseConversionToConversionPayload({
@@ -242,8 +242,8 @@ describe('mapOptimiseConversionToConversionPayload', () => {
           productId: 1,
           status,
           rejectionReason: 'Order cancelled',
-        }),
-      ).not.toHaveProperty('affiliate_remarks');
+        })?.affiliate_remarks,
+      ).toBe('');
     }
     expect(
       mapOptimiseConversionToConversionPayload({
@@ -251,7 +251,25 @@ describe('mapOptimiseConversionToConversionPayload', () => {
         productId: 1,
         status: 'rejected',
         rejectionReason: '   ',
-      }),
-    ).not.toHaveProperty('affiliate_remarks');
+      })?.affiliate_remarks,
+    ).toBe('');
+  });
+
+  it('clears the rejection note when the same order is later validated (#3131 S1)', () => {
+    const rejected = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-R4',
+      productId: 1001,
+      status: 'rejected',
+      rejectionReason: 'Bot traffic detected',
+    });
+    expect(rejected?.affiliate_remarks).toBe('Bot traffic detected');
+
+    const validated = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-R4',
+      productId: 1001,
+      status: 'validated',
+    });
+    expect(validated?.conversion_status).toBe('approved');
+    expect(validated?.affiliate_remarks).toBe('');
   });
 });

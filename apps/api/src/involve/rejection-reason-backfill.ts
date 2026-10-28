@@ -11,9 +11,11 @@
  * has mapped notes on the admin list (a mapping only types orders ingested
  * after it is saved).
  *
- * It reads the partner's own code and status word from `raw` as ingest does
- * (#3131 S1), so `--include-other` also re-types stored Optimise and
- * AccessTrade orders that were typed `other`.
+ * It reads the partner's own code and status word from `raw`, as ingest does
+ * (#3131 S1). It does not read the reason text (`raw.rejectionReason`):
+ * orders stored before #3131 S1 never saved it as a note, so they are typed
+ * by their code and status word only. `--include-other` also re-types stored
+ * Optimise and AccessTrade orders that were typed `other`.
  *
  * Writes nothing unless `apply` is set. Each write is a single
  * `$set: { rejection_reason_type }`, guarded on the status and the type the

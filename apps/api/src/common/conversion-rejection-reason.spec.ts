@@ -299,6 +299,28 @@ describe('conversion rejection reason types (#3131)', () => {
             .type,
         ).toBe('item_no_earn');
       });
+
+      it('reads a status word only for Optimise and AccessTrade, so an Involve or Impact order with a cancel word gets the generic type', () => {
+        // The stored status is rejected, which STATUS_FALLBACK_TYPES does not
+        // name, so the generic fallback gives other for each source here.
+        for (const source of ['involve', 'impact', undefined]) {
+          expect(
+            classifyRejectionReason({
+              status: 'rejected',
+              source,
+              raw: { status: 'cancel', conversion_status: 'cancelled' },
+            }),
+          ).toEqual({ type: 'other', unmapped: false, noteKey: '' });
+        }
+      });
+
+      it('reads raw.status before raw.conversion_status when the two disagree, so the word it names decides the type', () => {
+        // raw.status is set, so its word 'rejected' is read and names no type.
+        // Reading conversion_status first would give cancelled_or_returned.
+        expect(
+          optimise({ status: 'rejected', conversion_status: 'cancelled' }),
+        ).toEqual({ type: 'other', unmapped: false, noteKey: '' });
+      });
     });
   });
 
