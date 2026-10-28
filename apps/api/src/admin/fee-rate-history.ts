@@ -320,10 +320,8 @@ const FIELD_LABELS: Record<string, string> = {
   minimum_withdraw_thb: 'Minimum withdrawal (THB)',
   fee_withdraw_usd: 'Withdrawal fee (USD)',
   minimum_withdraw_usd: 'Minimum withdrawal (USD)',
-  withdraw_processing_days_min:
-    'Withdrawal processing time, from (business days)',
-  withdraw_processing_days_max:
-    'Withdrawal processing time, to (business days)',
+  withdraw_processing_days_min: 'Withdrawal processing time, from',
+  withdraw_processing_days_max: 'Withdrawal processing time, to',
   'withdraw_regions.countryCode': 'Country',
   'withdraw_regions.currency': 'Currency',
   'withdraw_regions.feeWithdraw': 'Withdrawal fee',

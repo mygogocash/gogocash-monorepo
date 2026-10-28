@@ -848,6 +848,8 @@ export const mockFee = [
     global_withdraw_fee: 30,
     global_minimum_withdraw: 100,
     global_withdraw_currency: "THB",
+    withdraw_processing_days_min: 3,
+    withdraw_processing_days_max: 5,
     createdAt: lastWeek,
     updatedAt: now,
     __v: 0,

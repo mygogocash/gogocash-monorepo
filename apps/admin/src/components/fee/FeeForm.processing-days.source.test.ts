@@ -48,21 +48,46 @@ describe("FeeForm — withdrawal processing time (business days)", () => {
     expect(formSource).toMatch(
       /const payload: FeeSettingsForm = \{\s*\.\.\.forms,/,
     );
-    expect(formSource).toMatch(/apiClient\.updateFee\(payload\)/);
+    expect(formSource).toMatch(/apiClient\.updateFee\(body\)/);
   });
 
-  it("refuses the same bad values the API refuses, before it sends", () => {
-    const messages = [
-      "withdrawal processing days need both from and to",
-      "withdrawal processing days must be whole numbers",
-      "withdrawal processing days from must be between 1 and 30",
-      "withdrawal processing days to must be between 2 and 30",
-      "withdrawal processing days from cannot be more than to",
-    ];
-    const sendIndex = formSource.indexOf("apiClient.updateFee(payload)");
-    for (const message of messages) {
-      expect(formSource).toContain(message);
-      expect(formSource.indexOf(message)).toBeLessThan(sendIndex);
-    }
+  it("builds the request body through feeSaveBody, which keeps the fields only when the loaded fee had them", () => {
+    expect(formSource).toMatch(
+      /const body = feeSaveBody\(payload, processingDaysKnown\);/,
+    );
+  });
+
+  it("imports withdrawProcessingDaysError from the shared module and calls it", () => {
+    expect(formSource).toMatch(
+      /import\s*\{[^}]*\bwithdrawProcessingDaysError\b[^}]*\}\s*from\s*"\.\/withdrawProcessingDays";/,
+    );
+    expect(formSource).toMatch(
+      /withdrawProcessingDaysError\(\s*forms\.withdraw_processing_days_min/,
+    );
+  });
+
+  it("runs the range check only when the loaded fee had both fields", () => {
+    expect(formSource).toMatch(
+      /if \(processingDaysKnown\) \{\s*const processingDaysError = withdrawProcessingDaysError\(/,
+    );
+  });
+
+  it("returns before the save when the range check refuses", () => {
+    expect(formSource).toMatch(
+      /if \(processingDaysError\) \{\s*toast\.error\(processingDaysError\);\s*return;/,
+    );
+    const guard = formSource.search(/if \(processingDaysError\) \{/);
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(formSource.indexOf("apiClient.updateFee("));
+  });
+
+  it("shows the inputs only when the loaded fee had both fields", () => {
+    expect(formSource).toMatch(/\{processingDaysKnown \? \(/);
+  });
+
+  it("remembers at hydration whether the loaded fee had both fields", () => {
+    expect(formSource).toMatch(
+      /setProcessingDaysKnown\(hasProcessingDays\(res\)\);/,
+    );
   });
 });

@@ -1746,3 +1746,15 @@ describe("admin create programme (#3825)", () => {
     expect(res.body).toMatchObject({ disabled: true, extra_store: false });
   });
 });
+
+describe("admin fee rate (withdrawal processing time)", () => {
+  it("GET /admin/get-fee-rate > then the mock row carries the processing days, so mock mode shows the inputs", async () => {
+    const res = await call("GET", ["admin", "get-fee-rate"]);
+    expect(res.status).toBe(200);
+    const [fee] = res.body as Array<Record<string, unknown>>;
+    expect(fee).toMatchObject({
+      withdraw_processing_days_min: 3,
+      withdraw_processing_days_max: 5,
+    });
+  });
+});

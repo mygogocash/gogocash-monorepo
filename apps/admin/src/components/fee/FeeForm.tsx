@@ -32,6 +32,11 @@ import toast from "react-hot-toast";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  feeSaveBody,
+  hasProcessingDays,
+  withdrawProcessingDaysError,
+} from "./withdrawProcessingDays";
 
 function isCommonCurrency(code: string): boolean {
   return (COMMON_CURRENCIES as readonly string[]).includes(code.toUpperCase());
@@ -195,34 +200,6 @@ function CashbackMaxCapFields({
   );
 }
 
-/**
- * The refusals the API gives for the withdrawal processing-time pair
- * (apps/api/src/admin/fee-rate-update.ts), worded the same, so the form
- * refuses a save the server would reject.
- */
-function withdrawProcessingDaysError(
-  from: number | undefined,
-  to: number | undefined,
-): string | null {
-  if (from === undefined && to === undefined) return null;
-  if (from === undefined || to === undefined) {
-    return "withdrawal processing days need both from and to";
-  }
-  if (!Number.isInteger(from) || !Number.isInteger(to)) {
-    return "withdrawal processing days must be whole numbers";
-  }
-  if (from < 1 || from > 30) {
-    return "withdrawal processing days from must be between 1 and 30";
-  }
-  if (to < 2 || to > 30) {
-    return "withdrawal processing days to must be between 2 and 30";
-  }
-  if (from > to) {
-    return "withdrawal processing days from cannot be more than to";
-  }
-  return null;
-}
-
 export default function FeeForm() {
   const { canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
@@ -257,6 +234,12 @@ export default function FeeForm() {
   const [initialForms, setInitialForms] = useState<FeeSettingsForm | null>(
     null,
   );
+
+  /**
+   * True when the loaded fee carried both processing-time fields. Only then are
+   * the inputs shown and the fields sent, so an API that predates them is safe.
+   */
+  const [processingDaysKnown, setProcessingDaysKnown] = useState(false);
 
   const feeCountryOptions = useMemo(() => getFeeCountrySelectOptions(), []);
   const feeCountryCodeSet = useMemo(() => getFeeCountryCodeSet(), []);
@@ -298,6 +281,7 @@ export default function FeeForm() {
       withdraw_processing_days_max: res.withdraw_processing_days_max ?? 5,
     };
     setForms(loaded);
+    setProcessingDaysKnown(hasProcessingDays(res));
     // Baseline reflects the LOADED entity so Save stays disabled until edited.
     setInitialForms(structuredClone(loaded));
   }, []);
@@ -453,13 +437,15 @@ export default function FeeForm() {
       toast.error(globalWithdrawalError);
       return;
     }
-    const processingDaysError = withdrawProcessingDaysError(
-      forms.withdraw_processing_days_min,
-      forms.withdraw_processing_days_max,
-    );
-    if (processingDaysError) {
-      toast.error(processingDaysError);
-      return;
+    if (processingDaysKnown) {
+      const processingDaysError = withdrawProcessingDaysError(
+        forms.withdraw_processing_days_min,
+        forms.withdraw_processing_days_max,
+      );
+      if (processingDaysError) {
+        toast.error(processingDaysError);
+        return;
+      }
     }
     const legacy = deriveLegacyWithdrawFields(normalized);
     const payload: FeeSettingsForm = {
@@ -474,9 +460,12 @@ export default function FeeForm() {
       withdraw_regions: normalized,
     };
     const savedSnapshot = structuredClone(payload);
+    // An API that predates the processing-time fields answers 400 to unknown
+    // keys, so they are sent only when the loaded fee had them.
+    const body = feeSaveBody(payload, processingDaysKnown);
     setSaving(true);
     try {
-      await apiClient.updateFee(payload);
+      await apiClient.updateFee(body);
       // Refresh baseline so Save disables again until the next edit.
       setInitialForms(savedSnapshot);
       toast.success("Fee settings updated successfully");
@@ -873,47 +862,49 @@ export default function FeeForm() {
               </div>
             </div>
 
-            <div>
-              <Label className="mb-1">
-                Withdrawal processing time (business days)
-              </Label>
-              <div className="grid gap-5 md:grid-cols-3">
-                <div>
-                  <Label className="mb-1">From</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    max="30"
-                    value={forms.withdraw_processing_days_min}
-                    onChange={(event) =>
-                      setForms((current) => ({
-                        ...current,
-                        withdraw_processing_days_min: parseNum(
-                          event.target.value,
-                        ),
-                      }))
-                    }
-                  />
-                </div>
-                <div>
-                  <Label className="mb-1">To</Label>
-                  <Input
-                    type="number"
-                    min="2"
-                    max="30"
-                    value={forms.withdraw_processing_days_max}
-                    onChange={(event) =>
-                      setForms((current) => ({
-                        ...current,
-                        withdraw_processing_days_max: parseNum(
-                          event.target.value,
-                        ),
-                      }))
-                    }
-                  />
+            {processingDaysKnown ? (
+              <div>
+                <Label className="mb-1">
+                  Withdrawal processing time (business days)
+                </Label>
+                <div className="grid gap-5 md:grid-cols-3">
+                  <div>
+                    <Label className="mb-1">From</Label>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="30"
+                      value={forms.withdraw_processing_days_min}
+                      onChange={(event) =>
+                        setForms((current) => ({
+                          ...current,
+                          withdraw_processing_days_min: parseNum(
+                            event.target.value,
+                          ),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label className="mb-1">To</Label>
+                    <Input
+                      type="number"
+                      min="2"
+                      max="30"
+                      value={forms.withdraw_processing_days_max}
+                      onChange={(event) =>
+                        setForms((current) => ({
+                          ...current,
+                          withdraw_processing_days_max: parseNum(
+                            event.target.value,
+                          ),
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : null}
 
             <div>
               <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">

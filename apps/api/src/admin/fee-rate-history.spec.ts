@@ -224,7 +224,7 @@ describe('diffFeeRate', () => {
       withdraw_processing_days_max: 5,
     });
     expect(summarizeFeeRateChanges(changes)).toBe(
-      'Fee structure: Withdrawal processing time, from (business days) 3 business days → 4 business days',
+      'Fee structure: Withdrawal processing time, from 3 business days → 4 business days',
     );
   });
 

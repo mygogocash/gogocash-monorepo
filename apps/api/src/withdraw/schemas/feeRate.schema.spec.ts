@@ -12,4 +12,13 @@ describe('FeeRate withdrawal processing time defaults', () => {
     expect(fee.withdraw_processing_days_min).toBe(3);
     expect(fee.withdraw_processing_days_max).toBe(5);
   });
+
+  it('serves the defaults in the body of a stored record that predates them', () => {
+    const stored = FeeRateModel.hydrate({ system: 30 });
+
+    expect(stored.toJSON()).toMatchObject({
+      withdraw_processing_days_min: 3,
+      withdraw_processing_days_max: 5,
+    });
+  });
 });
