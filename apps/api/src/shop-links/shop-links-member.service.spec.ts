@@ -250,6 +250,9 @@ describe('ShopLinksMemberService.liveShopsFor (#2835)', () => {
     await expect(
       service.liveShopsFor({ ...QUERY, offer_id: 0 }),
     ).rejects.toMatchObject({ response: { code: 'MINT_IDENTITY_INVALID' } });
+    await expect(
+      service.liveShopsFor({ ...QUERY, merchant_id: 0 }),
+    ).rejects.toMatchObject({ response: { code: 'MINT_IDENTITY_INVALID' } });
     expect(offerFindOne).not.toHaveBeenCalled();
   });
 });

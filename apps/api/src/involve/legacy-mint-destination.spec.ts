@@ -140,6 +140,13 @@ describe('assertLegacyMintDestination (#2835)', () => {
         deeplink: '',
       }),
     ).rejects.toMatchObject({ response: { code: 'MINT_IDENTITY_INVALID' } });
+    await expect(
+      assertLegacyMintDestination(offerModel, {
+        offer_id: 5031,
+        merchant_id: 0,
+        deeplink: '',
+      }),
+    ).rejects.toMatchObject({ response: { code: 'MINT_IDENTITY_INVALID' } });
     expect(findOne).not.toHaveBeenCalled();
   });
 

@@ -34,14 +34,19 @@ function isPositiveId(value: number): boolean {
 /**
  * #2835: the legacy POST /involve/create-affiliate refuses what the member
  * mint (POST /affiliate/tracking-link, resolveMintTarget) refuses, so it is
- * not a way around those checks once shop links widen. In the same order and
- * with the same answers: a non-positive id; an offer that is not live (the
- * same lookup, involve or no source, with ACTIVE_OFFER_FILTER); a deeplink
- * that is not a safe http(s) URL; a host outside the offer's reviewed
- * merchant domains; and the #2254 Shopee product block. A general mint (empty
- * deeplink) and the offer's own tracking link pass, as on the member mint,
- * so old builds' Shop Now and no-code coupons keep working. Nothing is
- * written. Keep in step with resolveMintTarget.
+ * not a way around those checks once shop links widen. It makes the same
+ * checks as resolveMintTarget, and runs them in this order: a non-positive id;
+ * an offer that is not live (the same lookup, involve or no source, with
+ * ACTIVE_OFFER_FILTER); a deeplink that is not a safe http(s) URL; a host
+ * outside the offer's reviewed merchant domains; and the #2254 Shopee product
+ * block. Two answers differ from resolveMintTarget. First, the offer lookup
+ * runs before the deeplink check, so an unsafe deeplink on an offer that is not
+ * live answers OFFER_NOT_AVAILABLE rather than the safe-URL 400. Second, every
+ * offer miss answers OFFER_NOT_AVAILABLE, where the member mint can answer
+ * OFFER_NOT_ACTIVE or OFFER_MANUAL_NO_PROVIDER. A general mint (empty deeplink)
+ * and the offer's own tracking link pass, as on the member mint, so old builds'
+ * Shop Now and no-code coupons keep working. Nothing is written. Keep in step
+ * with resolveMintTarget.
  */
 export async function assertLegacyMintDestination(
   offerModel: Pick<Model<Offer>, 'findOne'>,
