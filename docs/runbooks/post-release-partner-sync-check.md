@@ -142,10 +142,11 @@ present=true`); `synced_since` should be at least 1.
   is absent from the service's variable list; do not read other values.
 - **Max cap 0 = Off back-pay (#2844)**. The fix that reads a shop Max cap of 0
   or below as "Off" is on main (#2837 / D1, #4110): such a purchase is now
-  capped at the global safety limit `feerates.max_cap`, where it used to be
-  capped at 0. The founder approved the back-pay this releases (#2844, 26 Oct
-  2026). This read-only audit measures that release against the old rule. It
-  pays nothing.
+  capped at the global safety limit `feerates.max_cap`, or at 0 when that
+  limit is not readable. Before the fix, a cap of 0 capped it at 0 and a
+  negative cap at its own value. The founder approved the back-pay this
+  releases (#2844, 26 Oct 2026). This read-only audit measures that release
+  against the old rule. It pays nothing.
 
   ```sh
   npm run audit:max-cap-zero-backpay

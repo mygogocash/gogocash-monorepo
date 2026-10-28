@@ -102,8 +102,11 @@ The inviter's share is a percentage of this net, the amount the wallet pays the
 friend. For partner-shop purchases the cap is the shop's live `offer.max_cap`,
 read once per batch (`loadOfferMaxCapIndex` + `conversionConfiguredMaxCap`);
 without that read a partner bonus fails closed and waits for the nightly sweep.
-A shop Max cap of 0 leaves the friend 0, so the inviter is owed 0 (main's rule;
-#2844 is undecided). Bonuses already paid are never changed.
+A shop Max cap of 0 or below is Off (#2837 / D1, #4110): the friend's net is
+capped at the global safety limit `feerates.max_cap`, or 0 when that limit is
+not readable, and the inviter's share follows that net (`effectiveMaxCap` and
+`offCapOf` in `apps/api/src/withdraw/withdraw-conversion-cap.ts`). Bonuses
+already paid are never changed.
 `npm run audit:referral-cap-overpayment` counts bonuses paid before this fix on
 the uncapped amount (read-only), with 0-cap shops on their own line.
 
