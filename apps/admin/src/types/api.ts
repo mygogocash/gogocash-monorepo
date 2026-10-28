@@ -1378,6 +1378,12 @@ export interface DataWithdrawsList {
   payout_correction_note?: string;
   /** When an admin asked the member to fix their payout details. */
   payout_correction_requested_at?: string | Date;
+  /**
+   * #3473: the deadline the daily expiry job stored, the first instant after
+   * the last day the member can update on. Absent until the job stamps it, and
+   * never stamped for a member the job cannot email.
+   */
+  payout_correction_expires_at?: string | null;
   /** The admin's reason, on a rejected request. */
   rejection_reason?: string;
   /** Why the system ended the request, when it did (#3473). */

@@ -25,6 +25,7 @@ import {
 import {
   PAYOUT_DETAILS_EXPIRED_EXPLANATION,
   isPayoutDetailsExpired,
+  payoutDetailsClock,
   withdrawStatusLabel,
 } from "@/lib/withdrawRowDisplay";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
@@ -210,6 +211,21 @@ const ModalWithdraw = ({
     withdrawRow?.currency === "USDT" ||
     withdrawRow?.currency === "cUSD" ||
     withdrawRow?.currency === "CUSD";
+  // #3473: when the member was asked, and the last day the expiry job stored.
+  // Shown while the request waits on the member and on a request the job
+  // ended. A member's fix and an admin's decision leave both dates on the row,
+  // so every other status leaves them out.
+  const payoutClock =
+    withdrawRow &&
+    (recordStatus === "awaiting_payout_details" || isExpiredRecord)
+      ? payoutDetailsClock(withdrawRow)
+      : null;
+  const payoutClockLines = [
+    payoutClock?.asked ? `Asked the member on ${payoutClock.asked}.` : null,
+    payoutClock?.deadline
+      ? `Last day to update: ${payoutClock.deadline.lastDay}. ${payoutClock.deadline.countdown}.`
+      : null,
+  ].filter((line): line is string => line !== null);
 
   /**
    * Approving is refused server-side without payout evidence
@@ -444,6 +460,21 @@ const ModalWithdraw = ({
                   <p>Coupon: {withdrawRow.coupon_code}</p>
                 ) : null}
               </div>
+            </div>
+          ) : null}
+          {payoutClockLines.length > 0 ? (
+            <div>
+              <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                Bank details request
+              </p>
+              {payoutClockLines.map((line) => (
+                <p
+                  key={line}
+                  className="text-head-md-desc text-gray-800 dark:text-white/90"
+                >
+                  {line}
+                </p>
+              ))}
             </div>
           ) : null}
           {viewMode ? (

@@ -418,3 +418,96 @@ describe("withdraw modal > transfer returned", () => {
     expect(saveButton()).toBeNull();
   });
 });
+
+/*
+ * #3473: the modal states when the member was asked and the last day the
+ * expiry job stored, while the request waits on the member and on a request the
+ * job ended. It never computes the ask plus 15 days, and dates left on a
+ * decided request are not shown.
+ */
+describe("withdraw modal > the bank details deadline (#3473)", () => {
+  // The ask is a local time, as the modal prints it; the deadline is stored.
+  const askedAt = new Date(2026, 9, 13, 20, 10);
+  // Due 29 Oct 00:00 Bangkok, so the member's last day is 28 Oct.
+  const storedDeadline = "2026-10-28T17:00:00.000Z";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T03:00:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("an awaiting request shows the ask and the stored last day, counted down", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "awaiting_payout_details",
+          payout_correction_requested_at: askedAt,
+          payout_correction_expires_at: storedDeadline,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Bank details request");
+    expect(body()).toContain("Asked the member on 13/10/2026 20:10.");
+    expect(body()).toContain(
+      "Last day to update: 28/10/2026. Expires in 14 days.",
+    );
+  });
+
+  it("before the job stores a deadline, it shows the ask and no date, never the ask plus 15 days", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "awaiting_payout_details",
+          payout_correction_requested_at: askedAt,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Asked the member on 13/10/2026 20:10.");
+    expect(body()).not.toMatch(/Last day to update/);
+    // 13 Oct plus 15 days.
+    expect(body()).not.toContain("28/10/2026");
+  });
+
+  it("a request the job ended keeps its ask and the last day it had", () => {
+    vi.setSystemTime(new Date("2026-10-15T03:00:00.000Z"));
+    render(
+      <Harness
+        row={rowWith({
+          status: "rejected",
+          rejection_code: "payout_details_expired",
+          payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+          // Due 15 Oct 00:00 Bangkok, so the last day was 14 Oct.
+          payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
+        })}
+      />,
+    );
+
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    expect(body()).toContain("Asked the member on 29/09/2026 11:20.");
+    expect(body()).toContain(
+      "Last day to update: 14/10/2026. Deadline passed.",
+    );
+  });
+
+  it("a decided request never shows the dates left on its row", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "approved",
+          slip_file: "s.png",
+          payout_correction_requested_at: askedAt,
+          payout_correction_expires_at: storedDeadline,
+        })}
+      />,
+    );
+
+    expect(body()).not.toMatch(/Bank details request/);
+    expect(body()).not.toMatch(/Last day to update/);
+  });
+});
