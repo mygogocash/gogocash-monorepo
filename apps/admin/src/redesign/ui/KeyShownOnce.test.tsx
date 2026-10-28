@@ -201,6 +201,18 @@ describe("redesign KeyShownOnce", () => {
     expect(document.activeElement).toBe(done);
   });
 
+  it("given Done still off before the tick > then Tab on the tick wraps to Copy and Shift+Tab on Copy goes to the tick, never to the off Done", () => {
+    render(<KeyShownOnce title={TITLE} secret={KEY} onDone={() => {}} />);
+    const copy = screen.getByRole("button", { name: "Copy the key" });
+    const tick = screen.getByRole("checkbox", { name: TICK });
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    tick.focus();
+    fireEvent.keyDown(tick, { key: "Tab" });
+    expect(document.activeElement).toBe(copy);
+    fireEvent.keyDown(copy, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(tick);
+  });
+
   it("given focus on the dialog itself > then Tab enters at the first control", () => {
     render(<KeyShownOnce title={TITLE} secret={KEY} onDone={() => {}} />);
     const dialog = screen.getByRole("dialog", { name: TITLE });

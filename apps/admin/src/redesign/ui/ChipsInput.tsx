@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
@@ -107,6 +108,23 @@ export default function ChipsInput({
     setDraft(rest);
   }
 
+  // A one-line box turns the line breaks of a pasted list into spaces
+  // (Chrome), so a list pasted one word per line is split here instead.
+  function onDraftPaste(event: ReactClipboardEvent<HTMLInputElement>) {
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!/[\r\n]/.test(pasted)) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? draft.length;
+    const parts = `${draft.slice(0, start)}${pasted}${draft.slice(end)}`.split(
+      /[,\r\n]/,
+    );
+    const rest = parts.pop() ?? "";
+    add(parts);
+    setDraft(rest);
+  }
+
   function onDraftKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     // An input method (Vietnamese Telex, for one) confirms with Enter; Safari
@@ -173,6 +191,7 @@ export default function ChipsInput({
           autoComplete="off"
           aria-describedby={hintId}
           onChange={onDraftChange}
+          onPaste={onDraftPaste}
           onKeyDown={onDraftKeyDown}
           onBlur={onDraftBlur}
           className="font-ggc text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint h-7 min-w-32 flex-1 border-0 bg-transparent px-1.5 outline-none disabled:cursor-not-allowed"

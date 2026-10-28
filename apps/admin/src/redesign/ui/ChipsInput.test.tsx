@@ -62,6 +62,27 @@ describe("redesign ChipsInput", () => {
     expect(box().value).toBe("adi");
   });
 
+  it("given a list pasted one word per line > then each line becomes a chip, because a one-line box would turn the line breaks into spaces", () => {
+    render(<Words />);
+    fireEvent.change(box(), { target: { value: "ad" } });
+    box().setSelectionRange(2, 2);
+    // dispatchEvent returns false when the default was prevented.
+    expect(
+      fireEvent.paste(box(), {
+        clipboardData: { getData: () => "idas\r\nnike\npuma" },
+      }),
+    ).toBe(false);
+    expect(chips()).toEqual(["adidas", "nike"]);
+    expect(box().value).toBe("puma");
+  });
+
+  it("given a paste with no line break > then the browser pastes it as usual", () => {
+    render(<Words />);
+    expect(
+      fireEvent.paste(box(), { clipboardData: { getData: () => "nike" } }),
+    ).toBe(true);
+  });
+
   it("given a word already in the list in another case or Unicode form > then it is not added again and the status says so", () => {
     const onChange = vi.fn();
     render(<Words initial={["Việt".normalize("NFC")]} onChange={onChange} />);

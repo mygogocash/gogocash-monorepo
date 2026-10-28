@@ -33,7 +33,7 @@ Not for:
 
 ## Keyboard and screen readers
 
-- A dialog named by its title and described by the warning. Focus moves to Copy on open, Tab wraps inside (from the dialog itself it enters at Copy), and focus returns to the opener on close.
+- A dialog named by its title and described by the warning. Focus moves to Copy on open, Tab wraps inside (from the dialog itself it enters at Copy), and focus returns to the opener on close. Keep the opener enabled while the key is made (show progress another way): a disabled button cannot take focus back, so focus would fall to the page.
 - Escape is caught before a side panel under the dialog sees it, so the panel stays open. Before the tick, Escape moves focus to the tick (closing would throw the key away); after the tick, Escape is Done.
 - A press on the dimmed page does nothing and keeps focus inside, so Tab cannot reach the page behind. The same rules as ConfirmDialog.
 - It never closes by itself.

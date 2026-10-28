@@ -18,7 +18,7 @@ Not for:
 - `languages`: the boxes in the board's order, for example `[{ code: "en" }, { code: "th" }]`. `optional: true` adds "(optional)" (page 50: Thai and Vietnamese).
 - `value` and `onChange`: the text per language. `onChange` gets the whole value after an accepted edit.
 - `placeholders`: the locked words, for example `["{percent}", "{limit}"]`.
-- `maxCharacters`: the limit per box (page 38: 50,000), counted as a reader sees characters.
+- `maxCharacters`: the limit per box, counted as a reader sees characters. This is not the unit of the API's `@MaxLength`, which counts each Thai mark separately: "ผู้ใช้ที่ได้รับเงินคืน" is 13 here and 22 to the API. Before a page passes an API limit here (page 38's terms: 50,000), decide which unit that limit is in. Until then, text can pass this counter and still be refused by the API.
 - `multiline` and `rows`: textareas for long text.
 - `onProblemsChange`: true while a box is too long, misses a locked word, or is a required box left empty. Keep Save off while it is true.
 - `disabled`.

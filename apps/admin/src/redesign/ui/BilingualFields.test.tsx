@@ -164,6 +164,50 @@ describe("redesign BilingualFields", () => {
     );
   });
 
+  it("given select all and Delete, or a cut of the whole text > then the box empties, so an optional box can be cleared", () => {
+    const onChange = vi.fn();
+    render(
+      <Harness
+        initial={{ en: "Get {percent} back", vi: "Nhận {percent}" }}
+        languages={[{ code: "en" }, { code: "vi", optional: true }]}
+        placeholders={["{percent}"]}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.change(box("Vietnamese (optional)"), { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      en: "Get {percent} back",
+      vi: "",
+    });
+    expect(box("Vietnamese (optional)").value).toBe("");
+    fireEvent.change(box("English"), { target: { value: "   " } });
+    expect(box("English").value).toBe("   ");
+  });
+
+  it("given a second copy of a locked word > then deleting the extra copy is kept, and deleting the last copy is refused", () => {
+    const onChange = vi.fn();
+    render(
+      <Harness
+        initial={{
+          en: "Get {percent} {percent} back",
+          th: "รับ {percent} คืน",
+        }}
+        placeholders={["{percent}"]}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.change(box("English"), {
+      target: { value: "Get {percent} back" },
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      en: "Get {percent} back",
+      th: "รับ {percent} คืน",
+    });
+    fireEvent.change(box("English"), { target: { value: "Get back" } });
+    expect(box("English").value).toBe("Get {percent} back");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it("given typing around a locked placeholder > then the edit is kept", () => {
     const onChange = vi.fn();
     render(

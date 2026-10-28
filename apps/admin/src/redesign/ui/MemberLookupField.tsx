@@ -194,7 +194,9 @@ export default function MemberLookupField({
   const [check, setCheck] = useState<Check | null>(null);
   const [attempt, setAttempt] = useState(0);
   const lookups = useRef(0);
-  const reported = useRef(false);
+  // The text the reported member was found for. Any other text, typed or set
+  // by the page, reports null, so a page never acts on a member for old text.
+  const reportedFor = useRef<string | null>(null);
 
   // The latest callback, for replies that land after a re-render.
   const latest = useRef(onMemberChange);
@@ -205,6 +207,13 @@ export default function MemberLookupField({
   const q = value.trim();
   const tooLong = q.length > ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH;
   const whole = isWhole(q);
+
+  useEffect(() => {
+    if (reportedFor.current !== null && reportedFor.current !== q) {
+      reportedFor.current = null;
+      latest.current(null);
+    }
+  }, [q]);
 
   useEffect(() => {
     if (!whole) return;
@@ -226,7 +235,7 @@ export default function MemberLookupField({
           }
           const member = reply.member;
           setCheck({ q, id, kind: "done", outcome: { kind: "found", member } });
-          reported.current = true;
+          reportedFor.current = q;
           latest.current(member);
         },
         (error: unknown) => {
@@ -246,11 +255,8 @@ export default function MemberLookupField({
     const next = event.target.value;
     onValueChange(next);
     if (next.trim() === q) return;
+    // The effect on `q` tells the page null once the new text renders.
     setCheck(null);
-    if (reported.current) {
-      reported.current = false;
-      onMemberChange(null);
-    }
   }
 
   function retry() {

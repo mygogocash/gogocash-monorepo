@@ -93,6 +93,31 @@ function Lookup({
   );
 }
 
+/** A page that also sets the text itself, as a Clear button or a picked row does. */
+function PageSetsText({
+  onMember,
+}: {
+  onMember: (member: AdminV2MemberLookupHit | null) => void;
+}) {
+  const [value, setValue] = useState("");
+  return (
+    <>
+      <MemberLookupField
+        label="Member"
+        value={value}
+        onValueChange={setValue}
+        onMemberChange={onMember}
+      />
+      <button type="button" onClick={() => setValue("nobody@example.com")}>
+        Use another email
+      </button>
+      <button type="button" onClick={() => setValue("")}>
+        Clear
+      </button>
+    </>
+  );
+}
+
 const box = () => screen.getByRole("textbox", { name: "Member" });
 /** The helper line: FormField's `role="status"` region, the box's description. */
 const helpLine = () =>
@@ -172,6 +197,26 @@ describe("redesign MemberLookupField", () => {
     expect(onMember).toHaveBeenLastCalledWith(null);
     expect(screen.queryByText("somchai.k")).toBeNull();
     expect(box()).toHaveAccessibleDescription(HINT);
+  });
+
+  it("given a member found > then text the page sets itself (another email, or empty) also tells the page null, so no action goes to the old member", async () => {
+    lookup.mockResolvedValueOnce(found(SOMCHAI)).mockResolvedValue(NONE);
+    const onMember = vi.fn();
+    render(<PageSetsText onMember={onMember} />);
+    typeText("somchai@example.com");
+    await pause();
+    expect(onMember).toHaveBeenLastCalledWith(SOMCHAI);
+    fireEvent.click(screen.getByRole("button", { name: "Use another email" }));
+    expect(onMember).toHaveBeenLastCalledWith(null);
+    await pause();
+    expect(onMember).toHaveBeenCalledTimes(2);
+    lookup.mockResolvedValue(found(SOMCHAI));
+    typeText("somchai@example.com");
+    await pause();
+    expect(onMember).toHaveBeenLastCalledWith(SOMCHAI);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(onMember).toHaveBeenLastCalledWith(null);
+    expect(onMember).toHaveBeenCalledTimes(4);
   });
 
   it("given no member > then the red cross look with the Merge board's words, and the page gets nothing", async () => {

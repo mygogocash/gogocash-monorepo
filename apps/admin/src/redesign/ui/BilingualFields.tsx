@@ -30,7 +30,11 @@ export type BilingualFieldsProps = {
    * that loses one is kept, drawn in red and reported as a problem (page 45, 1C).
    */
   placeholders?: readonly string[];
-  /** The most characters one box may hold, counted as a reader sees them. */
+  /**
+   * The most characters one box may hold, counted as a reader sees them. Not
+   * the API's `@MaxLength` unit, which counts each Thai mark separately: read
+   * the card before passing an API limit here.
+   */
   maxCharacters?: number;
   /** Textareas instead of one-line boxes. */
   multiline?: boolean;
@@ -69,13 +73,14 @@ function countCharacters(text: string): number {
   return Array.from(GRAPHEMES.segment(text)).length;
 }
 
-function occurrences(text: string, word: string): number {
-  return word ? text.split(word).length - 1 : 0;
-}
-
-/** True when an edit from `before` to `after` takes away one `word`. */
+/**
+ * True when an edit from `before` to `after` takes away the last copy of
+ * `word` from text that stays. Clearing the whole box is not a loss (an
+ * optional box can be emptied), and deleting an extra copy keeps one.
+ */
 function lost(word: string, before: string, after: string): boolean {
-  return occurrences(after, word) < occurrences(before, word);
+  if (!word || after.trim() === "") return false;
+  return before.includes(word) && !after.includes(word);
 }
 
 /** "{percent}", "{percent} and {limit}", "{a}, {b} and {c}". */
