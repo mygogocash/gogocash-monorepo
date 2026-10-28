@@ -2247,6 +2247,29 @@ describe('ops.conversion.partner_reread_unhealthy', () => {
 
     expect(rendered.subject).toBe('A partner order read needs a look');
   });
+
+  it('given a closed Impact reason > then it says in words what Impact answered, never the code', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.partner_reread_unhealthy',
+      {
+        partner: 'Impact',
+        count: '2',
+        failedMonths: '2026-07',
+        reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Last error',
+          value: 'Impact answered HTTP 429',
+        }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/IMPACT_|upstream_status/);
+  });
 });
 
 /**

@@ -5,7 +5,7 @@ import { HydratedDocument } from 'mongoose';
  * Stored counters for the partner re-read health alert (#3110).
  *
  * One document per partner, keyed by `_id` (`involve`, `optimise`,
- * `accesstrade`). Reads and writes go by `_id` only, which MongoDB always
+ * `accesstrade`, `impact`). Reads and writes go by `_id` only, which MongoDB always
  * indexes, so this collection needs no index migration. `autoIndex` stays off
  * like every other schema here.
  */
@@ -33,8 +33,16 @@ export class PartnerRereadHealthRecord {
   @Prop({ type: Date, required: false, default: null })
   first_zero_row_at?: Date | null;
 
-  @Prop({ type: String, required: false, enum: ['ok', 'failed'] })
-  last_outcome?: 'ok' | 'failed';
+  @Prop({ type: String, required: false, enum: ['ok', 'failed', 'skipped'] })
+  last_outcome?: 'ok' | 'failed' | 'skipped';
+
+  /** The closed reason of the last failed or skipped run (#3111); null after an ok run. */
+  @Prop({ type: String, required: false, default: null })
+  last_reason?: string | null;
+
+  /** Impact Actions the last run dropped for a missing currency: a count (#3111). */
+  @Prop({ type: Number, required: true, default: 0 })
+  dropped_no_currency: number;
 }
 
 export const PartnerRereadHealthSchema = SchemaFactory.createForClass(

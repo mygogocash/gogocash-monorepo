@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isImpactActiveContractGateOpen } from 'src/impact/impact.provider';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { JobService } from './cronjob/job.service';
 import type { PartnerRereadPartner } from './cronjob/partner-reread-health';
@@ -28,14 +29,40 @@ function isRereadOtherNetworksEnabled(
   return env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED === '1';
 }
 
+/** #3111: the Impact order re-read's own switch, on only as exactly `true`. */
+function isImpactIngestionOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ENABLE_IMPACT_CONVERSION_INGESTION === 'true';
+}
+
+/**
+ * #3111: the names, never the values, of the Impact settings that are not in
+ * place. The gate counts as unset unless it is exactly `1`.
+ */
+function impactUnsetNames(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [
+    ...(env.IMPACT_ACCOUNT_SID?.trim() ? [] : ['IMPACT_ACCOUNT_SID']),
+    ...(env.IMPACT_AUTH_TOKEN?.trim() ? [] : ['IMPACT_AUTH_TOKEN']),
+    ...(isImpactActiveContractGateOpen(env)
+      ? []
+      : ['IMPACT_ACTIVE_CONTRACT_GATE']),
+  ];
+}
+
+/** Why an Impact re-read did not run while its switch was on (#3111). */
+const IMPACT_SKIP_REASON = 'switch_on_gate_or_credentials_missing';
+
 /**
  * What one partner's run did, for its health record. `failed` marks a run
- * that went wrong without a month to name (a month lookup failed).
+ * that went wrong without a month to name (a month lookup failed). `reason`
+ * is the closed cause of the failed months, when there is one.
  */
 type RereadRunSummary = {
   ingested: number;
   failedMonths: string[];
   failed?: boolean;
+  reason?: string;
+  /** Impact Actions dropped for a missing currency this run, a count (#3111). */
+  droppedNoCurrency?: number;
 };
 
 @Injectable()
@@ -78,13 +105,37 @@ export class TasksService {
     summary: RereadRunSummary,
   ): Promise<boolean> {
     const failed = summary.failed === true || summary.failedMonths.length > 0;
+    const dropped = summary.droppedNoCurrency
+      ? { droppedNoCurrency: summary.droppedNoCurrency }
+      : {};
     await this.partnerHealth?.recordRun(
       partner,
       failed
-        ? { kind: 'failed', failedMonths: summary.failedMonths }
-        : { kind: 'ok', ingested: summary.ingested },
+        ? {
+            kind: 'failed',
+            failedMonths: summary.failedMonths,
+            ...(summary.reason ? { reason: summary.reason } : {}),
+            ...dropped,
+          }
+        : { kind: 'ok', ingested: summary.ingested, ...dropped },
     );
     return failed;
+  }
+
+  /**
+   * #3111: Impact's switch is on but a credential or the gate is not, so its
+   * re-read did not run. One warn line names what is missing (names only), and
+   * the health record says skipped, so ops can tell it from a switch that is off.
+   */
+  private async recordImpactSkipped(): Promise<void> {
+    const missing = impactUnsetNames();
+    this.logger.warn(
+      `partner_reread_skipped network=impact reason=${IMPACT_SKIP_REASON} missing=${missing.join(',') || 'none'}`,
+    );
+    await this.partnerHealth?.recordRun('impact', {
+      kind: 'skipped',
+      reason: IMPACT_SKIP_REASON,
+    });
   }
 
   /**
@@ -180,10 +231,17 @@ export class TasksService {
     if (isRereadOtherNetworksEnabled()) {
       const networks = await this.jobService.reconcileOtherNetworkCohorts();
       for (const network of networks) {
-        if (!network.ran) continue;
+        if (!network.ran) {
+          if (network.network === 'impact' && isImpactIngestionOn()) {
+            await this.recordImpactSkipped();
+          }
+          continue;
+        }
         const failed = await this.recordReread(network.network, {
           ingested: network.ingested,
           failedMonths: network.failedMonths,
+          ...(network.failureReason ? { reason: network.failureReason } : {}),
+          droppedNoCurrency: network.droppedNoCurrency,
         });
         if (failed) {
           failures.push(

@@ -1,11 +1,14 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
-import { ImpactService } from 'src/impact/impact.service';
+import {
+  ImpactService,
+  type ImpactReadReport,
+} from 'src/impact/impact.service';
 import { isImpactEnabled } from 'src/impact/impact.provider';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
@@ -148,6 +151,13 @@ export type OtherNetworkReRead = {
   failedRows: number;
   /** Months whose partner read failed; nothing was written for them. */
   failedMonths: string[];
+  /**
+   * The closed causes of the failed months (#3111), distinct, joined by `; `.
+   * Set only when a failure carried a code, such as Impact's upstream status.
+   */
+  failureReason?: string;
+  /** Impact Actions dropped for a missing currency this run: a count (#3111). */
+  droppedNoCurrency: number;
   /** Months left for the next run by the time budget. */
   deferredMonths: string[];
 };
@@ -196,6 +206,31 @@ function storedRowKey(conversionId: unknown): string {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** A bare error code: upper case words joined by `_`, so no free text fits. */
+const CLOSED_CODE = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * The closed cause of a failed partner read (#3111): the error's code, with
+ * the upstream HTTP status when the error carries one. Never a message, body,
+ * header or URL, so it is safe in logs and in the health record.
+ */
+function closedFailureCode(err: unknown): string | undefined {
+  if (err instanceof HttpException) {
+    const body = err.getResponse();
+    if (!body || typeof body !== 'object') return undefined;
+    const { code, upstreamStatusCode } = body as {
+      code?: unknown;
+      upstreamStatusCode?: unknown;
+    };
+    if (typeof code !== 'string' || !CLOSED_CODE.test(code)) return undefined;
+    return typeof upstreamStatusCode === 'number'
+      ? `${code} upstream_status=${upstreamStatusCode}`
+      : code;
+  }
+  const message = errorMessage(err);
+  return CLOSED_CODE.test(message) ? message : undefined;
 }
 
 @Injectable()
@@ -1178,6 +1213,7 @@ export class JobService {
         failedRows: 0,
         failedMonths: [],
         deferredMonths: [],
+        droppedNoCurrency: 0,
       };
       results.push(result);
       if (!enabled || !service) continue;
@@ -1185,6 +1221,7 @@ export class JobService {
       result.months = [...months];
       const deadline =
         Date.now() + (options.budgetMs ?? OTHER_NETWORK_REREAD_BOUNDS.budgetMs);
+      const causes = new Set<string>();
       for (const month of months) {
         if (Date.now() >= deadline) {
           result.deferredMonths.push(month);
@@ -1200,11 +1237,14 @@ export class JobService {
           );
         } catch (err) {
           result.failedMonths.push(month);
+          const cause = closedFailureCode(err);
+          if (cause) causes.add(cause);
           this.logger.error(
-            `partner_reread_month_failed network=${network} month=${month} reason=${errorMessage(err)}`,
+            `partner_reread_month_failed network=${network} month=${month} reason=${cause ?? errorMessage(err)}`,
           );
         }
       }
+      if (causes.size > 0) result.failureReason = [...causes].join('; ');
       this.logger.log(
         `partner_reread_done network=${network} ingested=${result.ingested}` +
           ` failed_rows=${result.failedRows}` +
@@ -1225,9 +1265,17 @@ export class JobService {
     const { start_date: start, end_date: monthEnd } = involveCohortRange(month);
     // The current month ends today: never ask a partner for future days.
     const end = monthEnd > today ? today : monthEnd;
-    const rows = await service.getConversions(start, end, {
-      maxPages: OTHER_NETWORK_REREAD_BOUNDS.maxPagesPerMonth[network],
-    });
+    // #3111: Impact also reports the Actions it dropped for a missing currency.
+    // The count is kept even when the month fails.
+    const report: ImpactReadReport = { droppedNoCurrency: 0 };
+    const rows = await service
+      .getConversions(start, end, {
+        maxPages: OTHER_NETWORK_REREAD_BOUNDS.maxPagesPerMonth[network],
+        ...(network === 'impact' ? { report } : {}),
+      })
+      .finally(() => {
+        result.droppedNoCurrency += report.droppedNoCurrency;
+      });
     let consecutiveRowFailures = 0;
     for (const row of rows) {
       try {

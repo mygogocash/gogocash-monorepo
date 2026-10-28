@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import axios from 'axios';
@@ -17,6 +18,7 @@ function actions(count: number, offset = 0): Record<string, unknown>[] {
     State: 'APPROVED',
     EventDate: '2026-07-10T00:00:00Z',
     SubId1: MEMBER,
+    Currency: 'THB',
   }));
 }
 
@@ -46,6 +48,7 @@ describe('ImpactService.getConversions (#3111)', () => {
             State: 'APPROVED',
             SubId1: MEMBER,
             EventDate: '2026-07-10T00:00:00Z',
+            Currency: 'THB',
           },
         ],
       },
@@ -91,6 +94,35 @@ describe('ImpactService.getConversions (#3111)', () => {
 
     expect(rows).toHaveLength(500);
     expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a short first page and @numpages says 2 > then it reads both pages', async () => {
+    mockedAxios.get
+      .mockResolvedValueOnce({
+        data: { Actions: actions(100), '@numpages': '2' },
+      } as never)
+      .mockResolvedValueOnce({
+        data: { Actions: actions(100, 100), '@numpages': '2' },
+      } as never);
+
+    const rows = await service.getConversions('2026-07-01', '2026-07-31');
+
+    expect(rows).toHaveLength(200);
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    expect(mockedAxios.get.mock.calls[1][1]).toMatchObject({
+      params: expect.objectContaining({ Page: 2 }),
+    });
+  });
+
+  it('given @numpages says more pages than the cap > then the month fails, never a partial read', async () => {
+    mockedAxios.get.mockResolvedValue({
+      data: { Actions: actions(100), '@numpages': '3' },
+    } as never);
+
+    await expect(
+      service.getConversions('2026-07-01', '2026-07-31', { maxPages: 2 }),
+    ).rejects.toThrow('IMPACT_CONVERSIONS_PAGE_CAP');
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
   });
 
   it('given Impact still has more pages at the cap > then the month fails after exactly the capped calls', async () => {
@@ -139,6 +171,45 @@ describe('ImpactService.getConversions (#3111)', () => {
       });
     },
   );
+
+  it('given every Action in the month has no Currency > then the month fails, never reads as ok', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        Actions: actions(2).map((row) => ({ ...row, Currency: undefined })),
+      },
+    } as never);
+
+    await expect(
+      service.getConversions('2026-07-01', '2026-07-31'),
+    ).rejects.toThrow('IMPACT_ACTION_NO_CURRENCY');
+  });
+
+  it('given some Actions have no Currency > then only the ones with a currency are read, and the drop is counted and logged by count only', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const report = { droppedNoCurrency: 0 };
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        Actions: [...actions(1), { ...actions(1, 1)[0], Currency: undefined }],
+      },
+    } as never);
+
+    const rows = await service.getConversions('2026-07-01', '2026-07-31', {
+      report,
+    });
+
+    expect(warn).toHaveBeenCalledWith(
+      'impact_actions_dropped_no_currency month=2026-07 count=1',
+    );
+    expect(report.droppedNoCurrency).toBe(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      provider_conversion_id: 'A-0',
+      currency: 'THB',
+    });
+    warn.mockRestore();
+  });
 
   it('given no credentials > then it refuses before any request', async () => {
     delete process.env.IMPACT_AUTH_TOKEN;

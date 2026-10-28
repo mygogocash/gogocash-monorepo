@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import {
   OPTIONAL_DEPS_METADATA,
   PARAMTYPES_METADATA,
@@ -1758,11 +1758,27 @@ describe('JobService conversion source writes', () => {
         const result = await h.service.reconcileOtherNetworkCohorts();
 
         expect(h.impactService.getConversions.mock.calls).toEqual([
-          ['2026-07-01', '2026-07-31', { maxPages: 20 }],
-          ['2026-08-01', '2026-08-31', { maxPages: 20 }],
-          ['2026-09-01', '2026-09-30', { maxPages: 20 }],
+          [
+            '2026-07-01',
+            '2026-07-31',
+            expect.objectContaining({ maxPages: 20 }),
+          ],
+          [
+            '2026-08-01',
+            '2026-08-31',
+            expect.objectContaining({ maxPages: 20 }),
+          ],
+          [
+            '2026-09-01',
+            '2026-09-30',
+            expect.objectContaining({ maxPages: 20 }),
+          ],
           // The current month ends today, never in the future.
-          ['2026-10-01', '2026-10-20', { maxPages: 20 }],
+          [
+            '2026-10-01',
+            '2026-10-20',
+            expect.objectContaining({ maxPages: 20 }),
+          ],
         ]);
         expect(
           h.conversionIngestService.upsertFromAuthoritativePull,
@@ -1791,6 +1807,84 @@ describe('JobService conversion source writes', () => {
         expect(h.impactService.getConversions).not.toHaveBeenCalled();
         expect(result).toContainEqual(
           expect.objectContaining({ network: 'impact', ran: false }),
+        );
+      });
+
+      it.each([
+        ['unset', undefined],
+        ["'false'", 'false'],
+        ["'1'", '1'],
+        ["' true '", ' true '],
+      ])(
+        '#3111 > leaves Impact unread while its switch is %s, even with credentials and the gate set',
+        async (_label, value) => {
+          if (value === undefined) delete process.env[IMPACT];
+          else process.env[IMPACT] = value;
+          process.env.IMPACT_ACCOUNT_SID = 'IR123';
+          process.env.IMPACT_AUTH_TOKEN = 'secret';
+          process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+          const h = networks();
+
+          const result = await h.service.reconcileOtherNetworkCohorts();
+
+          expect(h.impactService.getConversions).not.toHaveBeenCalled();
+          expect(result).toContainEqual(
+            expect.objectContaining({ network: 'impact', ran: false }),
+          );
+        },
+      );
+
+      it('#3111 > logs a failed Impact month with its error code and upstream status, never the body', async () => {
+        process.env[IMPACT] = 'true';
+        process.env.IMPACT_ACCOUNT_SID = 'IR123';
+        process.env.IMPACT_AUTH_TOKEN = 'secret';
+        process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+        const h = networks();
+        h.impactService.getConversions.mockRejectedValueOnce(
+          new BadGatewayException({
+            code: 'IMPACT_UPSTREAM_ERROR',
+            upstreamStatusCode: 403,
+          }),
+        );
+        const error = jest
+          .spyOn(h.service['logger'], 'error')
+          .mockImplementation(() => undefined);
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(error).toHaveBeenCalledWith(
+          'partner_reread_month_failed network=impact month=2026-07 reason=IMPACT_UPSTREAM_ERROR upstream_status=403',
+        );
+        expect(result).toContainEqual(
+          expect.objectContaining({
+            network: 'impact',
+            failedMonths: ['2026-07'],
+            failureReason: 'IMPACT_UPSTREAM_ERROR upstream_status=403',
+          }),
+        );
+        error.mockRestore();
+      });
+
+      it('#3111 > carries the Actions an Impact month dropped for a missing currency into the run result', async () => {
+        process.env[IMPACT] = 'true';
+        process.env.IMPACT_ACCOUNT_SID = 'IR123';
+        process.env.IMPACT_AUTH_TOKEN = 'secret';
+        process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+        const h = networks();
+        h.impactService.getConversions.mockImplementationOnce(
+          async (_start: string, _end?: string, options?: unknown) => {
+            const report = (
+              options as { report?: { droppedNoCurrency: number } } | undefined
+            )?.report;
+            if (report) report.droppedNoCurrency += 2;
+            return [];
+          },
+        );
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(result).toContainEqual(
+          expect.objectContaining({ network: 'impact', droppedNoCurrency: 2 }),
         );
       });
     });

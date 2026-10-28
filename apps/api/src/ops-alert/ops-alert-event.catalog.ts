@@ -537,6 +537,34 @@ function saveFailedReasonWords(reason?: string): string {
  */
 const SAVE_FAILED_REREAD_PARTNER = 'Involve Asia';
 
+/**
+ * #3111: a closed Impact read failure, in words, never the code. A code this
+ * does not know returns undefined, and its row is left out.
+ */
+function partnerReadReasonWords(reason?: string): string | undefined {
+  const code = reason?.trim() ?? '';
+  const upstream = /^IMPACT_UPSTREAM_ERROR upstream_status=(\d+)$/.exec(code);
+  if (upstream) {
+    return upstream[1] === '0'
+      ? 'Impact did not answer'
+      : `Impact answered HTTP ${upstream[1]}`;
+  }
+  switch (code) {
+    case 'IMPACT_UPSTREAM_ERROR':
+      return 'Impact did not answer';
+    case 'IMPACT_UNEXPECTED_RESPONSE':
+      return 'Impact sent a reply that was not an order list';
+    case 'IMPACT_CONVERSIONS_PAGE_CAP':
+      return 'Impact had more orders than one run reads';
+    case 'IMPACT_ACTION_NO_CURRENCY':
+      return 'Impact sent orders with no currency';
+    case 'IMPACT_NOT_CONFIGURED':
+      return 'Impact credentials are not set';
+    default:
+      return undefined;
+  }
+}
+
 /** #3133 F3: Optimise, AccessTrade or any partner other than Involve. */
 function isOtherSaveFailedPartner(vars: OpsAlertVars): boolean {
   const partner = vars.machine?.trim();
@@ -1414,7 +1442,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
    * settle and lost notices are found) failed twice in a row, or answered
    * with no orders at all for 24 hours. A failed read writes nothing, so the
    * reader learns which partner and since when, that nothing changed, and
-   * when to get a developer. Partner name, counts and months only.
+   * when to get a developer. Partner name, counts, months and, for Impact, the closed error in words only.
    */
   'ops.conversion.partner_reread_unhealthy': {
     key: 'ops.conversion.partner_reread_unhealthy',
@@ -1442,6 +1470,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Partner', vars.partner),
       ...optionalRow('Failed runs in a row', vars.count),
       ...optionalRow('Months that failed', vars.failedMonths),
+      ...optionalRow('Last error', partnerReadReasonWords(vars.reason)),
       ...optionalRow(
         'No orders for',
         vars.quietHours?.trim() ? `${vars.quietHours.trim()} hours` : undefined,

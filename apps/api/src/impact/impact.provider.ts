@@ -26,9 +26,12 @@ const MEMBER_ID = /^[a-f0-9]{24}$/i;
  * Do NOT enable production mint or postback until ≥1 Impact contract is
  * Active in the Impact portal for GOGO HOLDING. Credentials alone are not
  * enough. Set `IMPACT_ACTIVE_CONTRACT_GATE=1` only after portal proof of an
- * Active contract. Catalogue sync that writes real rates, live Partner API
- * calls, and Event Notification postback ingest ship in a later phase —
- * this adapter never invents commission rates and never calls unauthorized Impact APIs.
+ * Active contract. Catalogue sync that writes real rates and the Event
+ * Notification postback ingest ship in a later phase. Order reads from the
+ * Partner API are the nightly re-read (#3111, through ImpactService), and run
+ * only with ENABLE_IMPACT_CONVERSION_INGESTION=true and this gate open. This
+ * adapter never invents commission rates and never calls unauthorized Impact
+ * APIs.
  *
  * Until that gate opens, `isEnabled()` is false so the shared affiliate sync
  * cron logs `skipped (disabled)` and other networks keep running.

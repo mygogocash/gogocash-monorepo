@@ -20,18 +20,32 @@ export type PartnerRereadPartner =
 
 /**
  * One run. A run that threw, or that had a month (or a month lookup) fail, is
- * `failed`; `failedMonths` names the months when there are any.
+ * `failed`; `failedMonths` names the months when there are any. `reason` is a
+ * closed cause code (#3111), never free text from a partner. A run that did
+ * not start, because its switch is on but its settings are not, is `skipped`:
+ * it moves no counter and never alerts. `droppedNoCurrency` counts the Impact
+ * Actions a run dropped for a missing currency; a run without one counts 0.
  */
 export type PartnerRereadRunOutcome =
-  | { kind: 'ok'; ingested: number }
-  | { kind: 'failed'; failedMonths: readonly string[] };
+  | { kind: 'ok'; ingested: number; droppedNoCurrency?: number }
+  | {
+      kind: 'failed';
+      failedMonths: readonly string[];
+      reason?: string;
+      droppedNoCurrency?: number;
+    }
+  | { kind: 'skipped'; reason: string };
 
 export type PartnerRereadHealthState = {
   consecutiveFailures: number;
   consecutiveZeroRowRuns: number;
   /** When the current 0-order streak began; cleared by any other run. */
   firstZeroRowAt: Date | null;
-  lastOutcome: 'ok' | 'failed' | null;
+  lastOutcome: 'ok' | 'failed' | 'skipped' | null;
+  /** The closed reason of the last failed or skipped run; null after an ok run. */
+  lastReason: string | null;
+  /** Actions the last run dropped for a missing currency (Impact); 0 otherwise. */
+  droppedNoCurrency: number;
 };
 
 export type PartnerRereadHealthAlert =
@@ -39,6 +53,7 @@ export type PartnerRereadHealthAlert =
       type: 'consecutive_failures';
       consecutiveFailures: number;
       failedMonths: readonly string[];
+      reason?: string;
     }
   | {
       type: 'zero_rows';
@@ -52,7 +67,14 @@ export function emptyPartnerRereadHealthState(): PartnerRereadHealthState {
     consecutiveZeroRowRuns: 0,
     firstZeroRowAt: null,
     lastOutcome: null,
+    lastReason: null,
+    droppedNoCurrency: 0,
   };
+}
+
+/** A count that is a finite, positive number; anything else reads as 0. */
+function countOf(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 /**
@@ -68,6 +90,19 @@ export function advancePartnerRereadHealth(
   state: PartnerRereadHealthState;
   alert: PartnerRereadHealthAlert | null;
 } {
+  if (outcome.kind === 'skipped') {
+    return {
+      state: {
+        ...previous,
+        lastOutcome: 'skipped',
+        lastReason: outcome.reason,
+        droppedNoCurrency: 0,
+      },
+      alert: null,
+    };
+  }
+
+  const dropped = countOf(outcome.droppedNoCurrency);
   if (outcome.kind === 'failed') {
     const consecutiveFailures = previous.consecutiveFailures + 1;
     return {
@@ -76,6 +111,8 @@ export function advancePartnerRereadHealth(
         consecutiveZeroRowRuns: 0,
         firstZeroRowAt: null,
         lastOutcome: 'failed',
+        lastReason: outcome.reason ?? null,
+        droppedNoCurrency: dropped,
       },
       alert:
         consecutiveFailures >= PARTNER_REREAD_FAILURE_ALERT_AFTER
@@ -83,6 +120,7 @@ export function advancePartnerRereadHealth(
               type: 'consecutive_failures',
               consecutiveFailures,
               failedMonths: [...outcome.failedMonths],
+              ...(outcome.reason ? { reason: outcome.reason } : {}),
             }
           : null,
     };
@@ -96,6 +134,8 @@ export function advancePartnerRereadHealth(
         consecutiveZeroRowRuns: 0,
         firstZeroRowAt: null,
         lastOutcome: 'ok',
+        lastReason: null,
+        droppedNoCurrency: dropped,
       },
       alert: null,
     };
@@ -110,6 +150,8 @@ export function advancePartnerRereadHealth(
       consecutiveZeroRowRuns,
       firstZeroRowAt,
       lastOutcome: 'ok',
+      lastReason: null,
+      droppedNoCurrency: dropped,
     },
     alert:
       zeroRowForMs >= PARTNER_REREAD_ZERO_ROW_ALERT_AFTER_MS

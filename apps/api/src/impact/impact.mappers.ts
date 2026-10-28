@@ -12,6 +12,8 @@ import { networkConversionId } from 'src/affiliate/network-conversion-id';
  *   both `offer_id` and `merchant_id`, so the mint receipt check matches it.
  * - `SubId1` is the member tag the Impact mint puts on every link.
  * - `State` is PENDING, APPROVED (locked in to pay us) or REVERSED.
+ * - `Currency` is required: an action without one is not mapped, so it is
+ *   never priced as USD (#3111 review).
  * - `raw` keeps only the order fields listed below, never the customer's
  *   city, region, area or country.
  */
@@ -71,6 +73,11 @@ function conversionStatusOf(
   }
 }
 
+/** The action's ISO 4217 currency in upper case, or undefined when Impact sent none. */
+export function impactActionCurrency(raw: ImpactAction): string | undefined {
+  return asString(raw.Currency)?.toUpperCase();
+}
+
 function keptRaw(raw: ImpactAction): Record<string, unknown> {
   const kept: Record<string, unknown> = {};
   for (const field of IMPACT_RAW_FIELDS) {
@@ -84,6 +91,8 @@ export function mapImpactActionToConversionPayload(
 ): Record<string, unknown> | null {
   const providerConversionId = asString(raw.Id);
   if (!providerConversionId) return null;
+  const currency = impactActionCurrency(raw);
+  if (!currency) return null;
 
   // A row without a programme id is still stored, and held by the receipt
   // check (offer 0 never matches a mint), so ops can see it.
@@ -111,7 +120,7 @@ export function mapImpactActionToConversionPayload(
     datetime_conversion: Number.isNaN(eventDate.getTime())
       ? new Date()
       : eventDate,
-    currency: asString(raw.Currency)?.toUpperCase() ?? 'USD',
+    currency,
     sale_amount: asFiniteNumber(raw.Amount) ?? 0,
     payout: asFiniteNumber(raw.Payout) ?? 0,
     raw: keptRaw(raw),

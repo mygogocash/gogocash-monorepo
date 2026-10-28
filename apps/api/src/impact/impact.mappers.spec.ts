@@ -115,12 +115,15 @@ describe('mapImpactActionToConversionPayload (#3111)', () => {
     expect(mapped).toMatchObject({ offer_id: 0, merchant_id: 0 });
   });
 
-  it('given no Currency > then it is USD', () => {
-    const mapped = mapImpactActionToConversionPayload({
-      ...APPROVED_ACTION,
-      Currency: undefined,
-    });
+  it.each([undefined, '', '   '])(
+    'given Currency %p > then the action is not mapped, never priced as USD',
+    (currency) => {
+      const mapped = mapImpactActionToConversionPayload({
+        ...APPROVED_ACTION,
+        Currency: currency,
+      });
 
-    expect(mapped?.currency).toBe('USD');
-  });
+      expect(mapped).toBeNull();
+    },
+  );
 });
