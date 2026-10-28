@@ -850,6 +850,27 @@ export class AuthService {
         });
       }
 
+      // #4430: a Firebase login that an account already holds as its linked
+      // Google, Facebook or password login (the lookups above search only
+      // this token's own field) never becomes a new account. That account
+      // would hold it as `id_firebase`, which every sign-in looks up first, so
+      // it would capture the holder's sign-in. The case found: an email change
+      // retired the old address's password on a uid that is also the member's
+      // Google login, and whoever has that password registers with it.
+      // Refused, not resolved to the holder: resolving would sign the old
+      // address's password in to the member's account. Same answer as an
+      // address that is on no account.
+      if (await this.userService.firebaseLoginHeldByAnyAccount(data.uid)) {
+        this.logger.warn(
+          'Firebase registration refused: the login is already on an account (#4430)',
+        );
+        throw new UnauthorizedException({
+          code: 'EMAIL_LINK_REQUIRED',
+          message:
+            'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+        });
+      }
+
       // Thai majority (Terms §3.1): new accounts only. Existing users above
       // already returned without needing this flag.
       assertAgeAttestedForRegistration(payload?.age_attested);

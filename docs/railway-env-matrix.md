@@ -84,6 +84,14 @@ railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gog
 # gogocash-worker (stuck-mint sweep owner; CRON_ENABLED=true). #2160.
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-worker
+# Bank of Thailand daily average FX rate (#3097, founder decision D7). Fail-closed
+# (only the literal `1` turns it on); unset keeps exchangerate-api.com only. Set on
+# BOTH gogocash-api (order notices, wallet, withdrawals) and gogocash-worker
+# (re-reads, scheduled pulls), never through railway-apply-secrets. Put
+# BOT_FX_API_KEY (the raw Authorization token) in the Railway dashboard, never on a
+# command line. Off until the owner has a BOT API key; then:
+# railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-api
+# railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-worker
 # 06:00 Bangkok daily ops report (#2878). Opt-in, fail-closed (only the literal `1`
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
@@ -369,8 +377,9 @@ Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
 
 - `REFERRAL_VIEW_TRACKING_ENABLED` — **retired (#3101), read nowhere.** Invitation
   tracking is always on: the landing beacon on `gogocash-api` always writes the invite
-  funnel, and the nightly referral reconcile on the cron owner always runs. Safe to
-  delete from every service.
+  funnel, and the nightly referral reconcile on the cron owner always runs. Delete it
+  from every service only once no rollback to a release before #3786 (`e18b3730e`) is
+  planned: those releases read a missing value as tracking off.
 - `REFERRAL_RECONCILE_APPLY` — worker. Off: the job reports what it would credit
   (`dry`). `true`: for each credited friend it writes `referred_by`, queues the
   inviter's join-points `quest_outbox` row, and records an audit claim. It pays no
@@ -382,8 +391,9 @@ Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
   (`referral_bonus_paused`, same page) holds every payout without settling it, and the
   held backlog is paid through the nightly sweep (at most 200 per pass) once it is
   released. The start line (`inviter_bonus_started_at`) is drawn the first time the
-  admin switch is seen on and never moves. Safe to delete from every service; the
-  preview isolation attestation still echoes it as information only.
+  admin switch is seen on and never moves. Nothing reads it, the preview isolation
+  attestation included, so it is safe to delete from every service: a release before
+  #3786 reads a missing value as off, the same as `false`.
 - `REFERRAL_V2_ENABLED` — the referral quest-point rules approved on 2026-09-29 (#2586).
   Only the literal `true` enables them. The first boot or nightly pass that sees it on
   draws `referral_v2_started_at`; friends who joined before it stay on the old rules.

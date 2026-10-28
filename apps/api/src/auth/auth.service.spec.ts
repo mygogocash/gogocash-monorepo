@@ -140,6 +140,8 @@ function makeService(
     countBy: jest.fn().mockResolvedValue(0),
     // #2804 — "does another account already sign in with this Firebase login".
     firebaseLoginHeldByAnotherAccount: jest.fn().mockResolvedValue(false),
+    // #4430 - "does any account already sign in with this Firebase login".
+    firebaseLoginHeldByAnyAccount: jest.fn().mockResolvedValue(false),
     // #1880 — default to "account exists, now at version 1" so only the
     // revocation tests need to care.
     incrementSessionVersion: jest.fn().mockResolvedValue(1),
@@ -819,6 +821,205 @@ describe('AuthService', () => {
       // proven address must be marked proven at birth, not only on a later
       // sign-in a refresh-token client may never make.
       expect(written.email_verified).toBe(true);
+    });
+
+    describe('registration on a Firebase login an account already holds (#4430)', () => {
+      const MEMBER = '6560a1b2c3d4e5f6a7b8c9d0';
+      const NEWCOMER = '6560a1b2c3d4e5f6a7b8c9d1';
+      type Row = Record<string, unknown> & { _id: { toString: () => string } };
+      const LOGIN_FIELDS = [
+        'id_firebase',
+        'id_google',
+        'id_facebook',
+        'id_password',
+      ];
+
+      /**
+       * A users collection the mocked UserService reads and the mocked
+       * registration writes, so a test can follow the capture from the
+       * registration to the member's next sign-in.
+       */
+      function world(member: Record<string, unknown>) {
+        const rows: Row[] = [
+          { _id: { toString: () => MEMBER }, disabled: false, ...member },
+        ];
+        const matches = (row: Row, selector: Record<string, unknown>) =>
+          Object.entries(selector).every(
+            ([field, value]) => row[field] === value,
+          );
+        const made = makeService({
+          userService: {
+            findOne: jest.fn(
+              async (selector: Record<string, unknown>) =>
+                rows.find((row) => matches(row, selector)) ?? null,
+            ),
+            update: jest.fn(
+              async (
+                id: { toString: () => string },
+                patch: Record<string, unknown>,
+              ) => {
+                const row = rows.find(
+                  (candidate) => candidate._id.toString() === id.toString(),
+                );
+                return row ? { ...row, ...patch } : null;
+              },
+            ),
+            firebaseLoginHeldByAnyAccount: jest.fn(async (uid: string) =>
+              rows.some((row) =>
+                LOGIN_FIELDS.some((field) => row[field] === uid),
+              ),
+            ),
+          },
+          accountRegistration: {
+            registerVerified: jest.fn(
+              async (input: { user: Record<string, unknown> }) => {
+                const created: Row = {
+                  _id: { toString: () => NEWCOMER },
+                  disabled: false,
+                  ...input.user,
+                };
+                rows.push(created);
+                return { user: created, created: true };
+              },
+            ),
+          },
+        });
+        return { ...made, rows };
+      }
+
+      const SHARED_GOOGLE_MEMBER = {
+        id_firebase: 'line_U1',
+        provider: 'line',
+        id_google: 'shared-uid',
+        email: 'new.address@gogocash.co',
+        email_verified: true,
+        retired_password_uids: ['shared-uid'],
+      };
+
+      const oldPasswordToken = {
+        uid: 'shared-uid',
+        email: 'old.address@gogocash.co',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      };
+
+      it("signInFirebase > given a password token whose uid is a member's linked Google login (an email change retired it) > then registration is refused like an unlinked address, and no account is made", async () => {
+        const { service, accountRegistration, jwtService, rows } =
+          world(SHARED_GOOGLE_MEMBER);
+        verifyIdTokenMock.mockResolvedValue(oldPasswordToken);
+
+        const error = await service
+          .signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPasswordRegistration: true },
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(UnauthorizedException);
+        expect((error as UnauthorizedException).getResponse()).toMatchObject({
+          code: 'EMAIL_LINK_REQUIRED',
+        });
+        expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(rows).toHaveLength(1);
+      });
+
+      it("signInFirebase > given that registration attempt > then the member's next Google sign-in still lands in the member's own account", async () => {
+        const { service } = world(SHARED_GOOGLE_MEMBER);
+        verifyIdTokenMock.mockResolvedValueOnce(oldPasswordToken);
+        await service
+          .signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPasswordRegistration: true },
+          )
+          .catch(() => undefined);
+
+        verifyIdTokenMock.mockResolvedValueOnce({
+          uid: 'shared-uid',
+          email: 'member@gmail.com',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+        const google = await service.signInFirebase('id-token', {
+          country: 'TH',
+        } as any);
+
+        expect(google.auth_flow).toBe('login');
+        expect(String((google.user as { _id: unknown })._id)).toBe(MEMBER);
+      });
+
+      it.each(['id_google', 'id_facebook'])(
+        'signInFirebase > given a password token whose uid is a member %s > then registration is refused',
+        async (field) => {
+          const { service, accountRegistration } = world({
+            id_firebase: 'line_U2',
+            provider: 'line',
+            [field]: 'shared-social',
+          });
+          verifyIdTokenMock.mockResolvedValue({
+            uid: 'shared-social',
+            email: 'someone@example.com',
+            email_verified: false,
+            firebase: { sign_in_provider: 'password' },
+          });
+
+          await expect(
+            service.signInFirebase(
+              'id-token',
+              { country: 'TH', age_attested: true } as any,
+              { allowPasswordRegistration: true },
+            ),
+          ).rejects.toMatchObject({
+            response: expect.objectContaining({ code: 'EMAIL_LINK_REQUIRED' }),
+          });
+          expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+        },
+      );
+
+      it("signInFirebase > given a Google token whose uid is another member's password login > then no second account is made on it", async () => {
+        const { service, accountRegistration } = world({
+          id_firebase: 'line_U3',
+          provider: 'line',
+          id_password: 'pw-shared',
+          email: 'member@gogocash.co',
+          email_verified: true,
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-shared',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('id-token', {
+            country: 'TH',
+            age_attested: true,
+          } as any),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      });
+
+      it('PIN: signInFirebase > given a uid no account holds > then it registers as before', async () => {
+        const { service, accountRegistration } = world(SHARED_GOOGLE_MEMBER);
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fresh-uid',
+          email: 'fresh@example.com',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await expect(
+          service.signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPasswordRegistration: true },
+          ),
+        ).resolves.toMatchObject({ is_new_user: true, auth_flow: 'register' });
+        expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('signInFirebase > given an account with no email signing in with an unverified-email token > then the email is not filled in (SEC-4)', async () => {

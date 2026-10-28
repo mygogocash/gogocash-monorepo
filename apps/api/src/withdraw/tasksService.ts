@@ -7,6 +7,7 @@ import { JobService } from './cronjob/job.service';
 import type { PartnerRereadPartner } from './cronjob/partner-reread-health';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
 import { WithdrawService } from './withdraw.service';
+import { isInvolveReconciliationEnabled } from './involve-reconciliation-enabled';
 
 /**
  * #3110: the owner's status rule for the nightly re-read (Confirmed for 30
@@ -199,7 +200,7 @@ export class TasksService {
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async handleHistoricalReconciliation() {
     if (!isLegacyCronEnabled()) return;
-    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') return;
+    if (!isInvolveReconciliationEnabled()) return;
     this.logger.debug('Running daily partner conversion re-read');
     await this.tracked('purchase_pull', () => this.rereadPartners());
   }

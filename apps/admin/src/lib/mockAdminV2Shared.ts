@@ -602,7 +602,7 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     label: "GoGoPass purchases",
     enabled: false,
     when_off:
-      "Members cannot buy or renew GoGoPass. Current members keep their benefits until they end.",
+      "Members cannot buy GoGoPass. Renewals are still charged, but current members' benefits stop within a day, because their membership is no longer checked.",
   },
   mycashback_adjudication: {
     label: "Link a MyCashback account to its owner",

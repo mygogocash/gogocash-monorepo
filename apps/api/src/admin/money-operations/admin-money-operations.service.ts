@@ -56,6 +56,7 @@ import {
   JobService,
   type InvolveCohortPreviewRow,
 } from 'src/withdraw/cronjob/job.service';
+import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
@@ -75,6 +76,7 @@ import {
   type AdminMoneyOperationStatus,
   type AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
+import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -996,7 +998,7 @@ export class AdminMoneyOperationsService {
         preview_max_pages: REFRESH_PREVIEW_MAX_PAGES,
         apply_max_pages: INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort,
       },
-      enabled: process.env.INVOLVE_RECONCILIATION_ENABLED !== 'false',
+      enabled: isInvolveReconciliationEnabled(),
       note: [
         'Statuses are what Involve reports now.',
         'Statuses only move forward: a partner row that would move a final row back to open is skipped.',
@@ -1019,7 +1021,7 @@ export class AdminMoneyOperationsService {
     access: AdminGeoAccess,
   ) {
     this.assertHq(access);
-    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
+    if (!isInvolveReconciliationEnabled()) {
       throw new ForbiddenException(
         'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
       );
@@ -1146,7 +1148,7 @@ export class AdminMoneyOperationsService {
   }
 
   private adjudicationEnabled(): boolean {
-    return process.env.MYCASHBACK_ADJUDICATION_ENABLED === 'true';
+    return isMyCashbackAdjudicationEnabled();
   }
 
   private cohortRange(cohort: string) {

@@ -11,11 +11,10 @@ import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   cleanFxRates,
   configureFxRatePersistence,
+  EXCHANGERATE_API_FX_SOURCE,
   type FxRateSnapshotValue,
 } from './fx-rate-persistence';
 import { FxRateSnapshot } from './schemas/fx-rate-snapshot.schema';
-
-const FX_RATE_SNAPSHOT_SOURCE = 'exchangerate-api.com/v4/latest';
 
 function normalizeBase(base: string): string {
   return String(base ?? '')
@@ -59,8 +58,8 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     configureFxRatePersistence({
       loadLastGood: (base) => this.loadLastGood(base),
-      saveLastGood: (base, rates, fetchedAt) =>
-        this.saveLastGood(base, rates, fetchedAt),
+      saveLastGood: (base, rates, fetchedAt, source) =>
+        this.saveLastGood(base, rates, fetchedAt, source),
       onColdFetchFailure: (base) => {
         void this.alertColdFetchFailure(base);
       },
@@ -99,11 +98,15 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
    * back. When the stored row is newer the filter misses, the upsert tries an
    * insert on the same `_id`, and the duplicate-key error is the expected
    * "someone already stored something newer" answer.
+   *
+   * `source` names the provider that priced the table (#3097 D7). It defaults
+   * to exchangerate-api.com, the only provider before D7.
    */
   async saveLastGood(
     base: string,
     rates: Record<string, number>,
     fetchedAt: Date,
+    source: string = EXCHANGERATE_API_FX_SOURCE,
   ): Promise<void> {
     const key = normalizeBase(base);
     const cleaned = cleanFxRates(rates);
@@ -116,7 +119,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
             $set: {
               rates: cleaned,
               fetched_at: fetchedAt,
-              source: FX_RATE_SNAPSHOT_SOURCE,
+              source,
             },
           },
           { upsert: true },

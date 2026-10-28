@@ -2,6 +2,7 @@ import {
   confirmedAfterCutoverMongoMatch,
   isConfirmedConversion,
   resolvePaidOnlyWithdrawFrom,
+  waitsForPartnerPayment,
 } from './confirmed-conversion';
 
 /*
@@ -322,6 +323,117 @@ describe('isConfirmedConversion and its Mongo twin (#3107 D3)', () => {
     expect(twin.$or[3]).toEqual({
       partner_approved_at: { $type: 'date', $lt: FROM },
     });
+  });
+});
+
+describe('waitsForPartnerPayment (#3107 tracked notice)', () => {
+  const pending = (fields: Row): Row => ({
+    conversion_status: 'pending',
+    ...fields,
+  });
+
+  const waitRows: Array<{ name: string; row: Row; waits: boolean }> = [
+    {
+      name: 'Involve purchase made before the cut-over',
+      row: pending({ source: 'involve', datetime_conversion: BEFORE }),
+      waits: true,
+    },
+    {
+      name: 'Involve purchase made after the cut-over',
+      row: pending({ source: 'involve', datetime_conversion: AFTER }),
+      waits: true,
+    },
+    {
+      name: 'a postback row with no source',
+      row: pending({ datetime_conversion: AFTER }),
+      waits: true,
+    },
+    {
+      name: 'a row whose source is null',
+      row: pending({ source: null, datetime_conversion: AFTER }),
+      waits: true,
+    },
+    {
+      name: 'Involve purchase with no readable purchase time',
+      row: pending({ source: 'involve' }),
+      waits: true,
+    },
+    {
+      name: 'AccessTrade purchase',
+      row: pending({ source: 'accesstrade', datetime_conversion: AFTER }),
+      waits: false,
+    },
+    {
+      name: 'Optimise purchase',
+      row: pending({ source: 'optimise', datetime_conversion: AFTER }),
+      waits: false,
+    },
+    {
+      name: 'Impact purchase',
+      row: pending({ source: 'impact', datetime_conversion: AFTER }),
+      waits: false,
+    },
+    {
+      name: 'quest prize',
+      row: pending({
+        source: 'involve',
+        quest_synthetic_reward: true,
+        datetime_conversion: AFTER,
+      }),
+      waits: false,
+    },
+    {
+      name: 'referral bonus payout',
+      row: pending({
+        source: 'involve',
+        offer_name: 'referral_bonus_conversion',
+        datetime_conversion: AFTER,
+      }),
+      waits: false,
+    },
+    {
+      name: 'Involve purchase the partner has already paid',
+      row: pending({
+        source: 'involve',
+        datetime_conversion: AFTER,
+        partner_paid_at: AFTER,
+      }),
+      waits: false,
+    },
+  ];
+
+  it.each(waitRows)('with the cut-over set: $name', ({ row, waits }) => {
+    expect(waitsForPartnerPayment(row, FROM)).toBe(waits);
+  });
+
+  it('with no cut-over nothing waits', () => {
+    for (const { name, row } of waitRows) {
+      expect({ name, waits: waitsForPartnerPayment(row, null) }).toEqual({
+        name,
+        waits: false,
+      });
+    }
+  });
+
+  it('agrees with the withdraw gate once the order is approved after the cut-over and not yet paid', () => {
+    for (const { name, row } of waitRows) {
+      const approvedLater = {
+        ...row,
+        conversion_status: 'approved',
+        partner_approved_at: AFTER,
+      };
+      expect({ name, waits: waitsForPartnerPayment(row, FROM) }).toEqual({
+        name,
+        waits: !isConfirmedConversion(approvedLater, FROM),
+      });
+    }
+  });
+
+  it('leaves the row it is given untouched', () => {
+    const row = pending({ source: 'involve', datetime_conversion: BEFORE });
+    const copy = { ...row };
+    waitsForPartnerPayment(row, FROM);
+    expect(row).toEqual(copy);
   });
 });
 

@@ -49,9 +49,14 @@ another account" 409 for email-password (#2804).
 - Erased accounts still count, unlike erasure's live-owner check: sign-in looks
   these fields up without an `anonymized_at` filter.
 - LINE and Telegram ids are not Firebase uids and only check their own field.
-- Registration (`signInFirebase` create) does not run this check yet: it checks
-  only `id_firebase` and the token provider's own field. Pairs linked before
-  #2804 may also still exist until cleaned.
+- Registration (`signInFirebase` create) refuses a uid that any account
+  already holds in one of these fields (`UserService.firebaseLoginHeldByAnyAccount`,
+  #4430), with the same `EMAIL_LINK_REQUIRED` answer as an address on no
+  account. Otherwise the new account would hold it as `id_firebase`, which
+  sign-in looks up first, and capture that member's linked Google, Facebook
+  or password sign-in. `firebase_phone_uids` is not searched: it is history,
+  and a phone login moves with its number (#2803). Pairs linked before #2804
+  may also still exist until cleaned.
 
 ## Unproven emails and old Firebase logins (SEC-4, SEC-7)
 

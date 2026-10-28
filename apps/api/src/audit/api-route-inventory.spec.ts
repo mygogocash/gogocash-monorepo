@@ -773,10 +773,15 @@ describe('API route inventory', () => {
       //   /withdraw/delete-user-data, `superadmin`. It starts the member flow's
       //   30-day account deletion and writes one admin activity event in the
       //   same transaction.
-      total: 645,
-      controllers: 107,
-      paths: 558,
-      public: 96,
+      // +1 controller / +1 path / +1 total / +1 public 2026-10-28 (#2835):
+      //   ShopLinksMemberController with GET /shop-links. Public like GET
+      //   /explore/shops: the brand page is public, it returns no member
+      //   data, and it answers { shops: [] } with no read while
+      //   SHOP_LINKS_MEMBER_ENABLED is off.
+      total: 646,
+      controllers: 108,
+      paths: 559,
+      public: 97,
       authenticated: 146,
       role_gated: 392,
       partner_scoped: 1,
@@ -1558,6 +1563,10 @@ describe('API route inventory', () => {
       roles: ['superadmin'],
     });
     expect(findRoute(inventory, 'GET', '/countries')).toMatchObject({
+      classification: 'public',
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/shop-links')).toMatchObject({
       classification: 'public',
       roles: [],
     });

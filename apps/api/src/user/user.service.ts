@@ -83,6 +83,7 @@ import {
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
 import { type OldPasswordLogins } from 'src/auth/retired-password-login';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -1275,7 +1276,7 @@ export class UserService {
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
-    if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
+    if (isQuestTaskV2Enabled()) {
       throw new ServiceUnavailableException({
         code: 'CENTRAL_REGISTRATION_REQUIRED',
         message:
@@ -1677,6 +1678,26 @@ export class UserService {
     const holder = await this.userModel.exists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
+    });
+    return Boolean(holder);
+  }
+
+  /**
+   * #4430: whether any account, erased ones included, already holds this
+   * Firebase login in a field that signs in with it (`FIREBASE_LOGIN_FIELDS`).
+   * Registration asks before it makes an account whose `id_firebase` would be
+   * this login: sign-in looks `id_firebase` up first, so that new account
+   * would capture the holder's linked Google, Facebook or password sign-in.
+   *
+   * `firebase_phone_uids` is not asked: it is history, not a sign-in (see
+   * `loginInUseByLiveAccount`), and a phone login moves with its number to
+   * whoever holds the number now (#2803). `retired_password_uids` is not asked
+   * either: a retired login that still signs in to the account is in one of
+   * the fields above, and that list has no index.
+   */
+  async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      $or: UserService.firebaseLoginClauses(firebaseUid),
     });
     return Boolean(holder);
   }

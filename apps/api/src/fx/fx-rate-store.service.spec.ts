@@ -3,6 +3,7 @@ import {
   getFxRatePersistence,
 } from './fx-rate-persistence';
 import { FxRateStoreService } from './fx-rate-store.service';
+import { BOT_FX_SOURCE } from './bot-fx-rates';
 
 function snapshotModelReturning(doc: unknown) {
   return {
@@ -87,6 +88,49 @@ describe('FxRateStoreService (#3097)', () => {
     await expect(
       store.saveLastGood('MYR', { USD: 0.22 }, new Date()),
     ).resolves.toBeUndefined();
+  });
+
+  it('stores the source that priced the table (#3097 D7)', async () => {
+    const model = snapshotModelReturning(null);
+    const store = new FxRateStoreService(model as never, {} as never);
+    const fetchedAt = new Date('2026-10-20T01:00:00.000Z');
+
+    await store.saveLastGood(
+      'MYR',
+      { USD: 0.2, THB: 7 },
+      fetchedAt,
+      BOT_FX_SOURCE,
+    );
+
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: 'MYR', fetched_at: { $lt: fetchedAt } },
+      {
+        $set: {
+          rates: { USD: 0.2, THB: 7 },
+          fetched_at: fetchedAt,
+          source: 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+        },
+      },
+      { upsert: true },
+    );
+  });
+
+  it('passes the source through the hooks it registers (#3097 D7)', async () => {
+    const model = snapshotModelReturning(null);
+    const store = new FxRateStoreService(
+      model as never,
+      { dispatch: jest.fn() } as never,
+    );
+    store.onModuleInit();
+
+    await getFxRatePersistence()?.saveLastGood(
+      'PHP',
+      { USD: 0.017 },
+      new Date('2026-10-20T01:00:00.000Z'),
+      BOT_FX_SOURCE,
+    );
+
+    expect(model.updateOne.mock.calls[0][1].$set.source).toBe(BOT_FX_SOURCE);
   });
 
   it('alerts once per currency per Bangkok day, however many orders hit the outage', async () => {

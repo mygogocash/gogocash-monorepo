@@ -18,6 +18,7 @@ import {
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
+import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
 import {
   MissionOrder,
   type MissionOrderDocument,
@@ -611,7 +612,7 @@ export class JobService {
       | number
       | ReconcileInvolveHistoricalCohortsOptions = INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   ): Promise<ReconcileInvolveHistoricalCohortsResult> {
-    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
+    if (!isInvolveReconciliationEnabled()) {
       this.logger.log(
         'Involve historical reconciliation disabled via INVOLVE_RECONCILIATION_ENABLED=false',
       );

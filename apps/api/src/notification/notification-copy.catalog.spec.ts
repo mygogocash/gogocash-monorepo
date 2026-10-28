@@ -323,6 +323,96 @@ describe('notification copy catalog > referral.friend_joined promises cash only 
 });
 
 /**
+ * #3107 paid-only: from the cut-over, an Involve purchase becomes withdrawable
+ * once the store has paid GoGoCash, not once it confirms the order. The sender
+ * says so with `withdrawableWhen: 'partner_paid'`; without it the notice keeps
+ * today's sentence word for word.
+ */
+describe('notification copy catalog > cashback.tracked says when the cashback becomes withdrawable (#3107)', () => {
+  const TODAY_LINE: Record<string, string> = {
+    en: 'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+    th: 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+    vi: 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+  };
+  const PAID_LINE: Record<string, string> = {
+    en: 'Pending means the store still has to confirm your order and pay GoGoCash for it. Once the store has paid, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+    th: 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณและชำระเงินให้ GoGoCash เมื่อร้านค้าชำระเงินแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+    vi: 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn và thanh toán cho GoGoCash. Khi cửa hàng đã thanh toán, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+  };
+
+  const render = (vars: Record<string, string>, locale: string) =>
+    renderNotificationCopy(
+      'cashback.tracked',
+      vars as Parameters<typeof renderNotificationCopy>[1],
+      locale,
+    );
+
+  it.each([...USER_LOCALES])(
+    "in %s > given no selector > then it keeps today's sentence",
+    (locale) => {
+      const rendered = render({ ...FULL_VARS }, locale);
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(TODAY_LINE[locale]);
+      expect(rendered.lines).not.toContain(PAID_LINE[locale]);
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    "in %s > given the cashback waits for the store's payment > then it says it becomes withdrawable once the store has paid",
+    (locale) => {
+      const rendered = render(
+        { ...FULL_VARS, withdrawableWhen: 'partner_paid' },
+        locale,
+      );
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(PAID_LINE[locale]);
+      expect(rendered.lines).not.toContain(TODAY_LINE[locale]);
+    },
+  );
+
+  it.each([
+    ['PARTNER_PAID'],
+    [' partner_paid '],
+    ['paid'],
+    ['true'],
+    [''],
+  ] as const)(
+    "given a withdrawableWhen of %p > then it keeps today's sentence",
+    (value) => {
+      for (const locale of USER_LOCALES) {
+        const rendered = render(
+          { ...FULL_VARS, withdrawableWhen: value },
+          locale,
+        );
+        expect(rendered.lines).toContain(TODAY_LINE[locale]);
+        expect(rendered.lines).not.toContain(PAID_LINE[locale]);
+      }
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > both versions keep the subject, every other line and the caller values, and never print the selector',
+    (locale) => {
+      const today = render({ ...FULL_VARS }, locale);
+      const paid = render(
+        { ...FULL_VARS, withdrawableWhen: 'partner_paid' },
+        locale,
+      );
+      expect(paid.subject).toBe(today.subject);
+      expect(paid.lines.filter((line) => line !== PAID_LINE[locale])).toEqual(
+        today.lines.filter((line) => line !== TODAY_LINE[locale]),
+      );
+      const copy = [paid.subject, ...paid.lines].join('\n');
+      for (const value of ['1,250.75 THB', 'Shopee', 'ref-42']) {
+        expect(copy).toContain(value);
+      }
+      expect(copy).not.toMatch(/partner_paid|withdrawableWhen/);
+      expect(paid.push.body).toBe(paid.lines.join(' '));
+    },
+  );
+});
+
+/**
  * #2588 — member emails say what happened, what it means and what to do next.
  *
  * Pins the shape, not every word: each rewritten email must still carry the

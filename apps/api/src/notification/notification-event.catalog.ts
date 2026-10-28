@@ -94,6 +94,15 @@ export interface NotificationEventVars {
    * same for every reader.
    */
   readonly dueAt?: string;
+  /**
+   * `cashback.tracked` only, and never printed: which sentence says when the
+   * cashback becomes withdrawable (#3107 paid-only). Exactly `'partner_paid'`
+   * says it moves to the withdrawable balance once the store has paid
+   * GoGoCash; the sender writes it only while `PAID_ONLY_WITHDRAW_FROM` is set
+   * and `waitsForPartnerPayment` holds. Absent sends today's sentence, which
+   * says it moves once the store confirms the order.
+   */
+  readonly withdrawableWhen?: 'partner_paid';
 }
 
 export interface RenderedNotification {

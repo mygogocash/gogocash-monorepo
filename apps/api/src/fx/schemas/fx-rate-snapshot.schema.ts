@@ -10,8 +10,9 @@ export type FxRateSnapshotDocument = HydratedDocument<FxRateSnapshot>;
  * and the built-in `_id` index is the only index: no secondary index, nothing
  * to migrate. The row survives deploys so a restarted server can still price
  * non-THB/USD conversions while the free upstream is unreachable — but only
- * while `fetched_at` is younger than the helper's age limit. It persists
- * whatever the free upstream last returned; it is not a contracted rate.
+ * while `fetched_at` is younger than the helper's age limit. `source` names
+ * the provider that priced the table: the Bank of Thailand daily average
+ * (#3097 D7, when switched on) or the free exchangerate-api.com.
  */
 @Schema({ collection: 'fx_rate_snapshots', versionKey: false })
 export class FxRateSnapshot {

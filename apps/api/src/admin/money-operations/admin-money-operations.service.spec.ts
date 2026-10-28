@@ -1772,4 +1772,29 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(ctx.reconcile).not.toHaveBeenCalled();
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
   });
+
+  // The Partner refresh panel offers Apply only when the preview says the
+  // re-read can run, so `enabled` must follow the kill switch exactly: off
+  // only for the exact value `false`.
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['0', true],
+    ['False', true],
+    ['false', false],
+  ])(
+    'with INVOLVE_RECONCILIATION_ENABLED=%p the preview reports enabled=%p',
+    async (value, enabled) => {
+      if (value === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+      const ctx = build({ partnerPages, storedStatuses });
+      const preview = await ctx.service.previewInvolveRefresh(
+        { cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary.enabled).toBe(enabled);
+    },
+  );
 });

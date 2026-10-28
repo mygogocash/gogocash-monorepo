@@ -94,6 +94,10 @@ import {
   partnerStatusWord,
 } from 'src/common/partner-paid';
 import {
+  resolvePaidOnlyWithdrawFrom,
+  waitsForPartnerPayment,
+} from 'src/common/confirmed-conversion';
+import {
   CLAIM_ATTACH_RAW_FIELDS,
   claimAttachRecordOf,
   claimAttachStateHash,
@@ -2100,6 +2104,12 @@ export class ConversionIngestService {
    * gated on `pending` and must not be reused for approvals. Repeat postbacks for
    * the same pending conversion are harmless: the conversion id is the occurrence
    * identity, so the delivery ledger fences them.
+   *
+   * #3107 paid-only: while `PAID_ONLY_WITHDRAW_FROM` is set, an Involve purchase
+   * becomes withdrawable only once the store has paid GoGoCash
+   * (`waitsForPartnerPayment`), so the vars carry `withdrawableWhen:
+   * 'partner_paid'` and the copy says so. Unset adds nothing: the vars are
+   * exactly what they were.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,
@@ -2115,6 +2125,10 @@ export class ConversionIngestService {
 
     const payout = Number(payload.payout ?? 0);
     try {
+      const waitsForPayment = waitsForPartnerPayment(
+        payload,
+        resolvePaidOnlyWithdrawFrom(),
+      );
       await this.notifications.dispatch({
         userId,
         event: 'cashback.tracked',
@@ -2127,6 +2141,9 @@ export class ConversionIngestService {
           currency: String(payload.currency ?? ''),
           merchant: String(payload.offer_name ?? ''),
           reference: String(payload.conversion_id ?? ''),
+          ...(waitsForPayment
+            ? { withdrawableWhen: 'partner_paid' as const }
+            : {}),
         },
       });
     } catch {

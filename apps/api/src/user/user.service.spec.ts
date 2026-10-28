@@ -154,6 +154,24 @@ describe('UserService', () => {
     });
   });
 
+  it.each([undefined, '', 'false', '1'])(
+    'with task-v2 off (QUEST_TASK_V2_ENABLED=%p), direct account creation is not refused and saves the account',
+    async (value) => {
+      if (value === undefined) delete process.env.QUEST_TASK_V2_ENABLED;
+      else process.env.QUEST_TASK_V2_ENABLED = value;
+      const saved = { id_firebase: 'direct' };
+      findOneAndUpdate.mockResolvedValue(saved);
+      await expect(
+        service.createFromFirebase({ id_firebase: 'direct' } as never),
+      ).resolves.toBe(saved);
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { id_firebase: 'direct' },
+        expect.anything(),
+        { upsert: true, returnDocument: 'after' },
+      );
+    },
+  );
+
   describe('incrementSessionVersion', () => {
     it('given sign out everywhere > then the version bump and the revocation time land in one atomic write (SEC-7)', async () => {
       // Firebase ID tokens carry no session_version, so the revocation TIME is
@@ -702,6 +720,95 @@ describe('UserService', () => {
 
       await expect(
         service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+      ).rejects.toBe(failure);
+    });
+  });
+
+  /**
+   * #4430: registration must not make a new account on a Firebase login an
+   * account already signs in with. Unlike the link-time check above, there is
+   * no linking account to leave out.
+   */
+  describe('firebaseLoginHeldByAnyAccount', () => {
+    const usersCollection = (rows: Array<Record<string, unknown>>) =>
+      exists.mockImplementation(async (filter: Record<string, unknown>) => {
+        const row = rows.find((candidate) => rowMatches(candidate, filter));
+        return row ? { _id: row._id } : null;
+      });
+
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnyAccount > given an account holds the uid in %s > then true',
+      async (field) => {
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U1',
+            [field]: 'uid-shared',
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it('firebaseLoginHeldByAnyAccount > given only an erased account still holds it > then true', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'deleted:x',
+          id_google: 'uid-shared',
+          anonymized_at: new Date(),
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+    });
+
+    it('PIN: firebaseLoginHeldByAnyAccount > given the uid sits only in phone-login history, the retired list or a LINE id > then false', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U2',
+          firebase_phone_uids: ['uid-shared'],
+        },
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U3',
+          retired_password_uids: ['uid-shared'],
+        },
+        { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(false);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > searches the four login fields in one query, with no account left out', async () => {
+      usersCollection([]);
+
+      await service.firebaseLoginHeldByAnyAccount('uid-shared');
+
+      expect(exists).toHaveBeenCalledWith({
+        $or: [
+          { id_firebase: 'uid-shared' },
+          { id_google: 'uid-shared' },
+          { id_facebook: 'uid-shared' },
+          { id_password: 'uid-shared' },
+        ],
+      });
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
+      const failure = new Error('mongo timeout');
+      exists.mockRejectedValue(failure);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
       ).rejects.toBe(failure);
     });
   });

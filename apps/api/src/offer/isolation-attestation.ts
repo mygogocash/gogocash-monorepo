@@ -70,7 +70,6 @@ export interface PreviewIsolationAttestation {
   feature_flags: {
     minipay_enabled: boolean;
     gogotrack_enabled: boolean;
-    referral_bonus_enabled: boolean;
     person_profile_sync_enabled: boolean;
   };
   isolation_gate: {
@@ -227,8 +226,6 @@ function buildAttestation(
       // OPT-IN flags: only literal 'true' enables
       minipay_enabled: env.MINIPAY_ENABLED === 'true',
       gogotrack_enabled: gogotrackEnabled,
-      referral_bonus_enabled:
-        env.REFERRAL_BONUS_ENABLED?.trim().toLowerCase() === 'true',
       person_profile_sync_enabled:
         env.PERSON_PROFILE_SYNC_ENABLED?.trim().toLowerCase() === 'true',
     },

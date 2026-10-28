@@ -1,14 +1,26 @@
 import { Injectable } from '@nestjs/common';
+import { isMyCashbackAdjudicationEnabled } from 'src/admin/money-operations/mycashback-adjudication-enabled';
 import { isBrandAffiliateRoutingEnabled } from 'src/brand/brand.service';
+import { areRevenueCatEntitlementsEnabled } from 'src/customer-billing/revenuecat.options';
+import { isFloatingWidgetEnabled } from 'src/floating-widget/floating-widget-enabled';
 import { areNotificationCampaignsEnabled } from 'src/notification-campaign/notification-campaign-enabled';
 import { isMissingOrderEvidenceEnabled } from 'src/offer/missing-order-evidence.constraints';
 import { isQuestRevisionWorkflowEnabled } from 'src/point/quest-revision-readiness';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
+import { isSupportChatEnabled } from 'src/support-inbox/support-chat-enabled';
+import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
 
 export type AdminFeatureKey =
   | 'notification_campaign_sending'
   | 'quest_revisions'
   | 'brand_affiliate_linking'
-  | 'missing_order_evidence';
+  | 'missing_order_evidence'
+  | 'floating_widget'
+  | 'quest_tasks_v2'
+  | 'partner_reread'
+  | 'support_chat'
+  | 'gogopass'
+  | 'mycashback_adjudication';
 
 export type AdminFeatureStatus = {
   key: AdminFeatureKey;
@@ -56,6 +68,51 @@ const FEATURES: readonly FeatureDefinition[] = [
     when_off:
       'Customers cannot attach proof yet, so claims arrive without it. This turns on once the app can upload proof.',
     isEnabled: () => isMissingOrderEvidenceEnabled(),
+  },
+  {
+    key: 'floating_widget',
+    label: 'Floating bubble on the app home',
+    when_off: 'Members see no floating bubble. Engineering turns it on.',
+    isEnabled: () => isFloatingWidgetEnabled(),
+  },
+  {
+    key: 'quest_tasks_v2',
+    label: 'New quest tasks',
+    when_off:
+      'Quests keep the old task list; the new task types cannot be saved.',
+    isEnabled: () => isQuestTaskV2Enabled(),
+  },
+  {
+    key: 'partner_reread',
+    label: 'Nightly partner re-read',
+    when_off:
+      'Partner changes are not read again at night until it is back on.',
+    isEnabled: () => isInvolveReconciliationEnabled(),
+  },
+  {
+    key: 'support_chat',
+    label: 'In-app chat',
+    when_off:
+      'Members cannot start a chat in the app. Chats already open stay readable here.',
+    isEnabled: () => isSupportChatEnabled(),
+  },
+  {
+    key: 'gogopass',
+    label: 'GoGoPass purchases',
+    when_off:
+      // With the switch off nothing refreshes last_verified_at, and benefits
+      // need a check from the last 24 hours (revenuecat-benefit-eligibility).
+      // The store or RevenueCat still charges auto-renewals; only our record
+      // of them stops (the webhook answers 503).
+      "Members cannot buy GoGoPass. Renewals are still charged, but current members' benefits stop within a day, because their membership is no longer checked.",
+    isEnabled: () => areRevenueCatEntitlementsEnabled(),
+  },
+  {
+    key: 'mycashback_adjudication',
+    label: 'Link a MyCashback account to its owner',
+    when_off:
+      'Link owner answers that it is switched off. The contested list still works.',
+    isEnabled: () => isMyCashbackAdjudicationEnabled(),
   },
 ];
 

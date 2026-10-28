@@ -244,6 +244,7 @@
   "mobilePhoneAttemptExpired": "This verification attempt expired. Start phone verification again.",
   "mobilePhoneCodeSent": "We sent a verification code to {phone}.",
   "mobilePhoneCodeInvalid": "That code is invalid or expired. Check the code or request a new one.",
+  "mobilePhoneSignInStale": "Your phone sign-in has expired. Request a new code and try again.",
   "mobilePhoneAlreadyLinked": "This phone number is already linked to another account. Keep using your original sign-in method or contact support.",
   "mobilePhoneLinkRejected": "We couldn't link this phone to your account. Keep using your original sign-in method and try again, or contact support.",
   "mobilePhoneSessionExpired": "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",

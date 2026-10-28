@@ -18,6 +18,7 @@ import {
   CreateAffiliateDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
+import { assertLegacyMintDestination } from './legacy-mint-destination';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -1082,6 +1083,15 @@ export class InvolveService implements OnModuleInit {
       user._id.toString(),
       options,
     );
+  }
+
+  /**
+   * #2835: POST /involve/create-affiliate only. The checks the member mint
+   * makes before this route mints (see assertLegacyMintDestination). Not used
+   * by the member mint, which checks in resolveMintTarget, or by GoGoTrack.
+   */
+  checkLegacyMintDestination(dto: CreateAffiliateDto): Promise<void> {
+    return assertLegacyMintDestination(this.offerModel, dto);
   }
 
   /**

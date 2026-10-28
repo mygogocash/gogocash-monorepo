@@ -1282,6 +1282,50 @@ describe('InvolveService', () => {
     });
   });
 
+  describe('checkLegacyMintDestination (#2835)', () => {
+    const REVIEWED_SHOPEE = {
+      source: 'involve',
+      offer_id: 5031,
+      merchant_id: 103877,
+      tracking_link: 'https://invol.co/aff_m?offer_id=5031&aff_id=1',
+      merchant_domains: ['shopee.co.th'],
+    };
+    const catalogue = (row: Record<string, unknown> | null) =>
+      offerModel.findOne.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(row),
+        }),
+      });
+
+    it('checkLegacyMintDestination > given a deeplink host outside the reviewed merchant domains > then it refuses before any mint', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://evil.example/landing',
+        }),
+      ).rejects.toThrow('deeplink host does not match the selected merchant');
+      expect(offerModel.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ offer_id: 5031, merchant_id: 103877 }),
+      );
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('checkLegacyMintDestination > given a shop page on the reviewed domain > then it lets the mint through', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shopee.co.th/xiaomi.thailand',
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('rationed page destination (#3054)', () => {
     it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
       const user = { _id: new Types.ObjectId() };

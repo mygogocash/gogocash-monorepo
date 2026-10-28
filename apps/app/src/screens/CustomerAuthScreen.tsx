@@ -259,6 +259,7 @@ type OtpFailureKind =
   | "code"
   | "code-expired"
   | "link-required"
+  | "sign-in-stale"
   | "system"
   | FirebaseExchangeFailureKind;
 type SocialProvider = (typeof webAuthPage.socialProviders)[number];
@@ -309,6 +310,9 @@ function getOtpFailureCopy(failure: OtpFailureKind): string {
       return webAuthPage.otp.expiredAria;
     case "link-required":
       return authSendErrorMessages.unlinkedPhone;
+    case "sign-in-stale":
+      // #2816: the API's PHONE_SIGN_IN_STALE. Resend is unlocked with it.
+      return "Your phone sign-in has expired. Request a new code and try again.";
     case "account-disabled":
       return "This account is disabled. Contact support.";
     case "identity-verification":
@@ -1301,7 +1305,9 @@ export function CustomerAuthScreen({
           failure = "code";
         } else if (step === "exchange") {
           const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
-          if (exchangeFailure === "phone-link-required") {
+          if (exchangeFailure === "phone-sign-in-stale") {
+            failure = "sign-in-stale";
+          } else if (exchangeFailure === "phone-link-required") {
             failure = "link-required";
           } else if (
             exchangeFailure === "account-disabled" ||
@@ -1315,7 +1321,21 @@ export function CustomerAuthScreen({
             failure = "system";
           }
         }
-        if (failure === "code-expired") {
+        // #2816: the API refused this Firebase sign-in itself, so sending it
+        // again can never work. Forget it and sign Firebase out: the next
+        // attempt confirms a new code. A failure the API did not decide
+        // (network, 5xx, 429, unknown) keeps the token for a retry (#250).
+        if (
+          failure === "sign-in-stale" ||
+          failure === "link-required" ||
+          failure === "identity-verification"
+        ) {
+          clearVerifiedPhoneAttempt();
+          const { signOutRefusedFirebaseSignIn } =
+            await import("@mobile/auth/firebaseLogin");
+          await signOutRefusedFirebaseSignIn();
+        }
+        if (failure === "code-expired" || failure === "sign-in-stale") {
           unlockResendNow();
         }
         setOtpFailure(failure);

@@ -271,7 +271,11 @@ export class InvolveController {
         merchantId: Number(createInvolveDto.merchant_id),
         client: readTapClient(req),
       },
-      this.involveService.createAffiliate(createInvolveDto, id),
+      // #2835: refuse what the member mint refuses before anything is minted.
+      // Inside the tap's work, so a refusal is recorded like any failed mint.
+      this.involveService
+        .checkLegacyMintDestination(createInvolveDto)
+        .then(() => this.involveService.createAffiliate(createInvolveDto, id)),
     ).then(async (deeplink) => {
       await this.analytics.capture(
         'affiliate_deeplink_generated',
