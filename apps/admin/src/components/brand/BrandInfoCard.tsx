@@ -115,9 +115,12 @@ function SwitchRow({
 export default function BrandInfoCard({
   page,
   onSave,
+  canEdit,
 }: {
   page: BrandPageView;
   onSave: (input: BrandPageInfoInput) => Promise<void>;
+  /** #2890: the save is Super Admin only on the API. False hides Edit. */
+  canEdit: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftFrom(page));
@@ -193,10 +196,14 @@ export default function BrandInfoCard({
               {saving ? "Saving…" : "Save changes"}
             </ControlButton>
           </div>
-        ) : (
+        ) : canEdit ? (
           <ControlButton role="secondary" onClick={begin}>
             Edit
           </ControlButton>
+        ) : (
+          <p className="text-head-sm text-gray-600 dark:text-gray-400">
+            Only a Super Admin can change brand info.
+          </p>
         )}
       </div>
 

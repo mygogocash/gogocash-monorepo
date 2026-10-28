@@ -2373,18 +2373,18 @@ const FormOffer = ({
                       offer._id}
                   </h3>
                   <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200">
-                    Edit offer
+                    {canEdit ? "Edit offer" : "View offer"}
                   </span>
                 </>
               ) : (
                 <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-                  Edit offer
+                  {canEdit ? "Edit offer" : "View offer"}
                 </h3>
               )}
             </div>
             <p className="max-w-2xl text-sm leading-snug text-pretty text-gray-500 dark:text-gray-400">
               <span className="font-semibold text-gray-900 dark:text-white">
-                You edit
+                {canEdit ? "You edit" : "A Super Admin edits"}
               </span>{" "}
               names, caps, tracking links, images, and display tags.{" "}
               <span className="font-semibold text-gray-900 dark:text-white">
@@ -2393,9 +2393,11 @@ const FormOffer = ({
               show partner feed data (not saved from this screen).
             </p>
             <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
-                Editable fields below
-              </span>
+              {canEdit ? (
+                <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
+                  Editable fields below
+                </span>
+              ) : null}
               <span className="inline-flex items-center rounded-md bg-gray-500/10 px-2 py-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400">
                 Partner feed = read-only
               </span>

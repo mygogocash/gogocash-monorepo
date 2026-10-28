@@ -202,10 +202,13 @@ export default function ProgrammesCard({
   page,
   onMakeMain,
   onPickTab,
+  canPickMainLink,
 }: {
   page: BrandPageView;
   onMakeMain: (offerId: string) => Promise<void>;
   onPickTab: (code: string) => void;
+  /** #2890: setting the main link is Super Admin only on the API. */
+  canPickMainLink: boolean;
 }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -275,13 +278,14 @@ export default function ProgrammesCard({
       <LinkSuggestionPanel
         suggestions={suggestions}
         programmes={page.programmes}
+        canPickMainLink={canPickMainLink}
       />
 
       {needsPick.length ? (
         <p className="text-head-sm mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600">
-          No main link for {needsPick.join(", ")} yet. Pick one with “Make main
-          link”. Until then the app keeps showing each link as its own card,
-          like today.
+          {canPickMainLink
+            ? `No main link for ${needsPick.join(", ")} yet. Pick one with “Make main link”. Until then the app keeps showing each link as its own card, like today.`
+            : `No main link for ${needsPick.join(", ")} yet. Only a Super Admin can pick one. Until then the app keeps showing each link as its own card, like today.`}
         </p>
       ) : null}
       {error ? (
@@ -296,7 +300,7 @@ export default function ProgrammesCard({
             key={p.offer_id}
             programme={p}
             view={page.view}
-            canMakeMain={p.state === "live" && !p.is_main}
+            canMakeMain={canPickMainLink && p.state === "live" && !p.is_main}
             suggested={p.offer_id === suggestedId}
             busy={busyId !== null}
             onMakeMain={() => void makeMain(p.offer_id)}
