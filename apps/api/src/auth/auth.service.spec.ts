@@ -554,6 +554,158 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalled();
     });
 
+    it('signInFirebase > given a phone login whose number another member holds as verified > then signs in as that member and writes nothing (#2816)', async () => {
+      // The member moved from +66812345678 to +66899999999. The carrier gave the
+      // old number to another member, who verified it on their own account. The
+      // member's old phone login still holds that number at Google.
+      const HOLDER_ID = '507f191e810c19729de860eb';
+      const movedAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-moved', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => HOLDER_ID },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.id_firebase === 'phone-uid-moved') return movedAccount;
+        if (query.verified_phone_e164 === '+66812345678') return holder;
+        return null;
+      });
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({ userService: { findOne } });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH' } as any,
+        { allowPhoneRegistration: true },
+      );
+
+      expect(result).toMatchObject({
+        user: holder,
+        is_new_user: false,
+        auth_flow: 'login',
+        token: 'signed.jwt.token',
+      });
+      expect(findOne).toHaveBeenCalledWith({
+        verified_phone_e164: '+66812345678',
+      });
+      expect(issue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: HOLDER_ID,
+          firebaseId: 'holder-uid',
+        }),
+      );
+      expect(jwtService.sign).not.toHaveBeenCalledWith(
+        expect.objectContaining({ userId: USER_ID }),
+        expect.anything(),
+      );
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone login whose number no account holds as verified > then refuses it and registers nothing (#2816)', async () => {
+      const movedAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-moved', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.id_firebase === 'phone-uid-moved' ? movedAccount : null,
+      );
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({ userService: { findOne } });
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const error = await service
+        .signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        })
+        .then(
+          () => null,
+          (rejection: unknown) => rejection,
+        );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        code: 'PHONE_LINK_REQUIRED',
+        message:
+          'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+      });
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given the account that holds the number is disabled > then forbids the sign-in and writes nothing (#2816)', async () => {
+      const movedAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-moved', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => '507f191e810c19729de860eb' },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+          disabled: true,
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.id_firebase === 'phone-uid-moved') return movedAccount;
+        if (query.verified_phone_e164 === '+66812345678') return holder;
+        return null;
+      });
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({ userService: { findOne } });
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
     it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {
       const { service } = makeService({
         userService: { findOne: jest.fn().mockResolvedValue(null) },
@@ -1690,6 +1842,49 @@ describe('AuthService', () => {
       const logged = warn.mock.calls.map((call) => String(call[0])).join('\n');
       expect(logged).not.toContain('+66812345678');
       expect(logged).not.toContain(STAGING_UID);
+    });
+
+    it('signInFirebase > given a staging phone token whose number is not the verified phone of its account > then refuses it and never looks up a holder by phone (#2816)', async () => {
+      const victim = makeUser({ id_firebase: STAGING_UID, provider: 'phone' });
+      const holder = makeUser({
+        _id: { toString: () => '507f191e810c19729de860eb' },
+        id_firebase: 'holder-uid',
+        provider: 'phone',
+      });
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.id_firebase === STAGING_UID) {
+          return { ...victim, verified_phone_e164: '+66899999999' };
+        }
+        if (query.verified_phone_e164 === '+66812345678') {
+          return { ...holder, verified_phone_e164: '+66812345678' };
+        }
+        return null;
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: { findOne },
+      });
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      stagingToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PHONE_LINK_REQUIRED' }),
+      });
+
+      expect(findOne).not.toHaveBeenCalledWith(
+        expect.objectContaining({ verified_phone_e164: expect.anything() }),
+      );
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
     });
 
     it('signInFirebase > given a staging google token whose verified email matches an account > then refuses it', async () => {

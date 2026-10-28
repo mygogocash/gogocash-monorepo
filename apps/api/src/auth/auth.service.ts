@@ -658,8 +658,9 @@ export class AuthService {
         }
         // #2816: a phone login the account moved off still holds the old
         // number at Google, so whoever is given that number next signs in as
-        // it. A phone sign-in whose number is not the verified phone gets the
-        // same answer as a number that is on no account, before any write.
+        // it. A phone sign-in whose number is not the verified phone signs in
+        // as the account that holds the number as its verified phone, or gets
+        // the same answer as a number that is on no account, before any write.
         if (
           phoneSignInNumberReplaced(
             userExist,
@@ -667,6 +668,50 @@ export class AuthService {
             data.phone_number,
           )
         ) {
+          // #2816: the number now belongs to whichever account holds it as its
+          // verified phone. That member signs in to their own account, with no
+          // identity, phone or provider write. Staging tokens never match by
+          // phone. No account holds it: the same answer as an unlinked number.
+          const holder =
+            !viaSecondary && data.phone_number
+              ? await this.userService.findOne({
+                  verified_phone_e164: data.phone_number,
+                })
+              : null;
+          if (holder && String(holder._id) !== String(userExist._id)) {
+            if (holder.disabled) {
+              throw new ForbiddenException(
+                'This account is disabled. Contact support.',
+              );
+            }
+            if (
+              firebaseLoginPredatesRevocation(
+                data.auth_time,
+                (holder as { sessions_revoked_at?: unknown })
+                  .sessions_revoked_at,
+              )
+            ) {
+              throw new UnauthorizedException({
+                code: 'SESSION_REVOKED',
+                message: 'Your session has ended. Please sign in again.',
+              });
+            }
+            this.logger.warn(
+              `Phone sign-in moved from user=${userExist._id.toString()} to user=${holder._id.toString()}: the number is the second account's verified phone (#2816)`,
+            );
+            const sessionTokens = await this.issueSessionTokens({
+              userId: holder._id.toString(),
+              session_version: readUserSessionVersion(holder),
+              firebaseId: holder.id_firebase,
+            });
+            return {
+              user: holder,
+              token: sessionTokens.token,
+              refresh_token: sessionTokens.refresh_token,
+              is_new_user: false,
+              auth_flow: 'login' as const,
+            };
+          }
           this.logger.warn(
             `Phone sign-in refused for user=${userExist._id.toString()}: the number is not the account's verified phone (#2816)`,
           );

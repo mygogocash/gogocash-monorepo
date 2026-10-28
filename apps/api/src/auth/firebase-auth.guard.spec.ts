@@ -557,5 +557,27 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
 
       await expect(guard.canActivate(context)).resolves.toBe(true);
     });
+
+    it('given the same old-number phone token sent twice > then rejects both requests, so the refusal is never served from the token cache', async () => {
+      // The #2816 check runs before the decoded token is cached. If it ran
+      // after the cache write, the first request would cache the token and the
+      // second would pass on the cache hit.
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const token = `replaced-phone-twice-${Date.now()}`;
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const { context, request } = contextFor(token);
+
+        await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        expect(request.user).toBeUndefined();
+      }
+    });
   });
 });
