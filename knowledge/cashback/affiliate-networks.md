@@ -42,6 +42,32 @@ page: `https://<reviewed merchant domain>/`, preferring the shop's root domain
 quicklink (it carries no member tag); old quicklink rows (no
 `destination_url`) are never reused or listed in `POST /offer/my-offers`.
 
+## New programmes from a sync (#3884)
+
+Owner rule (22 Oct 2026): a programme is Live only when the partner approved
+GoGoCash and allows cashback. Where the partner's API gives the cashback rule,
+the sync records it. Where it gives none, the sync does not bring the programme
+in, and an admin adds it by hand. The manual admin flow is the base.
+
+With `PROGRAMME_INTAKE_RULES_ENABLED=1`, a NEW programme from a sync comes in
+as follows. Every new programme is still born pending review and switched off.
+
+| Partner     | New programme from a sync                                                                                                                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Involve     | Approved offers only, by the Involve request filter (the offer rows carry no application status). A Yes needs cashback listed under an allowed heading, with only method words on that line; terms that prohibit it are born answered No (never served); anything else is not brought in (a person can import one by hand with `POST /involve/import-offer`). |
+| AccessTrade | Affiliated (approved) campaigns only, unanswered, because its API gives no cashback rule. A campaign only on the unaffiliated list is not brought in.                                                                               |
+| Optimise    | Unchanged. Blocked by API access (#3546).                                                                                                                                                                                           |
+| Impact      | Unchanged. No catalogue sync; programmes are added by hand.                                                                                                                                                                         |
+
+Take-back: a programme that Involve drops from the Approved list is hidden by
+the #3112 sweep, behind the short-list guard. AccessTrade and Impact have no
+sync take-back and stay manual. Optimise waits for API access.
+
+With the switch unset or not `1`, the sync is as before and every listed
+programme is brought in unanswered. A stored programme is refreshed as before
+either way; its status, switch and answer never change. See
+[kill-switches](../delivery/kill-switches.md).
+
 ## Env names only
 
 | Network | Names (never values) |

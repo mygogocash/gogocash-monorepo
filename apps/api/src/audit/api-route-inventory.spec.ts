@@ -761,12 +761,16 @@ describe('API route inventory', () => {
       // /admin/activity/export, `support` (a bulk export, like the transactions
       // export), not MCP-allowlisted, rate limited, country scoped like the
       // list, and access-logged as activity.exported. Read only.
-      total: 643,
+      // +1 path / +1 total / +1 role_gated 2026-10-28 (#4066): POST
+      //   /withdraw/delete-user-data, `superadmin`. It starts the member flow's
+      //   30-day account deletion and writes one admin activity event in the
+      //   same transaction.
+      total: 644,
       controllers: 107,
-      paths: 556,
+      paths: 557,
       public: 96,
       authenticated: 145,
-      role_gated: 391,
+      role_gated: 392,
       partner_scoped: 1,
       internal: 10,
     });
@@ -1123,6 +1127,12 @@ describe('API route inventory', () => {
   it('classifies POST /withdraw/distribute-quest-rank as role-gated', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/distribute-quest-rank'),
+    ).toMatchObject({ classification: 'role-gated' });
+  });
+
+  it('classifies POST /withdraw/delete-user-data as role-gated (#4066)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/withdraw/delete-user-data'),
     ).toMatchObject({ classification: 'role-gated' });
   });
 

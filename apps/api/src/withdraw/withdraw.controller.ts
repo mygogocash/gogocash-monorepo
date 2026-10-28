@@ -27,11 +27,13 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import {
+  DeleteWithdrawUserDataDto,
   SendUserContactOtpDto,
   UpdateWithdrawUserDto,
   VerifyUserContactOtpDto,
 } from './dto/user-contact-otp.dto';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -100,6 +102,7 @@ export class WithdrawController {
     private readonly withdrawService: WithdrawService,
     private readonly userContactOtpService: UserContactOtpService,
     private readonly adminActivity: AdminActivityService,
+    private readonly adminMemberErasure: AdminMemberErasureService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -169,6 +172,29 @@ export class WithdrawController {
       await this.resolveAccess(req),
       // The admin's email, so nobody edits their own member account (#3113).
       requireMoneyApprovalActor(req),
+    );
+  }
+
+  // #4066 (D20, decided 25 Oct 2026): the admin "Delete personal data"
+  // action starts the member flow's own account deletion: the same 30-day
+  // schedule, after which the nightly purge anonymizes the account and keeps
+  // its money records. Super Admin only; the request and its activity event
+  // are written in one transaction. The classic member page calls this path
+  // (apps/admin/src/lib/api/withdrawUserContactApi.ts).
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: DeleteWithdrawUserDataDto })
+  @Post('delete-user-data')
+  async deleteUserData(
+    @Body() body: DeleteWithdrawUserDataDto,
+    @Req() req: Request,
+  ) {
+    return this.adminMemberErasure.scheduleErasure(
+      body.userId,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
     );
   }
 

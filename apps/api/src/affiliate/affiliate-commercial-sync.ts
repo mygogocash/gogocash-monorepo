@@ -110,7 +110,10 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'tracking_liveness_unhide_override_reason',
   'tracking_liveness_skip_auto_hide',
   // #3112: "Partner allows cashback" is the admin's answer. A new row is born
-  // unanswered (null, in $setOnInsert below); no feed ever writes it.
+  // unanswered (null, in $setOnInsert below); no feed ever writes it on a
+  // stored row. #3884: with PROGRAMME_INTAKE_RULES_ENABLED=1 the Involve sync
+  // seeds a NEW row with the answer its own terms give
+  // (programme-intake-rules.ts), on insert only.
   'cashback_allowed',
   // #3112 S1: why a programme is hidden is written by the hide itself.
   'partner_hidden_reason',
@@ -339,6 +342,8 @@ export function buildManagedAffiliateSyncUpdate(
       // #3112: no default. Null = nobody has answered "Partner allows
       // cashback"; the admin API refuses to approve or switch the row on
       // until it is answered (see offer/cashback-allowed.ts).
+      // #3884: the Involve sync may seed the partner's own answer on insert
+      // (programme-intake-rules.ts).
       cashback_allowed: null,
       ...seedInsertCountries(mapped.countries, market),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),

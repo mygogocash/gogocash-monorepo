@@ -1460,6 +1460,10 @@ export const mockWithdrawDetail = {
     // Drives the "Linked" badge. True here so the linked state is reviewable
     // locally; the API resolves it from `mycashback_linked_ids`.
     hasLinkedMyCashback: true,
+    // #4066: the account deletion state. Null while no deletion was requested.
+    deletionRequestedAt: null,
+    deletionScheduledFor: null,
+    anonymizedAt: null,
     // --- NOT returned by the API today; mock-only, so panels fed by these
     // render locally but stay empty in production until the API serves them.
     // `buyerId`/`publisherId` deliberately absent: they live on the MyCashback

@@ -187,6 +187,127 @@ describe('AccesstradeService', () => {
     });
   });
 
+  describe('syncOffers intake rules (#3884)', () => {
+    const provision = { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+    afterEach(() => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+    });
+
+    it('#3884 > with the rules on, a campaign only on the unaffiliated list is not brought in', async () => {
+      process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 10 },
+        expect.anything(),
+        { upsert: true },
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: false },
+      );
+    });
+
+    it('#3884 > with the rules off, both lists are upserted as before', async () => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 10 },
+        expect.anything(),
+        { upsert: true },
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: true },
+      );
+    });
+
+    it('#3884 > the switch is read on every run, not once when the service is built', async () => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: true },
+      );
+
+      // The provisioned session is cached on the service, so the second run
+      // makes only the two list requests.
+      offerModel.updateOne.mockClear();
+      process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+      mockedAxios.get
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: false },
+      );
+    });
+
+    it('#3884 > fetchCampaignsWithAffiliation marks each row and keeps the affiliated one for an id on both lists', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 42, name: 'Aff', url: 'https://atth.me/a' }],
+        })
+        .mockResolvedValueOnce({
+          data: [
+            { id: 42, name: 'Unaff' },
+            { id: 43, name: 'Other' },
+          ],
+        });
+
+      await expect(service.fetchCampaignsWithAffiliation()).resolves.toEqual([
+        {
+          item: { id: 42, name: 'Aff', url: 'https://atth.me/a' },
+          affiliated: true,
+        },
+        { item: { id: 43, name: 'Other' }, affiliated: false },
+      ]);
+    });
+  });
+
   describe('findOfferByOfferId', () => {
     it('maps a live campaign lookup and returns null on error', async () => {
       const { service } = makeService();

@@ -15,6 +15,7 @@ import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -25,6 +26,7 @@ import {
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
+import { DeleteWithdrawUserDataDto } from './dto/user-contact-otp.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -188,6 +190,13 @@ describe('CreateWithdrawMethod account-number boundary', () => {
 });
 
 describe('WithdrawController unsupported mutation routes (HTTP)', () => {
+  const erasure = {
+    scheduleErasure: jest.fn().mockResolvedValue({
+      status: 'scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    }),
+  };
   const authorization = 'Bearer authenticated-regression-member';
   let app: INestApplication;
 
@@ -218,6 +227,7 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
           provide: AdminActivityService,
           useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AdminMemberErasureService, useValue: erasure },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -256,16 +266,43 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
       .set('Authorization', authorization)
       .expect(404);
   });
+
+  it('answers an authenticated POST /withdraw/delete-user-data (#4066; the route was missing)', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/withdraw/delete-user-data')
+      .set('Authorization', authorization)
+      .send({ userId: '69520564e1e210338c1d2b87' })
+      .expect(201);
+
+    expect(response.body).toEqual({
+      status: 'scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    });
+    expect(erasure.scheduleErasure).toHaveBeenCalledWith(
+      '69520564e1e210338c1d2b87',
+      { id: 'authenticated-member', label: 'authenticated-member' },
+      HQ_ACCESS,
+    );
+  });
 });
 
 describe('WithdrawController', () => {
   let controller: WithdrawController;
   let service: jest.Mocked<Partial<WithdrawService>>;
   let adminActivity: { appendRead: jest.Mock };
+  let erasure: { scheduleErasure: jest.Mock };
 
   beforeEach(async () => {
     service = makeService();
     adminActivity = { appendRead: jest.fn().mockResolvedValue(undefined) };
+    erasure = {
+      scheduleErasure: jest.fn().mockResolvedValue({
+        status: 'scheduled',
+        deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+        anonymizedAt: null,
+      }),
+    };
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [WithdrawController],
       providers: [
@@ -282,6 +319,7 @@ describe('WithdrawController', () => {
           provide: AdminActivityService,
           useValue: adminActivity,
         },
+        { provide: AdminMemberErasureService, useValue: erasure },
       ],
     })
       // Guards carry real Mongoose/JWT dependencies; we test controller
@@ -1340,5 +1378,38 @@ describe('WithdrawController', () => {
         WithdrawController.prototype.checkWithdrawGGCAdmin,
       ),
     ).toBe(true);
+  });
+
+  it('deleteUserData > forwards the member id, the signed-in admin and the admin scope (#4066)', async () => {
+    const req = {
+      user: { sub: 'admin-1', username: 'Owner', role: 'superadmin' },
+      headers: {},
+    } as unknown as Request;
+
+    await controller.deleteUserData(
+      { userId: '69520564e1e210338c1d2b87' },
+      req,
+    );
+
+    expect(erasure.scheduleErasure).toHaveBeenCalledWith(
+      '69520564e1e210338c1d2b87',
+      { id: 'admin-1', label: 'Owner', role: 'superadmin' },
+      HQ_ACCESS,
+    );
+  });
+
+  it('DeleteWithdrawUserDataDto > accepts a 24-hex member id and refuses anything else (#4066)', async () => {
+    expect(
+      await validate(
+        plainToInstance(DeleteWithdrawUserDataDto, {
+          userId: '69520564e1e210338c1d2b87',
+        }),
+      ),
+    ).toHaveLength(0);
+    for (const userId of ['abc', '', 123, undefined]) {
+      expect(
+        await validate(plainToInstance(DeleteWithdrawUserDataDto, { userId })),
+      ).not.toHaveLength(0);
+    }
   });
 });
