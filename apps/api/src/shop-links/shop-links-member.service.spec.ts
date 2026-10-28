@@ -26,14 +26,26 @@ const XIAOMI = {
 };
 const QUERY = { source: 'involve', offer_id: 5031, merchant_id: 103877 };
 
+/** Keeps only the selected fields (and _id), as a Mongo projection does. */
+function project(
+  row: Record<string, unknown> | null,
+  fields: string,
+): Record<string, unknown> | null {
+  if (!row) return row;
+  const keep = new Set(['_id', ...fields.split(/\s+/)]);
+  return Object.fromEntries(
+    Object.entries(row).filter(([key]) => keep.has(key)),
+  );
+}
+
 function build(opts: {
   offer?: Record<string, unknown> | null;
   rows?: Record<string, unknown>[];
 }) {
-  const offerLean = jest
-    .fn()
-    .mockResolvedValue(opts.offer === undefined ? SHOPEE_TH : opts.offer);
-  const offerSelect = jest.fn().mockReturnValue({ lean: offerLean });
+  const offer = opts.offer === undefined ? SHOPEE_TH : opts.offer;
+  const offerSelect = jest.fn((fields: string) => ({
+    lean: jest.fn().mockResolvedValue(project(offer, fields)),
+  }));
   const offerFindOne = jest.fn().mockReturnValue({ select: offerSelect });
   const rowsLean = jest.fn().mockResolvedValue(opts.rows ?? [XIAOMI]);
   const rowsLimit = jest.fn().mockReturnValue({ lean: rowsLean });
@@ -125,23 +137,22 @@ describe('ShopLinksMemberService.liveShopsFor (#2835)', () => {
     });
   });
 
-  it('a non-involve source looks up that source only', async () => {
-    process.env[ENV] = '1';
-    const { service, offerFindOne } = build({});
+  it.each(['optimise', 'accesstrade', 'impact'])(
+    'a %s source looks up that source only',
+    async (source) => {
+      process.env[ENV] = '1';
+      const { service, offerFindOne } = build({});
 
-    await service.liveShopsFor({
-      source: 'optimise',
-      offer_id: 77,
-      merchant_id: 88,
-    });
+      await service.liveShopsFor({ source, offer_id: 77, merchant_id: 88 });
 
-    expect(offerFindOne).toHaveBeenCalledWith({
-      source: 'optimise',
-      offer_id: 77,
-      merchant_id: 88,
-      ...ACTIVE_OFFER_FILTER,
-    });
-  });
+      expect(offerFindOne).toHaveBeenCalledWith({
+        source,
+        offer_id: 77,
+        merchant_id: 88,
+        ...ACTIVE_OFFER_FILTER,
+      });
+    },
+  );
 
   it('reads only enabled shops of that programme, sorted and capped at 50', async () => {
     process.env[ENV] = '1';

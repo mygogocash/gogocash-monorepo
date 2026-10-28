@@ -18,9 +18,22 @@ const SHOPEE_TH = {
   merchant_domains: ['shopee.co.th'],
 };
 
+/** Keeps only the selected fields (and _id), as a Mongo projection does. */
+function project(
+  row: Record<string, unknown> | null,
+  fields: string,
+): Record<string, unknown> | null {
+  if (!row) return row;
+  const keep = new Set(['_id', ...fields.split(/\s+/)]);
+  return Object.fromEntries(
+    Object.entries(row).filter(([key]) => keep.has(key)),
+  );
+}
+
 function model(offer: Record<string, unknown> | null) {
-  const lean = jest.fn().mockResolvedValue(offer);
-  const select = jest.fn().mockReturnValue({ lean });
+  const select = jest.fn((fields: string) => ({
+    lean: jest.fn().mockResolvedValue(project(offer, fields)),
+  }));
   const findOne = jest.fn().mockReturnValue({ select });
   return {
     offerModel: { findOne } as unknown as Pick<Model<Offer>, 'findOne'>,
