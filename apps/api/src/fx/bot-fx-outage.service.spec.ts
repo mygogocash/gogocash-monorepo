@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import {
   BOT_FX_SOURCE,
@@ -80,6 +82,42 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
     await fetchBotFxRates('MYR', failing);
     await new Promise((resolve) => setImmediate(resolve));
     expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('given BOT answers or has no key after boot > then the answer clears the outage row and the cause reaches the alert', async () => {
+    const { service, model, alerts } = build(healthModel(ago(25 * HOUR_MS)));
+    const fixture: unknown = JSON.parse(
+      readFileSync(
+        join(__dirname, 'fixtures/bot-daily-avg-exg-rate.json'),
+        'utf8',
+      ),
+    );
+    service.onModuleInit();
+
+    await fetchBotFxRates('MYR', {
+      now: AT,
+      fetchImpl: async () =>
+        ({ ok: true, status: 200, json: async () => fixture }) as Response,
+      env: {
+        BOT_FX_ENABLED: '1',
+        BOT_FX_API_KEY: 'test-bot-fx-key-not-a-secret',
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(model.deleteOne).toHaveBeenCalledWith({ _id: BOT_FX_SOURCE });
+
+    await fetchBotFxRates('MYR', {
+      now: AT,
+      fetchImpl: async (): Promise<Response> => {
+        throw new Error('not asked without a key');
+      },
+      env: { BOT_FX_ENABLED: '1' },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(alerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(alerts.dispatch.mock.calls[0][0].vars).toEqual(
+      expect.objectContaining({ reason: 'key_missing' }),
+    );
   });
 
   it('keeps the earliest failure as the outage start, shared by every server', async () => {
