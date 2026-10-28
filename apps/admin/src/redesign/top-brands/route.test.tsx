@@ -59,9 +59,14 @@ describe("/brands?tab=top-brands: the design-mix switch (#4357)", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     const page = (await OffersPage(props)) as ReactElement<{
       children: ReactElement;
+      fallback: ReactElement;
     }>;
     expect(page.type).toBe(Suspense);
     expect(page.props.children.type).toBe(OffersManagementPageContent);
+    // Today's loading skeleton (a local, unexported component in the page).
+    expect((page.props.fallback.type as { name: string }).name).toBe(
+      "OffersManagementFallback",
+    );
   });
 
   it("given the brands piece and a tab piece on > then BrandsRoute stays outermost", async () => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import WithdrawDetailPage from "@/app/(admin)/(others-pages)/withdraw/[id]/page";
 import WithdrawDetail from "@/components/withdraw/WithdrawDetail";
+import WithdrawDetailPageHeader from "@/components/withdraw/WithdrawDetailPageHeader";
 
 import MemberRoute from "./MemberRoute";
 
@@ -62,6 +63,8 @@ describe("/withdraw/[id]: the design-mix switch", () => {
     const page = await WithdrawDetailPage(props);
     expect(findElement(page, MemberRoute)).toBeNull();
     expect(componentName(page)).toBe("LegacyMemberPage");
-    expect(findElement(treeOf(page), WithdrawDetail)).not.toBeNull();
+    const tree = treeOf(page);
+    expect(findElement(tree, WithdrawDetailPageHeader)).not.toBeNull();
+    expect(findElement(tree, WithdrawDetail)).not.toBeNull();
   });
 });

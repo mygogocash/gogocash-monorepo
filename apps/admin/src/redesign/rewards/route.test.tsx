@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import RewardPage from "@/app/(admin)/(others-pages)/reward/page";
+import QuestSubNav from "@/components/quest/QuestSubNav";
 import CreateRewardForm from "@/components/reward/CreateRewardForm";
 
 import RewardsPage from "./RewardsPage";
@@ -41,6 +42,7 @@ describe("/reward: the design-mix switch", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,withdraw");
     const page = await RewardPage(props);
     expect(isValidElement(page) && page.type).not.toBe(RewardsPage);
+    expect(findElement(page, QuestSubNav)).not.toBeNull();
     expect(findElement(page, CreateRewardForm)).not.toBeNull();
   });
 });

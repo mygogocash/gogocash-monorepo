@@ -22,7 +22,7 @@ A pre-wired tab route: one classic route that several redesigned pages share as 
 | `tracking-links` | 40, User tracking links (#4228) | `/brands?tab=deeplink` | `TrackingLinksRoute` |
 | `conversions` | 20, Conversion lists (#4205) | `/conversion` (any `?tab=` except `created`) | `ConversionsRoute` |
 | `created-conversions` | 21, Created conversions (#4206) | `/conversion?tab=created` | `CreatedConversionsRoute` |
-| `campaigns` | 50, Campaigns and email (#4239) | `/notifications` with no `?tab=`, `?tab=members`, or any `?tab=` the hub does not know | `CampaignsRoute` |
+| `campaigns` | 50, Campaigns and email (#4239) | `/notifications` (any `?tab=` except `ops` and `catalog`) | `CampaignsRoute` |
 | `alert-routing` | 78, Alert routing (#4270) | `/notifications?tab=ops` | `AlertRoutingRoute` |
 | `transactional-emails` | 79, Transactional emails (#4271) | `/notifications?tab=catalog` | `TransactionalEmailsRoute` |
 
