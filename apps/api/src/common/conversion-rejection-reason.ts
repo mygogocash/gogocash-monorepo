@@ -8,8 +8,9 @@
  * build.
  *
  * What this module does:
- *  1. Sorts a partner's note (and, when the note is empty, the status) into
- *     one of six reason types.
+ *  1. Sorts a rejected order into one of six reason types: from the partner's
+ *     note, an Optimise rejection code, or (with neither) the partner's own
+ *     status word, then the status.
  *  2. Says when a note is one we could not sort, so it goes on the team list.
  *  3. Builds the two member-list fields the server decides: the type and the
  *     shop name.
@@ -20,6 +21,7 @@
  * for each type lives in the app's en/th/vi catalogue, not here.
  */
 
+import { partnerStatusWord } from 'src/common/partner-paid';
 import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
 
@@ -101,6 +103,102 @@ const STATUS_FALLBACK_TYPES: Readonly<
 };
 
 /**
+ * Optimise rejection codes that name one type (#3131 S1). Codes and wording
+ * are Optimise's own: its API reference lists "Rejection Codes" (310 to 360)
+ * and "Legacy Rejection Reasons" (202 to 234) at
+ * https://docs.optimisemedia.com/docs/tools/apireference (read 28 Oct 2026).
+ * A code left out (fraud, test orders, limits, terms, payment issues) names no
+ * type a member can act on, so the order is sorted by its note, then its
+ * status, as for any partner.
+ */
+const OPTIMISE_REJECTION_CODE_TYPES: Readonly<
+  Record<string, ConversionRejectionReasonType>
+> = {
+  202: 'cancelled_or_returned', // Goods returned, transaction voided
+  204: 'another_link', // Another marketing channel was credited with the sale
+  205: 'cancelled_or_returned', // Order cancelled or returned
+  208: 'another_link', // Another channel was credited, through a voucher code
+  216: 'shop_cant_find', // No transaction recorded / cannot be traced
+  226: 'repeat', // Duplicate sale
+  234: 'item_no_earn', // No commissionable items purchased
+  310: 'another_link', // Another channel attributed the sale
+  313: 'shop_cant_find', // No matching conversion found
+  320: 'cancelled_or_returned', // Order cancelled
+  321: 'cancelled_or_returned', // Order fully returned / refunded
+  331: 'item_no_earn', // No commissionable items
+  350: 'repeat', // Duplicate transaction
+};
+
+/**
+ * Partner status words that name a type when the order has no note (#3131
+ * S1). Optimise and AccessTrade fold these into `rejected`, so the word is
+ * read from the partner's own payload on `raw`, the key `partnerReceiptOf`
+ * reads (#3484). AccessTrade documents no reason field, so its word is all it
+ * sends; its `rejected` and `failed` stay `other`.
+ */
+const OPTIMISE_STATUS_TYPES: Readonly<
+  Record<string, ConversionRejectionReasonType>
+> = {
+  cancelled: 'cancelled_or_returned',
+};
+
+const ACCESSTRADE_STATUS_TYPES: Readonly<
+  Record<string, ConversionRejectionReasonType>
+> = {
+  cancel: 'cancelled_or_returned',
+};
+
+/** A table read that never returns an inherited key such as `constructor`. */
+function ownType(
+  table: Readonly<Record<string, ConversionRejectionReasonType>>,
+  key: string,
+): ConversionRejectionReasonType | null {
+  return Object.prototype.hasOwnProperty.call(table, key)
+    ? (table[key] ?? null)
+    : null;
+}
+
+function rawField(raw: unknown, key: string): unknown {
+  return raw && typeof raw === 'object'
+    ? (raw as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * The type an Optimise rejection code names, or null. Optimise's reference
+ * shows `rejectionCode` as a string in one response and a number in another,
+ * so both are read; any other value is no code.
+ */
+function partnerCodeType(
+  source: unknown,
+  raw: unknown,
+): ConversionRejectionReasonType | null {
+  if (source !== 'optimise') return null;
+  const value = rawField(raw, 'rejectionCode');
+  const code =
+    typeof value === 'number' && Number.isSafeInteger(value)
+      ? String(value)
+      : typeof value === 'string' && /^\d{3}$/.test(value.trim())
+        ? value.trim()
+        : '';
+  return code ? ownType(OPTIMISE_REJECTION_CODE_TYPES, code) : null;
+}
+
+/** The type the partner's own status word names, or null. */
+function partnerStatusType(
+  source: unknown,
+  raw: unknown,
+): ConversionRejectionReasonType | null {
+  const word = partnerStatusWord(
+    rawField(raw, 'status') ?? rawField(raw, 'conversion_status'),
+  );
+  if (word === undefined) return null;
+  if (source === 'optimise') return ownType(OPTIMISE_STATUS_TYPES, word);
+  if (source === 'accesstrade') return ownType(ACCESSTRADE_STATUS_TYPES, word);
+  return null;
+}
+
+/**
  * The statuses the customer app reads as a store's refusal (Failed), in the
  * exact lower-case form ingest stores them.
  */
@@ -163,6 +261,13 @@ export type ClassifyRejectionReasonInput = {
   readonly overrides?: Readonly<
     Partial<Record<string, ConversionRejectionReasonType>>
   >;
+  /**
+   * The network that sent the order, and its own payload as stored on `raw`
+   * (#3131 S1). Only Optimise and AccessTrade are read from them; every other
+   * network is sorted exactly as before.
+   */
+  readonly source?: unknown;
+  readonly raw?: unknown;
 };
 
 export type ClassifyRejectionReasonResult = {
@@ -175,11 +280,14 @@ export type ClassifyRejectionReasonResult = {
 /**
  * Sort a partner note (and status) into a reason type.
  *
- * - Team mapping, then a known note, then a keyword rule: typed.
+ * - A team mapping for the note: typed.
+ * - An Optimise rejection code that names a type: typed, nothing queued.
+ * - A known note, then a keyword rule: typed.
  * - Any other non-empty note: `other`, and `unmapped` so it reaches the team.
- * - Empty note, or a remark that is a merchant order code: the status
- *   fallback when there is one, else `other`. Nothing is queued, because
- *   there is nothing for the team to map.
+ * - Empty note, or a remark that is a merchant order code: the partner's own
+ *   status word (Optimise `cancelled`, AccessTrade `cancel`), then the status
+ *   fallback, else `other`. Nothing is queued, because there is nothing for
+ *   the team to map.
  */
 export function classifyRejectionReason(
   input: ClassifyRejectionReasonInput,
@@ -192,7 +300,13 @@ export function classifyRejectionReason(
     if (isConversionRejectionReasonType(override)) {
       return { type: override, unmapped: false, noteKey };
     }
-    const known = KNOWN_NOTE_TYPES[noteKey];
+  }
+  const codeType = partnerCodeType(input.source, input.raw);
+  if (codeType) {
+    return { type: codeType, unmapped: false, noteKey };
+  }
+  if (noteKey) {
+    const known = ownType(KNOWN_NOTE_TYPES, noteKey);
     if (known) {
       return { type: known, unmapped: false, noteKey };
     }
@@ -204,7 +318,9 @@ export function classifyRejectionReason(
     return { type: 'other', unmapped: true, noteKey };
   }
 
-  const statusType = STATUS_FALLBACK_TYPES[lowerStatus(input.status)];
+  const statusType =
+    partnerStatusType(input.source, input.raw) ??
+    ownType(STATUS_FALLBACK_TYPES, lowerStatus(input.status));
   return { type: statusType ?? 'other', unmapped: false, noteKey: '' };
 }
 

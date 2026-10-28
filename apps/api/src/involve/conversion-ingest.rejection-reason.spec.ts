@@ -150,4 +150,33 @@ describe('conversion ingest > rejection reason type (#3131)', () => {
 
     expect(ingestedPayload()).not.toHaveProperty('rejection_reason_type');
   });
+
+  it('types an Optimise code and an AccessTrade cancel word from the partner payload (#3131 S1)', async () => {
+    await makeService(true).upsertConversion(
+      rejectedRow({
+        source: 'optimise',
+        affiliate_remarks: '',
+        raw: {
+          status: 'rejected',
+          rejectionCode: 320,
+          source: 'optimise_pull',
+        },
+      }),
+    );
+    expect(ingestedPayload().rejection_reason_type).toBe(
+      'cancelled_or_returned',
+    );
+
+    await makeService(true).upsertConversion(
+      rejectedRow({
+        source: 'accesstrade',
+        affiliate_remarks: '',
+        raw: { status: 'cancel', source: 'accesstrade_pull' },
+      }),
+    );
+    expect(ingestedPayload().rejection_reason_type).toBe(
+      'cancelled_or_returned',
+    );
+    expect(unmappedModel.updateOne).not.toHaveBeenCalled();
+  });
 });

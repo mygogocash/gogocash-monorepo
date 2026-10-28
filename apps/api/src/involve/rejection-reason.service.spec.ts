@@ -162,6 +162,50 @@ describe('RejectionReasonService (#3131)', () => {
 
       expect(conversion.rejection_reason_type).toBe('item_no_earn');
     });
+
+    it('types an Optimise rejection from its code and an AccessTrade cancel from its word (#3131 S1)', async () => {
+      const { service, unmapped } = makeModels();
+      const optimiseRow: Row = {
+        conversion_id: 7,
+        conversion_status: 'rejected',
+        raw: {
+          status: 'rejected',
+          rejectionCode: 321,
+          source: 'optimise_pull',
+        },
+      };
+      const accesstradeRow: Row = {
+        conversion_id: 8,
+        conversion_status: 'rejected',
+        raw: { status: 'cancel', source: 'accesstrade_pull' },
+      };
+
+      await service.stampAndQueue(optimiseRow, 'optimise');
+      await service.stampAndQueue(accesstradeRow, 'accesstrade');
+
+      expect(optimiseRow.rejection_reason_type).toBe('cancelled_or_returned');
+      expect(accesstradeRow.rejection_reason_type).toBe(
+        'cancelled_or_returned',
+      );
+      expect(unmapped.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('PIN: queues an Optimise note the rules cannot sort under the optimise source', async () => {
+      const { service, unmapped } = makeModels();
+      const conversion: Row = {
+        conversion_id: 9,
+        conversion_status: 'rejected',
+        affiliate_remarks: 'Advertiser review outcome 7',
+        raw: { status: 'rejected' },
+      };
+
+      await service.stampAndQueue(conversion, 'optimise');
+
+      expect(conversion.rejection_reason_type).toBe('other');
+      expect(unmapped.updateOne.mock.calls[0][1].$set).toEqual(
+        expect.objectContaining({ source: 'optimise' }),
+      );
+    });
   });
 
   describe('mapNote', () => {

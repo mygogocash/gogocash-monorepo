@@ -100,7 +100,8 @@ export class RejectionReasonService {
   /**
    * Sets `rejection_reason_type` on `conversion` (in place) when it is a
    * rejected order, and queues a note the rules could not sort. Any other row
-   * is left exactly as it came in.
+   * is left exactly as it came in. `source` and the order's `raw` payload let
+   * an Optimise rejection code or a partner status word type it (#3131 S1).
    */
   async stampAndQueue(
     conversion: Record<string, unknown>,
@@ -122,6 +123,8 @@ export class RejectionReasonService {
       note,
       status: conversion.conversion_status,
       overrides,
+      source,
+      raw: conversion.raw,
     });
     conversion.rejection_reason_type = classified.type;
 

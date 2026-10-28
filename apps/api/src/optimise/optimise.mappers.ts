@@ -171,6 +171,15 @@ export function mapOptimiseConversionToConversionPayload(
     asString(raw.date);
   const conversionDate = rawDate ? new Date(rawDate) : new Date();
 
+  const conversionStatus = normalizeOptimiseStatus(
+    raw.status ?? raw.conversion_status,
+  );
+  // #3131 S1: Optimise's own reason for a rejected order is its note. It is
+  // kept where every partner note lives (admin-only on member routes), and
+  // the rejection reason rules read it. An open or approved order has none.
+  const rejectionNote =
+    conversionStatus === 'rejected' ? asString(raw.rejectionReason) : undefined;
+
   return {
     // #3110: a 52-bit id that cannot collide with an Involve id.
     conversion_id: networkConversionId('optimise', providerConversionId),
@@ -183,9 +192,8 @@ export function mapOptimiseConversionToConversionPayload(
       `Optimise Offer ${productId}`,
     merchant_id: asFiniteNumber(raw.advertiserId) ?? productId,
     aff_sub1: affSub1,
-    conversion_status: normalizeOptimiseStatus(
-      raw.status ?? raw.conversion_status,
-    ),
+    conversion_status: conversionStatus,
+    ...(rejectionNote ? { affiliate_remarks: rejectionNote } : {}),
     datetime_conversion: Number.isNaN(conversionDate.getTime())
       ? new Date()
       : conversionDate,

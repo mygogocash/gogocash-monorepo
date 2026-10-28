@@ -178,4 +178,51 @@ describe('rejection reason backfill (#3131)', () => {
     expect(report.skipped_changed).toBe(1);
     expect(report.typed).toEqual({});
   });
+
+  it("reads the partner's own code and status word from raw, as ingest does (#3131 S1)", async () => {
+    const { deps, find, updateOne } = makeDeps([
+      {
+        _id: 'f',
+        conversion_status: 'rejected',
+        rejection_reason_type: 'other',
+        source: 'optimise',
+        raw: { status: 'rejected', rejectionCode: 331 },
+      },
+      {
+        _id: 'g',
+        conversion_status: 'rejected',
+        rejection_reason_type: null,
+        source: 'accesstrade',
+        raw: { status: 'cancel' },
+      },
+    ]);
+
+    const report = await runRejectionReasonBackfill(deps, {
+      apply: true,
+      includeOther: true,
+    });
+
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        _id: 'f',
+        conversion_status: 'rejected',
+        rejection_reason_type: 'other',
+      },
+      { $set: { rejection_reason_type: 'item_no_earn' } },
+    );
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: 'g', conversion_status: 'rejected', rejection_reason_type: null },
+      { $set: { rejection_reason_type: 'cancelled_or_returned' } },
+    );
+    expect(report.typed).toEqual({ item_no_earn: 1, cancelled_or_returned: 1 });
+    const projection = (find.mock.calls[0] as unknown[])[1];
+    expect(projection).toEqual(
+      expect.objectContaining({
+        source: 1,
+        'raw.status': 1,
+        'raw.conversion_status': 1,
+        'raw.rejectionCode': 1,
+      }),
+    );
+  });
 });
