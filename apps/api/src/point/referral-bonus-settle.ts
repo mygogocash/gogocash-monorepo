@@ -184,7 +184,9 @@ async function readPendingPage(
   const pending = {
     // Every bonus row carries its payout key. This predicate is the one the bonus
     // index is declared on (`uniq_referral_bonus_payout`), so MongoDB can use that
-    // index when it exists. No migration creates it yet.
+    // index when it exists. The index is built only by
+    // `migrate:money-collection-indexes`; it was absent in production on
+    // 28 Oct 2026 until that migration is applied.
     referral_bonus_payout_key: { $type: 'string' },
     offer_name: REFERRAL_BONUS_OFFER_NAME,
     conversion_status: 'pending',

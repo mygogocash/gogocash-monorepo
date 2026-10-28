@@ -2,6 +2,7 @@ import { migrateMoneyCollectionIndexes } from './money-collection-index.migratio
 import { WithdrawSchema } from './withdraw.schema';
 
 type IndexRow = {
+  v?: number;
   name: string;
   key: Record<string, number>;
   unique?: boolean;
@@ -321,6 +322,76 @@ describe('money collection index migration', () => {
     });
 
     expect(report.ready).toBe(false);
+    expect(report.indexes).toContainEqual({
+      collection: 'conversions',
+      name: 'uniq_referral_bonus_payout',
+      action: 'conflict',
+    });
+    expect(created).toEqual([]);
+  });
+
+  it('apply > given a same-name referral bonus index that is not unique > then reports the conflict and creates nothing', async () => {
+    const { database, created } = fixture({
+      conversions: [
+        {
+          name: 'uniq_referral_bonus_payout',
+          key: { referral_bonus_payout_key: 1 },
+        },
+      ],
+    });
+
+    await expect(
+      migrateMoneyCollectionIndexes(database as never, { apply: true }),
+    ).rejects.toThrow(/conversions\.uniq_referral_bonus_payout/);
+
+    expect(created).toEqual([]);
+  });
+
+  it('dry run > given the referral bonus index as MongoDB lists it > then reports it ready', async () => {
+    const { database, created } = fixture({
+      conversions: [
+        {
+          v: 2,
+          name: 'uniq_referral_bonus_payout',
+          key: { referral_bonus_payout_key: 1 },
+          unique: true,
+          partialFilterExpression: {
+            referral_bonus_payout_key: { $type: 'string' },
+          },
+        },
+      ],
+    });
+
+    const report = await migrateMoneyCollectionIndexes(database as never, {
+      apply: false,
+    });
+
+    expect(report.indexes).toContainEqual({
+      collection: 'conversions',
+      name: 'uniq_referral_bonus_payout',
+      action: 'ready',
+    });
+    expect(created).toEqual([]);
+  });
+
+  it('dry run > given the referral bonus index with a different partial filter > then reports the conflict', async () => {
+    const { database, created } = fixture({
+      conversions: [
+        {
+          name: 'uniq_referral_bonus_payout',
+          key: { referral_bonus_payout_key: 1 },
+          unique: true,
+          partialFilterExpression: {
+            referral_bonus_payout_key: { $exists: true },
+          },
+        },
+      ],
+    });
+
+    const report = await migrateMoneyCollectionIndexes(database as never, {
+      apply: false,
+    });
+
     expect(report.indexes).toContainEqual({
       collection: 'conversions',
       name: 'uniq_referral_bonus_payout',

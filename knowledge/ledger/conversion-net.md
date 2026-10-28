@@ -133,13 +133,17 @@ bonus row. The receipt's totals, the admin "bonus paid" insight and the app's
 daily ops digest lists the bonuses that have waited more than 45 days.
 
 The unique partial index `uniq_referral_bonus_payout` on
-`referral_bonus_payout_key` is a database-level guard against paying a bonus
-twice. `conversions` has `autoIndex: false`, so only
+`referral_bonus_payout_key` is a database-level guard against a double referral
+bonus payout. `conversions` has `autoIndex: false`, so only
 `npm run migrate:money-collection-indexes` builds it (dry run first, then
 `--apply --confirm-audit-reviewed --confirm-target=<hosts>/<database>`; inside
 the api container, `cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/migrate-money-collection-indexes.ts`).
-Production did not have it on 28 Oct 2026, so build it before the referral
-programme is switched on or `REFERRAL_BONUS_SETTLE_ENABLED` is set to `1`.
+Other unique indexes (`uniq_conversion_provider_identity` on conversions, and
+the referralpayouts idempotency index `uniq_referral_payout_idempotency_key`)
+may also stop a duplicate, depending on which exist in production; this is the
+guard declared for it. Production did not have it on 28 Oct 2026. Build it now;
+who earns a bonus is decided at sign-up (`referral_bonus_eligible`, #3101), so a
+bonus can be minted for an eligible member whatever the live admin switch says.
 
 ## Why the cutoff exists (#998)
 

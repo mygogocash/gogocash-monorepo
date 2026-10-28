@@ -603,9 +603,10 @@ ConversionSchema.index({ aff_sub1: 1, conversion_status: 1 });
  * wants, but production only gains it through a controlled migration.
  *
  * That migration now exists (#1919 review): `migrate:money-collection-indexes`
- * owns THIS index on `conversions` — and only this one, since the compound
- * `(user_id, conversion_status)` above has its own audited rollout and the
- * unique indexes below need duplicate audits of their own. Until it is run the
+ * owns THIS index on `conversions`, and `uniq_referral_bonus_payout` (#3484)
+ * beside it. The compound `(user_id, conversion_status)` above has its own
+ * audited rollout, and the other unique indexes below need duplicate audits of
+ * their own. Until it is run the
  * scoped list is a collscan: acceptable for a paginated operator screen, and
  * never on a customer path. Its default dry run reports whether it has been.
  */
@@ -637,7 +638,7 @@ ConversionSchema.index(
     },
   },
 );
-// The referral bonus mint's database-level guard against a double payout; built by migrate:money-collection-indexes.
+// A database-level guard against a double referral bonus payout; built by migrate:money-collection-indexes.
 export const REFERRAL_BONUS_PAYOUT_INDEX_NAME = 'uniq_referral_bonus_payout';
 ConversionSchema.index(
   { referral_bonus_payout_key: 1 },
