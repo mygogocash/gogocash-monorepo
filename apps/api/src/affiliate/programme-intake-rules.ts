@@ -99,6 +99,18 @@ const METHOD_WORDS = new Set([
   'sub-networks',
   'subnetworks',
   'mobile',
+  'discount',
+  'discounts',
+  'code',
+  'codes',
+  'traffic',
+  'ads',
+  'advertising',
+  'newsletter',
+  'newsletters',
+  'push',
+  'sms',
+  'native',
 ]);
 
 /** The method phrases whose words are not method words on their own. */
@@ -114,9 +126,21 @@ const FORBIDDEN_CHARACTER = /[0-9()[\]{}*?!]/;
 const ALLOW_HEADING_START = /^(?:allowed|permitted|accepted|approved)(?![a-z])/;
 
 /**
+ * A colon-less allow heading: the whole line is an allow word and then heading
+ * words only, such as "Allowed promotion methods". No blocklist word can match,
+ * because none is in the pattern. "marketing" is accepted, as in the parser's
+ * own qualifier, so the parser and this check agree on the heading.
+ */
+const BARE_ALLOW_HEADING =
+  /^(?:allowed|permitted|accepted|approved)(?:\s+(?:promotion|promotional|marketing|methods?|traffic|sources?|types?|channels?))+$/;
+
+/**
  * The partner text as lines: lower case, one apostrophe, "cashback" for "cash
  * back" and "cash-back", no list marker. A whitespace-only line is a blank line
  * (null), which ends a heading's reach. A line that is only markup is not blank.
+ * Tags are removed before entities are decoded (partnerTermsPlainText), so an
+ * encoded tag such as &lt;span&gt; stays text for the blocklist and the method
+ * word check. Decoding first would let its contents vanish with the tag.
  */
 function readableLines(description: unknown): Array<string | null> {
   if (typeof description !== 'string') return [];
@@ -177,10 +201,12 @@ function isMethodItem(item: string): boolean {
 
 /**
  * True only when every line that names cashback has the one known shape: (a) a
- * list item whose nearest heading is an allow heading, with no blank line
- * between them, or (b) `<allow heading>: <items>` on one line. The items must
- * be method words only. The blocklist runs on every cashback line as a second
- * gate. A text that never names cashback is not a Yes.
+ * list line under an allow heading, or (b) `<allow heading>: <items>` on one
+ * line, with method words only in the items. A heading reaches down only
+ * through method lists. A blank line, another heading, or any line that is not
+ * a method list ends it, so "Not allowed", "Restricted" and "- Not allowed" all
+ * end the reach before a cashback item. The blocklist runs on every cashback
+ * line as a second gate. A text that never names cashback is not a Yes.
  */
 function cleanCashbackAllowed(description: unknown): boolean {
   let heading: string | null = null;
@@ -193,23 +219,30 @@ function cleanCashbackAllowed(description: unknown): boolean {
     if (line.endsWith(':')) {
       const text = line.slice(0, -1).trim();
       if (CASHBACK_MENTION.test(text)) return false;
-      heading = text;
+      heading = isAllowHeading(text) ? text : null;
       continue;
     }
-    if (!CASHBACK_MENTION.test(line)) continue;
+    if (BARE_ALLOW_HEADING.test(line)) {
+      heading = line;
+      continue;
+    }
+    if (!CASHBACK_MENTION.test(line)) {
+      if (!isMethodList(line)) heading = null;
+      continue;
+    }
     named = true;
     if (FORBIDDEN_CHARACTER.test(line) || CASHBACK_BLOCKING_WORD.test(line)) {
       return false;
     }
     const colon = line.indexOf(':');
     if (colon === -1) {
-      if (heading === null || !isAllowHeading(heading)) return false;
-      if (!isMethodList(line)) return false;
-    } else {
-      const head = line.slice(0, colon).trim();
-      if (CASHBACK_MENTION.test(head) || !isAllowHeading(head)) return false;
-      if (!isMethodList(line.slice(colon + 1))) return false;
+      if (heading === null || !isMethodList(line)) return false;
+      continue;
     }
+    const head = line.slice(0, colon).trim();
+    if (CASHBACK_MENTION.test(head) || !isAllowHeading(head)) return false;
+    if (!isMethodList(line.slice(colon + 1))) return false;
+    heading = null;
   }
   return named;
 }

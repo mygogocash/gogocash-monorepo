@@ -128,6 +128,10 @@ describe('programme intake rules (#3884)', () => {
         'Allowed:\n• Cashback\n· Coupons',
         'Allowed:\n1) Cashback\n2) Coupons',
         'Allowed: Cashback + Coupons and Deals or Social media',
+        'Allowed promotion methods: Cashback, Coupon & Discount Codes, Social Media',
+        '<p><b>Allowed Promotion Methods</b><br>Cashback<br>Content / Blog</p>',
+        'Allowed promotion methods\n- Cashback\n- Coupons',
+        'Allowed promotion methods:\n- Native ads, Search ads, Push, SMS, Newsletters\n- Discount codes\n- Cashback',
       ];
 
       it.each(CLEAN)('Involve: %j is born answered Yes', (description) => {
@@ -192,6 +196,23 @@ describe('programme intake rules (#3884)', () => {
         'Allowed:\n- Cashback?',
         'Allowed:\n- Cashback!',
         'Allowed promotion methods:\n\n- Cashback',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nNot Allowed\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\nThe following methods are not allowed\n- Cashback',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\n- Not Allowed\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nNOT ALLOWED\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nRestricted\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nForbidden\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nBanned\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nUnacceptable\n- Cashback\n- Coupon',
+        'Allowed Promotion Methods:\n- Social Media\n- Content\nThese are not accepted\n- Cashback\n- Coupon',
+        '<p><b>Allowed Promotion Methods:</b></p><ul><li>Social Media</li></ul><p><b>Not Allowed</b></p><ul><li>Cashback</li></ul>',
+        '<p><b>Allowed Promotion Methods:</b></p><ul><li>Social Media</li></ul><p><b>Strictly prohibited</b></p><ul><li>Cashback</li></ul>',
+        'Allowed promotion methods:\n- Cashback&lt;span title=aaaa.not allowed&gt;',
+        'Allowed with advertiser consent:\n- Cashback',
+        'Allowed with advertiser consent: Cashback',
+        'Allowed for existing advertisers:\n- Cashback',
+        'Allowed depending on country:\n- Cashback',
+        'Allowed Promotion Methods (with approval):\n- Cashback',
       ];
 
       it.each(UNCLEAN)('Involve: %j is not brought in', (description) => {
