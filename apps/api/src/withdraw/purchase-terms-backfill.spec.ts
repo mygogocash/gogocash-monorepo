@@ -90,12 +90,21 @@ describe('planPurchaseTermsBackfill (#3106 dry run)', () => {
   it('adds batch reports into one total', () => {
     const total = emptyPurchaseTermsBackfillReport();
     for (const payout of [50.935, 50.935]) {
+      // Each batch holds one stamped order and one skipped order.
       addPurchaseTermsBackfillReport(
         total,
-        planPurchaseTermsBackfill([row({ payout })], context).report,
+        planPurchaseTermsBackfill(
+          [
+            row({ _id: 'a', payout }),
+            row({ _id: 'b', payout: 10, offer_id: 77 }),
+          ],
+          context,
+        ).report,
       );
     }
-    expect(total.scanned).toBe(2);
+    expect(total.scanned).toBe(4);
+    expect(total.would_stamp).toBe(2);
+    expect(total.skipped).toEqual({ offer_missing: 2 });
     expect(total.by_currency.THB.orders_changed).toBe(2);
     expect(total.by_currency.THB.change).toBeCloseTo(-0.009, 6);
   });

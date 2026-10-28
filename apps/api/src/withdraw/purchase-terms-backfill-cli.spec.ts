@@ -6,7 +6,10 @@ import {
   runPurchaseTermsBackfill,
   type PurchaseTermsBackfillCollections,
 } from '../../scripts/backfill-purchase-terms-snapshot';
-import type { PurchaseTermsBackfillListRow } from './purchase-terms-backfill';
+import type {
+  PurchaseTermsBackfillListRow,
+  PurchaseTermsBackfillReport,
+} from './purchase-terms-backfill';
 import { DEFAULT_MAX_CAP_ENFORCE_FROM } from './withdraw-conversion-cap';
 
 /*
@@ -238,31 +241,88 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
     // Offer 77 is not in the offers read, so the stamp skips this order.
     const ROW_C = { ...ROW_A, _id: 'c', payout: 10, offer_id: 77 };
 
+    // The Fee Structure document; the run reads only `system` and `max_cap`.
+    const FEE_DOCUMENT = { system: 30, max_cap: 100 };
+
+    // The exact fields a run reads from `conversions`. Written out here, not
+    // imported from the script: a field dropped from its PROJECTION would
+    // otherwise read as 0 or null in the dry run and still pass.
+    const EXPECTED_PROJECTION = {
+      _id: 1,
+      payout: 1,
+      currency: 1,
+      original_currency: 1,
+      conversion_status: 1,
+      createdAt: 1,
+      user_id: 1,
+      aff_sub1: 1,
+      offer_name: 1,
+      quest_synthetic_reward: 1,
+      catalog_currency: 1,
+      catalog_policy_version: 1,
+      terms_fee_percent: 1,
+      offer_id: 1,
+      source: 1,
+      catalog_offer_id: 1,
+      catalog_offer_source: 1,
+      attribution_source: 1,
+      catalog_max_cap: 1,
+      datetime_conversion: 1,
+      upsize_window_matched: 1,
+      upsize_max_cap_snapshot: 1,
+    };
+
     async function* rowsOf(rows: Record<string, unknown>[]) {
       for (const row of rows) yield row;
     }
 
-    function fakeCollections(modifiedCount = 1) {
-      const conversionsFind = jest.fn(() => rowsOf([ROW_A, ROW_C]));
+    /** What a Mongo inclusion projection returns: only the projected fields. */
+    function projected(
+      doc: Record<string, unknown>,
+      projection: Record<string, unknown>,
+    ): Record<string, unknown> {
+      return Object.fromEntries(
+        Object.entries(doc).filter(([field]) => projection[field] === 1),
+      );
+    }
+
+    function fakeCollections(
+      modifiedCount = 1,
+      rows: Record<string, unknown>[] = [ROW_A, ROW_C],
+    ) {
+      // Each fake returns only the fields its projection asks for, as Mongo does.
+      const conversionsFind = jest.fn(
+        (
+          _filter: Record<string, unknown>,
+          options: { projection: Record<string, unknown> },
+        ) => rowsOf(rows.map((row) => projected(row, options.projection))),
+      );
       const conversionsUpdateOne = jest.fn(async () => ({ modifiedCount }));
+      const offersFind = jest.fn(() => ({
+        toArray: async () => [{ offer_id: 42, source: 'involve', max_cap: 50 }],
+      }));
+      const feeFindOne = jest.fn(
+        async (
+          _filter: Record<string, unknown>,
+          options: { projection: Record<string, 1> },
+        ) => projected(FEE_DOCUMENT, options.projection),
+      );
       const collections: PurchaseTermsBackfillCollections = {
         conversions: {
           find: conversionsFind,
           updateOne: conversionsUpdateOne,
-          estimatedDocumentCount: jest.fn(async () => 2),
+          estimatedDocumentCount: jest.fn(async () => rows.length),
         },
-        offers: {
-          find: jest.fn(() => ({
-            toArray: async () => [
-              { offer_id: 42, source: 'involve', max_cap: 50 },
-            ],
-          })),
-        },
-        feerates: {
-          findOne: jest.fn(async () => ({ system: 30, max_cap: 100 })),
-        },
+        offers: { find: offersFind },
+        feerates: { findOne: feeFindOne },
       };
-      return { collections, conversionsFind, conversionsUpdateOne };
+      return {
+        collections,
+        conversionsFind,
+        conversionsUpdateOne,
+        offersFind,
+        feeFindOne,
+      };
     }
 
     function run(
@@ -283,13 +343,14 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
     }
 
     it('a dry run writes nothing and prints one JSON summary, then the DRY RUN line', async () => {
-      const { collections, conversionsFind, conversionsUpdateOne } =
+      const { collections, conversionsFind, conversionsUpdateOne, feeFindOne } =
         fakeCollections();
       const out: string[] = [];
       await run(collections, { apply: false, list: false, confirm: null }, out);
       expect({
         writes: conversionsUpdateOne.mock.calls.length,
         reads: conversionsFind.mock.calls,
+        fee_reads: feeFindOne.mock.calls,
         lines: out.length,
         summary: JSON.parse(out[0]),
         last_line: out[1],
@@ -304,16 +365,10 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
                 { createdAt: { $exists: false } },
               ],
             },
-            expect.objectContaining({
-              batchSize: 1000,
-              projection: expect.objectContaining({
-                user_id: 1,
-                aff_sub1: 1,
-                terms_fee_percent: 1,
-              }),
-            }),
+            { projection: EXPECTED_PROJECTION, batchSize: 1000 },
           ],
         ],
+        fee_reads: [[{}, { projection: { system: 1, max_cap: 1 } }]],
         lines: 2,
         summary: {
           mode: 'dry_run',
@@ -348,6 +403,34 @@ describe('backfill-purchase-terms-snapshot CLI (#3106)', () => {
         },
         last_line:
           '[backfill-purchase-terms-snapshot] DRY RUN: nothing written.',
+      });
+    });
+
+    it('sums a run over more than one batch into one summary', async () => {
+      // 2,500 orders: every fifth is for offer 77 (skipped), and the other
+      // 2,000 are stamped, each moving down by 0.0045. The run reads them in
+      // batches of 1,000, 1,000 and 500, so the summary must add all three up.
+      const rows = Array.from({ length: 2500 }, (_, i) =>
+        i % 5 === 0 ? { ...ROW_C, _id: `c${i}` } : { ...ROW_A, _id: `a${i}` },
+      );
+      const { collections, offersFind } = fakeCollections(1, rows);
+      const out: string[] = [];
+      await run(collections, { apply: false, list: false, confirm: null }, out);
+      const summary = JSON.parse(out[0]) as PurchaseTermsBackfillReport;
+      expect({
+        offer_reads: offersFind.mock.calls.length,
+        scanned: summary.scanned,
+        would_stamp: summary.would_stamp,
+        skipped: summary.skipped,
+        orders_changed: summary.by_currency.THB.orders_changed,
+        change: summary.by_currency.THB.change,
+      }).toEqual({
+        offer_reads: 3,
+        scanned: 2500,
+        would_stamp: 2000,
+        skipped: { offer_missing: 500 },
+        orders_changed: 2000,
+        change: -9,
       });
     });
 
