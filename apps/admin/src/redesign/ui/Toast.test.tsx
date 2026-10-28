@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The Toast card (#4351): announced through a live region, top right, and
- * gone on its own after 6 seconds.
+ * The Toast card (#4351): announced through a live region drawn at the body,
+ * top right, gone on its own after 6 seconds, held while the pointer or focus
+ * is inside it, and announced again when an identical message arrives.
  */
 import {
   act,
@@ -32,6 +33,19 @@ const SAVED: ToastMessage = {
 function Page({ first = SAVED }: { first?: ToastMessage }) {
   const [message, setMessage] = useState<ToastMessage | null>(first);
   return <Toast message={message} onClose={() => setMessage(null)} />;
+}
+
+/** A save button that shows the same message again, as a second save does. */
+function Repeat() {
+  const [message, setMessage] = useState<ToastMessage | null>(SAVED);
+  return (
+    <>
+      <button type="button" onClick={() => setMessage({ ...SAVED })}>
+        Save again
+      </button>
+      <Toast message={message} onClose={() => setMessage(null)} />
+    </>
+  );
 }
 
 describe("Toast", () => {
@@ -96,5 +110,105 @@ describe("Toast", () => {
       vi.advanceTimersByTime(1);
     });
     expect(third).toHaveBeenCalledTimes(1);
+  });
+
+  it("the live region sits under the body, not inside a transformed column, before any message", () => {
+    render(
+      <div data-testid="column" style={{ transform: "translateY(0)" }}>
+        <Toast message={null} onClose={() => {}} />
+      </div>,
+    );
+    const status = screen.getByRole("status");
+    expect(screen.getByTestId("column").contains(status)).toBe(false);
+    expect(status.parentElement).toBe(document.body);
+  });
+
+  it("a second message at 3 seconds is still shown at 6 seconds, and closes 6 seconds after it arrived", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<Toast message={SAVED} onClose={onClose} />);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    rerender(<Toast message={{ title: "Export done" }} onClose={onClose} />);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText("Export done")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("unmounted at 3 seconds, it never calls onClose", () => {
+    const onClose = vi.fn();
+    const { unmount } = render(<Toast message={SAVED} onClose={onClose} />);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    unmount();
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("the pointer over the toast pauses the 6 seconds; leaving it resumes them with the time left", () => {
+    const onClose = vi.fn();
+    render(<Toast message={SAVED} onClose={onClose} />);
+    const box = screen.getByRole("status").firstElementChild as HTMLElement;
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    fireEvent.pointerEnter(box);
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(box);
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("focus inside the toast pauses the 6 seconds; leaving it resumes them with the time left", () => {
+    const onClose = vi.fn();
+    render(<Toast message={SAVED} onClose={onClose} />);
+    const close = screen.getByRole("button", { name: "Close message" });
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    fireEvent.focus(close);
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.blur(close);
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second identical message is drawn as a new box, so the live region announces it again", () => {
+    render(<Repeat />);
+    const status = screen.getByRole("status");
+    const first = status.firstElementChild;
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    const second = status.firstElementChild;
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    expect(status.textContent).toContain("Saved");
   });
 });

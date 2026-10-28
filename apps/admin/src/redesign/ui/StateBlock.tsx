@@ -8,7 +8,7 @@ export type StateBlockShape = "rows" | "frames" | "lines";
 
 export type StateBlockProps =
   | {
-      /** Grey blocks in the shape of the content while it loads. They do not move. */
+      /** Grey blocks in the shape of the content while it loads. They do not move. The page puts `aria-busy` on its own list container, not here. */
       variant: "loading";
       shape: StateBlockShape;
       /** How many rows, frames or lines. Default 5 rows, 4 frames, 3 lines. */
@@ -79,7 +79,7 @@ function Loading({
 }) {
   const keys = Array.from({ length: count }, (_, index) => index);
   return (
-    <div role="status" aria-busy="true" className="font-ggc">
+    <div role="status" className="font-ggc">
       <span className="sr-only">{label}</span>
       {shape === "rows" ? (
         <div className="rounded-ggc-xl border-ggc-line overflow-hidden border">

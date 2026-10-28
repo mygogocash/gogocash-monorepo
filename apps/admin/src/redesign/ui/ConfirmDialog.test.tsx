@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The ConfirmDialog card (#4351): the consequence, a reason saved to Platform
- * activity, the I checked tick, a button that names the result, Escape, Tab
- * and where focus goes.
+ * activity, the I checked tick, a button that names the result, Escape, Tab,
+ * where focus goes, and where the dialog is drawn (the body, not a page column).
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,6 +10,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConfirmDialog, { type ConfirmDialogProps } from "./ConfirmDialog";
+import DetailPanel from "./DetailPanel";
 
 afterEach(() => {
   cleanup();
@@ -55,12 +56,98 @@ function Page({ onConfirm, onCancel, ...extra }: Extra) {
   );
 }
 
+/** A side panel, with the dialog's opener inside it and the dialog inside it or beside it. */
+function PanelPage({
+  inside,
+  onPanelClose,
+  onCancel,
+}: {
+  inside: boolean;
+  onPanelClose: () => void;
+  onCancel: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const opener = (
+    <button type="button" onClick={() => setOpen(true)}>
+      Switch off
+    </button>
+  );
+  const dialog = (
+    <ConfirmDialog
+      open={open}
+      title={TITLE}
+      consequence={CONSEQUENCE}
+      confirmLabel={ACTION}
+      tone="danger"
+      onConfirm={() => setOpen(false)}
+      onCancel={() => {
+        onCancel();
+        setOpen(false);
+      }}
+    />
+  );
+  if (inside) {
+    return (
+      <DetailPanel open title="Shopee TH" onClose={onPanelClose}>
+        {opener}
+        {dialog}
+      </DetailPanel>
+    );
+  }
+  return (
+    <>
+      <DetailPanel open title="Shopee TH" onClose={onPanelClose}>
+        {opener}
+      </DetailPanel>
+      {dialog}
+    </>
+  );
+}
+
+/** A dialog whose action turns it busy, as a page's save does. */
+function BusyPage() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <ConfirmDialog
+      open
+      title={TITLE}
+      consequence={CONSEQUENCE}
+      confirmLabel={ACTION}
+      tone="danger"
+      busy={busy}
+      onConfirm={() => setBusy(true)}
+      onCancel={() => {}}
+    />
+  );
+}
+
 async function openDialog(extra: Extra = {}) {
   const user = userEvent.setup();
   render(<Page {...extra} />);
   const opener = screen.getByRole("button", { name: "Switch off" });
   await user.click(opener);
   return { user, opener };
+}
+
+async function escapeFromPanel(inside: boolean) {
+  const user = userEvent.setup();
+  const onPanelClose = vi.fn();
+  const onCancel = vi.fn();
+  render(
+    <PanelPage
+      inside={inside}
+      onPanelClose={onPanelClose}
+      onCancel={onCancel}
+    />,
+  );
+  const opener = screen.getByRole("button", { name: "Switch off" });
+  await user.click(opener);
+  expect(screen.getByRole("dialog", { name: TITLE })).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onPanelClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog", { name: TITLE })).toBeNull();
+  expect(opener).toHaveFocus();
 }
 
 describe("ConfirmDialog", () => {
@@ -186,5 +273,78 @@ describe("ConfirmDialog", () => {
     await user.click(screen.getByRole("button", { name: "Switch off" }));
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
     expect(screen.getByRole("button", { name: ACTION })).toBeDisabled();
+  });
+
+  it("draws at the body, not inside a transformed page column", async () => {
+    const user = userEvent.setup();
+    render(
+      <div data-testid="column" style={{ transform: "translateY(0)" }}>
+        <Page />
+      </div>,
+    );
+    await user.click(screen.getByRole("button", { name: "Switch off" }));
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    expect(screen.getByTestId("column").contains(dialog)).toBe(false);
+    expect(dialog.closest('[data-testid="column"]')).toBeNull();
+  });
+
+  it("Escape with the dialog inside a side panel cancels once, leaves the panel open, and returns focus to the opener", async () => {
+    await escapeFromPanel(true);
+  });
+
+  it("Escape with the dialog beside a side panel cancels once, leaves the panel open, and returns focus to the opener", async () => {
+    await escapeFromPanel(false);
+  });
+
+  it("while busy, Tab keeps focus inside the dialog", async () => {
+    const user = userEvent.setup();
+    render(<BusyPage />);
+    const confirm = screen.getByRole("button", { name: ACTION });
+    await user.click(confirm);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    expect(confirm).toBeDisabled();
+    // Every control is off, so focus rests on the dialog itself.
+    expect(document.activeElement).toBe(dialog);
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(dialog);
+  });
+
+  it("focus on the dialog itself, Tab enters at the first control", async () => {
+    const { user } = await openDialog();
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    dialog.focus();
+    await user.keyboard("{Tab}");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("the dialog is no taller than the window and scrolls inside itself, so its buttons stay reachable at 200% zoom", async () => {
+    await openDialog();
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    expect(dialog.className).toContain("max-h-full");
+    expect(dialog.className).toContain("overflow-y-auto");
+  });
+
+  it("a typed reason survives busy, then a refusal", () => {
+    const base = {
+      open: true,
+      title: TITLE,
+      consequence: CONSEQUENCE,
+      confirmLabel: ACTION,
+      reason: { required: false },
+      onConfirm: () => {},
+      onCancel: () => {},
+    };
+    const { rerender } = render(<ConfirmDialog {...base} />);
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason (optional)" }),
+      { target: { value: "Partner paused" } },
+    );
+    rerender(<ConfirmDialog {...base} busy />);
+    rerender(
+      <ConfirmDialog {...base} error="Shopee TH has 2 live programs." />,
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Reason (optional)" }),
+    ).toHaveValue("Partner paused");
   });
 });

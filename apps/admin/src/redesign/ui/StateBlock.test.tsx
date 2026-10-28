@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("StateBlock", () => {
-  it("loading > a busy status read as its label, grey rows in the table's shape, no animation", () => {
+  it("loading > a status read as its label, grey rows in the table's shape, no animation", () => {
     render(
       <StateBlock
         variant="loading"
@@ -23,7 +23,7 @@ describe("StateBlock", () => {
       />,
     );
     const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).not.toHaveAttribute("aria-busy");
     expect(status.textContent).toBe("Loading brands");
     expect(status.querySelectorAll('[data-block="row"]')).toHaveLength(3);
     expect(status.innerHTML).not.toContain("animate-");

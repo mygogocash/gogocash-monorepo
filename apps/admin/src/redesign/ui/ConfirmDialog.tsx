@@ -5,9 +5,11 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 
 import Button from "./Button";
 import FormField from "./FormField";
@@ -21,7 +23,7 @@ export type ConfirmDialogProps = {
   consequence: string;
   /** Names the result: "Switch off Shopee TH". Never "OK", "Yes" or "Confirm". */
   confirmLabel: string;
-  /** `danger` for a step that stops, removes or takes money; `primary` otherwise. Default `primary`. */
+  /** `danger` for a step that stops or removes something; `primary` otherwise. Default `primary`. Money steps use the inline tick instead. */
   tone?: "primary" | "danger";
   /**
    * Asks why. The words go to `onConfirm`; the page sends them with the action,
@@ -31,7 +33,7 @@ export type ConfirmDialogProps = {
   reason?: { required: boolean; label?: string };
   /** An "I checked ..." sentence beside a tick box. The button stays off until it is ticked. */
   check?: string;
-  /** The action is running: every control is off and Escape does nothing. */
+  /** The action is running: every control is off, focus rests on the dialog, and Escape does nothing. */
   busy?: boolean;
   /** The server's refusal, shown as it came, above the buttons. */
   error?: string | null;
@@ -47,18 +49,31 @@ const CHECKBOX =
 /** What Tab can land on inside the dialog, in page order. */
 const FOCUSABLE = "textarea, input, button, a[href]";
 
+// Client-only, as the legacy modal is: the server draws nothing here, and the
+// first client render draws the dialog.
+const subscribeNoop = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 /**
  * The ConfirmDialog card: a modal question over a dimmed page with the
  * consequence, an optional reason saved to Platform activity, an optional
  * "I checked" tick, Cancel, and a button that names the result. Focus moves
  * in on open (the reason, else the tick, else Cancel), Tab stays inside,
- * Escape cancels, and focus goes back to the opener on close.
+ * Escape cancels before the page sees it, and focus goes back to the opener on
+ * close. It is drawn at the body, so a transformed page column cannot pull the
+ * scrim down.
  */
 export default function ConfirmDialog(props: ConfirmDialogProps) {
-  if (!props.open) return null;
-  // Mounted only while open, so every opening starts with an empty reason
-  // and an unticked box.
-  return <OpenConfirmDialog {...props} />;
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    clientSnapshot,
+    serverSnapshot,
+  );
+  if (!props.open || !mounted) return null;
+  // Mounted only while open, so every opening starts with an empty reason and
+  // an unticked box.
+  return createPortal(<OpenConfirmDialog {...props} />, document.body);
 }
 
 function OpenConfirmDialog({
@@ -94,14 +109,21 @@ function OpenConfirmDialog({
     };
   }, []);
 
+  // Busy turns every control off, so focus rests on the dialog itself.
+  useEffect(() => {
+    if (busy) dialogRef.current?.focus();
+  }, [busy]);
+
+  // Capture phase: this runs before the page's own Escape handlers, such as a
+  // side panel behind the dialog. Stopping the event here keeps them shut.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !busy) {
-        onCancel();
-      }
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (!busy) onCancel();
     }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [busy, onCancel]);
 
   const trimmed = reasonText.trim();
@@ -109,19 +131,27 @@ function OpenConfirmDialog({
   const tickMissing = Boolean(check) && !ticked;
   const blocked = busy || reasonMissing || tickMissing;
 
-  // Tab and Shift+Tab wrap inside the dialog.
+  // Tab and Shift+Tab wrap inside the dialog. With no control enabled, Tab
+  // stays put. From the dialog itself, Tab enters at the near end.
   function onTrapKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab") return;
     const nodes = Array.from(
       dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
     ).filter((node) => !(node as HTMLButtonElement).disabled);
-    if (nodes.length === 0) return;
+    if (nodes.length === 0) {
+      event.preventDefault();
+      return;
+    }
     const first = nodes[0];
     const last = nodes[nodes.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    const onDialog = document.activeElement === dialogRef.current;
+    if (event.shiftKey && (onDialog || document.activeElement === first)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (
+      !event.shiftKey &&
+      (onDialog || document.activeElement === last)
+    ) {
       event.preventDefault();
       first.focus();
     }
@@ -136,8 +166,9 @@ function OpenConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={consequenceId}
         aria-busy={busy || undefined}
+        tabIndex={-1}
         onKeyDown={onTrapKeyDown}
-        className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex w-full max-w-[520px] flex-col"
+        className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex max-h-full w-full max-w-[520px] flex-col overflow-y-auto outline-none"
       >
         <div className="border-ggc-line border-b px-6 py-4">
           <h2

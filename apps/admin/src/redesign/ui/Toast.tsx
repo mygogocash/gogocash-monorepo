@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { IconButton } from "./Button";
@@ -13,7 +14,7 @@ export type ToastMessage = {
 };
 
 export type ToastProps = {
-  /** The message; null shows nothing. A new object starts the 6 seconds again. */
+  /** The message; null shows nothing. A new object starts the 6 seconds again and is announced again, even when its text is identical. */
   message: ToastMessage | null;
   /** After 6 seconds, or on Close message. The page sets `message` to null. */
   onClose: () => void;
@@ -23,33 +24,88 @@ export type ToastProps = {
 // button" (BrandsStates.dc.html:1401), as Brands' own toast does.
 const TOAST_MS = 6000;
 
+// Client-only, as the legacy modal is: the live region is drawn on the first
+// client render, so it exists before any message can arrive.
+const subscribeNoop = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 /**
  * The Toast card: a short "it worked" message, top right under the frame's
- * top bar, announced through a polite live region that is always in the page.
- * It closes on its own after 6 seconds or with Close message, and it never
- * takes focus.
+ * top bar, announced through a polite live region that is always in the page
+ * and drawn at the body, so a transformed page column does not move it. It
+ * closes on its own after 6 seconds or with Close message. The timer pauses
+ * while the pointer or focus is inside the message and resumes with the time
+ * left. It never takes focus itself.
  */
 export default function Toast({ message, onClose }: ToastProps) {
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    clientSnapshot,
+    serverSnapshot,
+  );
   // The latest onClose, so a parent re-render does not restart the timer.
   const closeRef = useRef(onClose);
+  // Time left on the current message, so a pause keeps what is left.
+  const left = useRef(TOAST_MS);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // Each new message object gets a new box key, so an identical text is
+  // drawn as a new node and the live region announces it again.
+  const [shown, setShown] = useState({ message, key: 0 });
+  let box = shown;
+  if (shown.message !== message) {
+    box = { message, key: shown.key + 1 };
+    setShown(box);
+    setHovered(false);
+    setFocused(false);
+  }
+  const holding = hovered || focused;
+
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => closeRef.current(), TOAST_MS);
-    return () => clearTimeout(timer);
+    left.current = TOAST_MS;
   }, [message]);
 
-  return (
+  useEffect(() => {
+    if (!message || holding || left.current <= 0) return;
+    const started = Date.now();
+    const timer = setTimeout(() => {
+      left.current = 0;
+      closeRef.current();
+    }, left.current);
+    return () => {
+      clearTimeout(timer);
+      left.current = Math.max(0, left.current - (Date.now() - started));
+    };
+  }, [message, holding]);
+
+  const region = (
     <div
       role="status"
       // Top right, under the frame's sticky top bar (FrameTopBar.tsx:88).
       className="pointer-events-none fixed top-20 right-6 z-50 flex w-[420px] max-w-[calc(100vw-32px)] flex-col"
     >
       {message ? (
-        <div className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4">
+        <div
+          key={box.key}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
+          onFocus={() => setFocused(true)}
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (
+              !(next instanceof Node) ||
+              !event.currentTarget.contains(next)
+            ) {
+              setFocused(false);
+            }
+          }}
+          className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4"
+        >
           <FrameIcon
             name="tickCircle"
             size={20}
@@ -76,4 +132,6 @@ export default function Toast({ message, onClose }: ToastProps) {
       ) : null}
     </div>
   );
+
+  return mounted ? createPortal(region, document.body) : null;
 }

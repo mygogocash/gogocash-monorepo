@@ -18,7 +18,7 @@ Not for:
 
 ## What you provide
 
-- `variant="loading"`: `shape` (`rows` for a table or list, `frames` for summary frames, `lines` for a text block), `count` (default 5 rows, 4 frames, 3 lines), `label` for screen readers ("Loading brands"; default "Loading"). While loading, the page keeps Export off.
+- `variant="loading"`: `shape` (`rows` for a table or list, `frames` for summary frames, `lines` for a text block), `count` (default 5 rows, 4 frames, 3 lines), `label` for screen readers ("Loading brands"; default "Loading"). While loading, the page keeps Export off, and the page puts `aria-busy={loading}` on its own list container.
 - `variant="empty"`: `title` (one sentence, "No brands match these filters in Thailand"), optional `text` (one more sentence), `onClearFilters` when the list is filtered, `action` (a Button or ButtonLink) for the next step when it is not.
 - `variant="error"`: `what` ("brands" reads "Could not load brands"), `reason` (`getApiErrorMessage(error)`, unchanged), `onRetry`.
 - `variant="notYet"`: `label` ("Clicks today").
@@ -37,7 +37,7 @@ Not for:
 
 ## States
 
-- Loading: a `status` region with `aria-busy="true"`, read as its label.
+- Loading: a `status` region read as its label. Pages put `aria-busy={loading}` on the list's own container (the table or list being loaded), not on this region.
 - Could not load: announced as an alert.
 - The other variants are static.
 
