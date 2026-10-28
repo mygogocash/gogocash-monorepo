@@ -1682,6 +1682,26 @@ export class UserService {
   }
 
   /**
+   * #4430: whether any account, erased ones included, already holds this
+   * Firebase login in a field that signs in with it (`FIREBASE_LOGIN_FIELDS`).
+   * Registration asks before it makes an account whose `id_firebase` would be
+   * this login: sign-in looks `id_firebase` up first, so that new account
+   * would capture the holder's linked Google, Facebook or password sign-in.
+   *
+   * `firebase_phone_uids` is not asked: it is history, not a sign-in (see
+   * `loginInUseByLiveAccount`), and a phone login moves with its number to
+   * whoever holds the number now (#2803). `retired_password_uids` is not asked
+   * either: a retired login that still signs in to the account is in one of
+   * the fields above, and that list has no index.
+   */
+  async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      $or: UserService.firebaseLoginClauses(firebaseUid),
+    });
+    return Boolean(holder);
+  }
+
+  /**
    * Atomically claims one social identity (`id_google` / `id_facebook` /
    * `id_line` / `id_telegram`) for one user.
    *

@@ -706,6 +706,95 @@ describe('UserService', () => {
     });
   });
 
+  /**
+   * #4430: registration must not make a new account on a Firebase login an
+   * account already signs in with. Unlike the link-time check above, there is
+   * no linking account to leave out.
+   */
+  describe('firebaseLoginHeldByAnyAccount', () => {
+    const usersCollection = (rows: Array<Record<string, unknown>>) =>
+      exists.mockImplementation(async (filter: Record<string, unknown>) => {
+        const row = rows.find((candidate) => rowMatches(candidate, filter));
+        return row ? { _id: row._id } : null;
+      });
+
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnyAccount > given an account holds the uid in %s > then true',
+      async (field) => {
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U1',
+            [field]: 'uid-shared',
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it('firebaseLoginHeldByAnyAccount > given only an erased account still holds it > then true', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'deleted:x',
+          id_google: 'uid-shared',
+          anonymized_at: new Date(),
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+    });
+
+    it('PIN: firebaseLoginHeldByAnyAccount > given the uid sits only in phone-login history, the retired list or a LINE id > then false', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U2',
+          firebase_phone_uids: ['uid-shared'],
+        },
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U3',
+          retired_password_uids: ['uid-shared'],
+        },
+        { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(false);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > searches the four login fields in one query, with no account left out', async () => {
+      usersCollection([]);
+
+      await service.firebaseLoginHeldByAnyAccount('uid-shared');
+
+      expect(exists).toHaveBeenCalledWith({
+        $or: [
+          { id_firebase: 'uid-shared' },
+          { id_google: 'uid-shared' },
+          { id_facebook: 'uid-shared' },
+          { id_password: 'uid-shared' },
+        ],
+      });
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
+      const failure = new Error('mongo timeout');
+      exists.mockRejectedValue(failure);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).rejects.toBe(failure);
+    });
+  });
+
   // #2812 — `update()` is the account-linking write auth uses
   // (`email: doc.email || data.email`). If both sides are blank that expression
   // is '', and '' is a real key in production's UNIQUE sparse email_1 /
