@@ -13,13 +13,13 @@ step 1, a separate human step that is never part of the check itself.
 `main` was reset on 16 Oct 2026. Both the #2833 claims fix and the #2834
 multi-link refresh have been ported back:
 
-| #2877 item                                        | On `main`? | What the check does                                                                                  |
-| ------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
-| 1. Claims one-time fix (#2833)                    | Yes        | Counts the claims the fix still has to move. `PASS` at 0, `NOT_YET` while any is left.               |
-| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | Yes        | `PASS` / `FAIL` / `NOT_YET` for the links the job owns, with counts and error codes. Off by default. |
-| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                                             |
-| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                                |
-| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                                      |
+| #2877 item                                        | On `main`?  | What the check does                                                                                  |
+| ------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
+| 1. Claims one-time fix (#2833)                    | Yes         | Counts the claims the fix still has to move. `PASS` at 0, `NOT_YET` while any is left.               |
+| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | Yes         | `PASS` / `FAIL` / `NOT_YET` for the links the job owns, with counts and error codes. Off by default. |
+| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes         | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                                             |
+| 4. #2850 category-integrity latch                 | Yes         | `PASS` when the latch reads `ready` at the current migration version.                                |
+| 4. #2844 Max cap back-pay                         | Yes (#4110) | The 0 = Off fix is on main. A read-only audit measures the back-pay it releases. See step 4.         |
 
 ## Before you start
 
@@ -141,20 +141,23 @@ present=true`); `synced_since` should be at least 1.
 - **`R2_TRUSTED_EXTRA_ORIGINS`**: must stay **unset** in production. Check it
   is absent from the service's variable list; do not read other values.
 - **Max cap 0 = Off back-pay (#2844)**. The fix that reads a shop Max cap of 0
-  as "Off" is **not on main**: on `main` a 0 cap still pays 0. Whether to ship
-  it is a founder decision. This read-only audit counts what it **would**
-  release, as input for that decision. It pays nothing.
+  or below as "Off" is on main (#2837 / D1, #4110): such a purchase is now
+  capped at the global safety limit `feerates.max_cap`, where it used to be
+  capped at 0. The founder approved the back-pay this releases (#2844, 26 Oct
+  2026). This read-only audit measures that release against the old rule. It
+  pays nothing.
 
   ```sh
   npm run audit:max-cap-zero-backpay
   npm run audit:max-cap-zero-backpay -- --json > backpay-summary.json
   ```
 
-  It prints the production `feerates.max_cap` (the safety limit "Off" would
-  use), the 0-cap offers, the extra amount per currency split into
+  It prints the production `feerates.max_cap` (the safety limit "Off" uses),
+  the 0-cap offers, the extra amount per currency split into
   _withdrawable at once_ and _pending_, and the referral `zero_bonus` rows that
-  would turn owed, with how many of those the daily referral debt note already
-  shows as owed today. Every output repeats that the fix is not on main.
+  turn owed under the fix, with how many of those the daily referral debt note already
+  shows as owed today. Every output repeats that the fix is on main and that
+  the script pays nothing.
 
   For a spot check of individual purchases, export the per-purchase list to a
   protected file. It holds partner conversion ids and the last 6 characters
