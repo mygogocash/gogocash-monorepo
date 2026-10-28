@@ -102,6 +102,12 @@ import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merc
 
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
+import {
+  brandTermsVersionRecord,
+  feeStructureTermsChange,
+  offerTermsChange,
+} from 'src/withdraw/brand-terms-versions';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -726,6 +732,11 @@ export class AdminService {
     @Optional()
     @InjectModel(WithdrawMethod.name)
     private readonly withdrawMethodModel?: Model<WithdrawMethod>,
+    // #3106: the brand-terms history. Optional so specs that build the
+    // service without it keep working; production registers it in AdminModule.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -2588,6 +2599,8 @@ export class AdminService {
    * an admin is never told a fee saved when its record was lost, and a record
    * never names a change that did not commit. A save that moves nothing
    * records nothing, so re-sending the same form cannot flood the history.
+   * #3106: a change to the fee % or global Max cap also appends a
+   * brand_terms_versions record in the same transaction.
    */
   async updateFeeRate(
     updateFeeRateDto: UpdateFeeRateDto,
@@ -2651,6 +2664,23 @@ export class AdminService {
           },
           session,
         );
+        // #3106: a change to the fee % or the global Max cap is a new terms
+        // version, committed with the fee. A failed write aborts the save.
+        const termsChange = feeStructureTermsChange(before, update);
+        if (termsChange && this.brandTermsVersionModel) {
+          await this.brandTermsVersionModel.create(
+            [
+              brandTermsVersionRecord({
+                scope: 'fee_structure',
+                change: termsChange,
+                effectiveFrom: new Date(),
+                actor,
+                feeRateId,
+              }),
+            ],
+            { session },
+          );
+        }
       });
     } finally {
       await session.endSession();
@@ -2761,7 +2791,7 @@ export class AdminService {
     if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
-    const updated = await this.writeOfferUpdate(id, updateData);
+    const updated = await this.writeOfferUpdate(id, updateData, actor);
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
         id,
@@ -2832,7 +2862,11 @@ export class AdminService {
   }
 
   /** The write half of `updateOffer`, after its checks. */
-  private async writeOfferUpdate(id: string, updateData: AdminOfferUpdateData) {
+  private async writeOfferUpdate(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
+  ) {
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
@@ -2840,8 +2874,8 @@ export class AdminService {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
       }
       const updated = await this.categoryIntegrity.withNormalWrite({
-        legacy: () => this.updateOfferLegacy(id, updateData),
-        enforced: () => this.updateOfferWithIntegrity(id, updateData),
+        legacy: () => this.updateOfferLegacy(id, updateData, actor),
+        enforced: () => this.updateOfferWithIntegrity(id, updateData, actor),
       });
       if (updateData.extra_store === false) {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
@@ -2878,6 +2912,65 @@ export class AdminService {
         );
       }
       throw new InternalServerErrorException(`Brand update failed: ${reason}`);
+    }
+  }
+
+  /**
+   * #3106: a save that moves a brand's Max cap or member rate appends a terms
+   * version, effective now. Inside the integrity transaction it is written in
+   * the same session, so it commits or aborts with the save. Without a session
+   * a failed write is logged and the save stands: purchases bought before this
+   * edit and first stored after it are then stamped with the terms in force at
+   * ingest, as before the history existed.
+   */
+  private async recordOfferTermsVersion(
+    before:
+      | {
+          _id?: unknown;
+          source?: unknown;
+          offer_id?: unknown;
+          max_cap?: unknown;
+          commission_store?: unknown;
+        }
+      | null
+      | undefined,
+    after: unknown,
+    actor?: AdminActor,
+    session?: import('mongoose').ClientSession,
+  ): Promise<void> {
+    if (!this.brandTermsVersionModel || !before) return;
+    const change = offerTermsChange(
+      before,
+      after as { max_cap?: unknown; commission_store?: unknown } | null,
+    );
+    if (!change) return;
+    const record = brandTermsVersionRecord({
+      scope: 'offer',
+      change,
+      effectiveFrom: new Date(),
+      actor,
+      offer: {
+        ref: before._id,
+        source: String(before.source ?? 'involve'),
+        offerId:
+          typeof before.offer_id === 'number' &&
+          Number.isFinite(before.offer_id)
+            ? before.offer_id
+            : null,
+      },
+    });
+    if (session) {
+      await this.brandTermsVersionModel.create([record], { session });
+      return;
+    }
+    try {
+      await this.brandTermsVersionModel.create([record]);
+    } catch (error) {
+      new Logger('AdminService').error(
+        `brand_terms_version_not_recorded offer=${String(before._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
     }
   }
 
@@ -3180,6 +3273,7 @@ export class AdminService {
   private async updateOfferLegacy(
     id: string,
     updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) throw new NotFoundException('Offer not found');
@@ -3220,7 +3314,7 @@ export class AdminService {
       (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
         ? null
         : offer.logo_circle);
-    return this.offerModel
+    const saved = await this.offerModel
       .findByIdAndUpdate(
         requireObjectId(id),
         mongoSetUpdate({
@@ -3321,11 +3415,14 @@ export class AdminService {
         { returnDocument: 'after' },
       )
       .exec();
+    await this.recordOfferTermsVersion(offer, saved, actor);
+    return saved;
   }
 
   private async updateOfferWithIntegrity(
     id: string,
     updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) {
@@ -3570,6 +3667,7 @@ export class AdminService {
           session,
         );
       }
+      await this.recordOfferTermsVersion(offer, saved, actor, session);
       return saved;
     };
     let saved: unknown;

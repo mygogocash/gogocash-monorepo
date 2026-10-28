@@ -344,6 +344,354 @@ describe('stampPurchaseTermsSnapshot (#3106)', () => {
   });
 });
 
+const HISTORY_FROM = new Date('2026-10-01T00:00:00.000Z');
+const EDITED_BEFORE_PURCHASE = new Date('2026-10-19T00:00:00.000Z');
+const EDITED_AFTER_PURCHASE = new Date('2026-10-20T12:00:00.000Z');
+const EDITED_LATER = new Date('2026-10-20T18:00:00.000Z');
+
+/** Honours the stamp's filter: scope, brand, `effective_from: { $gt }`; earliest first. */
+function versionStore(versions: Doc[]) {
+  return {
+    findOne: jest.fn((filter: Doc) => ({
+      lean: async () => {
+        const after = (filter.effective_from as { $gt: Date }).$gt.getTime();
+        const hit = versions
+          .filter((v) => v.scope === filter.scope)
+          .filter(
+            (v) =>
+              !('offer_source' in filter) ||
+              v.offer_source === filter.offer_source,
+          )
+          .filter(
+            (v) => !('offer_id' in filter) || v.offer_id === filter.offer_id,
+          )
+          .filter((v) => (v.effective_from as Date).getTime() > after)
+          .sort(
+            (a, b) =>
+              (a.effective_from as Date).getTime() -
+              (b.effective_from as Date).getTime(),
+          )[0];
+        return hit ? { ...hit } : null;
+      },
+    })),
+  };
+}
+
+const offerVersion = (
+  effective_from: Date,
+  before: Doc,
+  after: Doc,
+  extra: Doc = {},
+): Doc => ({
+  scope: 'offer',
+  offer_source: 'involve',
+  offer_id: 42,
+  effective_from,
+  before,
+  after,
+  ...extra,
+});
+const feeVersion = (effective_from: Date, before: Doc, after: Doc): Doc => ({
+  scope: 'fee_structure',
+  effective_from,
+  before,
+  after,
+});
+
+/** Built in a variable, so the extra deps are not an excess-property compile error on main. */
+function historyDeps(
+  rows: Doc[],
+  offers: Doc[],
+  fee: Doc | null,
+  versions: Doc[],
+  historyFrom: Date | null = HISTORY_FROM,
+) {
+  const d = {
+    ...deps(rows, offers, fee),
+    termsVersionModel: versionStore(versions),
+    historyFrom,
+    warn: jest.fn(),
+  };
+  return d;
+}
+
+const stamp = (d: ReturnType<typeof historyDeps>) =>
+  stampPurchaseTermsSnapshot(
+    d,
+    { conversion_id: 99, source: 'involve' },
+    { firstStoredFrom: INGEST_STARTED },
+  );
+
+describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#3106)', () => {
+  it('a Max cap the brand switched on after the purchase does not apply (owner example)', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    // Off at the purchase = the global limit.
+    expect(rows[0]).toMatchObject({
+      terms_fee_percent: 30,
+      terms_max_cap: 1000,
+      terms_member_rate: 2.94,
+    });
+  });
+
+  it('a fee % changed after the purchase does not apply', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer()],
+      { system: 40, max_cap: 1000 },
+      [
+        feeVersion(
+          EDITED_AFTER_PURCHASE,
+          { fee_percent: 30, global_max_cap: 1000 },
+          { fee_percent: 40, global_max_cap: 1000 },
+        ),
+      ],
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_fee_percent: 30, terms_max_cap: 50 });
+  });
+
+  it('a member rate changed after the purchase is saved as it was', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ commission_store: 5 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 50, member_rate: 2.94 },
+        { max_cap: 50, member_rate: 5 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({
+      terms_max_cap: 50,
+      terms_member_rate: 2.94,
+    });
+  });
+
+  it('after several later saves, the terms the first one replaced apply', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 30 })], FEE, [
+      offerVersion(
+        EDITED_LATER,
+        { max_cap: 20, member_rate: 2.94 },
+        { max_cap: 30, member_rate: 2.94 },
+      ),
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 20, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 1000 });
+  });
+
+  it('a manual purchase keeps its click-time cap and takes the fee in force at the purchase', async () => {
+    const rows = [
+      newPurchase({
+        catalog_offer_source: 'manual',
+        catalog_offer_id: 42,
+        catalog_max_cap: 25,
+        catalog_policy_version: 1,
+        catalog_currency: 'THB',
+      }),
+    ];
+    const d = historyDeps(
+      rows,
+      [partnerOffer()],
+      { system: 40, max_cap: 1000 },
+      [
+        feeVersion(
+          EDITED_AFTER_PURCHASE,
+          { fee_percent: 30, global_max_cap: 1000 },
+          { fee_percent: 40, global_max_cap: 1000 },
+        ),
+      ],
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_fee_percent: 30, terms_max_cap: 25 });
+  });
+
+  it('reads the first save after the purchase, earliest first, per scope and brand', async () => {
+    const d = historyDeps(
+      [newPurchase()],
+      [partnerOffer({ max_cap: 10 })],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 0, member_rate: 2.94 },
+          { max_cap: 10, member_rate: 2.94 },
+        ),
+      ],
+    );
+    await stamp(d);
+    const projection = { before: 1, effective_from: 1 };
+    const options = { sort: { effective_from: 1, _id: 1 } };
+    expect(d.termsVersionModel.findOne).toHaveBeenCalledTimes(2);
+    expect(d.termsVersionModel.findOne.mock.calls[0]).toEqual([
+      { scope: 'fee_structure', effective_from: { $gt: PURCHASED } },
+      projection,
+      options,
+    ]);
+    expect(d.termsVersionModel.findOne.mock.calls[1]).toEqual([
+      {
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: 42,
+        effective_from: { $gt: PURCHASED },
+      },
+      projection,
+      options,
+    ]);
+  });
+
+  it('a history read that fails stamps the terms in force at ingest and says so', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    d.termsVersionModel.findOne.mockImplementation(() => ({
+      lean: async () => {
+        throw new Error('read failed');
+      },
+    }));
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+    expect(d.warn).toHaveBeenCalledTimes(1);
+    expect(d.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'purchase_terms_history_read_failed row=row-1 reason=Error',
+      ),
+    );
+  });
+
+  it('a save made before the purchase changes nothing: the live terms were in force', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer()], FEE, [
+      offerVersion(
+        EDITED_BEFORE_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 50, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 50 });
+  });
+
+  it("another brand's save is ignored", async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+        { offer_id: 43 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+  });
+
+  it('the history is not read while BRAND_TERMS_HISTORY_FROM is unset', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer({ max_cap: 10 })],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 0, member_rate: 2.94 },
+          { max_cap: 10, member_rate: 2.94 },
+        ),
+      ],
+      null,
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+    expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('a purchase made before BRAND_TERMS_HISTORY_FROM keeps the terms in force at ingest', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer({ max_cap: 10 })],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 0, member_rate: 2.94 },
+          { max_cap: 10, member_rate: 2.94 },
+        ),
+      ],
+      new Date('2026-10-20T11:00:00.000Z'),
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+    expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('a purchase made exactly at BRAND_TERMS_HISTORY_FROM is covered', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer({ max_cap: 10 })],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 0, member_rate: 2.94 },
+          { max_cap: 10, member_rate: 2.94 },
+        ),
+      ],
+      PURCHASED,
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 1000 });
+  });
+
+  it('a purchase with no readable purchase time keeps the terms in force at ingest', async () => {
+    const rows = [newPurchase({ datetime_conversion: undefined })];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+  });
+
+  it('a purchase already stamped is never re-stamped from the history', async () => {
+    const rows = [newPurchase({ terms_fee_percent: 25, terms_max_cap: 80 })];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('already_decided');
+    expect(rows[0].terms_max_cap).toBe(80);
+    expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
+  });
+});
+
 describe('resolvePurchaseTerms / buildPurchaseTermsSnapshot (#3106)', () => {
   it('omits the cap only when there is none, and the member rate when unknown', () => {
     expect(

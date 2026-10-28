@@ -1022,10 +1022,13 @@ describe('AdminController', () => {
 
         const arg = adminService.updateOffer.mock.calls[0][1];
         expect(arg.cashback_allowed).toBe(forwarded);
-        // The answer is audited with who saved it; other saves need no actor.
-        expect(adminService.updateOffer.mock.calls[0][3]).toEqual(
-          forwarded === undefined ? undefined : { id: 'admin-7', label: 'ops' },
-        );
+        // The answer is audited with who saved it. Every other save from a
+        // session that names an admin carries that admin too, so a brand-terms
+        // version records who saved it (#3106).
+        expect(adminService.updateOffer.mock.calls[0][3]).toEqual({
+          id: 'admin-7',
+          label: 'ops',
+        });
       },
     );
 
@@ -1395,6 +1398,33 @@ describe('AdminController', () => {
       expect(arg.logo_mobile).toBeNull();
       expect(arg.banner_mobile).toBeNull();
       expect(arg.logo_circle).toBeNull();
+    });
+
+    // #3106: a Max-cap-only save names who saved it, for the brand-terms history.
+    it('updateOffer > given a Max-cap-only save from a signed-in admin > then it passes who saved, for the terms history (#3106)', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { max_cap: 10 as never } as never,
+        {},
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
+      );
+
+      expect(adminService.updateOffer.mock.calls[0][3]).toEqual({
+        id: 'admin-7',
+        label: 'ops',
+      });
+    });
+
+    it('updateOffer > given a Max-cap-only save from a session with no identity > then it still saves, with no actor', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { max_cap: 10 as never } as never,
+        {},
+        { user: {} } as never,
+      );
+
+      expect(adminService.updateOffer).toHaveBeenCalledTimes(1);
+      expect(adminService.updateOffer.mock.calls[0][3]).toBeUndefined();
     });
   });
 

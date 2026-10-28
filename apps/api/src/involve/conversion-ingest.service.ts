@@ -17,6 +17,7 @@ import {
   stampPurchaseTermsSnapshot,
 } from 'src/withdraw/purchase-terms-snapshot';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
 import {
@@ -901,6 +902,10 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
+    // #3106: the brand-terms history the purchase-terms stamp reads.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {}
 
   /**
@@ -2696,6 +2701,8 @@ export class ConversionIngestService {
    * so the saved Max cap includes the saved upsize decision. A failure is
    * logged and swallowed: the purchase then keeps the live terms, as every
    * purchase did before #3106, and is never stamped later by a re-ingest.
+   * With BRAND_TERMS_HISTORY_FROM set, the terms are the ones in force at the
+   * purchase time (#3106).
    */
   private async stampPurchaseTerms(
     conversion: Record<string, unknown>,
@@ -2707,6 +2714,8 @@ export class ConversionIngestService {
           conversionModel: this.conversionModel as never,
           offerModel: this.offerModel as never,
           feeRateModel: (this.feeRateModel ?? null) as never,
+          termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
+          warn: (message: string) => this.logger.warn(message),
         },
         conversion,
         { firstStoredFrom },

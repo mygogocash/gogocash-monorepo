@@ -59,6 +59,7 @@ import { CountriesService } from 'src/countries/countries.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import {
   programmeRulesConflict,
@@ -170,6 +171,8 @@ describe('AdminService', () => {
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
   let withdrawMethodModel: any;
+  // #3106: the brand-terms history the fee and brand saves append to.
+  let brandTermsVersionModel: { create: jest.Mock };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -241,6 +244,7 @@ describe('AdminService', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    brandTermsVersionModel = { create: jest.fn().mockResolvedValue([]) };
     withdrawMethodModel = {
       // A returned transfer flags the member's saved methods for that account
       // (#3113); no saved method unless a test arranges one.
@@ -513,6 +517,10 @@ describe('AdminService', () => {
         {
           provide: getModelToken(WithdrawMethod.name),
           useValue: withdrawMethodModel,
+        },
+        {
+          provide: getModelToken(BrandTermsVersion.name),
+          useValue: brandTermsVersionModel,
         },
         { provide: getConnectionToken(), useValue: connection },
       ],
@@ -5340,6 +5348,77 @@ describe('AdminService', () => {
         { upsert: true, returnDocument: 'after', session },
       );
     });
+
+    // #3106: a fee % or global Max cap change is a brand-terms version, written
+    // in the fee save's transaction.
+    it('updateFeeRate > given a fee % change > then it records a terms version in the same transaction (#3106)', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 25 }),
+      );
+
+      await service.updateFeeRate(
+        { system: 25 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            scope: 'fee_structure',
+            fee_rate_id: feeId,
+            effective_from: expect.any(Date),
+            before: { fee_percent: 30, global_max_cap: null },
+            after: { fee_percent: 25, global_max_cap: null },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+          }),
+        ],
+        { session },
+      );
+    });
+
+    it('updateFeeRate > given only a withdrawal fee change > then no terms version is recorded', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, global_withdraw_fee: 25 }),
+      );
+
+      await service.updateFeeRate(
+        { global_withdraw_fee: 25 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateFeeRate > given the terms version cannot be written > then the fee save fails with it', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 25 }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+
+      await expect(
+        service.updateFeeRate(
+          { system: 25 } as never,
+          feeId,
+          HQ_ACCESS,
+          feeActor,
+        ),
+      ).rejects.toThrow('version write failed');
+    });
   });
 
   describe('getFeeRateHistory', () => {
@@ -5773,6 +5852,157 @@ describe('AdminService', () => {
 
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
+
+    // #3106: a save that moves a brand's Max cap or member rate appends a
+    // brand-terms version, naming who saved it.
+    it('updateOffer > given a Max cap switched on > then it records the brand terms version with who saved it (#3106)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_ref: offerId,
+            offer_source: 'involve',
+            offer_id: 42,
+            before: { max_cap: 0, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94 },
+            actor_id: 'admin-7',
+            effective_from: expect.any(Date),
+          }),
+        ],
+      ]);
+    });
+
+    it('updateOffer > given a save that leaves the Max cap and member rate as they were > then no terms version is recorded', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { offer_name_display: 'Nike' });
+
+      expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateOffer > given the terms version cannot be written outside a transaction > then the brand save still succeeds', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+
+      await expect(
+        service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+          id: 'admin-7',
+          label: 'ploy.k',
+          role: 'superadmin',
+        }),
+      ).resolves.toMatchObject({ max_cap: 10 });
+    });
+
+    it("updateOffer > through the integrity write > given a member rate change > then the version is written in the save's session (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 5,
+        }),
+      );
+
+      await service.updateOffer(offerId, { commission_store: 5 });
+
+      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            before: { max_cap: 50, member_rate: 2.94 },
+            after: { max_cap: 50, member_rate: 5 },
+            actor_id: null,
+          }),
+        ],
+        { session },
+      );
+    });
 
     it('updateOffer > before activation > preserves the standalone legacy update before readiness or durable media gates', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>

@@ -1,6 +1,13 @@
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
 
 import {
+  loadTermsReplacedAfter,
+  resolveBrandTermsHistoryFrom,
+  type BrandTermsVersionReader,
+  type FeeStructureTerms,
+  type OfferTerms,
+} from './brand-terms-versions';
+import {
   CONVERSION_CAP_IDENTITY_FIELDS,
   conversionConfiguredMaxCap,
   conversionOfferJoin,
@@ -46,6 +53,14 @@ import {
  * The write is guarded by `terms_fee_percent: { $exists: false }`, so a
  * re-ingest, a provider retry or a racing writer can never replace terms
  * already saved.
+ *
+ * The terms are the ones in force at the PURCHASE time (`datetime_conversion`)
+ * while BRAND_TERMS_HISTORY_FROM is set and the purchase is at or after it:
+ * when an admin save recorded in `brand_terms_versions` took effect after the
+ * purchase, the values the first such save replaced are saved; otherwise the
+ * live terms, which were then in force. Off, or for an older purchase, the
+ * terms in force at ingest are saved exactly as before. A history read that
+ * fails keeps the terms in force at ingest.
  */
 export const PURCHASE_TERMS_SNAPSHOT_FIELDS = [
   'terms_fee_percent',
@@ -260,6 +275,85 @@ export function buildPurchaseTermsSnapshot(args: {
   return snapshot;
 }
 
+type TermsReplacedAfterPurchase = {
+  feeStructure: FeeStructureTerms | null;
+  offer: OfferTerms | null;
+};
+
+/**
+ * The terms a later save replaced, for a purchase the history covers; null
+ * when the history is off, does not cover the purchase, or cannot be read.
+ */
+async function termsReplacedAfterPurchase(
+  deps: {
+    termsVersionModel?: BrandTermsVersionReader | null;
+    historyFrom?: Date | null;
+    warn?: (message: string) => void;
+  },
+  row: StoredPurchase,
+): Promise<TermsReplacedAfterPurchase | null> {
+  const historyFrom =
+    deps.historyFrom !== undefined
+      ? deps.historyFrom
+      : resolveBrandTermsHistoryFrom();
+  if (!historyFrom || !deps.termsVersionModel) return null;
+  const purchasedMs = storedTimeMs(row.datetime_conversion);
+  if (!Number.isFinite(purchasedMs) || purchasedMs < historyFrom.getTime()) {
+    return null;
+  }
+  const join = conversionOfferJoin(row);
+  try {
+    return await loadTermsReplacedAfter(deps.termsVersionModel, {
+      purchasedAt: new Date(purchasedMs),
+      offer: join
+        ? {
+            source: String(row.catalog_offer_source ?? row.source ?? 'involve'),
+            offerId: join.offerId,
+          }
+        : null,
+    });
+  } catch (error) {
+    deps.warn?.(
+      `purchase_terms_history_read_failed row=${String(row._id)} reason=${
+        error instanceof Error ? error.name : 'UnknownError'
+      }`,
+    );
+    return null;
+  }
+}
+
+/** The Fee Structure as it stood at the purchase. */
+function feeInForce(
+  live: FeeSingletonLike,
+  terms: FeeStructureTerms,
+): FeeSingletonLike {
+  return {
+    ...(live ?? {}),
+    system: terms.fee_percent ?? undefined,
+    max_cap: terms.global_max_cap ?? undefined,
+  };
+}
+
+/**
+ * The brand's Max cap as it stood at the purchase. Only an offer the live
+ * index still has is replaced: a missing offer stays `offer_missing`. The
+ * upsize fields stay live (#2845 decides them).
+ */
+function offerCapsInForce(
+  live: OfferMaxCapIndex,
+  row: StoredPurchase,
+  terms: OfferTerms,
+): OfferMaxCapIndex {
+  const join = conversionOfferJoin(row);
+  if (!join || !live.has(join.key)) return live;
+  const next = new Map(live);
+  next.set(join.key, {
+    ...live.get(join.key),
+    max_cap: terms.max_cap ?? undefined,
+  });
+  return next;
+}
+
 export async function stampPurchaseTermsSnapshot(
   deps: {
     conversionModel: PurchaseTermsConversionStore;
@@ -268,6 +362,12 @@ export async function stampPurchaseTermsSnapshot(
     /** Disclosure cutoff; omitted reads MAX_CAP_ENFORCE_FROM. */
     cutoff?: Date;
     now?: () => Date;
+    /** #3106: the brand-terms history; absent or null saves the terms in force at ingest. */
+    termsVersionModel?: BrandTermsVersionReader | null;
+    /** BRAND_TERMS_HISTORY_FROM; omitted reads the env, null is off. */
+    historyFrom?: Date | null;
+    /** Reports a history read that failed (the stamp then saves the terms in force at ingest). */
+    warn?: (message: string) => void;
   },
   conversion: Record<string, unknown>,
   options: {
@@ -310,9 +410,12 @@ export async function stampPurchaseTermsSnapshot(
   const offerMaxCaps: OfferMaxCapIndex = isManualCatalogConversion(row)
     ? new Map()
     : await loadOfferMaxCapIndex(deps.offerModel, [row]);
+  const earlier = await termsReplacedAfterPurchase(deps, row);
   const resolved = resolvePurchaseTerms(row, {
-    fee,
-    offerMaxCaps,
+    fee: earlier?.feeStructure ? feeInForce(fee, earlier.feeStructure) : fee,
+    offerMaxCaps: earlier?.offer
+      ? offerCapsInForce(offerMaxCaps, row, earlier.offer)
+      : offerMaxCaps,
     cutoff:
       deps.cutoff ?? resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
   });
@@ -321,7 +424,9 @@ export async function stampPurchaseTermsSnapshot(
   const snapshot = buildPurchaseTermsSnapshot({
     feeSystemPercent: resolved.terms.feeSystemPercent,
     maxCap: resolved.terms.maxCap,
-    memberRate: await loadMemberRate(deps.offerModel, row),
+    memberRate: earlier?.offer
+      ? readMemberRate(earlier.offer.member_rate)
+      : await loadMemberRate(deps.offerModel, row),
     now: deps.now ? deps.now() : new Date(),
   });
   const result = (await deps.conversionModel.updateOne(

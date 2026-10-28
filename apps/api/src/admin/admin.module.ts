@@ -166,6 +166,10 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -339,6 +343,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
       { name: ShopLink.name, schema: ShopLinkSchema },
