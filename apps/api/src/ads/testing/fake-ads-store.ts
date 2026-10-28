@@ -267,6 +267,14 @@ function setOf(update: unknown): Doc {
   return (update as { $set: Doc }).$set;
 }
 
+function setOnInsertOf(update: unknown): Doc {
+  const keys = Object.keys((update ?? {}) as Doc);
+  if (keys.length !== 1 || keys[0] !== '$setOnInsert') {
+    throw new Error(`fake-ads-store: only $setOnInsert upserts are supported`);
+  }
+  return (update as { $setOnInsert: Doc }).$setOnInsert;
+}
+
 function permitModel(collection: FakeCollection) {
   return {
     findOne(filter: Record<string, unknown>) {
@@ -330,6 +338,27 @@ function pointModel(collection: FakeCollection) {
         return (limit === undefined ? rows : rows.slice(0, limit)).map(
           (row) => ({ ...row }),
         );
+      });
+    },
+    /**
+     * The upsert the double reversal makes. `$setOnInsert` is inserted only when
+     * no row carries the key, through the collection's insert so the unique
+     * index still applies. An existing row is left as it is.
+     */
+    updateOne(
+      filter: Record<string, unknown>,
+      update: unknown,
+      options?: { upsert?: boolean },
+    ) {
+      return new FakeQuery(() => {
+        if (collection.find(filter).length > 0) {
+          return { matchedCount: 1, modifiedCount: 0, upsertedCount: 0 };
+        }
+        if (!options?.upsert) {
+          return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+        }
+        collection.insert(setOnInsertOf(update));
+        return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
       });
     },
   };

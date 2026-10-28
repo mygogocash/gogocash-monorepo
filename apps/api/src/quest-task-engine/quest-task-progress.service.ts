@@ -6,6 +6,8 @@ import {
   canonicalizeStoredQuestTask,
   QuestTaskProgressResponse,
 } from 'src/point/quest-task.contract';
+import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
+import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { isPositiveReferralCap } from 'src/point/quest-revision-readiness';
@@ -1825,6 +1827,21 @@ export class QuestTaskProgressService {
           previousProgress?.active_gogopass_bonus_points,
           session,
         );
+        // #4012: a reversed plain task award takes its rewarded-ad double back
+        // in this session. Referral and partner display-only awards are not
+        // plain identities, so they never look up a double.
+        if (
+          parseQuestTaskAwardKey(
+            `${awardIdentity}:epoch:0`,
+            beneficiaryId.toHexString(),
+          ) !== null
+        ) {
+          await reverseQuestTaskAdDouble({
+            pointModel: this.pointModel,
+            awardIdentity,
+            session,
+          });
+        }
       }
       const bonusLedger = resolveGoGoPassQuestBonusLedger({
         baseLedgerKey: decision.ledger.idempotency_key,

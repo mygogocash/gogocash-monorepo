@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
 import {
   contributionFromConversion,
   contributionSnapshotForNonConversionEvent,
@@ -1185,6 +1186,17 @@ function memoryMatches(row: MemoryRow, filter: MemoryRow): boolean {
   });
 }
 
+/**
+ * A pointLedgerKeyFilter key (`{ $eq, $type: 'string' }`) matches by its `$eq`,
+ * the value the index it names holds. A plain key and every other filter pass
+ * through unchanged.
+ */
+function plainFilter(filter: MemoryRow): MemoryRow {
+  const key = filter.idempotency_key;
+  if (key === null || typeof key !== 'object' || !('$eq' in key)) return filter;
+  return { ...filter, idempotency_key: (key as { $eq: unknown }).$eq };
+}
+
 function memoryCollection() {
   const rows: MemoryRow[] = [];
   const equalityFields = (filter: MemoryRow) =>
@@ -1205,7 +1217,7 @@ function memoryCollection() {
     })),
     findOne: jest.fn(
       async (filter: MemoryRow) =>
-        rows.find((row) => memoryMatches(row, filter)) ?? null,
+        rows.find((row) => memoryMatches(row, plainFilter(filter))) ?? null,
     ),
     countDocuments: jest.fn(
       async (filter: MemoryRow) =>
@@ -1228,7 +1240,8 @@ function memoryCollection() {
         update: { $set?: MemoryRow; $setOnInsert?: MemoryRow },
         options: { upsert?: boolean } = {},
       ) => {
-        const found = rows.find((row) => memoryMatches(row, filter));
+        const plain = plainFilter(filter);
+        const found = rows.find((row) => memoryMatches(row, plain));
         if (found) {
           Object.assign(found, update.$set ?? {});
           return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
@@ -1238,7 +1251,7 @@ function memoryCollection() {
         }
         rows.push({
           _id: new Types.ObjectId(),
-          ...equalityFields(filter),
+          ...equalityFields(plain),
           ...(update.$setOnInsert ?? {}),
           ...(update.$set ?? {}),
         });
@@ -2236,6 +2249,214 @@ describe('reversing a purchased half paid under the pre-#2819 key (C8)', () => {
     await reverse();
 
     expect(removals(bonusAction)).toEqual([]);
+  });
+});
+
+describe('reversing a plain task award pays back its ad double (#4012)', () => {
+  /*
+   * A spend_target award is the plain task a purchase reversal removes. Its
+   * identity is quest:{id}:task:{key}:user:{member} with no referee, so its
+   * double is looked up. A referral award never carries a double.
+   */
+  const TASK_KEY = 'task_spend_4012';
+  const TARGET_MINOR = 40000; // 400 THB; the default purchase is 500 THB.
+  const DOUBLE_POINTS = 30;
+  const SESSION = { id: 'session-4012' } as never;
+  const spendQuest = () => ({
+    ...referralQuest2819(),
+    tasks: [
+      {
+        task_key: TASK_KEY,
+        task_type: 'spend_target',
+        target_thb_minor: TARGET_MINOR,
+        points: 50,
+        sort_order: 0,
+        enabled: true,
+        notes: '',
+      },
+    ],
+  });
+
+  const setup = () => {
+    const quest = spendQuest();
+    const engine = memoryEngine(quest as never, []);
+    const buyer = new Types.ObjectId();
+    const identity = questAwardIdentity(
+      String(quest._id),
+      TASK_KEY,
+      buyer.toHexString(),
+    );
+    return {
+      engine,
+      identity,
+      approve: () =>
+        engine.service.applyOutboxInSession(
+          purchaseOutbox(buyer, 'C-4012-spend', {
+            eventType: 'approved',
+            version: 1,
+          }),
+          SESSION,
+        ),
+      reverse: () =>
+        engine.service.applyOutboxInSession(
+          purchaseOutbox(buyer, 'C-4012-spend', {
+            eventType: 'reversed',
+            version: 2,
+          }),
+          SESSION,
+        ),
+      // The double the rewarded-ad callback mints after the approval.
+      seedDouble: () =>
+        engine.points.rows.push({
+          _id: new Types.ObjectId(),
+          user_id: buyer,
+          conversion_id: 0,
+          point: DOUBLE_POINTS,
+          type: 'add',
+          action: 'quest_task_ad_double',
+          idempotency_key: `ad_double:v1:${identity}`,
+        }),
+    };
+  };
+
+  it('given a doubled spend task > when its purchase is reversed > the double is reversed in the same session and the net is 0', async () => {
+    const { engine, identity, approve, reverse, seedDouble } = setup();
+    await approve();
+    seedDouble();
+
+    await reverse();
+
+    const rowsFor = (key: string) =>
+      engine.points.rows.filter((row) => row.idempotency_key === key);
+    expect(rowsFor(`${identity}:epoch:0:compensation`)).toEqual([
+      expect.objectContaining({ type: 'remove', point: 50 }),
+    ]);
+    expect(rowsFor(`ad_double:v1:${identity}:compensation`)).toEqual([
+      expect.objectContaining({
+        conversion_id: 0,
+        point: DOUBLE_POINTS,
+        type: 'remove',
+        action: 'quest_task_ad_double',
+      }),
+    ]);
+    expect(engine.points.findOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}`),
+      null,
+      { session: SESSION },
+    );
+    // The award's compensation keeps the service's existing bare filter; the
+    // double's reversal is written through the indexed key filter.
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: `${identity}:epoch:0:compensation` },
+      expect.anything(),
+      expect.objectContaining({ session: SESSION }),
+    );
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
+      expect.anything(),
+      expect.objectContaining({ session: SESSION }),
+    );
+    const net = engine.points.rows
+      .filter((row) => String(row.idempotency_key).includes(identity))
+      .reduce(
+        (sum, row) => sum + (row.type === 'add' ? 1 : -1) * Number(row.point),
+        0,
+      );
+    expect(net).toBe(0);
+  });
+
+  it('given an undoubled spend task > when its purchase is reversed > no double row or double write is made', async () => {
+    const { engine, identity, approve, reverse } = setup();
+    await approve();
+
+    await reverse();
+
+    expect(
+      engine.points.rows.filter((row) =>
+        String(row.idempotency_key).startsWith('ad_double:'),
+      ),
+    ).toEqual([]);
+    expect(
+      engine.points.updateOne.mock.calls.filter(([filter]) =>
+        String(plainFilter(filter).idempotency_key).startsWith('ad_double:'),
+      ),
+    ).toEqual([]);
+    expect(
+      engine.points.rows.filter(
+        (row) => row.idempotency_key === `${identity}:epoch:0:compensation`,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('given a referral award > when its purchase is reversed > the double is never looked up', async () => {
+    const inviter = new Types.ObjectId();
+    const friend = {
+      _id: new Types.ObjectId(),
+      referred_by: inviter.toHexString(),
+      createdAt: IN_WINDOW_2819,
+    };
+    const quest = referralQuest2819({
+      completionRule: 'first_earning_conversion',
+    });
+    const engine = memoryEngine(quest, [friend]);
+    const taskKey = quest.tasks[0].task_key;
+    const pair = questAwardIdentity(
+      String(quest._id),
+      taskKey,
+      inviter.toHexString(),
+      friend._id.toHexString(),
+    );
+    engine.points.rows.push({
+      _id: new Types.ObjectId(),
+      user_id: inviter,
+      referral_id: friend._id,
+      conversion_id: 0,
+      point: 50,
+      type: 'add',
+      action: 'quest_task_v2',
+      idempotency_key: `${pair}:epoch:0`,
+    });
+    engine.progress.rows.push({
+      _id: new Types.ObjectId(),
+      quest_id: quest._id,
+      task_key: taskKey,
+      progress_scope_key: referralScopeKey(inviter, friend._id, 'purchased'),
+      beneficiary_user_id: inviter,
+      referee_user_id: friend._id,
+      task_type: 'friend_referral',
+      current_value: 1,
+      target_value: 1,
+      completed: true,
+      active_award: true,
+      award_epoch: 0,
+      active_awarded_points: 50,
+      active_gogopass_bonus_points: 0,
+      cap_reached: false,
+      cap_reason: null,
+      config_revision: 1,
+    });
+
+    await engine.apply(
+      purchaseOutbox(friend._id, 'C-4012-referral', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+
+    expect(
+      engine.points.rows
+        .filter(
+          (row) => row.action === 'quest_task_v2' && row.type === 'remove',
+        )
+        .map((row) => row.point),
+    ).toEqual([50]);
+    expect(
+      engine.points.findOne.mock.calls.filter(([filter]) =>
+        String(plainFilter(filter).idempotency_key ?? '').startsWith(
+          'ad_double:',
+        ),
+      ),
+    ).toEqual([]);
   });
 });
 

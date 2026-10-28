@@ -38,6 +38,7 @@ const QUEST_KEY = `${QUEST_IDENTITY}:epoch:0`;
 type Harness = {
   store: FakeAdsStore;
   service: RewardedAdsService;
+  double: RewardedAdsDoubleService;
   clock: { now: Date };
   ssv: (input: {
     permitId: string;
@@ -67,6 +68,7 @@ function makeHarness(): Harness {
   return {
     store,
     service,
+    double,
     clock,
     ssv: ({
       permitId,
@@ -140,6 +142,42 @@ async function refusal(promise: Promise<unknown>) {
     };
   }
   throw new Error('expected a refusal');
+}
+
+/**
+ * The quest reversal commits between resolve and mint: the next double mint
+ * finds the award already reversed (a test-only hook on the fake point service).
+ */
+function reverseAwardBeforeNextMint(
+  store: FakeAdsStore,
+  compensationKey: string,
+) {
+  const mint = store.pointService.addPointsToUser;
+  let armed = true;
+  store.pointService.addPointsToUser = jest.fn(
+    async (...args: Parameters<typeof mint>) => {
+      if (armed) {
+        armed = false;
+        seedPoint(store, {
+          key: compensationKey,
+          point: 30,
+          action: 'quest_task_v2',
+          type: 'remove',
+        });
+      }
+      return mint(...args);
+    },
+  );
+}
+
+/** Net points across one quest task and its double: adds minus removes. */
+function netForTask(store: FakeAdsStore) {
+  return store.points.docs
+    .filter((row) => String(row.idempotency_key).includes(QUEST_IDENTITY))
+    .reduce(
+      (sum, row) => sum + (row.type === 'add' ? 1 : -1) * Number(row.point),
+      0,
+    );
 }
 
 const CHECKIN_REF = { source: 'daily_checkin' };
@@ -722,6 +760,113 @@ describe('rewarded-ad double reward', () => {
         reason: 'expired',
       });
       expect(h.store.pointService.addPointsToUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a quest reward reversed after its double was granted (#4012)', () => {
+    it('reverses a double minted just after its reward was reversed, in the same callback', async () => {
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      reverseAwardBeforeNextMint(h.store, `${QUEST_KEY}:compensation`);
+
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+
+      expect(doubles(h.store)).toEqual([
+        expect.objectContaining({
+          idempotency_key: `ad_double:v1:${QUEST_IDENTITY}`,
+          type: 'add',
+          point: 30,
+          action: 'quest_task_ad_double',
+        }),
+        expect.objectContaining({
+          idempotency_key: `ad_double:v1:${QUEST_IDENTITY}:compensation`,
+          type: 'remove',
+          point: 30,
+          action: 'quest_task_ad_double',
+          conversion_id: 0,
+        }),
+      ]);
+      expect(netForTask(h.store)).toBe(0);
+    });
+
+    it('leaves the double reversed when Google retries the callback, and adds nothing', async () => {
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      reverseAwardBeforeNextMint(h.store, `${QUEST_KEY}:compensation`);
+      await h.ssv({ permitId: permit.permitId, tx: 'tx-1' });
+      expect(doubles(h.store)).toHaveLength(2);
+      const rowsBefore = h.store.points.docs.length;
+
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true, replay: true });
+
+      expect(h.store.points.docs).toHaveLength(rowsBefore);
+      expect(doubles(h.store)).toHaveLength(2);
+      expect(netForTask(h.store)).toBe(0);
+    });
+
+    it('refuses a task re-earned after its reversal, and a later reversal writes no second double reversal', async () => {
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      reverseAwardBeforeNextMint(h.store, `${QUEST_KEY}:compensation`);
+      await h.ssv({ permitId: permit.permitId, tx: 'tx-1' });
+      expect(doubles(h.store)).toHaveLength(2);
+
+      // Re-earned at epoch 1: the same identity, so its one double is already there.
+      seedPoint(h.store, {
+        key: `${QUEST_IDENTITY}:epoch:1`,
+        point: 30,
+        action: 'quest_task_v2',
+      });
+      await expect(
+        h.double.resolve(
+          new Types.ObjectId(USER),
+          { source: 'quest_task', questId: QUEST, taskKey: 'task_alpha' },
+          DAY,
+          50,
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'already_doubled' });
+      const refused = await refusal(
+        h.service.issuePermit(USER, 'double_reward', NOW, QUEST_REF),
+      );
+      expect(refused.body).toMatchObject({
+        code: 'REWARDED_ADS_DOUBLE_UNAVAILABLE',
+      });
+
+      // The epoch-1 reward is reversed as well. A Google retry of the first
+      // callback re-checks the award and writes no second double reversal.
+      seedPoint(h.store, {
+        key: `${QUEST_IDENTITY}:epoch:1:compensation`,
+        point: 30,
+        action: 'quest_task_v2',
+        type: 'remove',
+      });
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true, replay: true });
+      expect(doubles(h.store)).toHaveLength(2);
+      expect(netForTask(h.store)).toBe(0);
     });
   });
 

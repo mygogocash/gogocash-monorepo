@@ -495,6 +495,9 @@ export class RewardedAdsService {
       grant.action,
       grant.doubleLedgerKey,
     );
+    if (grant.source === 'quest_task') {
+      await this.reverseDoubleAfterMint(permit.user_id, grant.identity);
+    }
     return { ok: true, minted: true };
   }
 
@@ -521,6 +524,9 @@ export class RewardedAdsService {
       DOUBLE_REWARD_ACTIONS[source],
       key,
     );
+    if (source === 'quest_task' && permit.grant_key) {
+      await this.reverseDoubleAfterMint(permit.user_id, permit.grant_key);
+    }
     return { ok: true, minted: true, replay: true };
   }
 
@@ -556,6 +562,21 @@ export class RewardedAdsService {
       action,
       idempotencyKey,
     );
+  }
+
+  /**
+   * #4012: a double minted after its quest task reward was reversed is reversed
+   * at once. Only the event is logged, never an id.
+   */
+  private async reverseDoubleAfterMint(
+    member: Types.ObjectId,
+    identity: string,
+  ): Promise<void> {
+    const { reversed } = await this.double.reverseDoubleIfAwardReversed(
+      member,
+      identity,
+    );
+    if (reversed) this.logger.warn('rewarded_ads_double_reversed_after_mint');
   }
 
   private findOutstanding(userId: Types.ObjectId, now: Date) {
