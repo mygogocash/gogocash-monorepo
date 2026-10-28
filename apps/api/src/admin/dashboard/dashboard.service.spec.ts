@@ -527,6 +527,7 @@ describe('DashboardService response contract', () => {
         'networkBreakdown',
         'payoutRatio',
         'period',
+        'priorCurrencyBreakdown',
         'quests',
         'range',
         'rewards',
@@ -1448,6 +1449,186 @@ describe('DashboardService response contract', () => {
       );
       // The fee is the cut total less the cut net: 10.55 - 9.99.
       expect(sumAccumulator(group.feeAmount, withdrawals)).toBeCloseTo(0.56, 9);
+    });
+  });
+
+  /*
+   * #3679 (D22, decided 25 Oct 2026): money per currency, in that currency.
+   * Amounts in different currencies are never added together; the THB
+   * fields stay for the pages that still read them.
+   */
+  describe('money per currency, in that currency (#3679)', () => {
+    const offerKey = (offerId: number, currency?: string) => ({
+      networkId: 'involve',
+      providerAccount: 'default',
+      offerId,
+      ...(currency ? { currency } : {}),
+    });
+
+    function primeInsights(facets: Record<string, unknown>) {
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([facets]);
+      withdrawModel.aggregate.mockResolvedValueOnce([]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+    }
+
+    it('insights > given THB and MYR conversions > then Top brands, By partner and the period before carry one money line per currency', async () => {
+      primeInsights({
+        currentTotals: [{ count: 5, totalPayout: 30, totalSaleAmount: 300 }],
+        priorTotals: [{ count: 2, totalPayout: 10, totalSaleAmount: 100 }],
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 3, gmv: 300, payout: 30 },
+          { _id: 'MYR', conversions: 2, gmv: 50.559, payout: 5.999 },
+        ],
+        priorCurrencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+          { _id: 'MYR', conversions: 1, gmv: 20, payout: 2 },
+        ],
+        topOffers: [
+          {
+            _id: offerKey(101),
+            latest: { offerName: 'Shop' },
+            conversions: 5,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+        topOfferCurrencies: [
+          {
+            _id: offerKey(101, 'MYR'),
+            conversions: 2,
+            gmv: 50.559,
+            payout: 5.999,
+          },
+          { _id: offerKey(101, 'THB'), conversions: 3, gmv: 300, payout: 30 },
+          { _id: offerKey(202, 'THB'), conversions: 9, gmv: 1, payout: 1 },
+        ],
+        networkBreakdown: [
+          {
+            _id: 'involve',
+            offerIds: [101, 202],
+            conversions: 5,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+        networkCurrencies: [
+          {
+            _id: { networkId: 'involve', currency: 'MYR' },
+            conversions: 2,
+            gmv: 50.559,
+            payout: 5.999,
+          },
+          {
+            _id: { networkId: 'involve', currency: 'THB' },
+            conversions: 3,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+      });
+
+      const result = await service.getInsights('30d');
+
+      const thb = { currency: 'THB', conversions: 3, gmv: 300, payout: 30 };
+      const myr = { currency: 'MYR', conversions: 2, gmv: 50.55, payout: 5.99 };
+      expect(result.priorCurrencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        { currency: 'MYR', conversions: 1, gmv: 20, payout: 2 },
+      ]);
+      // Offer 202's THB line belongs to offer 202, not to offer 101.
+      expect(result.topOffers[0].moneyByCurrency).toEqual([thb, myr]);
+      expect(result.networkBreakdown[0].moneyByCurrency).toEqual([thb, myr]);
+      expect(result.topOffers[0]).toMatchObject({
+        gmv: 300,
+        payout: 30,
+        currency: 'THB',
+      });
+      expect(result.currencyBreakdown).toEqual([thb, myr]);
+    });
+
+    it('insights > given a Top brands row with no per-currency lines > then its moneyByCurrency is an empty list', async () => {
+      primeInsights({
+        topOffers: [
+          {
+            _id: offerKey(303),
+            latest: { offerName: 'Shop' },
+            conversions: 1,
+            gmv: 1,
+            payout: 1,
+          },
+        ],
+      });
+
+      const result = await service.getInsights('30d');
+
+      expect(result.topOffers[0].moneyByCurrency).toEqual([]);
+    });
+
+    it('insights > given the All range > then there is no period before, so priorCurrencyBreakdown is null and its facet matches nothing', async () => {
+      primeInsights({});
+
+      const result = await service.getInsights('all');
+
+      expect(result.priorCurrencyBreakdown).toBeNull();
+      const facet = conversionModel.aggregate.mock.calls[0][0][2].$facet;
+      expect(facet.priorCurrencyBreakdown).toEqual([
+        { $match: { $expr: { $eq: [1, 0] } } },
+      ]);
+    });
+
+    it('pipelines > each per-currency facet groups by the Top brands or By partner identity plus the currency, so currencies are never added together', async () => {
+      primeInsights({});
+
+      await service.getInsights('30d');
+
+      const facet = conversionModel.aggregate.mock.calls[0][0][2].$facet;
+      expect(facet).toHaveProperty('topOfferCurrencies');
+      expect(facet).toHaveProperty('networkCurrencies');
+      expect(facet).toHaveProperty('priorCurrencyBreakdown');
+      const currencyKey = facet.currencyBreakdown[1].$group._id;
+      expect(facet.topOfferCurrencies[0]).toEqual(facet.topOffers[0]);
+      expect(facet.topOfferCurrencies[1].$group._id).toEqual({
+        ...facet.topOffers[1].$group._id,
+        currency: currencyKey,
+      });
+      expect(facet.networkCurrencies[1].$group._id).toEqual({
+        networkId: facet.networkBreakdown[1].$group._id,
+        currency: currencyKey,
+      });
+      expect(facet.priorCurrencyBreakdown[0]).toEqual(facet.priorTotals[0]);
+      expect(facet.priorCurrencyBreakdown[1].$group._id).toEqual(currencyKey);
+      // One currency's rows: eligible statuses only, each cut before the sum.
+      const myr = [
+        {
+          currency: 'MYR',
+          conversion_status: 'approved',
+          sale_amount: 10.559,
+          payout: 1.009,
+        },
+        {
+          currency: ' myr ',
+          conversion_status: 'pending',
+          sale_amount: 0.999,
+          payout: 0.999,
+        },
+        {
+          currency: 'MYR',
+          conversion_status: 'reversed',
+          sale_amount: 5,
+          payout: 5,
+        },
+      ];
+      for (const group of [
+        facet.topOfferCurrencies[1].$group,
+        facet.networkCurrencies[1].$group,
+        facet.priorCurrencyBreakdown[1].$group,
+      ]) {
+        expect(sumAccumulator(group.gmv, myr)).toBeCloseTo(11.54, 9);
+        expect(sumAccumulator(group.payout, myr)).toBeCloseTo(1.99, 9);
+        expect(sumAccumulator(group.conversions, myr)).toBe(3);
+      }
     });
   });
 

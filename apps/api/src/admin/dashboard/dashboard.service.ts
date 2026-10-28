@@ -2,7 +2,7 @@ import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type PipelineStage } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -75,6 +75,9 @@ type RawConversionFacets = {
   topOffers?: unknown[];
   networkBreakdown?: unknown[];
   timeSeries?: unknown[];
+  priorCurrencyBreakdown?: unknown[];
+  topOfferCurrencies?: unknown[];
+  networkCurrencies?: unknown[];
 };
 
 type DashboardAlertRow = {
@@ -517,6 +520,115 @@ function nativeFinanciallyEligibleAmount(field: string) {
   };
 }
 
+/**
+ * #3679 (D22, decided 25 Oct 2026): dashboard money is shown per currency,
+ * in that currency, and amounts in different currencies are never added
+ * together. One money line per currency: the conversions in that currency
+ * (every status, like the conversion counts) and the eligible sale and
+ * payout in that currency, each row cut to 2 decimals before the sum. It
+ * is the `currencyBreakdown` rule.
+ */
+function currencyMoneyAccumulators() {
+  return {
+    conversions: { $sum: 1 },
+    gmv: { $sum: nativeFinanciallyEligibleAmount('$sale_amount') },
+    payout: { $sum: nativeFinanciallyEligibleAmount('$payout') },
+  };
+}
+
+/** The currency a conversion's money is shown in: trimmed, upper case. */
+function conversionCurrencyKey() {
+  return normalizedMongoString('$currency', 'upper');
+}
+
+/**
+ * The Top brands row identity. `topOfferCurrencies` groups by the same keys
+ * plus the currency (#3679). The topOffers `$lookup` reads `_id.offerId`
+ * and `_id.networkId`, so keep these names.
+ */
+function topOfferGroupId() {
+  return {
+    networkId: { $toLower: { $ifNull: ['$source', 'involve'] } },
+    providerAccount: {
+      $ifNull: [
+        '$provider_account',
+        { $ifNull: ['$network_account', 'default'] },
+      ],
+    },
+    offerId: '$offer_id',
+  };
+}
+
+/** The By partner row identity (#3679, as `topOfferGroupId`). */
+function networkGroupId() {
+  return { $toLower: { $ifNull: ['$source', 'involve'] } };
+}
+
+/** One money line per currency, as `currencyBreakdown` rows (#3679). */
+type DashboardCurrencyMoney = {
+  currency: string;
+  conversions: number;
+  gmv: number;
+  payout: number;
+};
+
+function currencyMoneyLine(
+  currency: unknown,
+  row: Record<string, unknown>,
+): DashboardCurrencyMoney {
+  return {
+    currency: normalizeBreakdownLabel(currency, 'UNKNOWN').toUpperCase(),
+    conversions: finiteNumber(row.conversions),
+    gmv: moneyFigure(row.gmv),
+    payout: moneyFigure(row.payout),
+  };
+}
+
+/** Most conversions first, then by currency code, as the facets sort. */
+function byConversionsThenCurrency(
+  a: DashboardCurrencyMoney,
+  b: DashboardCurrencyMoney,
+): number {
+  if (a.conversions !== b.conversions) return b.conversions - a.conversions;
+  return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0;
+}
+
+/**
+ * #3679: per-currency money lines grouped by a row identity (the facet
+ * `_id` without its `currency`), so each Top brands and By partner row gets
+ * only its own lines.
+ */
+function currencyMoneyByRow(
+  rows: unknown[] | undefined,
+  keyOf: (id: Record<string, unknown>) => string,
+): Map<string, DashboardCurrencyMoney[]> {
+  const byRow = new Map<string, DashboardCurrencyMoney[]>();
+  for (const raw of rows ?? []) {
+    const row = raw as Record<string, unknown>;
+    const id = (row._id ?? {}) as Record<string, unknown>;
+    const key = keyOf(id);
+    const lines = byRow.get(key) ?? [];
+    lines.push(currencyMoneyLine(id.currency, row));
+    byRow.set(key, lines);
+  }
+  for (const lines of byRow.values()) lines.sort(byConversionsThenCurrency);
+  return byRow;
+}
+
+/** A Top brands identity as a map key. Value types are kept, as Mongo groups them. */
+function topOfferKey(id: Record<string, unknown>): string {
+  return JSON.stringify([
+    id.networkId ?? null,
+    id.providerAccount ?? null,
+    id.offerId ?? null,
+  ]);
+}
+
+/** A By partner identity as a map key. */
+function networkKey(networkId: unknown): string {
+  return JSON.stringify(networkId ?? null);
+}
+
 function percentage(numerator: number, denominator: number): number | null {
   if (denominator <= 0) return null;
   return Math.round((numerator / denominator) * 1000) / 10;
@@ -951,6 +1063,22 @@ export class DashboardService {
     const priorTotals = window.prior
       ? [conversionMatch(window.prior), totalsGroup()]
       : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
+    // #3679 (D22): the money lines behind `currencyBreakdown` for the
+    // period before, for the per-currency Up/Down lines. Matches nothing
+    // for the All range, which has no period before.
+    const priorCurrencyBreakdownStages: PipelineStage.FacetPipelineStage[] =
+      window.prior
+        ? [
+            conversionMatch(window.prior),
+            {
+              $group: {
+                _id: conversionCurrencyKey(),
+                ...currencyMoneyAccumulators(),
+              },
+            },
+            { $sort: { conversions: -1, _id: 1 } },
+          ]
+        : [{ $match: { $expr: { $eq: [1, 0] } } }];
 
     const [
       gogocashUsers,
@@ -1108,17 +1236,38 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: normalizedMongoString('$currency', 'upper'),
-                  conversions: { $sum: 1 },
-                  gmv: {
-                    $sum: nativeFinanciallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: {
-                    $sum: nativeFinanciallyEligibleAmount('$payout'),
-                  },
+                  _id: conversionCurrencyKey(),
+                  ...currencyMoneyAccumulators(),
                 },
               },
               { $sort: { conversions: -1, _id: 1 } },
+            ],
+            priorCurrencyBreakdown: priorCurrencyBreakdownStages,
+            // #3679 (D22): per-currency money for each Top brands and By
+            // partner row, joined to those rows by their identity.
+            topOfferCurrencies: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: {
+                    ...topOfferGroupId(),
+                    currency: conversionCurrencyKey(),
+                  },
+                  ...currencyMoneyAccumulators(),
+                },
+              },
+            ],
+            networkCurrencies: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: {
+                    networkId: networkGroupId(),
+                    currency: conversionCurrencyKey(),
+                  },
+                  ...currencyMoneyAccumulators(),
+                },
+              },
             ],
             dataQuality: [
               conversionMatch(window.current),
@@ -1142,18 +1291,7 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
-                    networkId: {
-                      $toLower: { $ifNull: ['$source', 'involve'] },
-                    },
-                    providerAccount: {
-                      $ifNull: [
-                        '$provider_account',
-                        { $ifNull: ['$network_account', 'default'] },
-                      ],
-                    },
-                    offerId: '$offer_id',
-                  },
+                  _id: topOfferGroupId(),
                   latest: {
                     $top: {
                       sortBy: { datetime_conversion: -1, _id: -1 },
@@ -1187,9 +1325,7 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
-                    $toLower: { $ifNull: ['$source', 'involve'] },
-                  },
+                  _id: networkGroupId(),
                   offerIds: {
                     $addToSet: {
                       offerId: '$offer_id',
@@ -1706,13 +1842,22 @@ export class DashboardService {
 
     const currencyBreakdown = (facets.currencyBreakdown ?? []).map((raw) => {
       const row = raw as Record<string, unknown>;
-      return {
-        currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
-        conversions: finiteNumber(row.conversions),
-        gmv: moneyFigure(row.gmv),
-        payout: moneyFigure(row.payout),
-      };
+      return currencyMoneyLine(row._id, row);
     });
+    // #3679: null for the All range, which has no period before.
+    const priorCurrencyBreakdown = window.prior
+      ? (facets.priorCurrencyBreakdown ?? []).map((raw) => {
+          const row = raw as Record<string, unknown>;
+          return currencyMoneyLine(row._id, row);
+        })
+      : null;
+    const topOfferMoney = currencyMoneyByRow(
+      facets.topOfferCurrencies,
+      topOfferKey,
+    );
+    const networkMoney = currencyMoneyByRow(facets.networkCurrencies, (id) =>
+      networkKey(id.networkId),
+    );
 
     const growth = {
       newGoGoCashUsers: newUsersInPeriod,
@@ -1853,6 +1998,7 @@ export class DashboardService {
         gmv: moneyFigure(row.gmv),
         payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
+        moneyByCurrency: topOfferMoney.get(topOfferKey(id)) ?? [],
       };
     });
 
@@ -1867,6 +2013,7 @@ export class DashboardService {
         gmv: moneyFigure(row.gmv),
         payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
+        moneyByCurrency: networkMoney.get(networkKey(row._id)) ?? [],
       };
     });
 
@@ -2107,6 +2254,7 @@ export class DashboardService {
         attributionCoveragePct,
       },
       currencyBreakdown,
+      priorCurrencyBreakdown,
       intent,
       rewards,
       catalogHealth,
