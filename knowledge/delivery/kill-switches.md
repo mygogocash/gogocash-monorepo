@@ -315,6 +315,12 @@ Confirm ownership from the boot log line:
 scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=.. withdrawal_requests=.. withdrawal_settlements=..
 ```
 
+The same line ends with `paid_only_withdraw_from=`: the paid-only cut-over
+(#3107) as the API read `PAID_ONLY_WITHDRAW_FROM`, in UTC when on (for example
+`2026-11-09T17:00:00.000Z` for `2026-11-10T00:00:00+07:00`), `off` when unset or
+blank, and `off(invalid)` when the value could not be read and the switch stayed
+off. Check it on `gogocash-api` and `gogocash-worker` after setting the variable.
+
 This is the _cross-stack_ half of the ownership problem. The _within-stack_ half
 is the 1-replica pin — see [scale-baseline](../practice/scale-baseline.md).
 Both must hold.

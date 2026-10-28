@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
@@ -839,4 +840,65 @@ describe('a postback never changes a released order except to reject it (#3108, 
       expect(row()).toMatchObject({ conversion_status: 'pending', ...KEPT });
     },
   );
+});
+
+describe('a reviewed release dates the approval it restores (#3107 D3)', () => {
+  // The order was bought on 31 Jul and is released on 22 Oct (RELEASE_AT).
+  const CUT_OVER_BEFORE_RELEASE = new Date('2026-10-01T00:00:00.000Z');
+  const CUT_OVER_AFTER_RELEASE = new Date('2026-10-23T00:00:00.000Z');
+
+  it('A1: a release that restores approved stores the approval time in the same write', async () => {
+    const { service, row } = build();
+
+    await expect(release(service)).resolves.toMatchObject({
+      released: true,
+      restored_status: 'approved',
+    });
+    expect(row().partner_approved_at).toEqual(RELEASE_AT);
+  });
+
+  it('A2: with a cut-over before the release, the released order bought before it waits for the partner payment', async () => {
+    const { service, row } = build();
+    await release(service);
+
+    expect(isConfirmedConversion(row(), CUT_OVER_BEFORE_RELEASE)).toBe(false);
+    expect(
+      isConfirmedConversion(
+        { ...row(), partner_status: 'paid' },
+        CUT_OVER_BEFORE_RELEASE,
+      ),
+    ).toBe(true);
+  });
+
+  it('A3: with a cut-over after the release, the released order stays withdrawable', async () => {
+    const { service, row } = build();
+    await release(service);
+
+    expect(isConfirmedConversion(row(), CUT_OVER_AFTER_RELEASE)).toBe(true);
+  });
+
+  it('A4: a later approved pull keeps the release approval time', async () => {
+    const { service, row } = build();
+    await release(service);
+
+    await pullWith(service);
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: RELEASE_AT,
+    });
+  });
+
+  it('A5: a pending release stores no approval time', async () => {
+    const { service, row } = build({
+      ...HELD_ROW,
+      raw: { original_conversion_status: 'pending' },
+    });
+
+    await expect(release(service)).resolves.toMatchObject({
+      released: true,
+      restored_status: 'pending',
+    });
+    expect(row().partner_approved_at).toBeUndefined();
+  });
 });

@@ -443,9 +443,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
-  // #3107: the approval time is ours too, written by `recordApprovedTime`; a
-  // feed that could set it could date its own approval before the paid-only
-  // cut-over.
+  // #3107: the approval time is ours too, written by `recordApprovedTime` and,
+  // with the status they restore, by a reviewed release or claim-attach
+  // (`reviewedApprovalStamp`); a feed that could set it could date its own
+  // approval before the paid-only cut-over.
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
@@ -548,6 +549,33 @@ function postbackAwaitsPull(
     canonicalConversionStatus(incomingStatus) === 'approved' &&
     canonicalConversionStatus(stored.conversion_status) !== 'approved'
   );
+}
+
+/**
+ * #3107 D3: the approval time a reviewed hold release or claim-attach writes
+ * in the same lifecycle write as the status it restores. The member first sees
+ * such an order as approved at that moment, so it is dated then: an order
+ * bought before the paid-only cut-over and released after it waits for the
+ * partner's payment like any order approved after it. Written only when the
+ * restored status is approved and the row stores no approval time (absent or
+ * null, the test `recordApprovedTime`'s filter makes); a stored time is kept,
+ * so the stamp stays write-once. In the status write itself, a later failure
+ * (the audit callback, the score) cannot leave the approved row unstamped, and
+ * a release or attach refused or replayed before that write writes nothing.
+ */
+function reviewedApprovalStamp(
+  stored: Record<string, unknown>,
+  restoredStatus: string,
+  at: Date,
+): { partner_approved_at?: Date } {
+  if (canonicalConversionStatus(restoredStatus) !== 'approved') return {};
+  if (
+    stored.partner_approved_at !== undefined &&
+    stored.partner_approved_at !== null
+  ) {
+    return {};
+  }
+  return { partner_approved_at: at };
 }
 
 /**
@@ -2518,9 +2546,10 @@ export class ConversionIngestService {
       // caller, and the provider's re-send comes back `duplicate`, which writes
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
-        await this.recordPartnerStatus(priced, partner);
-        // #3107 D3: after the word, as the last write of this branch. An
-        // `applied` write that names no prior status stamps only a row this
+        // #3107 D3: the approval time goes just before the word. The re-send
+        // that recovers a failed word write comes back `duplicate`, which never
+        // stamps, so a stamp left until after the word would be lost for good.
+        // An `applied` write that names no prior status stamps only a row this
         // ingest first stored (see `recordApprovedTime`).
         if (movedIntoApproved(outcome, priced)) {
           await this.recordApprovedTime(
@@ -2531,6 +2560,7 @@ export class ConversionIngestService {
               : undefined,
           );
         }
+        await this.recordPartnerStatus(priced, partner);
       }
       return sideEffectPayload;
     }
@@ -3374,6 +3404,8 @@ export class ConversionIngestService {
         released_from_status: QUARANTINE_STATUS,
         ...(release.note ? { release_note: release.note } : {}),
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, originalStatus, now),
     };
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
@@ -3670,6 +3702,8 @@ export class ConversionIngestService {
         claim_attach_reason: reason,
         claim_attach_idempotency_key: idempotencyKey,
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
     const change: ClaimAttachChange = {
       before: evaluation.before,

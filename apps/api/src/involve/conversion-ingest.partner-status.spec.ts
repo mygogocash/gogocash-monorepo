@@ -847,5 +847,24 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
       expect(row).toHaveProperty('terms_fee_percent', 30);
       expect(provisional.enqueuePersistedConversion).toHaveBeenCalledTimes(1);
     });
+
+    it('the lifecycle branch stamps the approval time before the word write fails (#3107 D3)', async () => {
+      lifecycle.ingest.mockImplementation(async (payload: Doc) => {
+        Object.assign(row, { _id: 'row-1', createdAt: new Date() }, payload);
+        return { outcome: 'applied', transition_version: 1 };
+      });
+      conversionModel.updateOne.mockImplementation(rejectWordWrite());
+
+      await expect(
+        makeFullService(true).upsertConversion(purchase(), POSTBACK, {
+          network: 'involve',
+          word: 'paid',
+        }),
+      ).rejects.toThrow(WORD_REJECTED);
+
+      // The re-send that recovers the word comes back `duplicate`, which never
+      // stamps, so the stamp must already be on the row.
+      expect(row.partner_approved_at).toBeInstanceOf(Date);
+    });
   });
 });

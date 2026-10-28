@@ -20,10 +20,15 @@
  * (stored in the database, so a boot line cannot know its value), and
  * `referral_view_tracking=on` says invitation tracking is always on. Both keep
  * their place so existing greps still find them.
+ *
+ * The last key, `paid_only_withdraw_from` (#3107), is the paid-only cut-over
+ * as the withdraw gate reads it: the instant in UTC when on, `off` when unset
+ * or blank, and `off(invalid)` for a value the gate cannot read (it stays off).
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
+import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -116,6 +121,12 @@ export function describeSchedulerOwnership(
     env.PURCHASE_PAYOUT_REPAIR,
     PURCHASE_PAYOUT_REPAIR_SPELLINGS,
   );
+  // #3107 D3: the injected env is passed whole, so ambient process.env is
+  // never read for it. An unreadable value also logs the gate's own warning.
+  const paidOnlyFrom = resolvePaidOnlyWithdrawFrom(env);
+  const paidOnlyWithdrawFrom = paidOnlyFrom
+    ? paidOnlyFrom.toISOString()
+    : withValidity('off', env.PAID_ONLY_WITHDRAW_FROM, []);
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -131,6 +142,7 @@ export function describeSchedulerOwnership(
     `referral_bonus=${referralBonus} ` +
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
-    `purchase_payout_repair=${purchasePayoutRepair}`
+    `purchase_payout_repair=${purchasePayoutRepair} ` +
+    `paid_only_withdraw_from=${paidOnlyWithdrawFrom}`
   );
 }
