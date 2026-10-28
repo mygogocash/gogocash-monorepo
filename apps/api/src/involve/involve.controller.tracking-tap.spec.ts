@@ -1,5 +1,8 @@
 import 'reflect-metadata';
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { Types } from 'mongoose';
 
@@ -81,6 +84,30 @@ describe('InvolveController tracking taps (#2873)', () => {
       result: 'failure',
       failure_code: 'AFFILIATE_MINT_PENDING',
       http_status: 503,
+    });
+  });
+
+  it('create-affiliate: a refused destination is recorded as a failure and nothing is minted (#2835)', async () => {
+    const refusal = new BadRequestException(
+      'deeplink host does not match the selected merchant',
+    );
+    const createAffiliate = jest.fn().mockResolvedValue({ deeplink: 'x' });
+    const { controller, taps, create } = build({
+      createAffiliate,
+      checkLegacyMintDestination: jest.fn().mockRejectedValue(refusal),
+    });
+    await expect(
+      controller.createAffiliate(
+        { offer_id: 4648, merchant_id: 12, deeplink: 'https://evil.example/x' },
+        req,
+      ),
+    ).rejects.toBe(refusal);
+    await taps.flush();
+    expect(createAffiliate).not.toHaveBeenCalled();
+    expect(create.mock.calls[0][0]).toMatchObject({
+      flow: 'involve_create_affiliate',
+      result: 'failure',
+      http_status: 400,
     });
   });
 

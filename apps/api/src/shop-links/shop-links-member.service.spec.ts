@@ -93,6 +93,24 @@ describe('ShopLinksMemberService.liveShopsFor (#2835)', () => {
     });
   });
 
+  it('returns the checked shop page as the deeplink, not the stored text', async () => {
+    process.env[ENV] = '1';
+    const { service } = build({
+      rows: [
+        {
+          ...XIAOMI,
+          shop_url: 'https://shopee.co.th/xiaomi.thailand/?smtt=0.0.9#top',
+        },
+      ],
+    });
+
+    const result = await service.liveShopsFor(QUERY);
+
+    expect(result.shops.map((s) => s.shop_url)).toEqual([
+      'https://shopee.co.th/xiaomi.thailand',
+    ]);
+  });
+
   it("reads the programme with the member mint's lookup (involve or no source, the ids, ACTIVE_OFFER_FILTER)", async () => {
     process.env[ENV] = '1';
     const { service, offerFindOne } = build({});
