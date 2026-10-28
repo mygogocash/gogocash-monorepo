@@ -148,7 +148,46 @@ describe("ProcessingTimeSection: edit", () => {
   });
 });
 
+/** An invalid value never unlocks the tick or Save, as in the sibling sections. */
+function expectSaveLocked() {
+  expect((screen.getByRole("checkbox") as HTMLInputElement).disabled).toBe(
+    true,
+  );
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Save processing time",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+}
+
 describe("ProcessingTimeSection: invalid", () => {
+  it("refuses a decimal with the API's words, and does not send", async () => {
+    renderSection({ editing: true });
+
+    await typeDays("4.5", "7");
+
+    expect(
+      screen.getByText("withdrawal processing days must be whole numbers"),
+    ).toBeTruthy();
+    expectSaveLocked();
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+
+  it("says both values are needed when both fields are empty", async () => {
+    renderSection({ editing: true });
+
+    await userEvent.clear(screen.getByRole("spinbutton", { name: "From" }));
+    await userEvent.clear(screen.getByRole("spinbutton", { name: "To" }));
+
+    expect(
+      screen.getByText("withdrawal processing days need both from and to"),
+    ).toBeTruthy();
+    expectSaveLocked();
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+
   it("shows the API's words for From above To, and does not send", async () => {
     renderSection({ editing: true });
 
@@ -159,11 +198,7 @@ describe("ProcessingTimeSection: invalid", () => {
         "withdrawal processing days from cannot be more than to",
       ),
     ).toBeTruthy();
-    await userEvent.click(screen.getByRole("checkbox"));
-    await settle();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Save processing time" }),
-    );
+    expectSaveLocked();
     expect(api.patchFee).not.toHaveBeenCalled();
   });
 
@@ -177,11 +212,7 @@ describe("ProcessingTimeSection: invalid", () => {
         "withdrawal processing days from must be between 1 and 30",
       ),
     ).toBeTruthy();
-    await userEvent.click(screen.getByRole("checkbox"));
-    await settle();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Save processing time" }),
-    );
+    expectSaveLocked();
     expect(api.patchFee).not.toHaveBeenCalled();
   });
 });

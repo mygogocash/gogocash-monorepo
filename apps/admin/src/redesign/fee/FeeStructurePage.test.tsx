@@ -598,5 +598,18 @@ describe("FeeStructurePage: withdrawal processing time", () => {
     expect(
       within(processing).queryByRole("button", { name: /^Edit/ }),
     ).toBeNull();
+
+    // fee:manage alone is not enough: a country account cannot change the
+    // global fee setting either (the page's mayEdit rule).
+    cleanup();
+    perms.manage = true;
+    perms.global = false;
+    renderPage();
+    const countryView = await screen.findByRole("region", {
+      name: "Withdrawal processing time",
+    });
+    expect(
+      within(countryView).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
   });
 });

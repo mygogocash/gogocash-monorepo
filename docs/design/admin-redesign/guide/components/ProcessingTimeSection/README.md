@@ -47,9 +47,9 @@ A save the rules refuse shows the API's words, unchanged, in the section's error
 
 - View: the stored range.
 - Edit: both fields hold the stored range. The tick is off, and Save stays off until a value changes.
-- Invalid: the error line shows the rule's words. The tick stays on, so the admin can press Save. Save sends nothing and the words stay on screen.
+- Invalid: the error line shows the rule's words, and both fields are marked invalid. The tick and Save stay off until the values are valid, as in the other Fee sections. Both fields empty reads "withdrawal processing days need both from and to".
 - Refused: the server's message shows in an amber notice, "The withdrawal processing time was not saved: ...". The section stays in edit with the typed values, and the tick unticks for a retry.
-- View only: the range with no Edit button, for an admin without `fee:manage`.
+- View only: the range with no Edit button, for an admin without `fee:manage` or on a country account (the global fee setting is HQ only).
 - Absent: no section at all, when the API does not carry the two keys.
 
 ## Do / Don't

@@ -81,9 +81,17 @@ function ProcessingTimeEditor({
   const from = dayCount(fromText);
   const to = dayCount(toText);
   const typed = from !== undefined && to !== undefined ? { from, to } : null;
-  const error = withdrawProcessingDaysError(from, to);
+  // Both fields empty passes the shared rule (it reads "nothing to change"),
+  // but here it would leave Save off with no reason, so say what is missing.
+  const error =
+    withdrawProcessingDaysError(from, to) ??
+    (typed ? null : "withdrawal processing days need both from and to");
+  // Like the sibling sections, an invalid value is never "changed": the tick
+  // and Save stay off, because a TickConfirm press is final until the values
+  // change, and a press that sends nothing would freeze the row.
   const changed =
     typed !== null &&
+    !error &&
     (typed.from !== processingDays.from || typed.to !== processingDays.to);
 
   async function save() {
@@ -118,6 +126,7 @@ function ProcessingTimeEditor({
       <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-start gap-4">
         <FormField
           label="From"
+          state={error ? "invalid" : "default"}
           type="number"
           inputMode="numeric"
           min={1}
@@ -127,6 +136,7 @@ function ProcessingTimeEditor({
         />
         <FormField
           label="To"
+          state={error ? "invalid" : "default"}
           type="number"
           inputMode="numeric"
           min={2}
