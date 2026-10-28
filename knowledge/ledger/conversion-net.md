@@ -79,7 +79,15 @@ its purchase time, and money is cut to 2 decimals, never rounded
 - A purchase stored before #3106 has no terms and keeps the formula above,
   uncut, so no amount a member already has moves.
   `scripts/backfill-purchase-terms-snapshot.ts` reports what stamping those
-  would change (dry run by default).
+  would change (dry run by default): how many it would stamp and skip and
+  why, how many amounts the cut moves and by how much (in total, on the
+  largest order and on the most-changed member's approved orders), and with
+  `--list` one CSV row per order it would change or skip. There is no dated
+  history of past terms, so a stamp freezes today's live terms. Founder
+  decision D4 (#3106): stamp them after that dry run. An apply needs
+  `--apply --confirm=<apply_key>` from a dry run of the same database, Fee
+  Structure and Max cap start times, writes each purchase once, and never
+  touches the payout, a withdrawal or a bonus.
 - The referral bonus is a cut share of the friend's cut cashback
   (`referralBonusSatang`), for the payment and the unpaid-bonus report alike.
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
