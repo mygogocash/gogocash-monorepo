@@ -335,6 +335,17 @@ export class User {
   @Prop({ default: false })
   email_verified: boolean;
 
+  /**
+   * #3670: when an email, and with it any password login, was attached by a
+   * path that needs only the session: POST /auth/link/email-password, or a
+   * sign-in that fills a blank email. A proof by that email or that password
+   * login counts only once it is PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS old.
+   * Registration and the proof-gated email change (#3664) never set it, and
+   * the email change carries it over unchanged.
+   */
+  @Prop({ type: Date, required: false })
+  email_linked_at?: Date;
+
   // `id_card` (Thai 13-digit national ID) and `passport` were removed here.
   //
   // Both were client-writable through the profile form, validated for format

@@ -1389,11 +1389,16 @@ export class UserService {
    *
    * `id_password` is the password credential's Firebase uid. LINE accounts
    * keep `id_firebase = line_<id>`; email login resolves this field instead.
+   *
+   * `now` stamps `email_linked_at` (#3670): this path needs only the session,
+   * so the email and password login it attaches wait 7 days before they can
+   * prove a first phone.
    */
   async claimVerifiedEmail(
     id: Types.ObjectId | string,
     email: string,
     passwordUid?: string,
+    now: Date = new Date(),
   ) {
     const normalized = email.trim().toLowerCase();
     if (!normalized) {
@@ -1409,6 +1414,7 @@ export class UserService {
           $set: {
             email: normalized,
             email_verified: true,
+            email_linked_at: now,
             ...(passwordId ? { id_password: passwordId } : {}),
           },
         },
@@ -1474,6 +1480,7 @@ export class UserService {
         { _id: id, email: expectedEmail, email_verified: true },
         {
           $set: {
+            // email_linked_at is carried over unchanged (#3670).
             email: normalized,
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
@@ -2841,6 +2848,8 @@ export class UserService {
               // (docs/mongo-index-baseline.md). Registration omits them the same
               // way.
               email: '',
+              // #3670: when that email was attached. It goes with the address.
+              email_linked_at: '',
               mobile: '',
               membership_tier: '',
               revenuecat_app_user_id: '',

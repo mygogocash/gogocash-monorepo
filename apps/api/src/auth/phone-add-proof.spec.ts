@@ -21,6 +21,7 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { AuthController } from './auth.controller';
 import {
   AuthService,
+  PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS,
   PHONE_ADD_SIGN_IN_MAX_AGE_MS,
   PHONE_ADD_STEP_UP_ENABLED_ENV,
 } from './auth.service';
@@ -129,6 +130,9 @@ const PHONE_HELD = '+66811111111';
 const PHONE_OTHER = '+66822222222';
 const NEW_PHONE = '+66833333333';
 const JWT_SECRET = 'phone-add-spec-secret';
+const ONE_HOUR_MS = 60 * 60_000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000;
+const EIGHT_DAYS_MS = 8 * 24 * 60 * 60_000;
 
 type Member = {
   _id: Types.ObjectId;
@@ -136,6 +140,7 @@ type Member = {
   provider?: string;
   email?: string;
   email_verified?: boolean;
+  email_linked_at?: Date;
   id_password?: string;
   id_google?: string;
   id_facebook?: string;
@@ -315,6 +320,7 @@ beforeEach(() => {
     'pw-retired': signIn('pw-retired', 'password'),
     'pw-retired-only': signIn('pw-retired-only', 'password'),
     'pw-phone': signIn('pw-phone', 'password'),
+    'pw-fb-linked': signIn('pw-fb-linked', 'password'),
     'pw-stale': signIn(
       'pw-main',
       'password',
@@ -362,14 +368,14 @@ describe('POST /auth/firebase: a first phone needs a fresh proof while the switc
     expect(claimVerifiedPhone).not.toHaveBeenCalled();
   });
 
-  it('tells a member with no way to prove it is them to add an email first (D19 fallback)', async () => {
+  it('tells a member with no way to prove it is them to contact support (SUPPORT_REQUIRED, D19 fallback)', async () => {
     const { service, claimVerifiedPhone } = makeHarness();
 
     const error = await refusal(
       service.verifyPhone('new-number', MEMBER_LINE_ONLY.toHexString()),
     );
 
-    expect(error.getResponse()).toMatchObject({ code: 'ADD_EMAIL_FIRST' });
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
     expect(claimVerifiedPhone).not.toHaveBeenCalled();
   });
 
@@ -627,7 +633,7 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       }),
     );
 
-    expect(error.getResponse()).toMatchObject({ code: 'ADD_EMAIL_FIRST' });
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
     expect(proofModel.rows).toHaveLength(0);
   });
 
@@ -636,7 +642,7 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       'a LINE member with no email',
       MEMBER_LINE_LINKED_FB,
       'fb-linked-line',
-      'ADD_EMAIL_FIRST',
+      'SUPPORT_REQUIRED',
     ],
     [
       'a member with a verified email',
@@ -700,7 +706,7 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       'a retired password login, with no verified email',
       MEMBER_RETIRED_ONLY,
       'pw-retired-only',
-      'ADD_EMAIL_FIRST',
+      'SUPPORT_REQUIRED',
     ],
   ] as const)(
     'a retired password login never proves a phone add (%s)',
@@ -751,7 +757,7 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
     expect(noEmail.getResponse()).toMatchObject({ code: 'NO_CURRENT_EMAIL' });
   });
 
-  it('tells a LINE-only member to add an email first and stores nothing (D19 fallback)', async () => {
+  it('tells a LINE-only member to contact support and stores nothing (SUPPORT_REQUIRED, D19 fallback)', async () => {
     const { service, proofModel } = makeHarness();
 
     const error = await refusal(
@@ -761,7 +767,7 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       }),
     );
 
-    expect(error.getResponse()).toMatchObject({ code: 'ADD_EMAIL_FIRST' });
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
     expect(proofModel.rows).toHaveLength(0);
   });
 
@@ -806,6 +812,153 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
     expect(codeError.getResponse()).toMatchObject({
       code: 'FRESH_EMAIL_CODE_REQUIRED',
     });
+  });
+});
+
+describe('POST /auth/reauth/add-phone: a login the session attached counts after 7 days (#3670, option A)', () => {
+  it('refuses an email linked 1 hour ago when it is the only method, and says to contact support', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_GOOGLE);
+    if (member) member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_GOOGLE.toHexString(),
+        tempToken: await codeFor(service, GMAIL),
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('accepts the same email once it is 8 days old', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_GOOGLE);
+    if (member) member.email_linked_at = new Date(Date.now() - EIGHT_DAYS_MS);
+
+    await service.proveForPhoneAdd({
+      userId: MEMBER_GOOGLE.toHexString(),
+      tempToken: await codeFor(service, GMAIL),
+    });
+
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'phone_add',
+      method: 'email_code',
+    });
+  });
+
+  it('accepts the email at exactly 7 days (the minimum age is inclusive)', async () => {
+    expect(PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS).toBe(SEVEN_DAYS_MS);
+    const { service, byId, proofModel } = makeHarness();
+    const now = new Date();
+    const member = byId(MEMBER_GOOGLE);
+    if (member)
+      member.email_linked_at = new Date(now.getTime() - SEVEN_DAYS_MS);
+
+    await service.proveForPhoneAdd(
+      {
+        userId: MEMBER_GOOGLE.toHexString(),
+        tempToken: await codeFor(service, GMAIL),
+      },
+      now,
+    );
+
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'phone_add',
+      method: 'email_code',
+    });
+  });
+
+  it('refuses a password login linked 1 hour ago when it is the only method, and says to contact support', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_LINE_PW);
+    if (member) member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_LINE_PW.toHexString(),
+        firebaseIdToken: 'pw-linked',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('accepts a fresh sign-in through that password login once it is 8 days old', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_LINE_PW);
+    if (member) member.email_linked_at = new Date(Date.now() - EIGHT_DAYS_MS);
+
+    await service.proveForPhoneAdd({
+      userId: MEMBER_LINE_PW.toHexString(),
+      firebaseIdToken: 'pw-linked',
+    });
+
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'phone_add',
+      method: 'password',
+    });
+  });
+
+  it("does not hold back a sign-up's own password login, even with an email linked 1 hour ago", async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_PW);
+    if (member) member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+
+    await service.proveForPhoneAdd({
+      userId: MEMBER_PW.toHexString(),
+      firebaseIdToken: 'pw-main',
+    });
+
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'phone_add',
+      method: 'password',
+    });
+  });
+
+  it('refuses a fresh password sign-in through a login linked 1 hour ago when the main login is Facebook', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_FB);
+    if (member) {
+      member.id_password = 'pw-fb-linked';
+      member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+    }
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_FB.toHexString(),
+        firebaseIdToken: 'pw-fb-linked',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'PROOF_METHOD_NOT_AVAILABLE',
+    });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('refuses a code to an email linked 1 hour ago when the main login is Facebook', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_FB);
+    if (member) {
+      member.email = 'fb.person@gogocash.co';
+      member.email_verified = true;
+      member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+    }
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_FB.toHexString(),
+        tempToken: await codeFor(service, 'fb.person@gogocash.co'),
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'PROOF_METHOD_NOT_AVAILABLE',
+    });
+    expect(proofModel.rows).toHaveLength(0);
   });
 });
 

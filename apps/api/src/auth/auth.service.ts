@@ -204,6 +204,22 @@ function isPhoneAddStepUpEnabled(
  */
 export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 
+/**
+ * #3670 (option A): how old an email or password login attached by the
+ * session (`email_linked_at`) must be before it can prove a first phone.
+ */
+export const PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS = 7 * 24 * 60 * 60_000;
+
+/** True while a session-attached email or password login is too new to prove anything. */
+function linkedLoginTooRecent(
+  row: Record<string, unknown>,
+  nowMs: number,
+): boolean {
+  const at = row.email_linked_at;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return false;
+  return nowMs - at.getTime() < PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS;
+}
+
 type PhoneAddMethod = 'email_code' | 'password' | 'facebook';
 
 /**
@@ -226,10 +242,14 @@ function loginText(value: unknown): string {
  * own password, or a fresh Facebook sign-in through the account's main login
  * (`id_firebase`). A login linked from Profile never counts, and a retired
  * password login never counts (#4400). LINE and Telegram re-sign-ins come in a
- * later slice. A member with none of these adds an email first (the D19
- * fallback).
+ * later slice. A member with none of these is told to contact support
+ * (SUPPORT_REQUIRED, the D19 fallback). An email or password login the session
+ * attached (`email_linked_at`) counts only once it is 7 days old.
  */
-function phoneAddStepUpMethods(user: unknown): PhoneAddMethod[] {
+function phoneAddStepUpMethods(
+  user: unknown,
+  nowMs: number = Date.now(),
+): PhoneAddMethod[] {
   const row = (user ?? {}) as Record<string, unknown>;
   const provider = loginText(row.provider).toLowerCase();
   const main = loginText(row.id_firebase);
@@ -239,8 +259,11 @@ function phoneAddStepUpMethods(user: unknown): PhoneAddMethod[] {
     !main.startsWith('email_') &&
     !main.startsWith('deleted:');
   const methods: PhoneAddMethod[] = [];
-  if (verifiedEmailOf(user)) methods.push('email_code');
-  const linkedPassword = loginText(row.id_password) !== '';
+  if (verifiedEmailOf(user) && !linkedLoginTooRecent(row, nowMs)) {
+    methods.push('email_code');
+  }
+  const linkedPassword =
+    loginText(row.id_password) !== '' && !linkedLoginTooRecent(row, nowMs);
   const registeredPassword =
     provider === 'password' && !passwordSignInRetired(row, main, 'password');
   if (linkedPassword || registeredPassword) methods.push('password');
@@ -297,11 +320,23 @@ function addPhoneProofRequired(): BadRequestException {
   });
 }
 
-/** #3670 (D19 fallback): this member has no way to prove it is them yet. */
-function addEmailFirst(): BadRequestException {
+/** #3670 (option A): this proof method does not count for this member right now. */
+function proofMethodNotAvailable(): BadRequestException {
   return new BadRequestException({
-    code: 'ADD_EMAIL_FIRST',
-    message: 'Add an email to your account first, then add your phone number.',
+    code: 'PROOF_METHOD_NOT_AVAILABLE',
+    message: 'Confirm it is you with another sign-in method, then try again.',
+  });
+}
+
+/**
+ * #3670 (D19 fallback, founder's option A, 28 Oct 2026): this member has no
+ * proof that counts yet, so support confirms it is them.
+ */
+function supportRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'SUPPORT_REQUIRED',
+    message:
+      'To add a phone number, contact GoGoCash support so we can confirm it is you.',
   });
 }
 
@@ -732,10 +767,15 @@ export class AuthService {
           Boolean(data.email) &&
           persistedEmail === data.email &&
           verifiedPhoneUser?.email_verified !== true;
+        // #3670: a blank email filled from this sign-in was attached by a
+        // login, not at registration, so it waits before it can prove anything.
+        const fillsBlankEmail =
+          !verifiedPhoneUser?.email && Boolean(provenEmail);
 
         const user = await this.userService.update(verifiedPhoneUser._id, {
           ...(shouldMarkEmailVerified ? { email_verified: true } : {}),
           ...(persistedEmail ? { email: persistedEmail } : {}),
+          ...(fillsBlankEmail ? { email_linked_at: new Date() } : {}),
           username: verifiedPhoneUser?.username
             ? verifiedPhoneUser?.username
             : data?.twitter
@@ -1647,7 +1687,8 @@ export class AuthService {
     }
 
     const user = await this.requireLinkableUser(input.userId);
-    if (phoneAddStepUpMethods(user).length === 0) throw addEmailFirst();
+    const methods = phoneAddStepUpMethods(user, now.getTime());
+    if (methods.length === 0) throw supportRequired();
     const revokedAt = (user as { sessions_revoked_at?: unknown })
       .sessions_revoked_at;
 
@@ -1703,6 +1744,7 @@ export class AuthService {
           message: 'Sign in with the account you use for GoGoCash.',
         });
       }
+      if (!methods.includes(method)) throw proofMethodNotAvailable();
       return this.issuePhoneAddProof(user, method, now);
     }
 
@@ -1736,6 +1778,7 @@ export class AuthService {
         message: 'Use the code sent to the email already on this account.',
       });
     }
+    if (!methods.includes('email_code')) throw proofMethodNotAvailable();
     return this.issuePhoneAddProof(user, 'email_code', now);
   }
 
@@ -1780,9 +1823,9 @@ export class AuthService {
   /**
    * #3670 (D19): spend the proof from {@link proveForPhoneAdd} before a first
    * phone is added. Without one, a member with no way to prove it is them is
-   * told to add an email first. One refusal for every other failure; the proof
-   * is never logged. The subject is the member id: the proof proves the
-   * member, not an identifier the account already holds.
+   * told to contact support (SUPPORT_REQUIRED). One refusal for every other
+   * failure; the proof is never logged. The subject is the member id: the proof
+   * proves the member, not an identifier the account already holds.
    */
   private async spendPhoneAddProof(
     user: { _id: { toString(): string } },
@@ -1791,7 +1834,7 @@ export class AuthService {
     const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
     if (!proof) {
       throw phoneAddStepUpMethods(user).length === 0
-        ? addEmailFirst()
+        ? supportRequired()
         : addPhoneProofRequired();
     }
     if (!this.reauthProofs) {

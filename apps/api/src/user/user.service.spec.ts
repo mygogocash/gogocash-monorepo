@@ -201,6 +201,31 @@ describe('UserService', () => {
           $set: {
             email,
             email_verified: true,
+            email_linked_at: expect.any(Date),
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('claimVerifiedEmail > given a session-attached email > then stamps email_linked_at with the time passed in (#3670)', async () => {
+      const at = new Date('2026-10-28T03:00:00.000Z');
+      findByIdAndUpdate.mockResolvedValue({
+        _id: id,
+        email,
+        email_verified: true,
+      });
+
+      await service.claimVerifiedEmail(id, email, 'password-uid', at);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $set: {
+            email,
+            email_verified: true,
+            email_linked_at: at,
+            id_password: 'password-uid',
           },
         },
         { returnDocument: 'after', runValidators: true },
@@ -226,6 +251,7 @@ describe('UserService', () => {
             email,
             email_verified: true,
             id_password: 'password-uid',
+            email_linked_at: expect.any(Date),
           },
         },
         { returnDocument: 'after', runValidators: true },
@@ -299,6 +325,13 @@ describe('UserService', () => {
         { $set: { email: next, email_verified: true } },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+
+    it('replaceVerifiedEmail > given an email change > then its update never sets email_linked_at, so the stamp carries over (#3670)', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new');
+
+      const [, update] = findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('email_linked_at');
     });
 
     it('replaceVerifiedEmail > given old password logins > then queues and retires them in the same compare-and-set', async () => {
