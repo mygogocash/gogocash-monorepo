@@ -8,6 +8,7 @@
  * and subtracted as integers, and divided by 100 only to build the request
  * body, which the server validates again.
  */
+import { hasProcessingDays } from "@/components/fee/withdrawProcessingDays";
 import { getFeeCountrySelectOptions } from "@/data/feeCountrySelectOptions";
 import {
   deriveLegacyWithdrawFields,
@@ -139,6 +140,8 @@ export type FeeStructure = {
   withdrawal: { fee: number; minimum: number; currency: string };
   /** One row per country, ids and stored max caps kept for the save. */
   countries: FeeWithdrawRegion[];
+  /** Withdrawal processing time in business days; null when the API does not carry it. */
+  processingDays: { from: number; to: number } | null;
 };
 
 /**
@@ -160,7 +163,23 @@ export function toFeeStructure(response: ResponseFee): FeeStructure {
       typeof system === "number" && Number.isFinite(system) ? system : null,
     withdrawal: resolveGlobalWithdrawalDefaults(response),
     countries,
+    processingDays: processingDaysOf(response),
   };
+}
+
+/**
+ * The processing time the fee carries. An API that predates the two keys
+ * leaves both out, and then the page has no such section to show.
+ */
+function processingDaysOf(
+  response: ResponseFee,
+): FeeStructure["processingDays"] {
+  const from = response.withdraw_processing_days_min;
+  const to = response.withdraw_processing_days_max;
+  if (!hasProcessingDays(response) || from === undefined || to === undefined) {
+    return null;
+  }
+  return { from, to };
 }
 
 // ---------- Summary frames ----------
@@ -550,6 +569,20 @@ export function withdrawalPayload(draft: WithdrawalDraft): FeeRatePatch {
   };
 }
 
+// ---------- Withdrawal processing time section ----------
+
+/** The API's rule for the pair, under the two inputs. */
+export const PROCESSING_DAYS_RULE =
+  "From 1 to 30 days, To 2 to 30 days, From no more than To";
+
+/** The PATCH body for the processing-time section: the two keys and nothing else. */
+export function processingDaysPayload(from: number, to: number): FeeRatePatch {
+  return {
+    withdraw_processing_days_min: from,
+    withdraw_processing_days_max: to,
+  };
+}
+
 // ---------- Change history ----------
 
 const FIELD_LABELS: Record<string, string> = {
@@ -558,6 +591,8 @@ const FIELD_LABELS: Record<string, string> = {
   global_withdraw_fee: "Default withdrawal fee",
   global_minimum_withdraw: "Default minimum withdrawal",
   global_withdraw_currency: "Default currency",
+  withdraw_processing_days_min: "Withdrawal processing time, from",
+  withdraw_processing_days_max: "Withdrawal processing time, to",
   global_max_cap_mode: "Max cap type",
   global_max_cap_percent: "Max cap",
   global_max_cap_amount: "Max cap amount",
@@ -584,6 +619,12 @@ const TEXT_VALUES: Record<string, string> = {
   fixed: "Fixed amount",
 };
 
+/** Day counts. The history records them in "business days", which is not money, so they read as plain numbers. */
+const DAY_COUNT_FIELDS = new Set([
+  "withdraw_processing_days_min",
+  "withdraw_processing_days_max",
+]);
+
 function isSnapshot(value: FeeRateChange["from"]): value is FeeRegionSnapshot {
   return typeof value === "object" && value !== null;
 }
@@ -596,6 +637,7 @@ function changeValue(
   if (value === null || value === undefined) return "Not set";
   if (isSnapshot(value)) return EMPTY_VALUE;
   if (typeof value === "number") {
+    if (DAY_COUNT_FIELDS.has(change.field)) return String(value);
     if (unit === "%") return `${percentInputText(value) || value}%`;
     if (unit) return moneyLabel(value, unit);
     return String(value);
