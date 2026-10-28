@@ -49,7 +49,7 @@ quicklink (it carries no member tag); old quicklink rows (no
 | Involve | `INVOLVE_SECRET`, `INVOLVE_POSTBACK_SECRET`, `INVOLVE_AI_API_KEY` |
 | Optimise | `OPTIMISE_API_KEY`, `OPTIMISE_CONTACT_ID`, `OPTIMISE_AGENCY_ID`, `OPTIMISE_API_BASE`, `OPTIMISE_POSTBACK_SECRET` |
 | Accesstrade | `ACCESSTRADE_USERNAME`, `ACCESSTRADE_PASSWORD`, `ACCESSTRADE_SITE_ID`, `ACCESSTRADE_API_BASE`, `ACCESSTRADE_POSTBACK_SECRET` |
-| Impact | `IMPACT_ACCOUNT_SID`, `IMPACT_AUTH_TOKEN`, `IMPACT_ACTIVE_CONTRACT_GATE` |
+| Impact | `IMPACT_ACCOUNT_SID`, `IMPACT_AUTH_TOKEN`, `IMPACT_ACTIVE_CONTRACT_GATE`, `ENABLE_IMPACT_CONVERSION_INGESTION` |
 
 Postback secrets fail closed when empty. Optimise/Accesstrade **pull cron**
 does not use the postback secrets. Impact mint/postback stays closed until

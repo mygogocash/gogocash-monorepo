@@ -79,7 +79,17 @@ never replaces a rate an admin has reviewed. The dry run and `--write-seed`
 read no database and use the 30% default fee; `--apply` reads Fee Structure
 first and logs the fee it used.
 
+## Order intake (#3111)
+
+The nightly re-read reads `GET /Mediapartners/{AccountSID}/Actions` by last
+update, one month per request, and passes each order to the authoritative
+ingest. A mint writes a `deeplinks` receipt (`source: 'impact'`) and requires
+a member id, so an order counts only when it came through a member's own
+link. Switches: `ENABLE_IMPACT_CONVERSION_INGESTION=true` and
+`PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1` on the worker, plus the credentials
+and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is not built yet.
+
 ## Not this skeleton
 
-SKU sync, weekly digest, and Event Notification postback — blocked on Phase 2
+SKU sync, weekly digest, and Event Notification postback (#3111, a later slice): blocked on Phase 2
 eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.

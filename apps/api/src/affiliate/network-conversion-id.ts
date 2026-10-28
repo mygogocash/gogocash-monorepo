@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
  * writer uses that range: Involve ids, the old 31-bit hashes and the reward
  * ids (`numericRewardConversionId`, at most 2^52) are lower, and the synthetic
  * and admin ids are negative. Every value is a safe JavaScript integer.
+ * #3111: Impact ids use the same range; never change this function once an Impact row is stored.
  *
  * Rollback: never revert to the 31-bit mapper, or reset main past #3110, once
  * `db.conversions.countDocuments({ source: { $in: ["optimise", "accesstrade"] },
@@ -26,11 +27,24 @@ const NETWORK_ID_SPAN = 2 ** 52 - 1;
 
 const LEGACY_PREFIX = { optimise: 'opt', accesstrade: 'act' } as const;
 
-export type DerivedIdNetwork = keyof typeof LEGACY_PREFIX;
+/** Networks whose rows were stored under the 31-bit id before #3110. */
+export type LegacyIdNetwork = keyof typeof LEGACY_PREFIX;
+
+/**
+ * Networks whose conversion_id is derived from their own order id. #3111:
+ * Impact joins with no legacy rows, so it never had a 31-bit id.
+ */
+export type DerivedIdNetwork = LegacyIdNetwork | 'impact';
 
 export function isDerivedIdNetwork(
   source: unknown,
 ): source is DerivedIdNetwork {
+  return (
+    source === 'optimise' || source === 'accesstrade' || source === 'impact'
+  );
+}
+
+export function isLegacyIdNetwork(source: unknown): source is LegacyIdNetwork {
   return source === 'optimise' || source === 'accesstrade';
 }
 
@@ -53,7 +67,7 @@ export function networkConversionId(
  * new row.
  */
 export function legacyNetworkConversionId(
-  source: DerivedIdNetwork,
+  source: LegacyIdNetwork,
   providerConversionId: string,
 ): number {
   const stringId = `${LEGACY_PREFIX[source]}:${providerConversionId}`;

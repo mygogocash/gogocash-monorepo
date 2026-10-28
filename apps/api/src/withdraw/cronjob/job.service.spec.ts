@@ -1586,6 +1586,7 @@ describe('JobService conversion source writes', () => {
     describe('reconcileOtherNetworkCohorts (#3110)', () => {
       const OPTIMISE = 'ENABLE_OPTIMISE_CONVERSION_INGESTION';
       const ACCESSTRADE = 'ENABLE_ACCESSTRADE_CONVERSION_INGESTION';
+      const IMPACT = 'ENABLE_IMPACT_CONVERSION_INGESTION';
 
       function networks(
         setup: {
@@ -1603,6 +1604,7 @@ describe('JobService conversion source writes', () => {
           });
         const optimiseService = { getConversions: read('optimise') };
         const accesstradeService = { getConversions: read('accesstrade') };
+        const impactService = { getConversions: read('impact') };
         const conversionIngestService = {
           upsertFromAuthoritativePull: jest.fn().mockResolvedValue(null),
         };
@@ -1612,11 +1614,16 @@ describe('JobService conversion source writes', () => {
           {} as never,
           optimiseService as never,
           accesstradeService as never,
+          undefined,
+          undefined,
+          undefined,
+          impactService as never,
         );
         return {
           service,
           optimiseService,
           accesstradeService,
+          impactService,
           conversionIngestService,
         };
       }
@@ -1624,6 +1631,10 @@ describe('JobService conversion source writes', () => {
       afterEach(() => {
         delete process.env[OPTIMISE];
         delete process.env[ACCESSTRADE];
+        delete process.env[IMPACT];
+        delete process.env.IMPACT_ACCOUNT_SID;
+        delete process.env.IMPACT_AUTH_TOKEN;
+        delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
       });
 
       it('re-reads each switched-on network month by month over the 4-month window, page-capped, through ingest', async () => {
@@ -1677,6 +1688,7 @@ describe('JobService conversion source writes', () => {
             ingested: 2,
             failedMonths: [],
           }),
+          expect.objectContaining({ network: 'impact', ran: false }),
         ]);
       });
 
@@ -1690,6 +1702,7 @@ describe('JobService conversion source writes', () => {
         expect(result).toEqual([
           expect.objectContaining({ network: 'optimise', ran: true }),
           expect.objectContaining({ network: 'accesstrade', ran: false }),
+          expect.objectContaining({ network: 'impact', ran: false }),
         ]);
       });
 
@@ -1727,6 +1740,58 @@ describe('JobService conversion source writes', () => {
         expect(optimise).toMatchObject({
           deferredMonths: ['2026-09', '2026-10'],
         });
+      });
+
+      it('#3111 > re-reads Impact month by month, 20 pages at most, only while its switch is on and Impact is enabled', async () => {
+        process.env[IMPACT] = 'true';
+        process.env.IMPACT_ACCOUNT_SID = 'IR123';
+        process.env.IMPACT_AUTH_TOKEN = 'secret';
+        process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+        const h = networks({
+          rows: {
+            'impact:2026-09': [
+              { conversion_id: 9, conversion_status: 'approved' },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(h.impactService.getConversions.mock.calls).toEqual([
+          ['2026-07-01', '2026-07-31', { maxPages: 20 }],
+          ['2026-08-01', '2026-08-31', { maxPages: 20 }],
+          ['2026-09-01', '2026-09-30', { maxPages: 20 }],
+          // The current month ends today, never in the future.
+          ['2026-10-01', '2026-10-20', { maxPages: 20 }],
+        ]);
+        expect(
+          h.conversionIngestService.upsertFromAuthoritativePull,
+        ).toHaveBeenCalledWith(
+          { conversion_id: 9, conversion_status: 'approved' },
+          'impact',
+        );
+        expect(result).toContainEqual(
+          expect.objectContaining({
+            network: 'impact',
+            ran: true,
+            ingested: 1,
+            failedMonths: [],
+          }),
+        );
+      });
+
+      it('#3111 > leaves Impact alone while its credentials or Active-contract gate are missing', async () => {
+        process.env[IMPACT] = 'true';
+        process.env.IMPACT_ACCOUNT_SID = 'IR123';
+        process.env.IMPACT_AUTH_TOKEN = 'secret';
+        const h = networks();
+
+        const result = await h.service.reconcileOtherNetworkCohorts();
+
+        expect(h.impactService.getConversions).not.toHaveBeenCalled();
+        expect(result).toContainEqual(
+          expect.objectContaining({ network: 'impact', ran: false }),
+        );
       });
     });
 

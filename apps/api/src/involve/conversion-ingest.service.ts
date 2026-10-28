@@ -72,6 +72,7 @@ import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-pr
 import {
   type DerivedIdNetwork,
   isDerivedIdNetwork,
+  isLegacyIdNetwork,
   legacyNetworkConversionId,
   networkConversionId,
 } from 'src/affiliate/network-conversion-id';
@@ -129,6 +130,9 @@ const POSTBACK_MINT_CLOCK_SLACK_MS = 24 * 60 * 60 * 1000;
  * Which `deeplinks.source` values count as a mint for a network. `source` must
  * be matched as "'involve' OR absent" for Involve — see {@link
  * ConversionIngestService.hasIssuedMint}. Null for a network we never mint for.
+ *
+ * #3111: an Impact mint writes a `source: 'impact'` receipt (impact.provider.ts),
+ * so Impact counts like Optimise and AccessTrade.
  */
 function mintSourceFilter(source: string): Record<string, unknown> | null {
   if (source === 'involve') {
@@ -140,7 +144,11 @@ function mintSourceFilter(source: string): Record<string, unknown> | null {
       ],
     };
   }
-  return source === 'optimise' || source === 'accesstrade' ? { source } : null;
+  return source === 'optimise' ||
+    source === 'accesstrade' ||
+    source === 'impact'
+    ? { source }
+    : null;
 }
 
 /** The release record `releaseQuarantinedAttribution` stamps on `raw`. */
@@ -1257,10 +1265,9 @@ export class ConversionIngestService {
     const stored = await this.conversionModel
       .findOne({
         conversion_id: {
-          $in: [
-            derived,
-            legacyNetworkConversionId(source, providerConversionId),
-          ],
+          $in: isLegacyIdNetwork(source)
+            ? [derived, legacyNetworkConversionId(source, providerConversionId)]
+            : [derived],
         },
         source,
         provider_conversion_id: providerConversionId,

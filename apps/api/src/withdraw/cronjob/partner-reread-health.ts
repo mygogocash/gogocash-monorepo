@@ -15,7 +15,8 @@ export const PARTNER_REREAD_FAILURE_ALERT_AFTER = 2;
 export const PARTNER_REREAD_ZERO_ROW_ALERT_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** The partners whose re-read health is tracked, by stored key. */
-export type PartnerRereadPartner = 'involve' | 'optimise' | 'accesstrade';
+export type PartnerRereadPartner =
+  'involve' | 'optimise' | 'accesstrade' | 'impact';
 
 /**
  * One run. A run that threw, or that had a month (or a month lookup) fail, is

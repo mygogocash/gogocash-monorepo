@@ -1,0 +1,172 @@
+import {
+  BadGatewayException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import axios from 'axios';
+import { ImpactService } from './impact.service';
+
+jest.mock('axios');
+const mockedAxios = axios as jest.Mocked<typeof axios>;
+
+const MEMBER = '64b7f0c2a1b2c3d4e5f60718';
+
+function actions(count: number, offset = 0): Record<string, unknown>[] {
+  return Array.from({ length: count }, (_, i) => ({
+    Id: `A-${offset + i}`,
+    CampaignId: 50251,
+    State: 'APPROVED',
+    EventDate: '2026-07-10T00:00:00Z',
+    SubId1: MEMBER,
+  }));
+}
+
+describe('ImpactService.getConversions (#3111)', () => {
+  const OLD_ENV = { ...process.env };
+  let service: ImpactService;
+
+  beforeEach(() => {
+    mockedAxios.get.mockReset();
+    process.env.IMPACT_ACCOUNT_SID = 'IR123';
+    process.env.IMPACT_AUTH_TOKEN = 'secret';
+    service = new ImpactService();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    process.env = { ...OLD_ENV };
+  });
+
+  it('given one month > then it asks Impact for that window in JSON and maps the rows', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        Actions: [
+          {
+            Id: 'A-1',
+            CampaignId: 50251,
+            State: 'APPROVED',
+            SubId1: MEMBER,
+            EventDate: '2026-07-10T00:00:00Z',
+          },
+        ],
+      },
+    } as never);
+
+    const rows = await service.getConversions('2026-07-01', '2026-07-31');
+
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://api.impact.com/Mediapartners/IR123/Actions',
+      {
+        params: {
+          StartDate: '2026-07-01T00:00:00Z',
+          EndDate: '2026-07-31T23:59:59Z',
+          Page: 1,
+          PageSize: 500,
+        },
+        auth: { username: 'IR123', password: 'secret' },
+        headers: { Accept: 'application/json' },
+        timeout: 20000,
+      },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ provider_conversion_id: 'A-1' });
+  });
+
+  it('given a full page then a short one > then it reads both and stops', async () => {
+    mockedAxios.get
+      .mockResolvedValueOnce({ data: { Actions: actions(500) } } as never)
+      .mockResolvedValueOnce({ data: { Actions: actions(1, 500) } } as never);
+
+    const rows = await service.getConversions('2026-07-01', '2026-07-31');
+
+    expect(rows).toHaveLength(501);
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('given @numpages is 1 > then it stops after the first page', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: { Actions: actions(500), '@numpages': '1' },
+    } as never);
+
+    const rows = await service.getConversions('2026-07-01', '2026-07-31');
+
+    expect(rows).toHaveLength(500);
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('given Impact still has more pages at the cap > then the month fails after exactly the capped calls', async () => {
+    mockedAxios.get.mockResolvedValue({
+      data: { Actions: actions(500) },
+    } as never);
+
+    await expect(
+      service.getConversions('2026-07-01', '2026-07-31', { maxPages: 2 }),
+    ).rejects.toThrow('IMPACT_CONVERSIONS_PAGE_CAP');
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('given a 403 from Impact > then it fails with the status only, never the credentials', async () => {
+    mockedAxios.get.mockRejectedValueOnce({ response: { status: 403 } });
+
+    const error = (await service
+      .getConversions('2026-07-01', '2026-07-31')
+      .catch((e: unknown) => e)) as BadGatewayException;
+
+    expect(error).toBeInstanceOf(BadGatewayException);
+    expect(error.getResponse()).toEqual({
+      code: 'IMPACT_UPSTREAM_ERROR',
+      upstreamStatusCode: 403,
+    });
+    const text = JSON.stringify(error.getResponse());
+    expect(text).not.toContain('secret');
+    expect(text).not.toContain('IR123');
+  });
+
+  it.each([
+    ['an XML string', '<xml/>'],
+    ['an object without Actions', {}],
+  ])(
+    'given %s > then the month fails, never reads as no orders',
+    async (_label, body) => {
+      mockedAxios.get.mockResolvedValueOnce({ data: body } as never);
+
+      const error = (await service
+        .getConversions('2026-07-01', '2026-07-31')
+        .catch((e: unknown) => e)) as BadGatewayException;
+
+      expect(error).toBeInstanceOf(BadGatewayException);
+      expect(error.getResponse()).toEqual({
+        code: 'IMPACT_UNEXPECTED_RESPONSE',
+      });
+    },
+  );
+
+  it('given no credentials > then it refuses before any request', async () => {
+    delete process.env.IMPACT_AUTH_TOKEN;
+
+    await expect(
+      service.getConversions('2026-07-01', '2026-07-31'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('given a window longer than 45 days > then it is refused before any request', async () => {
+    await expect(
+      service.getConversions('2026-07-01', '2026-08-31'),
+    ).rejects.toThrow('IMPACT_CONVERSIONS_BAD_WINDOW');
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('given an end date after now > then the window ends now, not in the future', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-20T12:00:00Z'));
+    mockedAxios.get.mockResolvedValueOnce({ data: { Actions: [] } } as never);
+
+    await service.getConversions('2026-10-01', '2026-10-31');
+
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        params: expect.objectContaining({ EndDate: '2026-10-20T12:00:00Z' }),
+      }),
+    );
+  });
+});

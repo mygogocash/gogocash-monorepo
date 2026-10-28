@@ -22,6 +22,7 @@ const PARTNER_NAMES: Record<PartnerRereadPartner, string> = {
   involve: 'Involve Asia',
   optimise: 'Optimise',
   accesstrade: 'AccessTrade',
+  impact: 'Impact',
 };
 
 /** Failed months named in the email before the rest are only counted. */

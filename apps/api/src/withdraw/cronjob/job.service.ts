@@ -5,6 +5,8 @@ import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
+import { ImpactService } from 'src/impact/impact.service';
+import { isImpactEnabled } from 'src/impact/impact.provider';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
   Conversion,
@@ -115,8 +117,8 @@ export type ReconcileInvolveHistoricalCohortsResult = {
   discoveryFailed?: boolean;
 };
 
-/** Networks other than Involve that the nightly re-read can cover (#3110). */
-export type OtherRereadNetwork = 'optimise' | 'accesstrade';
+/** Networks other than Involve that the nightly re-read can cover (#3110; Impact #3111). */
+export type OtherRereadNetwork = 'optimise' | 'accesstrade' | 'impact';
 
 /**
  * #3110: per-run limits for the Optimise / AccessTrade re-read, so a partner
@@ -125,8 +127,8 @@ export type OtherRereadNetwork = 'optimise' | 'accesstrade';
 const OTHER_NETWORK_REREAD_BOUNDS = {
   /** Whole months re-read per run: the window that covers 30 and 90 days. */
   months: INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
-  /** Partner pages per month (Optimise answers 50 rows a page, AccessTrade 20). */
-  maxPagesPerMonth: { optimise: 50, accesstrade: 250 },
+  /** Partner pages per month (Optimise answers 50 rows a page, AccessTrade 20, Impact the 500 we ask for). */
+  maxPagesPerMonth: { optimise: 50, accesstrade: 250, impact: 20 },
   /** Wall-clock budget per network, checked before each month. */
   budgetMs: 20 * 60 * 1000,
   /** Consecutive row failures that end a month (likely a systemic fault). */
@@ -235,6 +237,12 @@ export class JobService {
      * skip logs status=not_wired.
      */
     private readonly opsAlerts?: OpsAlertService,
+    /**
+     * #3111: the Impact order read for the nightly re-read. @Optional() like
+     * the Optimise and AccessTrade services: only WithdrawModule, which runs
+     * the re-read, imports ImpactModule (impact.module.spec.ts guards it).
+     */
+    @Optional() private readonly impactService?: ImpactService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -1121,6 +1129,7 @@ export class JobService {
    * whose lifecycle keeps statuses moving forward and makes a repeated row a
    * no-op. A month whose partner read fails writes nothing and is retried by
    * the next run. A network runs only while its own ingestion switch is on.
+   * #3111: Impact too, behind ENABLE_IMPACT_CONVERSION_INGESTION and isImpactEnabled().
    *
    * Not covered yet: their Pending rows older than the window, which first
    * need a collision-free identity for these networks' rows.
@@ -1137,7 +1146,7 @@ export class JobService {
     const networks: Array<{
       network: OtherRereadNetwork;
       enabled: boolean;
-      service?: OptimiseService | AccesstradeService;
+      service?: OptimiseService | AccesstradeService | ImpactService;
     }> = [
       {
         network: 'optimise',
@@ -1148,6 +1157,15 @@ export class JobService {
         network: 'accesstrade',
         enabled: process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION === 'true',
         service: this.accesstradeService,
+      },
+      {
+        network: 'impact',
+        // #3111: Impact also needs its credentials and the Active-contract
+        // gate (isImpactEnabled), like every other Impact production path.
+        enabled:
+          process.env.ENABLE_IMPACT_CONVERSION_INGESTION === 'true' &&
+          isImpactEnabled(),
+        service: this.impactService,
       },
     ];
     const results: OtherNetworkReRead[] = [];
@@ -1199,7 +1217,7 @@ export class JobService {
 
   private async reReadOtherNetworkMonth(
     network: OtherRereadNetwork,
-    service: OptimiseService | AccesstradeService,
+    service: OptimiseService | AccesstradeService | ImpactService,
     month: string,
     today: string,
     result: OtherNetworkReRead,
