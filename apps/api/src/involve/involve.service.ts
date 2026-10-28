@@ -100,6 +100,10 @@ import {
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
+  involveProgrammeIntake,
+  withIntakeAnswer,
+} from 'src/affiliate/programme-intake-rules';
+import {
   auditCatalogueVisibility,
   catalogueRowName,
   catalogueSyncActor,
@@ -3863,10 +3867,14 @@ export class InvolveService implements OnModuleInit {
         );
         continue;
       }
+      // #3884: a NEW programme enters by the partner's own terms
+      // (programme-intake-rules.ts). Off, or a programme already stored:
+      // exactly as before. A skipped insert still refreshes a stored row.
+      const intake = involveProgrammeIntake(mapped);
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        update,
-        { upsert: true, ...writeOptions },
+        withIntakeAnswer(update, intake),
+        { upsert: intake.insert, ...writeOptions },
       );
     }
     if (options?.markMissingUnavailable !== false) {

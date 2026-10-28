@@ -10,6 +10,10 @@ import {
   resolveConfiguredSyncMarket,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
+  accesstradeProgrammeIntake,
+  isProgrammeIntakeRulesEnabled,
+} from 'src/affiliate/programme-intake-rules';
+import {
   isUpstreamNotFound,
   type CatalogueSyncOptions,
   type OfferLookupOptions,
@@ -172,19 +176,33 @@ export class AccesstradeService {
   /**
    * Affiliated first (mintable), then unaffiliated (discovery). Same id keeps
    * the affiliated row because that is the one that carries a tracking URL.
+   * #3884: each row says which list it came from.
    */
-  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+  async fetchCampaignsWithAffiliation(): Promise<
+    Array<{ item: AccesstradeItem; affiliated: boolean }>
+  > {
     const affiliated = await this.fetchCampaignList('affiliated');
     const unaffiliated = await this.fetchCampaignList('unaffiliated');
     const seen = new Set<number>();
-    const out: AccesstradeItem[] = [];
-    for (const item of [...affiliated, ...unaffiliated]) {
-      const id = Number(item?.id);
-      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
-      seen.add(id);
-      out.push(item);
+    const out: Array<{ item: AccesstradeItem; affiliated: boolean }> = [];
+    const lists: ReadonlyArray<[AccesstradeItem[], boolean]> = [
+      [affiliated, true],
+      [unaffiliated, false],
+    ];
+    for (const [rows, isAffiliated] of lists) {
+      for (const item of rows) {
+        const id = Number(item?.id);
+        if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+        seen.add(id);
+        out.push({ item, affiliated: isAffiliated });
+      }
     }
     return out;
+  }
+
+  /** The merged campaign list, in the same order, without the list marker. */
+  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+    return (await this.fetchCampaignsWithAffiliation()).map(({ item }) => item);
   }
 
   /**
@@ -205,13 +223,25 @@ export class AccesstradeService {
    * absent from this union" would disable a campaign the moment it left
    * affiliated for a reason we do not model. A correct sweep needs a full
    * enumeration; until then this sync only ever adds and refreshes.
+   *
+   * #3884: with PROGRAMME_INTAKE_RULES_ENABLED=1 a campaign only on the
+   * unaffiliated list is not inserted (see programme-intake-rules.ts); it still
+   * never sweeps.
    */
   async syncOffers(
     options: CatalogueSyncOptions = {},
   ): Promise<{ upserted: number }> {
-    const campaigns = await this.fetchAllCampaigns();
+    // #3884: with the intake rules on, a campaign only on the unaffiliated
+    // list (not approved) is never brought in; a stored one is still
+    // refreshed. Off: every campaign is upserted exactly as before.
+    const campaigns = isProgrammeIntakeRulesEnabled()
+      ? await this.fetchCampaignsWithAffiliation()
+      : (await this.fetchAllCampaigns()).map((item) => ({
+          item,
+          affiliated: true,
+        }));
     const ids: number[] = [];
-    for (const campaign of campaigns) {
+    for (const { item: campaign, affiliated } of campaigns) {
       const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
@@ -228,7 +258,7 @@ export class AccesstradeService {
       await this.offerModel.updateOne(
         { source: 'accesstrade', offer_id: offerId },
         update,
-        { upsert: true },
+        { upsert: accesstradeProgrammeIntake(affiliated).insert },
       );
     }
     return { upserted: ids.length };
