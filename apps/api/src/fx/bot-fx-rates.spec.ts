@@ -402,4 +402,39 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       'FX rates for PHP: the Bank of Thailand rate failed (no answer within 5000 ms)',
     );
   });
+
+  it('gives up on a BOT request after 5 s, so a hung gateway never holds pricing', async () => {
+    jest.useFakeTimers();
+    try {
+      const hanging = jest.fn(
+        (_input: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(
+                Object.assign(new Error('This operation was aborted'), {
+                  name: 'AbortError',
+                }),
+              ),
+            );
+          }),
+      );
+      let settled = false;
+      const pending = fetchBotFxRates('MYR', ctx(hanging)).finally(() => {
+        settled = true;
+      });
+
+      await jest.advanceTimersByTimeAsync(4999);
+      expect({ settledAt4999ms: settled }).toEqual({ settledAt4999ms: false });
+      await jest.advanceTimersByTimeAsync(1);
+      expect({ settledAt5000ms: settled }).toEqual({ settledAt5000ms: true });
+      await expect(pending).resolves.toBeNull();
+      expect(warnings()).toEqual([
+        expect.stringContaining(
+          'FX rates for MYR: the Bank of Thailand rate failed (no answer within 5000 ms)',
+        ),
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
