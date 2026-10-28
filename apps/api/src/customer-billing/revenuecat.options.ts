@@ -243,3 +243,18 @@ export function createRevenueCatOptions(
     webhookHmacSecret,
   };
 }
+
+/**
+ * True only when GoGoPass entitlements would run: the flag is on and the v2
+ * configuration parses. A flag on without that configuration makes
+ * createRevenueCatOptions throw; that reads here as off, not as an error.
+ */
+export function areRevenueCatEntitlementsEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  try {
+    return createRevenueCatOptions(env).enabled;
+  } catch {
+    return false;
+  }
+}

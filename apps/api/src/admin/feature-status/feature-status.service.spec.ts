@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import { ADMIN_V2_FEATURE_KEYS } from '@gogocash/contracts';
+
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { ROLES_KEY } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
@@ -13,35 +15,74 @@ const SWITCHES = [
   'MISSING_ORDER_EVIDENCE_ENABLED',
 ] as const;
 
+// The six switches added for the admin redesign (#4362).
+const SIX_SWITCHES = [
+  'FLOATING_WIDGET_ENABLED',
+  'QUEST_TASK_V2_ENABLED',
+  'INVOLVE_RECONCILIATION_ENABLED',
+  'SUPPORT_CHAT_ENABLED',
+  'REVENUECAT_ENTITLEMENTS_ENABLED',
+  'MYCASHBACK_ADJUDICATION_ENABLED',
+] as const;
+
+// The GoGoPass switch counts as on only with its whole v2 configuration.
+const REVENUECAT_CONFIG: Record<string, string> = {
+  REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
+  REVENUECAT_WEBHOOK_AUTHORIZATION: `Bearer ${'a'.repeat(64)}`,
+  REVENUECAT_WEBHOOK_HMAC_SECRET: 'b'.repeat(64),
+  REVENUECAT_GOGOPASS_TIER_ID: '65f0c0ffee1234567890abcd',
+  REVENUECAT_GOGOPASS_PILOT_USER_IDS: '65f0c0ffee1234567890abce',
+  REVENUECAT_GOGOPASS_PRODUCT_IDS:
+    'gogopass_annual_thb_v2,gogopass_monthly_thb_v2',
+  REVENUECAT_ACCEPTED_ENVIRONMENT: 'production',
+  REVENUECAT_RESTORE_BEHAVIOR: 'keep_original',
+};
+
+const ENV_NAMES = [
+  ...SWITCHES,
+  ...SIX_SWITCHES,
+  ...Object.keys(REVENUECAT_CONFIG),
+];
+
 function enabledByKey() {
   return Object.fromEntries(
     new FeatureStatusService().list().features.map((f) => [f.key, f.enabled]),
   );
 }
 
+function featureByKey(key: string) {
+  return new FeatureStatusService().list().features.find((f) => f.key === key);
+}
+
 describe('FeatureStatusService (#2886)', () => {
   const saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
-    for (const name of SWITCHES) {
+    for (const name of ENV_NAMES) {
       saved[name] = process.env[name];
       delete process.env[name];
     }
   });
 
   afterEach(() => {
-    for (const name of SWITCHES) {
+    for (const name of ENV_NAMES) {
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }
   });
 
-  it('reports every switch off when nothing is set', () => {
+  it('reports every switch off when nothing is set, except the partner re-read, which is on unless switched off', () => {
     expect(enabledByKey()).toEqual({
       notification_campaign_sending: false,
       quest_revisions: false,
       brand_affiliate_linking: false,
       missing_order_evidence: false,
+      floating_widget: false,
+      quest_tasks_v2: false,
+      partner_reread: true,
+      support_chat: false,
+      gogopass: false,
+      mycashback_adjudication: false,
     });
   });
 
@@ -53,6 +94,12 @@ describe('FeatureStatusService (#2886)', () => {
       quest_revisions: true,
       brand_affiliate_linking: true,
       missing_order_evidence: false,
+      floating_widget: false,
+      quest_tasks_v2: false,
+      partner_reread: true,
+      support_chat: false,
+      gogopass: false,
+      mycashback_adjudication: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -62,6 +109,12 @@ describe('FeatureStatusService (#2886)', () => {
       quest_revisions: false,
       brand_affiliate_linking: false,
       missing_order_evidence: true,
+      floating_widget: false,
+      quest_tasks_v2: false,
+      partner_reread: true,
+      support_chat: false,
+      gogopass: false,
+      mycashback_adjudication: false,
     });
   });
 
@@ -71,6 +124,80 @@ describe('FeatureStatusService (#2886)', () => {
       expect(feature.when_off).not.toBe('');
       expect(`${feature.label} ${feature.when_off}`).not.toMatch(/[A-Z_]{6,}/);
     }
+  });
+
+  it('lists the ten keys in the contract order', () => {
+    expect(
+      new FeatureStatusService().list().features.map((f) => f.key),
+    ).toEqual([...ADMIN_V2_FEATURE_KEYS]);
+  });
+
+  it.each<[string, Record<string, string>, boolean]>([
+    ['floating_widget', { FLOATING_WIDGET_ENABLED: '1' }, true],
+    ['floating_widget', { FLOATING_WIDGET_ENABLED: 'true' }, false],
+    ['quest_tasks_v2', { QUEST_TASK_V2_ENABLED: ' TRUE ' }, true],
+    ['quest_tasks_v2', { QUEST_TASK_V2_ENABLED: '1' }, false],
+    ['partner_reread', {}, true],
+    ['partner_reread', { INVOLVE_RECONCILIATION_ENABLED: 'false' }, false],
+    ['partner_reread', { INVOLVE_RECONCILIATION_ENABLED: 'False' }, true],
+    ['support_chat', { SUPPORT_CHAT_ENABLED: '1' }, true],
+    ['support_chat', { SUPPORT_CHAT_ENABLED: 'true' }, false],
+    [
+      'gogopass',
+      { REVENUECAT_ENTITLEMENTS_ENABLED: 'true', ...REVENUECAT_CONFIG },
+      true,
+    ],
+    ['gogopass', { REVENUECAT_ENTITLEMENTS_ENABLED: 'true' }, false],
+    [
+      'gogopass',
+      { REVENUECAT_ENTITLEMENTS_ENABLED: 'false', ...REVENUECAT_CONFIG },
+      false,
+    ],
+    [
+      'mycashback_adjudication',
+      { MYCASHBACK_ADJUDICATION_ENABLED: 'true' },
+      true,
+    ],
+    [
+      'mycashback_adjudication',
+      { MYCASHBACK_ADJUDICATION_ENABLED: 'TRUE' },
+      false,
+    ],
+  ])('%s reads %j and is %p', (key, env, expected) => {
+    Object.assign(process.env, env);
+    expect(featureByKey(key)?.enabled).toBe(expected);
+  });
+
+  it('words the six new switches as the admin mock does', () => {
+    expect(featureByKey('floating_widget')).toMatchObject({
+      label: 'Floating bubble on the app home',
+      when_off: 'Members see no floating bubble. Engineering turns it on.',
+    });
+    expect(featureByKey('quest_tasks_v2')).toMatchObject({
+      label: 'New quest tasks',
+      when_off:
+        'Quests keep the old task list; the new task types cannot be saved.',
+    });
+    expect(featureByKey('partner_reread')).toMatchObject({
+      label: 'Nightly partner re-read',
+      when_off:
+        'Partner changes are not read again at night until it is back on.',
+    });
+    expect(featureByKey('support_chat')).toMatchObject({
+      label: 'In-app chat',
+      when_off:
+        'Members cannot start a chat in the app. Chats already open stay readable here.',
+    });
+    expect(featureByKey('gogopass')).toMatchObject({
+      label: 'GoGoPass purchases',
+      when_off:
+        'Members cannot buy or renew GoGoPass. Current members keep their benefits until they end.',
+    });
+    expect(featureByKey('mycashback_adjudication')).toMatchObject({
+      label: 'Link a MyCashback account to its owner',
+      when_off:
+        'Link owner answers that it is switched off. The contested list still works.',
+    });
   });
 });
 

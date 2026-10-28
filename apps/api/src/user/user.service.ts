@@ -83,6 +83,7 @@ import {
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
 import { type OldPasswordLogins } from 'src/auth/retired-password-login';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -1275,7 +1276,7 @@ export class UserService {
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
-    if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
+    if (isQuestTaskV2Enabled()) {
       throw new ServiceUnavailableException({
         code: 'CENTRAL_REGISTRATION_REQUIRED',
         message:
