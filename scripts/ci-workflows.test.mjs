@@ -2253,6 +2253,19 @@ test('hidden-code scan runs before anything executes repository code', () => {
     assert.ok(guard > 0, `${dockerfile} must scan its build context`);
     assert.ok(guard < body.indexOf(build), `${dockerfile} must scan before \`${build}\``);
   }
+
+  // The API image (gogocash-api, gogocash-worker and the preview API) is also
+  // built by Railway straight from the pushed branch (#3663). Its scan must cover
+  // the API source, so it has to come after `COPY apps/api` and before the build.
+  const api = stripComments(read('apps/api/Dockerfile'));
+  const apiCopy = api.indexOf('COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs');
+  const apiSource = api.indexOf('COPY apps/api ./apps/api');
+  const apiScan = api.search(/RUN node scripts\/check-hidden-code\.mjs --dir apps\/api --dir packages\b/);
+  const apiBuild = api.indexOf('npm run build -w gogocash-api');
+  assert.ok(apiCopy > 0, 'apps/api/Dockerfile must copy the hidden-code scanner into the build stage');
+  assert.ok(apiSource > 0 && apiScan > apiSource, 'apps/api/Dockerfile must scan apps/api after copying it');
+  assert.ok(apiCopy < apiScan, 'apps/api/Dockerfile must copy the scanner before running it');
+  assert.ok(apiBuild > 0 && apiScan < apiBuild, 'apps/api/Dockerfile must scan before `npm run build`');
 });
 
 test('DevSecOps fails a lane push that no merge or promotion could produce', () => {

@@ -36,6 +36,14 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 # Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
 # build; type-checking is a separate native `tsc --noEmit` gate in CI).
 COPY apps/api ./apps/api
+# Hidden code (#3663, as #2785 added for the admin and app-web images): Railway
+# builds this image for gogocash-api, gogocash-worker and the preview API
+# straight from the pushed branch, with no CI in between. Scan the API source
+# and the shared packages before `npm run build` compiles them. Read-only: it
+# never loads or runs what it scans. `npm ci` above runs with --ignore-scripts,
+# so no repository code executes before this line.
+COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
+RUN node scripts/check-hidden-code.mjs --dir apps/api --dir packages
 # The spec prune happens HERE, in the build stage, so the runtime stage can copy
 # an already-pruned tree. It cannot be done in the runtime stage — see the long
 # note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so
