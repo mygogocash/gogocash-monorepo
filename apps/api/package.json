@@ -27,6 +27,7 @@
     "archive:partner-reread-month": "node -r ./scripts/register-swc-runtime.cjs scripts/archive-partner-reread-month.ts",
     "audit:notification-campaign-audience": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-notification-campaign-audience.ts",
     "review:quarantined-attribution": "node -r ./scripts/register-swc-runtime.cjs scripts/review-quarantined-attribution.ts",
+    "review:unattributed-click-match": "node -r ./scripts/register-swc-runtime.cjs scripts/match-unattributed-clicks.ts",
     "audit:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-consent-link-gap.ts",
     "backfill:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts",
     "backfill:consent-link-gap:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts --dry-run",
