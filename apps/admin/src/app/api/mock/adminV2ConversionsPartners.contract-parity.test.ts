@@ -323,27 +323,34 @@ describe("Admin v2 Conversions and Partners mock matches the contract (#4376)", 
     );
   });
 
-  it("every one of the 11 routes refuses with an error body whose message is text", async () => {
+  it("every one of the 11 routes refuses in the API's envelope: four keys, message as text", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
     for (const [method, path, body] of ROUTES) {
       const result = await call(method, path, body);
       expect(result.status, `${method} ${path}`).toBe(403);
-      expect(result.body, `${method} ${path}`).toMatchObject({
-        statusCode: 403,
-      });
-      expect(
-        typeof (result.body as { message: unknown }).message,
-        `${method} ${path}`,
-      ).toBe("string");
+      const envelope = result.body as Record<string, unknown>;
+      expect(Object.keys(envelope).sort(), `${method} ${path}`).toEqual([
+        "message",
+        "path",
+        "statusCode",
+        "timestamp",
+      ]);
+      expect(envelope.statusCode, `${method} ${path}`).toBe(403);
+      expect(typeof envelope.message, `${method} ${path}`).toBe("string");
+      expect(envelope.path, `${method} ${path}`).toBe(`/${path}`);
     }
   });
 
-  it("every one of the 11 routes answers the drawn error", async () => {
+  it("every one of the 11 routes answers the drawn error in the same envelope", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
     for (const [method, path, body] of ROUTES) {
-      expect(await call(method, path, body), `${method} ${path}`).toEqual({
-        status: 500,
-        body: { statusCode: 500, message: "Internal server error" },
+      const result = await call(method, path, body);
+      expect(result.status, `${method} ${path}`).toBe(500);
+      expect(result.body, `${method} ${path}`).toEqual({
+        statusCode: 500,
+        message: "Internal server error",
+        timestamp: expect.any(String),
+        path: `/${path}`,
       });
     }
   });

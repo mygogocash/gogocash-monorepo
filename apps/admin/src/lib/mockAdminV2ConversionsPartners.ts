@@ -23,13 +23,17 @@
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it (no rows, zero counts,
  *            a header-only CSV; a single claim answers 404);
- *   error    500 { statusCode: 500, message: "Internal server error" }
+ *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load" / "Could not save");
- *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" }.
+ *   refused  403, the API's envelope with the API's words.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Writes ignore "empty". Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="missing-orders:empty,saved-rejection-notes:error" npm run dev
  * Unset: every route answers success. Tests set it with vi.stubEnv.
+ *
+ * Errors use the API's envelope (`SanitisedExceptionFilter`): `statusCode`,
+ * one `message` string, `timestamp` and `path` (the request path with each
+ * query value redacted), and no `error` key.
  *
  * Roles, as the API: the map write is approver + conversion:manage (an
  * editor is refused here; mockApiCore refuses a viewer first), the export is
@@ -92,13 +96,35 @@ const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
 const HQ_ONLY_MESSAGE =
   "Unsorted rejection notes are for head-office admins only.";
+const INTERNAL_MESSAGE = "Internal server error";
+const BAD_MISSING_ORDER_ID = "The missing order id you provided is not valid.";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const CSV_BOM = "\uFEFF";
+/** The UTF-8 byte-order mark a real API CSV starts with. */
+const CSV_BOM = String.fromCharCode(0xfeff);
 /** A plain number keeps its sign, so it is not a formula. */
 const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const MISSING_STATUS_LIST =
   /^(pending|under_review|approved|rejected)(,(pending|under_review|approved|rejected))*$/;
+/** validator's isNumeric with its default options: what IsNumberString reads. */
+const NUMBER_STRING = /^[+-]?([0-9]*[.])?[0-9]+$/;
+/** validator's iso8601, non-strict: what IsDateString reads (a regex, no date check). */
+const ISO_8601 =
+  /^([+-]?\d{4}(?!\d{2}\b))((-?)((0[1-9]|1[0-2])(\3([12]\d|0[1-9]|3[01]))?|W([0-4]\d|5[0-3])(-?[1-7])?|(00[1-9]|0[1-9]\d|[12]\d{2}|3([0-5]\d|6[1-6])))([T\s]((([01]\d|2[0-3])((:?)[0-5]\d)?|24:?00)([.,]\d+(?!:))?)?(\17[0-5]\d([.,]\d+)?)?([zZ]|([+-])([01]\d|2[0-3]):?([0-5]\d)?)?)?)?$/;
+/** A date-only from or to: the service reads it as a whole UTC day. */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+/** The API's MAX_PARTNER_NOTE_KEY_LENGTH (500), doubled for the map body's note. */
+const MAX_MAP_NOTE_LENGTH = 1000;
+/** validator's isLength counts: a variation selector and a surrogate pair each subtract one. */
+const VARIATION_SELECTORS = String.fromCharCode(0xfe0e, 0xfe0f);
+const HIGH_SURROGATE = `${String.fromCharCode(0xd800)}-${String.fromCharCode(0xdbff)}`;
+const LOW_SURROGATE = `${String.fromCharCode(0xdc00)}-${String.fromCharCode(0xdfff)}`;
+const SELECTOR_AFTER_CHARACTER = new RegExp(
+  `[^${VARIATION_SELECTORS}][${VARIATION_SELECTORS}]`,
+  "g",
+);
+const SURROGATE_PAIR = new RegExp(`[${HIGH_SURROGATE}][${LOW_SURROGATE}]`, "g");
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 /**
@@ -111,28 +137,6 @@ const REJECTION_KEYS: ReadonlySet<string> = new Set([
   "saved-rejection-notes",
   "rejection-note-map",
 ]);
-
-/** The API's `MAX_PARTNER_NOTE_KEY_LENGTH` (500), doubled for the map body's note. */
-const MAX_MAP_NOTE_LENGTH = 1000;
-/** `class-validator`'s IsDateString, close enough for the shapes the page sends. */
-const ISO_8601 =
-  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const BAD_MISSING_ORDER_ID = "The missing order id you provided is not valid.";
-
-/** Whether a query date passes the DTO's IsDateString and reads as a time. */
-function isIso8601(value: string): boolean {
-  return ISO_8601.test(value) && !Number.isNaN(Date.parse(value));
-}
-
-/** A from or to bound: a date-only from starts its UTC day, a date-only to ends it. */
-function boundAt(value: string, end: boolean): number {
-  if (DATE_ONLY.test(value)) {
-    return Date.parse(`${value}T${end ? "23:59:59.999" : "00:00:00.000"}Z`);
-  }
-  return Date.parse(value);
-}
 
 /** One conversion row the export reads (the API's list row, fixture form). */
 type ExportSeedRow = {
@@ -528,43 +532,30 @@ function ok(body: unknown): MockApiResult {
   return { status: 200, body };
 }
 
-function err(status: number, body: unknown): MockApiResult {
+/**
+ * The one builder for every error: the API's envelope (`SanitisedExceptionFilter`).
+ * A list of validation messages is joined with ", " as the filter joins them.
+ */
+function apiError(
+  status: number,
+  message: string | string[],
+  path: string,
+): MockApiResult {
+  const body: AdminV2ConversionsPartnersErrorBody = {
+    statusCode: status,
+    message: Array.isArray(message) ? message.join(", ") : message,
+    timestamp: new Date().toISOString(),
+    path,
+  };
   return { status, body };
 }
 
-function refusedBody(message: string): AdminV2ConversionsPartnersErrorBody {
-  return { statusCode: 403, message, error: "Forbidden" };
-}
-
-function errorBody(): AdminV2ConversionsPartnersErrorBody {
-  return { statusCode: 500, message: "Internal server error" };
-}
-
-function badRequest(message: string | string[]): MockApiResult {
-  const body: AdminV2ConversionsPartnersErrorBody = {
-    statusCode: 400,
-    message,
-    error: "Bad Request",
-  };
-  return err(400, body);
-}
-
-function notFound(message: string): MockApiResult {
-  const body: AdminV2ConversionsPartnersErrorBody = {
-    statusCode: 404,
-    message,
-    error: "Not Found",
-  };
-  return err(404, body);
-}
-
-function conflict(message: string): MockApiResult {
-  const body: AdminV2ConversionsPartnersErrorBody = {
-    statusCode: 409,
-    message,
-    error: "Conflict",
-  };
-  return err(409, body);
+/** The request path as the filter logs it: each query value redacted, the names kept. */
+function apiPath(input: MockApiInput): string {
+  const base = `/${input.path.join("/")}`;
+  const names = [...input.searchParams.keys()];
+  if (names.length === 0) return base;
+  return `${base}?${names.map((name) => `${name}=[redacted]`).join("&")}`;
 }
 
 function isMockState(value: string | undefined): value is MockState {
@@ -677,13 +668,14 @@ function matchesConversion(
 function exportConversions(
   searchParams: URLSearchParams,
   state: MockState | null,
+  path: string,
 ): MockApiResult {
   if (state === "empty") return ok(buildCsv([]));
   const keyParam = searchParams.get("key") ?? "";
   const rawSearch = searchParams.get("search") ?? "";
-  // The API checks the key only when a search term comes with it (`search && key`).
+  // The service checks the key only when a search term comes with it (`search && key`).
   if (keyParam !== "" && rawSearch !== "" && !isSearchKey(keyParam)) {
-    return badRequest("The search key you provided is not valid.");
+    return apiError(400, "The search key you provided is not valid.", path);
   }
   const searchKey = isSearchKey(keyParam) ? keyParam : null;
   const search = rawSearch.trim();
@@ -703,7 +695,7 @@ function exportConversions(
       Date.parse(b.datetime_conversion) - Date.parse(a.datetime_conversion),
   );
   if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
-    return badRequest(ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE);
+    return apiError(400, ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE, path);
   }
   return ok(buildCsv(rows));
 }
@@ -716,48 +708,58 @@ function rejectionLimit(searchParams: URLSearchParams): number {
   );
 }
 
+/** validator's isLength count, which `@MaxLength` and `@MinLength` read. */
+function validatorLength(value: string): number {
+  return (
+    value.length -
+    (value.match(SELECTOR_AFTER_CHARACTER) ?? []).length -
+    (value.match(SURROGATE_PAIR) ?? []).length
+  );
+}
+
 /**
- * The validation pipe's messages for the map body: the DTO's rules (`note`:
- * a string of 1 to 1000 characters; `type`: one of the six), in field order.
+ * The ValidationPipe's messages for the map body, in the DTO's decorator order:
+ * `note` (MaxLength, MinLength, IsString), then `type` (IsIn, IsString).
  */
 function mapBodyMessages(payload: Record<string, unknown>): string[] {
-  const messages: string[] = [];
   const note = payload.note;
-  if (typeof note !== "string") messages.push("note must be a string");
-  if (typeof note !== "string" || note.length < 1) {
-    messages.push("note must be longer than or equal to 1 characters");
-  }
-  if (typeof note !== "string" || note.length > MAX_MAP_NOTE_LENGTH) {
+  const type = payload.type;
+  const text = typeof note === "string" ? note : undefined;
+  const messages: string[] = [];
+  if (text === undefined || validatorLength(text) > MAX_MAP_NOTE_LENGTH) {
     messages.push(
       `note must be shorter than or equal to ${MAX_MAP_NOTE_LENGTH} characters`,
     );
   }
-  const type = payload.type;
-  if (typeof type !== "string") messages.push("type must be a string");
+  if (text === undefined || validatorLength(text) < 1) {
+    messages.push("note must be longer than or equal to 1 characters");
+  }
+  if (text === undefined) messages.push("note must be a string");
   if (!isRejectionType(type)) {
     messages.push(
       `type must be one of the following values: ${CONVERSION_REJECTION_REASON_TYPES.join(", ")}`,
     );
   }
+  if (typeof type !== "string") messages.push("type must be a string");
   return messages;
 }
 
 /** Saves a type for a note, or changes the saved one (the API upserts by note_key). */
-function saveRejectionNote(body: unknown): MockApiResult {
+function saveRejectionNote(body: unknown, path: string): MockApiResult {
   const payload = bodyObject(body);
-  const note = typeof payload.note === "string" ? payload.note : "";
-  const type = payload.type;
   const messages = mapBodyMessages(payload);
+  const type = payload.type;
   if (messages.length > 0 || !isRejectionType(type)) {
-    return badRequest(messages);
+    return apiError(400, messages, path);
   }
   // The route's own check runs after the pipe: a note with no key left.
-  const key = noteKey(note);
+  const key = noteKey(typeof payload.note === "string" ? payload.note : "");
   if (key === "") {
-    const message: AdminV2ConversionsPartnersErrorBody = {
-      message: "Enter the partner note and one of the reason types.",
-    };
-    return err(400, message);
+    return apiError(
+      400,
+      "Enter the partner note and one of the reason types.",
+      path,
+    );
   }
   const unsorted = unmapped.find((row) => row.note_key === key);
   const previous = saved.find((row) => row.note_key === key);
@@ -799,6 +801,65 @@ function isMissingOrderPartner(
   );
 }
 
+/** validator's iso8601, non-strict: the pipe's check, which reads no calendar. */
+function isIso8601(value: string): boolean {
+  return ISO_8601.test(value);
+}
+
+/** A from or to bound as the service reads it: NaN when it does not read as a time. */
+function boundAt(value: string, end: boolean): number {
+  if (DATE_ONLY.test(value)) {
+    return Date.parse(`${value}T${end ? "23:59:59.999" : "00:00:00.000"}Z`);
+  }
+  return Date.parse(value);
+}
+
+/**
+ * The ValidationPipe's messages for the list query, in the DTO's declaration
+ * order. Absent values are skipped, as @IsOptional does. `userId` is not checked
+ * here (see the header); `offerId` is checked by the service, after this.
+ */
+function listQueryMessages(searchParams: URLSearchParams): string[] {
+  const messages: string[] = [];
+  const page = searchParams.get("page");
+  if (page !== null && !NUMBER_STRING.test(page)) {
+    messages.push("page must be a number string");
+  }
+  const limit = searchParams.get("limit");
+  if (limit !== null && !NUMBER_STRING.test(limit)) {
+    messages.push("limit must be a number string");
+  }
+  const status = searchParams.get("status");
+  if (status !== null && !MISSING_STATUS_LIST.test(status)) {
+    messages.push(
+      "status must be pending, under_review, approved or rejected, or a comma list of them",
+    );
+  }
+  const search = searchParams.get("search");
+  if (search !== null && validatorLength(search) > 120) {
+    messages.push("search must be shorter than or equal to 120 characters");
+  }
+  for (const name of ["from", "to"] as const) {
+    const value = searchParams.get(name);
+    if (value !== null && !isIso8601(value)) {
+      messages.push(`${name} must be a valid ISO 8601 date string`);
+    }
+  }
+  const partner = searchParams.get("partner");
+  if (partner !== null && !isMissingOrderPartner(partner)) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_MISSING_ORDER_PARTNERS.join(", ")}`,
+    );
+  }
+  const stage = searchParams.get("stage");
+  if (stage !== null && !isMissingOrderStage(stage)) {
+    messages.push(
+      `stage must be one of the following values: ${ADMIN_V2_MISSING_ORDER_STAGES.join(", ")}`,
+    );
+  }
+  return messages;
+}
+
 /** The stage rules, as the API reads them. A claim can sit in two stages. */
 function inStage(
   claim: AdminV2MissingOrderClaim,
@@ -835,7 +896,7 @@ function matchesSearch(
   claim: AdminV2MissingOrderClaim,
   search: string,
 ): boolean {
-  if (/^[0-9a-f]{24}$/i.test(search) && claim.userId === search) return true;
+  if (OBJECT_ID_HEX.test(search) && claim.userId === search) return true;
   const needle = search.toLowerCase();
   return [
     claim.orderId,
@@ -849,34 +910,24 @@ function listMissingOrders(
   searchParams: URLSearchParams,
   state: MockState | null,
   now: number,
+  path: string,
 ): MockApiResult {
-  const status = searchParams.get("status");
-  if (status !== null && !MISSING_STATUS_LIST.test(status)) {
-    return badRequest([
-      "status must be pending, under_review, approved or rejected, or a comma list of them",
-    ]);
+  const messages = listQueryMessages(searchParams);
+  if (messages.length > 0) return apiError(400, messages, path);
+  // The service's own checks, after the pipe: a bad offer id, then the dates.
+  const offerId = searchParams.get("offerId");
+  if (offerId && !OBJECT_ID_HEX.test(offerId)) {
+    return apiError(400, "The offerId you provided is not valid.", path);
   }
-  const stage = searchParams.get("stage");
-  if (stage !== null && !isMissingOrderStage(stage)) {
-    return badRequest([
-      `stage must be one of the following values: ${ADMIN_V2_MISSING_ORDER_STAGES.join(", ")}`,
-    ]);
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  if (from && Number.isNaN(boundAt(from, false))) {
+    return apiError(400, "The from date is not valid.", path);
   }
-  const partner = searchParams.get("partner");
-  if (partner !== null && !isMissingOrderPartner(partner)) {
-    return badRequest([
-      `partner must be one of the following values: ${ADMIN_V2_MISSING_ORDER_PARTNERS.join(", ")}`,
-    ]);
+  if (to && Number.isNaN(boundAt(to, true))) {
+    return apiError(400, "The to date is not valid.", path);
   }
-  // The validation pipe checks the dates (`@IsDateString`) before the service runs.
-  const dateErrors = (["from", "to"] as const)
-    .filter((name) => {
-      const value = searchParams.get(name);
-      return value !== null && !isIso8601(value);
-    })
-    .map((name) => `${name} must be a valid ISO 8601 date string`);
-  if (dateErrors.length > 0) return badRequest(dateErrors);
-  // The API reads page and limit with `Number(x) || default`, so 0 means the default.
+  // `Number(x) || default`, as the service reads page and limit: 0 means the default.
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
   const limit = Math.min(
     ADMIN_V2_MISSING_ORDERS_MAX_LIMIT,
@@ -893,19 +944,12 @@ function listMissingOrders(
     };
     return ok(body);
   }
+  const status = searchParams.get("status");
+  const stage = searchParams.get("stage");
+  const partner = searchParams.get("partner");
   const statuses = status === null ? null : new Set(status.split(","));
   const userId = searchParams.get("userId");
-  const offerId = searchParams.get("offerId");
   const search = (searchParams.get("search") ?? "").trim();
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-  // The service's own checks, after the pipe: a bad offer id, then a search over 120 characters.
-  if (offerId && !OBJECT_ID_HEX.test(offerId)) {
-    return badRequest("The offerId you provided is not valid.");
-  }
-  if (search.length > 120) {
-    return badRequest("The search you provided is not valid.");
-  }
   const fromAt = from ? boundAt(from, false) : null;
   const toAt = to ? boundAt(to, true) : null;
   const rows = claims
@@ -1032,18 +1076,20 @@ function writeAnswer(
   return answer;
 }
 
-function submitClaim(id: string): MockApiResult {
-  if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
+function submitClaim(id: string, path: string): MockApiResult {
+  if (!OBJECT_ID_HEX.test(id)) return apiError(400, BAD_MISSING_ORDER_ID, path);
   const claim = claims.find((item) => item.id === id);
-  if (!claim) return notFound(`Missing order ${id} not found`);
+  if (!claim) return apiError(404, `Missing order ${id} not found`, path);
   const [tracked] = claim.trackedConversions;
   if (tracked) {
-    return conflict(
+    return apiError(
+      409,
       `This order is already tracked as conversion ${tracked.conversionId} (${tracked.status}). Do not send it to the partner again.`,
+      path,
     );
   }
   if (claim.status !== "pending") {
-    return conflict("Only a New claim can be submitted.");
+    return apiError(409, "Only a New claim can be submitted.", path);
   }
   claim.status = "under_review";
   claim.partnerSubmittedAt = new Date().toISOString();
@@ -1052,14 +1098,14 @@ function submitClaim(id: string): MockApiResult {
   return ok(writeAnswer(claim));
 }
 
-function addClaimNote(id: string, body: unknown): MockApiResult {
-  if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
+function addClaimNote(id: string, body: unknown, path: string): MockApiResult {
+  if (!OBJECT_ID_HEX.test(id)) return apiError(400, BAD_MISSING_ORDER_ID, path);
   const claim = claims.find((item) => item.id === id);
-  if (!claim) return notFound(`Missing order ${id} not found`);
+  if (!claim) return apiError(404, `Missing order ${id} not found`, path);
   // The API's AddNoteDto checks only that the text is a string, so "" is a note.
   const text = bodyObject(body).text;
   if (typeof text !== "string") {
-    return badRequest(["text must be a string"]);
+    return apiError(400, "text must be a string", path);
   }
   claim.notes.push({
     adminId: "mock-admin",
@@ -1117,6 +1163,7 @@ export function tryMockAdminV2ConversionsPartnersRequest(
 ): MockApiResult | null {
   const key = routeKey(input.method.toUpperCase(), input.path);
   if (!key) return null;
+  const path = apiPath(input);
   const role = input.role ?? "viewer";
   if (
     key === "rejection-note-map" &&
@@ -1124,19 +1171,18 @@ export function tryMockAdminV2ConversionsPartnersRequest(
       roleCan(role, "conversion:manage"),
     )
   ) {
-    return err(403, refusedBody(FORBIDDEN_MESSAGE));
+    return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   if (key === "conversions-export" && !meetsApiRoleFloor(role, "support")) {
-    return err(403, refusedBody(FORBIDDEN_MESSAGE));
+    return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   const state = stateFor(key);
-  if (state === "error") return err(500, errorBody());
+  if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
   if (state === "refused") {
-    return err(
+    return apiError(
       403,
-      refusedBody(
-        REJECTION_KEYS.has(key) ? HQ_ONLY_MESSAGE : FORBIDDEN_MESSAGE,
-      ),
+      REJECTION_KEYS.has(key) ? HQ_ONLY_MESSAGE : FORBIDDEN_MESSAGE,
+      path,
     );
   }
   const { searchParams, body } = input;
@@ -1160,9 +1206,9 @@ export function tryMockAdminV2ConversionsPartnersRequest(
       return ok(answer);
     }
     case "rejection-note-map":
-      return saveRejectionNote(body);
+      return saveRejectionNote(body, path);
     case "conversions-export":
-      return exportConversions(searchParams, state);
+      return exportConversions(searchParams, state, path);
     case "stuck-links": {
       if (state !== "empty") return null;
       const answer: AdminV2StuckReservationsResponse = { rows: [] };
@@ -1171,24 +1217,25 @@ export function tryMockAdminV2ConversionsPartnersRequest(
     case "stuck-links-clear":
       return null;
     case "missing-orders":
-      return listMissingOrders(searchParams, state, now);
+      return listMissingOrders(searchParams, state, now, path);
     case "missing-order-stats": {
       const answer: AdminV2MissingOrderStats =
         state === "empty" ? emptyStats() : statsOf(claims, now);
       return ok(answer);
     }
     case "missing-order": {
-      if (!OBJECT_ID_HEX.test(id)) return badRequest(BAD_MISSING_ORDER_ID);
+      if (!OBJECT_ID_HEX.test(id))
+        return apiError(400, BAD_MISSING_ORDER_ID, path);
       const claim =
         state === "empty" ? undefined : claims.find((item) => item.id === id);
-      if (!claim) return notFound(`Missing order ${id} not found`);
+      if (!claim) return apiError(404, `Missing order ${id} not found`, path);
       const answer: AdminV2MissingOrderClaim = claim;
       return ok(answer);
     }
     case "missing-order-submit":
-      return submitClaim(id);
+      return submitClaim(id, path);
     case "missing-order-note":
-      return addClaimNote(id, body);
+      return addClaimNote(id, body, path);
     default:
       return null;
   }

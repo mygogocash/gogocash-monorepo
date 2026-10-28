@@ -10,7 +10,38 @@ import {
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
 const HQ_ONLY = "Unsorted rejection notes are for head-office admins only.";
-const INTERNAL = { statusCode: 500, message: "Internal server error" };
+const INTERNAL_MESSAGE = "Internal server error";
+const BOM = String.fromCharCode(0xfeff);
+const EMOJI = String.fromCodePoint(0x1f600);
+const MAP_PATH = "/admin/rejection-reasons/map";
+const EXPORT_PATH = "/admin/conversion-all/export";
+const LIST_PATH = "/admin/missing-orders";
+const CLAIM_PATH = "/admin/missing-orders/665f0c0ffee00000000000c6";
+const UNKNOWN_CLAIM = "665f0c0ffee00000000000ff";
+const TYPE_MESSAGE =
+  "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, other";
+
+/**
+ * The API's error envelope (`SanitisedExceptionFilter`): `statusCode`,
+ * `message` (one string, a list joined with ", "), `timestamp` and `path`.
+ * There is no `error` key.
+ */
+function apiError(
+  statusCode: number,
+  message: string | string[],
+  path: string,
+) {
+  return {
+    statusCode,
+    message: Array.isArray(message) ? message.join(", ") : message,
+    timestamp: expect.any(String),
+    path,
+  };
+}
+
+function internal(path: string) {
+  return apiError(500, INTERNAL_MESSAGE, path);
+}
 
 /** Calls the hook the way `handleMockApiRequest` does; `path` has slashes. */
 function call(
@@ -55,6 +86,35 @@ function conversionIds(rows: string[]): string[] {
 beforeEach(() => __resetMockAdminV2ConversionsPartnersForTest());
 afterEach(() => vi.unstubAllEnvs());
 
+describe("the error envelope (SanitisedExceptionFilter)", () => {
+  it("answers exactly four keys on every error, and never an error key", () => {
+    setState("missing-orders", "refused");
+    const forbidden = answer(call("GET", "admin/missing-orders"));
+    expect(forbidden.status).toBe(403);
+    expect(Object.keys(forbidden.body as object).sort()).toEqual([
+      "message",
+      "path",
+      "statusCode",
+      "timestamp",
+    ]);
+  });
+
+  it("redacts each query value in the path and keeps the names", () => {
+    setState("conversions-export", "error");
+    expect(
+      answer(
+        call("GET", "admin/conversion-all/export", {
+          status: "approved",
+          market: "VN",
+        }),
+      ),
+    ).toEqual({
+      status: 500,
+      body: internal(`${EXPORT_PATH}?status=[redacted]&market=[redacted]`),
+    });
+  });
+});
+
 describe("GET admin/rejection-reasons/unmapped (rejection-notes)", () => {
   const unmapped = (query: Record<string, string> = {}) =>
     call("GET", "admin/rejection-reasons/unmapped", query);
@@ -84,14 +144,17 @@ describe("GET admin/rejection-reasons/unmapped (rejection-notes)", () => {
 
   it("answers the drawn error", () => {
     setState("rejection-notes", "error");
-    expect(answer(unmapped())).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(unmapped())).toEqual({
+      status: 500,
+      body: internal("/admin/rejection-reasons/unmapped"),
+    });
   });
 
   it("refuses a non-head-office reader with the HQ words", () => {
     setState("rejection-notes", "refused");
     expect(answer(unmapped())).toEqual({
       status: 403,
-      body: { statusCode: 403, message: HQ_ONLY, error: "Forbidden" },
+      body: apiError(403, HQ_ONLY, "/admin/rejection-reasons/unmapped"),
     });
   });
 });
@@ -117,14 +180,17 @@ describe("GET admin/rejection-reasons/mapped (saved-rejection-notes)", () => {
 
   it("answers the drawn error", () => {
     setState("saved-rejection-notes", "error");
-    expect(answer(mapped())).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(mapped())).toEqual({
+      status: 500,
+      body: internal("/admin/rejection-reasons/mapped"),
+    });
   });
 
   it("refuses a non-head-office reader with the HQ words", () => {
     setState("saved-rejection-notes", "refused");
     expect(answer(mapped())).toEqual({
       status: 403,
-      body: { statusCode: 403, message: HQ_ONLY, error: "Forbidden" },
+      body: apiError(403, HQ_ONLY, "/admin/rejection-reasons/mapped"),
     });
   });
 });
@@ -168,51 +234,78 @@ describe("POST admin/rejection-reasons/map (rejection-note-map)", () => {
   it("answers a blank note with the validation pipe's message", () => {
     expect(answer(save({ note: "", type: "repeat" }))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: ["note must be longer than or equal to 1 characters"],
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "note must be longer than or equal to 1 characters",
+        MAP_PATH,
+      ),
+    });
+  });
+
+  it("answers an empty body with the pipe's messages in the DTO's decorator order", () => {
+    expect(answer(save({}))).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        [
+          "note must be shorter than or equal to 1000 characters",
+          "note must be longer than or equal to 1 characters",
+          "note must be a string",
+          TYPE_MESSAGE,
+          "type must be a string",
+        ],
+        MAP_PATH,
+      ),
     });
   });
 
   it("answers a note over 1000 characters with the validation pipe's message", () => {
     expect(answer(save({ note: "x".repeat(1001), type: "repeat" }))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: ["note must be shorter than or equal to 1000 characters"],
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "note must be shorter than or equal to 1000 characters",
+        MAP_PATH,
+      ),
+    });
+  });
+
+  it("counts a note's length in characters the way class-validator does, so 600 emoji pass", () => {
+    expect(
+      answer(save({ note: EMOJI.repeat(600), type: "repeat" })).status,
+    ).toBe(200);
+    expect(answer(save({ note: EMOJI.repeat(1001), type: "repeat" }))).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "note must be shorter than or equal to 1000 characters",
+        MAP_PATH,
+      ),
     });
   });
 
   it("answers an unknown type with the validation pipe's list of types", () => {
     expect(answer(save({ note: "x", type: "nope" }))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: [
-          "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, other",
-        ],
-        error: "Bad Request",
-      },
+      body: apiError(400, TYPE_MESSAGE, MAP_PATH),
     });
   });
 
   it("answers a whitespace-only note with the route's own message", () => {
     expect(answer(save({ note: "   ", type: "repeat" }))).toEqual({
       status: 400,
-      body: {
-        message: "Enter the partner note and one of the reason types.",
-      },
+      body: apiError(
+        400,
+        "Enter the partner note and one of the reason types.",
+        MAP_PATH,
+      ),
     });
   });
 
   it("refuses an editor, whom the API refuses on rank", () => {
     expect(answer(save({ note: "x", type: "repeat" }, "editor"))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, MAP_PATH),
     });
   });
 
@@ -220,7 +313,7 @@ describe("POST admin/rejection-reasons/map (rejection-note-map)", () => {
     setState("rejection-note-map", "refused");
     expect(answer(save({ note: "Duplicate order.", type: "repeat" }))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: HQ_ONLY, error: "Forbidden" },
+      body: apiError(403, HQ_ONLY, MAP_PATH),
     });
   });
 
@@ -235,7 +328,7 @@ describe("POST admin/rejection-reasons/map (rejection-note-map)", () => {
     setState("rejection-note-map", "error");
     expect(answer(save({ note: "Duplicate order.", type: "repeat" }))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(MAP_PATH),
     });
     vi.unstubAllEnvs();
     expect(itemsAt("admin/rejection-reasons/mapped")).toHaveLength(3);
@@ -256,19 +349,23 @@ describe("GET admin/affiliate/stuck-reservations (stuck-links)", () => {
 
   it("answers the drawn error", () => {
     setState("stuck-links", "error");
-    expect(answer(stuck())).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(stuck())).toEqual({
+      status: 500,
+      body: internal("/admin/affiliate/stuck-reservations"),
+    });
   });
 
   it("refuses a non-superadmin with the API words", () => {
     setState("stuck-links", "refused");
     expect(answer(stuck())).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, "/admin/affiliate/stuck-reservations"),
     });
   });
 });
 
 describe("POST admin/affiliate/stuck-reservations/clear (stuck-links-clear)", () => {
+  const clearPath = "/admin/affiliate/stuck-reservations/clear";
   const clear = () =>
     call(
       "POST",
@@ -285,14 +382,17 @@ describe("POST admin/affiliate/stuck-reservations/clear (stuck-links-clear)", ()
 
   it("answers the drawn error", () => {
     setState("stuck-links-clear", "error");
-    expect(answer(clear())).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(clear())).toEqual({
+      status: 500,
+      body: internal(clearPath),
+    });
   });
 
   it("refuses a non-superadmin with the API words", () => {
     setState("stuck-links-clear", "refused");
     expect(answer(clear())).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, clearPath),
     });
   });
 
@@ -312,7 +412,7 @@ describe("GET admin/conversion-all/export (conversions-export)", () => {
     for (const role of ["viewer", "accountant"]) {
       expect(answer(exportCall({}, role))).toEqual({
         status: 403,
-        body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+        body: apiError(403, FORBIDDEN, EXPORT_PATH),
       });
     }
   });
@@ -323,7 +423,7 @@ describe("GET admin/conversion-all/export (conversions-export)", () => {
 
   it("writes the BOM, the header and one line per conversion, newest first", () => {
     const csv = exportCsv();
-    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv.startsWith(BOM)).toBe(true);
     expect(csv.endsWith("\n")).toBe(true);
     const lines = csv.slice(1, -1).split("\n");
     expect(lines).toHaveLength(6);
@@ -368,11 +468,11 @@ describe("GET admin/conversion-all/export (conversions-export)", () => {
   it("refuses an unknown search key with the list's words, only with a search term", () => {
     expect(answer(exportCall({ key: "bad", search: "x" }))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: "The search key you provided is not valid.",
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "The search key you provided is not valid.",
+        `${EXPORT_PATH}?key=[redacted]&search=[redacted]`,
+      ),
     });
     expect(answer(exportCall({ key: "bad" })).status).toBe(200);
   });
@@ -399,20 +499,23 @@ describe("GET admin/conversion-all/export (conversions-export)", () => {
   it("answers the header only when nothing matches", () => {
     setState("conversions-export", "empty");
     expect(exportCsv()).toBe(
-      `\uFEFF${ADMIN_V2_CONVERSION_EXPORT_COLUMNS.join(",")}\n`,
+      `${BOM}${ADMIN_V2_CONVERSION_EXPORT_COLUMNS.join(",")}\n`,
     );
   });
 
   it("answers the drawn error", () => {
     setState("conversions-export", "error");
-    expect(answer(exportCall())).toEqual({ status: 500, body: INTERNAL });
+    expect(answer(exportCall())).toEqual({
+      status: 500,
+      body: internal(EXPORT_PATH),
+    });
   });
 
   it("refuses with the API words", () => {
     setState("conversions-export", "refused");
     expect(answer(exportCall())).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, EXPORT_PATH),
     });
   });
 });
@@ -425,6 +528,10 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     }>(call("GET", "admin/missing-orders", query));
   const claimIds = (query: Record<string, string> = {}) =>
     list(query).data.map((claim) => claim.id);
+  const listError = (query: Record<string, string>) =>
+    answer(call("GET", "admin/missing-orders", query));
+  const pathWith = (...names: string[]) =>
+    `${LIST_PATH}?${names.map((name) => `${name}=[redacted]`).join("&")}`;
 
   it("lists the seven claims, newest filed first", () => {
     const page = list();
@@ -493,50 +600,88 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     expect(list({ limit: "500" }).meta.limit).toBe(100);
   });
 
-  it("refuses a status word outside the four statuses with 400", () => {
-    expect(
-      answer(call("GET", "admin/missing-orders", { status: "paid" })),
-    ).toEqual({
-      status: 400,
-      body: {
-        statusCode: 400,
-        message: [
-          "status must be pending, under_review, approved or rejected, or a comma list of them",
-        ],
-        error: "Bad Request",
-      },
-    });
-  });
-
-  it("refuses an unknown stage with 400", () => {
-    expect(
-      answer(call("GET", "admin/missing-orders", { stage: "late" })),
-    ).toEqual({
-      status: 400,
-      body: {
-        statusCode: 400,
-        message: [
-          "stage must be one of the following values: to_send, submitted, approved, paid, rejected, no_answer",
-        ],
-        error: "Bad Request",
-      },
-    });
-  });
-
   it("reads a limit of 0 as the default page size, as the API does", () => {
     expect(list({ limit: "0" }).meta.limit).toBe(20);
   });
 
-  it("refuses a search longer than 120 characters with the API's words", () => {
+  it("refuses a status word outside the four statuses with 400", () => {
+    expect(listError({ status: "paid" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "status must be pending, under_review, approved or rejected, or a comma list of them",
+        pathWith("status"),
+      ),
+    });
+  });
+
+  it("refuses an unknown stage with 400", () => {
+    expect(listError({ stage: "late" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "stage must be one of the following values: to_send, submitted, approved, paid, rejected, no_answer",
+        pathWith("stage"),
+      ),
+    });
+  });
+
+  it("refuses a search longer than 120 characters with the validation pipe's words", () => {
+    expect(listError({ search: "x".repeat(121) })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "search must be shorter than or equal to 120 characters",
+        pathWith("search"),
+      ),
+    });
+  });
+
+  it("counts the search's length in characters, so 120 emoji pass and 121 do not", () => {
+    expect(list({ search: EMOJI.repeat(120) }).data).toEqual([]);
+    expect(listError({ search: EMOJI.repeat(121) })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "search must be shorter than or equal to 120 characters",
+        pathWith("search"),
+      ),
+    });
+  });
+
+  it("answers the pipe's number-string messages for page and limit, in declaration order", () => {
+    expect(listError({ page: "x", limit: "" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        ["page must be a number string", "limit must be a number string"],
+        pathWith("page", "limit"),
+      ),
+    });
+    expect(listError({ limit: "" })).toEqual({
+      status: 400,
+      body: apiError(400, "limit must be a number string", pathWith("limit")),
+    });
+  });
+
+  it("joins every failing DTO check in declaration order, as the pipe does", () => {
     expect(
-      answer(call("GET", "admin/missing-orders", { search: "x".repeat(121) })),
+      listError({
+        status: "paid",
+        search: "x".repeat(121),
+        stage: "late",
+      }),
     ).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: "The search you provided is not valid.",
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        [
+          "status must be pending, under_review, approved or rejected, or a comma list of them",
+          "search must be shorter than or equal to 120 characters",
+          "stage must be one of the following values: to_send, submitted, approved, paid, rejected, no_answer",
+        ],
+        pathWith("status", "search", "stage"),
+      ),
     });
   });
 
@@ -563,39 +708,60 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     ]);
   });
 
-  it("refuses a from or to that is not an ISO 8601 date, with the validation pipe's words", () => {
-    expect(
-      answer(call("GET", "admin/missing-orders", { from: "garbage" })),
-    ).toEqual({
+  it("accepts the date forms the pipe's ISO 8601 check accepts, as the API does", () => {
+    expect(list({ from: "2000" }).data).toHaveLength(7);
+    expect(list({ from: "2000-01" }).data).toHaveLength(7);
+    expect(list({ from: "2000-01-01 00:00" }).data).toHaveLength(7);
+    expect(list({ from: "2000-01-01T00:00:00z" }).data).toHaveLength(7);
+    expect(list({ to: "2000" }).data).toEqual([]);
+  });
+
+  it("answers the service's date words when the pipe passes a date that does not read", () => {
+    expect(listError({ from: "2026-W44" })).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: ["from must be a valid ISO 8601 date string"],
-        error: "Bad Request",
-      },
+      body: apiError(400, "The from date is not valid.", pathWith("from")),
     });
-    expect(
-      answer(call("GET", "admin/missing-orders", { to: "2026-13-45" })),
-    ).toEqual({
+    expect(listError({ to: "20261028" })).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: ["to must be a valid ISO 8601 date string"],
-        error: "Bad Request",
-      },
+      body: apiError(400, "The to date is not valid.", pathWith("to")),
+    });
+    expect(listError({ from: "2026-W44", to: "20261028" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "The from date is not valid.",
+        pathWith("from", "to"),
+      ),
+    });
+  });
+
+  it("refuses a from or to that is not an ISO 8601 date, with the validation pipe's words", () => {
+    expect(listError({ from: "garbage" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "from must be a valid ISO 8601 date string",
+        pathWith("from"),
+      ),
+    });
+    expect(listError({ to: "2026-13-45" })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "to must be a valid ISO 8601 date string",
+        pathWith("to"),
+      ),
     });
   });
 
   it("refuses an offerId that is not an ObjectId, with the API's words", () => {
-    expect(
-      answer(call("GET", "admin/missing-orders", { offerId: "nope" })),
-    ).toEqual({
+    expect(listError({ offerId: "nope" })).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: "The offerId you provided is not valid.",
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "The offerId you provided is not valid.",
+        pathWith("offerId"),
+      ),
     });
   });
 
@@ -623,7 +789,7 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     setState("missing-orders", "error");
     expect(answer(call("GET", "admin/missing-orders"))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(LIST_PATH),
     });
   });
 
@@ -631,12 +797,13 @@ describe("GET admin/missing-orders (missing-orders)", () => {
     setState("missing-orders", "refused");
     expect(answer(call("GET", "admin/missing-orders"))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, LIST_PATH),
     });
   });
 });
 
 describe("GET admin/missing-orders/stats (missing-order-stats)", () => {
+  const statsPath = "/admin/missing-orders/stats";
   const stats = () =>
     bodyOf<Record<string, unknown>>(call("GET", "admin/missing-orders/stats"));
 
@@ -699,7 +866,7 @@ describe("GET admin/missing-orders/stats (missing-order-stats)", () => {
     setState("missing-order-stats", "error");
     expect(answer(call("GET", "admin/missing-orders/stats"))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(statsPath),
     });
   });
 
@@ -707,7 +874,7 @@ describe("GET admin/missing-orders/stats (missing-order-stats)", () => {
     setState("missing-order-stats", "refused");
     expect(answer(call("GET", "admin/missing-orders/stats"))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, statsPath),
     });
   });
 });
@@ -725,22 +892,22 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
   it("answers 400 for an id that is not an ObjectId, as the API does", () => {
     expect(answer(claim("nope"))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: "The missing order id you provided is not valid.",
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "The missing order id you provided is not valid.",
+        "/admin/missing-orders/nope",
+      ),
     });
   });
 
   it("answers 404 for an unknown ObjectId", () => {
-    expect(answer(claim("665f0c0ffee00000000000ff"))).toEqual({
+    expect(answer(claim(UNKNOWN_CLAIM))).toEqual({
       status: 404,
-      body: {
-        statusCode: 404,
-        message: "Missing order 665f0c0ffee00000000000ff not found",
-        error: "Not Found",
-      },
+      body: apiError(
+        404,
+        `Missing order ${UNKNOWN_CLAIM} not found`,
+        `/admin/missing-orders/${UNKNOWN_CLAIM}`,
+      ),
     });
   });
 
@@ -753,7 +920,7 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
     setState("missing-order", "error");
     expect(answer(claim("665f0c0ffee00000000000c6"))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(CLAIM_PATH),
     });
   });
 
@@ -761,7 +928,7 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
     setState("missing-order", "refused");
     expect(answer(claim("665f0c0ffee00000000000c6"))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, CLAIM_PATH),
     });
   });
 });
@@ -769,6 +936,7 @@ describe("GET admin/missing-orders/:id (missing-order)", () => {
 describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
   const submit = (id: string) =>
     call("PUT", `admin/missing-orders/${id}/submit`, {}, {});
+  const submitPath = (id: string) => `/admin/missing-orders/${id}/submit`;
 
   it("sends a New claim to the partner and answers the write shape", () => {
     const result = answer(submit("665f0c0ffee00000000000c1"));
@@ -785,45 +953,44 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
     submit("665f0c0ffee00000000000c1");
     expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
       status: 409,
-      body: {
-        statusCode: 409,
-        message: "Only a New claim can be submitted.",
-        error: "Conflict",
-      },
+      body: apiError(
+        409,
+        "Only a New claim can be submitted.",
+        submitPath("665f0c0ffee00000000000c1"),
+      ),
     });
   });
 
   it("refuses an order the member already tracks", () => {
     expect(answer(submit("665f0c0ffee00000000000c2"))).toEqual({
       status: 409,
-      body: {
-        statusCode: 409,
-        message:
-          "This order is already tracked as conversion 600102 (pending). Do not send it to the partner again.",
-        error: "Conflict",
-      },
+      body: apiError(
+        409,
+        "This order is already tracked as conversion 600102 (pending). Do not send it to the partner again.",
+        submitPath("665f0c0ffee00000000000c2"),
+      ),
     });
   });
 
   it("answers 400 for an id that is not an ObjectId, as the API does", () => {
     expect(answer(submit("nope"))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: "The missing order id you provided is not valid.",
-        error: "Bad Request",
-      },
+      body: apiError(
+        400,
+        "The missing order id you provided is not valid.",
+        "/admin/missing-orders/nope/submit",
+      ),
     });
   });
 
   it("answers 404 for an unknown ObjectId", () => {
-    expect(answer(submit("665f0c0ffee00000000000ff"))).toEqual({
+    expect(answer(submit(UNKNOWN_CLAIM))).toEqual({
       status: 404,
-      body: {
-        statusCode: 404,
-        message: "Missing order 665f0c0ffee00000000000ff not found",
-        error: "Not Found",
-      },
+      body: apiError(
+        404,
+        `Missing order ${UNKNOWN_CLAIM} not found`,
+        submitPath(UNKNOWN_CLAIM),
+      ),
     });
   });
 
@@ -831,7 +998,7 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
     setState("missing-order-submit", "error");
     expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(submitPath("665f0c0ffee00000000000c1")),
     });
   });
 
@@ -839,7 +1006,7 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
     setState("missing-order-submit", "refused");
     expect(answer(submit("665f0c0ffee00000000000c1"))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, submitPath("665f0c0ffee00000000000c1")),
     });
   });
 
@@ -850,13 +1017,13 @@ describe("PUT admin/missing-orders/:id/submit (missing-order-submit)", () => {
 });
 
 describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
+  const notesId = "665f0c0ffee00000000000c7";
+  const notesPath = `/admin/missing-orders/${notesId}/notes`;
   const note = (id: string, body: unknown) =>
     call("POST", `admin/missing-orders/${id}/notes`, {}, body);
 
   it("adds the note as the mock admin and answers the write shape", () => {
-    const result = answer(
-      note("665f0c0ffee00000000000c7", { text: "Called the member" }),
-    );
+    const result = answer(note(notesId, { text: "Called the member" }));
     expect(result.status).toBe(200);
     const { notes } = result.body as {
       notes: { adminName: string; note: string }[];
@@ -868,40 +1035,32 @@ describe("POST admin/missing-orders/:id/notes (missing-order-note)", () => {
   });
 
   it("accepts an empty note, as the API's AddNoteDto does", () => {
-    const result = answer(note("665f0c0ffee00000000000c7", { text: "" }));
+    const result = answer(note(notesId, { text: "" }));
     expect(result.status).toBe(200);
     const { notes } = result.body as { notes: { note: string }[] };
     expect(notes[notes.length - 1].note).toBe("");
   });
 
   it("refuses a note that is not a string", () => {
-    expect(answer(note("665f0c0ffee00000000000c7", { text: 5 }))).toEqual({
+    expect(answer(note(notesId, { text: 5 }))).toEqual({
       status: 400,
-      body: {
-        statusCode: 400,
-        message: ["text must be a string"],
-        error: "Bad Request",
-      },
+      body: apiError(400, "text must be a string", notesPath),
     });
   });
 
   it("answers the drawn error", () => {
     setState("missing-order-note", "error");
-    expect(
-      answer(note("665f0c0ffee00000000000c7", { text: "Called the member" })),
-    ).toEqual({
+    expect(answer(note(notesId, { text: "Called the member" }))).toEqual({
       status: 500,
-      body: INTERNAL,
+      body: internal(notesPath),
     });
   });
 
   it("refuses with the API words", () => {
     setState("missing-order-note", "refused");
-    expect(
-      answer(note("665f0c0ffee00000000000c7", { text: "Called the member" })),
-    ).toEqual({
+    expect(answer(note(notesId, { text: "Called the member" }))).toEqual({
       status: 403,
-      body: { statusCode: 403, message: FORBIDDEN, error: "Forbidden" },
+      body: apiError(403, FORBIDDEN, notesPath),
     });
   });
 });

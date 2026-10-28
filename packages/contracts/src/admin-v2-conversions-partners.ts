@@ -21,20 +21,29 @@ import type { MissingOrderClaim, MissingOrderStatus } from "./missing-order.ts";
 /* ---------- Errors (every route below) ---------- */
 
 /**
- * What a refused or failed request answers with. Pages show `message` as it
- * is (join a list with ". "); a 5xx or a network failure is the drawn "Could
- * not load" or "Could not save" state.
- * - 403 refused: `{ statusCode: 403, message, error: "Forbidden" }`.
- * - 400 from a route's own check: `{ message }`; from the validation pipe:
- *   `{ statusCode: 400, message: string[], error: "Bad Request" }`.
- * - 404 and 409: `{ statusCode, message, error }`.
- * - 429: `{ code: "RATE_LIMITED", message, retry_after_seconds, bucket }`.
- * - 500: `{ statusCode: 500, message: "Internal server error" }`.
+ * What a refused or failed request answers with. The API's global filter
+ * (`apps/api/src/common/sanitised-exception.filter.ts`) sends one envelope for
+ * every status: `{ statusCode, message, timestamp, path }`. `message` is one
+ * string; a list of validation messages is joined with ", ". There is no
+ * `error` key. `path` is the request path with each query value redacted
+ * (`?search=[redacted]`). Pages show `message` as it is; a 5xx or a network
+ * failure is the drawn "Could not load" or "Could not save" state.
+ * - 400 validation: the ValidationPipe's messages, in the order the DTO
+ *   reports them; a route's own check answers its own message.
+ * - 403 refused, 404, 409: the same envelope.
+ * - 429: the same envelope, plus the fields the filter allowlists for a
+ *   rate limit (`code`, `retry_after_seconds`, `bucket`).
+ * - 500: `{ statusCode: 500, message: "Internal server error", timestamp, path }`.
  */
 export interface AdminV2ConversionsPartnersErrorBody {
-  statusCode?: number;
-  message: string | string[];
-  error?: string;
+  statusCode: number;
+  /** One string; a list of validation messages is joined with ", ". */
+  message: string;
+  /** Stamped on every error by the API's filter. */
+  timestamp: string;
+  /** The request path, query values redacted, stamped by the API's filter. */
+  path: string;
+  /** A rate-limit 429 only: the allowlisted fields. */
   code?: string;
   retry_after_seconds?: number;
   bucket?: string;

@@ -128,9 +128,13 @@ describe("admin v2 Conversions and Partners client (#4376)", () => {
   it("reads a string error body as the API's JSON, so the page shows its words", async () => {
     const words =
       "More than 10000 conversions match this export. Narrow the filters, then export again.";
-    get.mockImplementationOnce(
-      rejectingWith(400, JSON.stringify({ message: words })),
-    );
+    const envelope = {
+      statusCode: 400,
+      message: words,
+      timestamp: "2026-10-28T10:00:00.000Z",
+      path: "/admin/conversion-all/export?status=[redacted]",
+    };
+    get.mockImplementationOnce(rejectingWith(400, JSON.stringify(envelope)));
     const error = await exportConversionListCsv({}).catch(
       (caught: unknown) => caught,
     );
