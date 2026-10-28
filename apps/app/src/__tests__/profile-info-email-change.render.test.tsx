@@ -242,6 +242,68 @@ describe("Personal Information · change email (#3664)", () => {
     expect(screen.queryByTestId("profile-info-email-change-sheet")).toBeNull();
   });
 
+  it("steps 2 and 3 > given step 1 used the password > then step 3 still says the password carries over, with no password box", async () => {
+    const flow = fakeFlow({ hasPassword: vi.fn(() => true) });
+    renderPage({ emailChange: actionsWith(flow) });
+    openSheet();
+    type("profile-info-email-change-password", "secret12");
+    await press("profile-info-email-change-password-confirm");
+    type("profile-info-email-change-new-email", "new@example.com");
+    await press("profile-info-email-change-send-new");
+    expect(
+      screen.getByText("Step 3 of 3 · Code to your new email"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId("profile-info-email-change-new-password"),
+    ).toBeNull();
+    expect(
+      screen.getByText("You'll sign in with your new email and this password."),
+    ).toBeTruthy();
+  });
+
+  it("step 3 > given a wrong new address > then back to step 2 without step 1 again, with the code and the alert cleared", async () => {
+    const flow = fakeFlow({
+      finish: vi.fn(async (): Promise<EmailChangeOutcome> => ({
+        backTo: null,
+        message:
+          "That code has expired. Send a new code to your current email.",
+        ok: false,
+      })),
+      hasPassword: vi.fn(() => true),
+    });
+    renderPage({ emailChange: actionsWith(flow) });
+    openSheet();
+    type("profile-info-email-change-password", "secret12");
+    await press("profile-info-email-change-password-confirm");
+    type("profile-info-email-change-new-email", "typo@example.com");
+    await press("profile-info-email-change-send-new");
+    type("profile-info-email-change-new-code", "654321");
+    await press("profile-info-email-change-save");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "That code has expired. Send a new code to your current email.",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a different email" }),
+    );
+    expect(screen.getByText("Step 2 of 3 · New email")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(flow.sendCurrentCode).not.toHaveBeenCalled();
+    expect(flow.confirmWithPassword).toHaveBeenCalledTimes(1);
+    type("profile-info-email-change-new-email", "new@example.com");
+    await press("profile-info-email-change-send-new");
+    expect(flow.sendNewCode).toHaveBeenLastCalledWith("new@example.com");
+    expect(
+      screen.getByText("Step 3 of 3 · Code to your new email"),
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByTestId(
+          "profile-info-email-change-new-code",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+  });
+
   it("step 3 > given the server needs a password for the new address > then the box appears and finish sends it", async () => {
     const finish = vi
       .fn<EmailChangeFlow["finish"]>()

@@ -243,6 +243,7 @@
   "guideProfileInfoEmailChangeCodeSent": "Chúng tôi đã gửi mã 6 chữ số đến {email}.",
   "guideProfileInfoEmailChangeCode": "Mã 6 chữ số",
   "guideProfileInfoEmailChangeNewLabel": "Email mới",
+  "guideProfileInfoEmailChangeDifferentEmail": "Dùng email khác",
   "guideProfileInfoEmailChangePasswordLabel": "Mật khẩu của bạn",
   "guideProfileInfoEmailChangePasswordHint": "Bạn sẽ đăng nhập bằng email mới và mật khẩu này.",
   "guideProfileInfoEmailChangeOtherPassword": "Email này đã được thiết lập với một mật khẩu khác. Hãy nhập mật khẩu đó hoặc dùng email khác.",

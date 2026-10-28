@@ -272,6 +272,7 @@
   "guideProfileInfoEmailChangeCodeSent": "เราได้ส่งรหัส 6 หลักไปที่ {email} แล้ว",
   "guideProfileInfoEmailChangeCode": "รหัส 6 หลัก",
   "guideProfileInfoEmailChangeNewLabel": "อีเมลใหม่",
+  "guideProfileInfoEmailChangeDifferentEmail": "ใช้อีเมลอื่น",
   "guideProfileInfoEmailChangePasswordLabel": "รหัสผ่านของคุณ",
   "guideProfileInfoEmailChangePasswordHint": "คุณจะเข้าสู่ระบบด้วยอีเมลใหม่และรหัสผ่านนี้",
   "guideProfileInfoEmailChangeOtherPassword": "อีเมลนี้ตั้งรหัสผ่านอื่นไว้แล้ว โปรดกรอกรหัสผ่านนั้น หรือใช้อีเมลอื่น",

@@ -272,6 +272,7 @@
   "guideProfileInfoEmailChangeCodeSent": "We sent a 6-digit code to {email}.",
   "guideProfileInfoEmailChangeCode": "6-digit code",
   "guideProfileInfoEmailChangeNewLabel": "New email",
+  "guideProfileInfoEmailChangeDifferentEmail": "Use a different email",
   "guideProfileInfoEmailChangePasswordLabel": "Your password",
   "guideProfileInfoEmailChangePasswordHint": "You'll sign in with your new email and this password.",
   "guideProfileInfoEmailChangeOtherPassword": "This email is already set up with a different password. Enter that password, or use a different email.",

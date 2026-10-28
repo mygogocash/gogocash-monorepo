@@ -194,6 +194,14 @@ describe("Personal Information · design H · contact details", () => {
     expect(within(row).queryByRole("button")).toBeNull();
   });
 
+  it("email > given change actions while PROFILE_INFO_CHANGE_READY.email is off > then no Change button and nothing starts (#3664)", () => {
+    const start = vi.fn();
+    renderPage({ emailChange: { canUsePassword: true, currentEmail: "somchai@example.com", onChanged: vi.fn(), start } });
+    const row = screen.getByTestId("profile-info-email-row");
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("phone > given none yet > then a quiet not-added line and Add opens today's phone flow", () => {
     const props = renderPage();
     const row = screen.getByTestId("profile-info-phone-row");

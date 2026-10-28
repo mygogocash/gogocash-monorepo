@@ -51,6 +51,7 @@ export const PROFILE_INFO_GUIDE_COPY = {
   emailChangeSendAgain: "Send the code again",
   emailChangeSendAgainIn: "Send again in {seconds}s",
   emailChangeNewLabel: "New email",
+  emailChangeDifferentEmail: "Use a different email",
   emailChangeInvalid: "Please enter a valid email address.",
   emailChangePasswordLabel: "Your password",
   emailChangePasswordHint: "You'll sign in with your new email and this password.",

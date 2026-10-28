@@ -267,6 +267,116 @@ describe("change email flow: step 1 with a code to the current email (#3664)", (
       ok: false,
     });
   });
+
+  it("a proof refused after a good code > the retry uses the same temp token, and no new code is needed", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+          {
+            status: 400,
+            body: {
+              message: "OTP not found or expired. Please request a new one.",
+            },
+          },
+        ],
+        "/auth/reauth/email": [
+          {
+            status: 503,
+            body: { message: "Service Unavailable", statusCode: 503 },
+          },
+          { status: 201, body: { reauth_proof: "proof-2" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message: "We couldn't change your email right now. Please try again.",
+      ok: false,
+    });
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({ ok: true });
+    expect(
+      api.calls
+        .filter((call) => call.path === "/auth/reauth/email")
+        .map((call) => call.body),
+    ).toEqual([{ temp_token: "current-temp" }, { temp_token: "current-temp" }]);
+  });
+
+  it("a new code sent after a refused proof > the next proof comes from that code", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/request-otp": [
+          { status: 201, body: {} },
+          { status: 201, body: {} },
+        ],
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "first-temp" } },
+          { status: 200, body: { temp_token: "second-temp" } },
+        ],
+        "/auth/reauth/email": [
+          {
+            status: 503,
+            body: { message: "Service Unavailable", statusCode: 503 },
+          },
+          { status: 201, body: { reauth_proof: "proof-3" } },
+        ],
+      },
+    });
+
+    await flow.sendCurrentCode();
+    await expect(flow.confirmWithCode("111111")).resolves.toMatchObject({
+      ok: false,
+    });
+    await expect(flow.sendCurrentCode()).resolves.toEqual({ ok: true });
+    await expect(flow.confirmWithCode("222222")).resolves.toEqual({ ok: true });
+    expect(
+      api.calls
+        .filter((call) => call.path === "/auth/email/verify-otp")
+        .map((call) => call.body.otp),
+    ).toEqual(["111111", "222222"]);
+    expect(
+      api.calls
+        .filter((call) => call.path === "/auth/reauth/email")
+        .map((call) => call.body.temp_token),
+    ).toEqual(["first-temp", "second-temp"]);
+  });
+
+  it("a kept token the server calls stale (FRESH_EMAIL_CODE_REQUIRED) > it is dropped, so the next try checks the code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+          {
+            status: 400,
+            body: {
+              message: "OTP not found or expired. Please request a new one.",
+            },
+          },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "FRESH_EMAIL_CODE_REQUIRED" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message: "That code has expired. Send a new code to your current email.",
+      ok: false,
+    });
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message: "That code has expired. Send a new one.",
+      ok: false,
+    });
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+    expect(
+      api.calls.filter((call) => call.path === "/auth/reauth/email"),
+    ).toHaveLength(1);
+  });
 });
 
 describe("change email flow: steps 2 and 3 (#3664)", () => {
@@ -578,6 +688,7 @@ describe("change email words (#3664)", () => {
       ],
       ["6-digit code", "รหัส 6 หลัก", "Mã 6 chữ số"],
       ["New email", "อีเมลใหม่", "Email mới"],
+      ["Use a different email", "ใช้อีเมลอื่น", "Dùng email khác"],
       ["Your password", "รหัสผ่านของคุณ", "Mật khẩu của bạn"],
       [
         "You'll sign in with your new email and this password.",

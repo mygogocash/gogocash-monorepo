@@ -171,6 +171,7 @@ export function createEmailChangeFlow(
   let proof = "";
   let password = "";
   let newEmail = "";
+  let currentTempToken = "";
   let newTempToken = "";
 
   /** The stored session, only while it is still the account this flow started for. */
@@ -211,30 +212,47 @@ export function createEmailChangeFlow(
       try {
         await liveSession();
         await requestEmailOtp({ ...api, email: currentEmail });
+        // A new code means a new token: the kept one belongs to the code before.
+        currentTempToken = "";
         return OK;
       } catch (error) {
-        return failure(error, "confirm");
+        const outcome = failure(error, "confirm");
+        // A cooldown means a code is already on its way, as with the new address.
+        if (!outcome.ok && outcome.retryAfterSeconds !== undefined) {
+          currentTempToken = "";
+        }
+        return outcome;
       }
     },
 
     async confirmWithCode(code) {
       try {
         await liveSession();
-        const { tempToken } = await verifyEmailOtp({
-          ...api,
-          email: currentEmail,
-          otp: code,
-        });
+        // The code is spent once it verifies, and the token lasts five minutes:
+        // a proof refused after that is tried again with the same token.
+        if (!currentTempToken) {
+          currentTempToken = (
+            await verifyEmailOtp({ ...api, email: currentEmail, otp: code })
+          ).tempToken;
+        }
         const { accessToken } = await liveSession();
         const issued = await proveCurrentEmail({
           ...api,
           backendAccessToken: accessToken,
-          tempToken,
+          tempToken: currentTempToken,
         });
         proof = issued.reauthProof;
         password = "";
+        currentTempToken = "";
         return OK;
       } catch (error) {
+        // The server no longer accepts this token: the next try needs a new code.
+        if (
+          error instanceof EmailLinkError &&
+          error.code === "FRESH_EMAIL_CODE_REQUIRED"
+        ) {
+          currentTempToken = "";
+        }
         return failure(error, "confirm");
       }
     },

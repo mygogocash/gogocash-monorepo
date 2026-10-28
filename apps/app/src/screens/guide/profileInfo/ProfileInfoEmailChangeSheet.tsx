@@ -175,6 +175,14 @@ export function ProfileInfoEmailChangeSheet({
     onClose();
   };
 
+  /** Step 3 back to step 2 for another address: the step-1 proof stays; the code and the alert go. */
+  const backToNewEmail = () => {
+    setNewCode("");
+    setResendAt(null);
+    setAlert(null);
+    setStep("newEmail");
+  };
+
   const codeField = (
     testID: string,
     value: string,
@@ -339,6 +347,10 @@ export function ProfileInfoEmailChangeSheet({
                 {tc(COPY.emailChangePasswordHint)}
               </GText>
             </Field>
+          ) : actions.canUsePassword ? (
+            <GText color={g.ink2} size={12}>
+              {tc(COPY.emailChangePasswordHint)}
+            </GText>
           ) : null}
           <GuideButton
             disabled={
@@ -352,6 +364,14 @@ export function ProfileInfoEmailChangeSheet({
             testID="profile-info-email-change-save"
           />
           {resend(() => void sendNew())}
+          {busy ? null : (
+            <View style={styles.linkRow}>
+              <TextAction
+                label={tc(COPY.emailChangeDifferentEmail)}
+                onPress={backToNewEmail}
+              />
+            </View>
+          )}
         </View>
       ) : null}
       {alert ? <FieldAlert text={tc(alert.message)} /> : null}
