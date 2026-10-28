@@ -1,8 +1,9 @@
 /**
- * Test double for `offerModel.exists`, the one call the #3118 cashback guards
+ * Test double for `offerModel.exists`, the calls the #3118 cashback guards
  * make (`assertInvolveProgrammeAllowsCashback` and
  * `assertInvolveWrappedProgrammeAllowsCashback`). `programmeRows(rows)` answers
  * `{ _id: 'offer-row' }` when a row matches the filter, else `null`.
+ * `programmeDistinct(rows)` answers `offerModel.distinct` the same way.
  *
  * The matcher evaluates only the filter shapes those guards send: `offer_id`,
  * `provider_offer_id`, a `$or` over those two, `source` with `$in` (where
@@ -46,4 +47,27 @@ export function programmeRows(rows: Record<string, unknown>[]) {
     rows.some((row) => offerRowMatches(row, filter))
       ? { _id: 'offer-row' }
       : null;
+}
+
+/**
+ * Test double for `offerModel.distinct(field, filter)`, the read
+ * `assertInvolveCardAllowsCashback` makes for the programmes a card wraps.
+ * Answers the distinct values of `field` (missing and null left out) over
+ * the rows the filter matches, with the same matcher, and the same throw on
+ * an unsupported filter key, as `programmeRows`.
+ */
+export function programmeDistinct(rows: Record<string, unknown>[]) {
+  return async (
+    field: string,
+    filter: Record<string, unknown>,
+  ): Promise<unknown[]> => {
+    const values: unknown[] = [];
+    for (const row of rows) {
+      if (!offerRowMatches(row, filter)) continue;
+      const value = row[field];
+      if (value === undefined || value === null) continue;
+      if (!values.includes(value)) values.push(value);
+    }
+    return values;
+  };
 }

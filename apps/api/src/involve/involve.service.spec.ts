@@ -28,7 +28,10 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
-import { programmeRows } from 'src/test-support/offer-programme-rows';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 import { User } from '../user/schemas/user.schema';
 import { Category } from '../offer/schemas/category.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -80,6 +83,22 @@ function query<T>(value: T) {
   result.session.mockReturnValue(result);
   return result;
 }
+
+/**
+ * #3118 follow-up: an in-place relinked card. Its catalogue id 120045 stays;
+ * the live programme 4635 sits in provider_offer_id, and only 4635's own row
+ * says "Partner allows cashback: No".
+ */
+const RELINKED_CARD_ROWS: Record<string, unknown>[] = [
+  {
+    source: 'involve',
+    offer_id: 120045,
+    merchant_id: 920045,
+    provider_offer_id: 4635,
+    provider_merchant_id: 94635,
+  },
+  { source: 'involve', offer_id: 4635, cashback_allowed: false },
+];
 
 /**
  * Live Involve mint lookup vs the #2156 dead-row follow-up.
@@ -235,6 +254,7 @@ describe('InvolveService', () => {
       find: jest.fn(),
       aggregate: jest.fn(),
       exists: jest.fn().mockResolvedValue(null),
+      distinct: jest.fn().mockResolvedValue([]),
     };
     reservationStore = new Map();
     reservationCollection = makeReservationCollection(reservationStore);
@@ -899,6 +919,79 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
+    it('createAffiliate > given a new mint for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it before any quota, reservation or partner call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+      // The quota is spent only after the partner's answer, so a refused
+      // programme never reaches it.
+      const mintQuota = { assertAllows: jest.fn() };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          { offer_id: 120045, merchant_id: 920045, deeplink: '' } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(mintQuota.assertAllows).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a cached link for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it without a click record or a partner call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      const cached = {
+        _id: 'dl-existing',
+        deeplink: 'https://existing.example/tracked',
+        destination_url: 'https://merchant.example/deal?coupon=1',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 120045,
+            merchant_id: 920045,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
     it('createAffiliate > given a different destination hash > then mints and persists a separate exact target', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
@@ -1472,6 +1565,47 @@ describe('InvolveService', () => {
         },
       );
     });
+
+    it('createAffiliate > given a refused product link whose unique replacement campaign the partner forbids cashback on (#3118) > then the card is not relinked onto it and no second mint is made', async () => {
+      const { user, stored } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 777, cashback_allowed: false },
+        ]),
+      );
+      mockedAxios.post
+        .mockRejectedValueOnce(permanentRefusal())
+        .mockResolvedValueOnce({
+          data: { data: { tracking_link: 'https://track.example/relinked' } },
+        });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      expect(offerModel.updateOne).not.toHaveBeenCalledWith(
+        { _id: stored._id },
+        { $set: expect.objectContaining({ provider_offer_id: 777 }) },
+      );
+      // The relink's mint never ran, so the response queued for it is dropped
+      // here. Otherwise it would answer the next test's partner call.
+      mockedAxios.post.mockReset();
+    });
   });
 
   describe('readCachedDestinationForUser (#3054 review round 2)', () => {
@@ -1569,6 +1703,28 @@ describe('InvolveService', () => {
       });
       expect(deeplinkModel.findOne).not.toHaveBeenCalled();
     });
+
+    it('readCachedDestinationForUser > given a relinked card whose wrapped programme says No (#3118), then it refuses with the guard 422 and reads no row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(legacyRow);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.readCachedDestinationForUser(
+          { ...POLL, offer_id: 120045, merchant_id: 920045 } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+    });
   });
 
   describe('readCachedAffiliateForUser (#3118)', () => {
@@ -1616,6 +1772,26 @@ describe('InvolveService', () => {
         service.readCachedAffiliateForUser(POLL as never, user._id.toString()),
       ).resolves.toEqual(cached);
       expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('given a cached link for a relinked card whose wrapped programme says No (#3118) > then refuses it with the guard 422 and reads no cache row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.readCachedAffiliateForUser(
+          { ...POLL, offer_id: 120045, merchant_id: 920045 } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
     });
 
     it('given an invalid user id > then rejects before the partner flag is read', async () => {

@@ -75,9 +75,10 @@ import type {
 } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
-  assertInvolveProgrammeAllowsCashback,
+  assertInvolveCardAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
   CASHBACK_ALLOWED_CLAUSE,
+  involveProgrammeForbidsCashback,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
@@ -1107,8 +1108,9 @@ export class InvolveService implements OnModuleInit {
       );
     }
     // #3118: the poll hands back a cached link, so it refuses a programme the
-    // partner forbids cashback on, as a new mint does. It only reads.
-    await assertInvolveProgrammeAllowsCashback(
+    // partner forbids cashback on, as a new mint does, including the programme
+    // a relinked card wraps. It only reads.
+    await assertInvolveCardAllowsCashback(
       this.offerModel,
       Number(createInvolveDto.offer_id),
     );
@@ -1134,10 +1136,7 @@ export class InvolveService implements OnModuleInit {
       );
     }
     const identity = this.destinationIdentity(createInvolveDto, userId);
-    await assertInvolveProgrammeAllowsCashback(
-      this.offerModel,
-      identity.offer_id,
-    );
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
     const exact = await this.findExactDestination(identity);
     if (exact) {
       return {
@@ -2857,10 +2856,11 @@ export class InvolveService implements OnModuleInit {
     // partner's "No" and would otherwise be handed back unchecked. A new mint is
     // refused here too, before any quota or reservation is spent. The check is
     // not inside findExactDestination: the mint ledger calls that as well.
-    await assertInvolveProgrammeAllowsCashback(
-      this.offerModel,
-      identity.offer_id,
-    );
+    // #3118 follow-up: an in-place relinked card mints the programme in its
+    // provider_offer_id (runOwnedMintAttempt, liveInvolveGenerateIds), so that
+    // programme's own "No" refuses the card too, even when the card's row is
+    // unflagged.
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact
@@ -3409,6 +3409,17 @@ export class InvolveService implements OnModuleInit {
     if (!replacement) return null;
     const built = buildInPlaceInvolveTrackingRelinkPatch(replacement);
     if (!built) return null;
+    // #3118: never move a card onto a programme the partner forbids cashback
+    // on. Returning null makes the caller answer with the partner's own
+    // refusal, exactly as when no replacement is found.
+    if (
+      await involveProgrammeForbidsCashback(
+        this.offerModel,
+        built.provider_offer_id,
+      )
+    ) {
+      return null;
+    }
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.

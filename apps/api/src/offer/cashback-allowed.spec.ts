@@ -3,7 +3,10 @@ import {
   ConflictException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { programmeRows } from 'src/test-support/offer-programme-rows';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 import {
   customerLiveOfferClauses,
   customerLiveOfferFilter,
@@ -11,12 +14,14 @@ import {
 import { OfferSchema } from './schemas/offer.schema';
 import {
   assertCashbackAllowedAnswered,
+  assertInvolveCardAllowsCashback,
   assertInvolveProgrammeAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_CLAUSE,
   cashbackAllowedAnswerToSave,
   CASHBACK_ALLOWED_UNANSWERED,
+  involveProgrammeForbidsCashback,
   isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
   KNOWN_CASHBACK_DISALLOWED_PROGRAMMES,
@@ -445,4 +450,200 @@ describe('assertInvolveWrappedProgrammeAllowsCashback (#3118)', () => {
       await expect(check()).resolves.toBeUndefined();
     },
   );
+});
+
+/*
+ * #3118 follow-up (fresh review of #4346): an in-place relinked Involve card
+ * keeps its catalogue id and mints the programme in its provider_offer_id, so
+ * the card check reads the programmes the card wraps as well as its own id.
+ */
+describe('assertInvolveCardAllowsCashback (#3118 follow-up)', () => {
+  const CARD_ID = 120045;
+  const PROGRAMME_ID = 4635;
+  const REFUSAL = {
+    statusCode: 422,
+    code: 'CASHBACK_NOT_ALLOWED',
+    message:
+      'This cashback program is not available right now. Please try another shop.',
+  };
+
+  function card(rows: Record<string, unknown>[]) {
+    const exists = jest.fn(programmeRows(rows));
+    const distinct = jest.fn(programmeDistinct(rows));
+    const offerModel = { exists, distinct } as never;
+    return {
+      exists,
+      distinct,
+      check: () => assertInvolveCardAllowsCashback(offerModel, CARD_ID),
+    };
+  }
+
+  it('C1: resolves when nothing flags the card, after one card flag query and one distinct read of the programmes it wraps', async () => {
+    const { exists, distinct, check } = card([
+      { source: 'involve', offer_id: CARD_ID },
+    ]);
+
+    await expect(check()).resolves.toBeUndefined();
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(exists).toHaveBeenCalledWith({
+      offer_id: CARD_ID,
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+    });
+    expect(distinct).toHaveBeenCalledTimes(1);
+    expect(distinct).toHaveBeenCalledWith('provider_offer_id', {
+      offer_id: CARD_ID,
+      source: { $in: ['involve', null] },
+    });
+  });
+
+  it('C2: refuses a relinked card whose wrapped programme says No, though the card row says nothing', async () => {
+    const { check } = card([
+      {
+        source: 'involve',
+        offer_id: CARD_ID,
+        provider_offer_id: PROGRAMME_ID,
+        provider_merchant_id: 94635,
+      },
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ]);
+
+    const error = await check().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    expect((error as UnprocessableEntityException).getResponse()).toEqual(
+      REFUSAL,
+    );
+  });
+
+  it('C3: refuses a legacy card with no source whose wrapped programme says No', async () => {
+    const { check } = card([
+      { offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
+      { offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['is missing', { source: 'involve', offer_id: PROGRAMME_ID }],
+    [
+      'is null',
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: null },
+    ],
+    [
+      'is true',
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: true },
+    ],
+  ])(
+    'C4: resolves when the wrapped programme row answers nothing or Yes (flag %s)',
+    async (_label, programmeRow) => {
+      const { check } = card([
+        {
+          source: 'involve',
+          offer_id: CARD_ID,
+          provider_offer_id: PROGRAMME_ID,
+          provider_merchant_id: 94635,
+        },
+        programmeRow,
+      ]);
+
+      await expect(check()).resolves.toBeUndefined();
+    },
+  );
+
+  it('C5: refuses a card whose own row says No, without reading the programmes it wraps', async () => {
+    const { distinct, check } = card([
+      {
+        source: 'involve',
+        offer_id: CARD_ID,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: false,
+      },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(distinct).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, unknown]>([
+    ['the card id itself', CARD_ID],
+    ['zero', 0],
+    ['a negative number', -4635],
+    ['a fraction', 46.35],
+    ['a non-number', 'abc'],
+  ])(
+    'C6: ignores a card provider_offer_id that is not a programme id (%s)',
+    async (_label, value) => {
+      const { exists, check } = card([
+        { source: 'involve', offer_id: CARD_ID, provider_offer_id: value },
+        { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+      ]);
+
+      await expect(check()).resolves.toBeUndefined();
+      expect(exists).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("C6b: refuses a card whose provider_offer_id is the string '4635', which the mint reads as 4635", async () => {
+    const { check } = card([
+      { source: 'involve', offer_id: CARD_ID, provider_offer_id: '4635' },
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ]);
+
+    await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('C7: resolves when only a manual row or another network says No', async () => {
+    const { check } = card([
+      { source: 'manual', offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
+      { source: 'involve', offer_id: CARD_ID },
+      { source: 'optimise', offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ]);
+
+    await expect(check()).resolves.toBeUndefined();
+  });
+});
+
+describe('involveProgrammeForbidsCashback (#3118 follow-up)', () => {
+  const PROGRAMME_ID = 4635;
+
+  it.each<[string, Record<string, unknown>]>([
+    [
+      'under its own offer id',
+      { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+    ],
+    [
+      'as the programme a relinked row wraps',
+      {
+        offer_id: 2001,
+        provider_offer_id: PROGRAMME_ID,
+        cashback_allowed: false,
+      },
+    ],
+  ])('F1: says yes when an Involve row says No %s', async (_label, row) => {
+    const exists = jest.fn(programmeRows([row]));
+
+    await expect(
+      involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenCalledWith({
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+      $or: [{ offer_id: PROGRAMME_ID }, { provider_offer_id: PROGRAMME_ID }],
+    });
+  });
+
+  it('F2: says no for another network, or for an Involve row that says Yes', async () => {
+    const exists = jest.fn(
+      programmeRows([
+        { source: 'optimise', offer_id: PROGRAMME_ID, cashback_allowed: false },
+        { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: true },
+      ]),
+    );
+
+    await expect(
+      involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
+    ).resolves.toBe(false);
+  });
 });

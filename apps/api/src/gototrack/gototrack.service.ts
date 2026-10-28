@@ -29,7 +29,7 @@ import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { customerLiveOfferFilter } from 'src/offer/customer-live-offer-filter';
-import { assertInvolveProgrammeAllowsCashback } from 'src/offer/cashback-allowed';
+import { assertInvolveCardAllowsCashback } from 'src/offer/cashback-allowed';
 import {
   LiveCatalogOffer,
   PublicMerchant,
@@ -677,9 +677,10 @@ export class GototrackService {
       mintIdentity.network_merchant_id,
     );
     // #3118: no link for a programme the partner forbids cashback on, new or
-    // stored. Checked before the stored-activation lookup, which would otherwise
-    // hand back a link made before the flag.
-    await assertInvolveProgrammeAllowsCashback(
+    // stored, including the programme a relinked card wraps. Checked before the
+    // stored-activation lookup, which would otherwise hand back a link made
+    // before the flag.
+    await assertInvolveCardAllowsCashback(
       this.offerModel,
       mintIdentity.offer_id,
     );
@@ -718,7 +719,7 @@ export class GototrackService {
             storedOfferId > 0 &&
             storedOfferId !== mintIdentity.offer_id
           ) {
-            await assertInvolveProgrammeAllowsCashback(
+            await assertInvolveCardAllowsCashback(
               this.offerModel,
               storedOfferId,
             );
