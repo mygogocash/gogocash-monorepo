@@ -1,7 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
+import mongoose from 'mongoose';
+
 import { AdminActivityEventSchema } from '../admin/activity/schemas/admin-activity-event.schema';
+import { User } from '../user/schemas/user.schema';
+import { Conversion } from '../withdraw/schemas/conversion.schema';
 import { ReferralProgrammeSchema } from './schemas/referral-programme.schema';
 import { unsettledBonusFilter } from './referral-bonus-sweep';
 import {
@@ -687,7 +691,7 @@ describe('planReferralBonusBackfill (#3101)', () => {
 });
 
 describe('runReferralBonusEligibleBackfill (#3101)', () => {
-  it('given a dry run > then nothing is written and it says so', async () => {
+  it('given a dry run > then the plan is printed, nothing is written and it says so', async () => {
     const state = mixedState();
     const { result, lines, calls } = run(state, {
       applyOn: false,
@@ -705,13 +709,25 @@ describe('runReferralBonusEligibleBackfill (#3101)', () => {
       ),
     }).toEqual({ updates: 0, after: null, stamped: [0, 0], saidDryRun: true });
     expect(stampsOf(state)['u-stamped']).toBe(true);
+    expect(lines[0]).toBe(`plan ${JSON.stringify(outcome.before, null, 2)}`);
   });
 
-  it('given --apply > then only the window accounts are stamped true, marked with the run, and none is left', async () => {
+  it('given --apply > then only the window accounts are stamped true, marked with the run, none is left, and the plan and after report are printed', async () => {
     const state = mixedState();
-    const { result, calls } = run(state, { applyOn: true, applyOff: false });
+    const { result, lines, calls } = run(state, {
+      applyOn: true,
+      applyOff: false,
+    });
 
     const outcome = await result;
+
+    expect({
+      first: lines[0],
+      last: lines[lines.length - 1],
+    }).toEqual({
+      first: `plan ${JSON.stringify(outcome.before, null, 2)}`,
+      last: `after ${JSON.stringify(outcome.after, null, 2)}`,
+    });
 
     expect(calls.updates).toEqual([
       {
@@ -929,7 +945,7 @@ describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
     },
   );
 
-  it('given a refused argument and a password in MONGO_URI > then the password is redacted from the error', () => {
+  it('given a refused argument and a password in MONGO_URI > then the password is redacted from the error and kept off stdout', () => {
     const result = spawnSync(
       process.execPath,
       [
@@ -953,7 +969,52 @@ describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
       status: result.status,
       failed: result.stderr.includes('failed: Unknown argument'),
       leaked: result.stderr.includes('s3cr3t-pass'),
-    }).toEqual({ status: 1, failed: true, leaked: false });
+      leakedToStdout: result.stdout.includes('s3cr3t-pass'),
+      target: result.stdout.includes(
+        '[backfill-referral-bonus-eligible] target: 127.0.0.1:1/none',
+      ),
+    }).toEqual({
+      status: 1,
+      failed: true,
+      leaked: false,
+      leakedToStdout: false,
+      target: true,
+    });
+  });
+
+  it('given a refused argument and a MONGO_URI that cannot be split > then the target reads unreadable and the password is on neither stream', () => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-r',
+        './scripts/register-swc-runtime.cjs',
+        'scripts/backfill-referral-bonus-eligible.ts',
+        '--confirm-targt=x',
+      ],
+      {
+        cwd: path.resolve(__dirname, '../..'),
+        env: {
+          ...process.env,
+          MONGO_URI:
+            'mongodb://backfill-user:s3cr/et-pass@127.0.0.1:1/none?serverSelectionTimeoutMS=500',
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    expect({
+      status: result.status,
+      target: result.stdout.includes(
+        '[backfill-referral-bonus-eligible] target: unreadable MONGO_URI',
+      ),
+      leakedToStdout: result.stdout.includes('et-pass'),
+      leakedToStderr: result.stderr.includes('et-pass'),
+    }).toEqual({
+      status: 1,
+      target: true,
+      leakedToStdout: false,
+      leakedToStderr: false,
+    });
   });
 
   it('given no MONGO_URI > then it aborts before it reads the arguments or connects', () => {
@@ -981,11 +1042,17 @@ describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
 });
 
 describe('main() collection names (#3101)', () => {
-  it('given main() reads the programmes and activity collections > then each name is the collection its schema stores in', () => {
+  it('given main() reads the users, conversions, programmes and activity collections > then each name is the collection its schema or model stores in', () => {
     expect({
+      users: BACKFILL_COLLECTION_NAMES.users,
+      conversions: BACKFILL_COLLECTION_NAMES.conversions,
       programmes: BACKFILL_COLLECTION_NAMES.programmes,
       activity: BACKFILL_COLLECTION_NAMES.activity,
     }).toEqual({
+      // The User and Conversion schemas set no `collection` option, so their
+      // models store in Mongoose's pluralized model name.
+      users: mongoose.pluralize()!(User.name),
+      conversions: mongoose.pluralize()!(Conversion.name),
       programmes: ReferralProgrammeSchema.get('collection'),
       activity: AdminActivityEventSchema.get('collection'),
     });
