@@ -35,7 +35,9 @@ For non-quest conversions:
    - Default: `2026-07-26T16:02:40.000Z` (#955 — Max cap first shown on
      customer shop detail)
    - Cap value: `offer.max_cap ?? fee.max_cap` (manual-link purchases: the
-     click-time `catalog_max_cap` snapshot). A cap of `0` caps the net at 0.
+     click-time `catalog_max_cap` snapshot). A cap of 0 or below is Off
+     (#2837 / D1, #4110): `fee.max_cap` applies, or 0 when that limit is not
+     readable (`offCapOf`).
    - Pre-cutoff: **fee only**, ignore Max cap even if admin has caps set
    - Missing or unreadable `datetime_conversion` (SEC-9, 2026-10-17): judged
      by the row's `createdAt` instead (when we first stored it, which a
@@ -62,13 +64,16 @@ its purchase time, and money is cut to 2 decimals, never rounded
 (97.87000000000012 → 97.87; 24.958 → 24.95).
 
 - A purchase first stored after #3106 carries `terms_fee_percent`,
-  `terms_max_cap` (absent = no cap; `0` is a cap), `terms_member_rate` and
+  `terms_max_cap` (absent = no cap; 0 or below is Off and reads as the global
+  limit, or 0 when that limit is not readable), `terms_member_rate` and
   `terms_snapshot_at`, written once at ingest by `stampPurchaseTermsSnapshot`
   from the values the wallet would use at that moment. Nothing is saved when
   the Fee Structure, the offer or a manual policy is unknown.
 - Such a purchase pays
-  `cutMoney2(min(payout - payout * terms_fee_percent/100, terms_max_cap))`,
-  per line (`purchaseTermsNet`; the terms branch of
+  `cutMoney2(min(payout - payout * terms_fee_percent/100, cap))`, where `cap`
+  is the resolved terms cap (`storedPurchaseTerms`: `terms_max_cap` above 0,
+  the global limit when it is Off, none when absent), per line
+  (`purchaseTermsNet`; the terms branch of
   `buildConversionPayoutStages`). Balances add these lines and are never cut
   again. A later Fee Structure or Max cap edit does not reach it.
 - A purchase stored before #3106 has no terms and keeps the formula above,
@@ -79,8 +84,8 @@ its purchase time, and money is cut to 2 decimals, never rounded
   (`referralBonusSatang`), for the payment and the unpaid-bonus report alike.
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
   admin); its MongoDB twin is `cutMoney2Expression`.
-- Not decided yet: when the amount locks (Confirmed, #3107) and whether a 0
-  Max cap means Off (#2844). Both keep main's current behaviour.
+- Not on main yet: when the amount locks (Confirmed, #3107); main keeps its
+  current behaviour. A Max cap of 0 or below is Off since #4110 (#2837 / D1).
 
 ## Postbacks cannot set the purchase time on trust (SEC-9)
 
@@ -107,8 +112,9 @@ capped at the global safety limit `feerates.max_cap`, or 0 when that limit is
 not readable, and the inviter's share follows that net (`effectiveMaxCap` and
 `offCapOf` in `apps/api/src/withdraw/withdraw-conversion-cap.ts`). Bonuses
 already paid are never changed.
-`npm run audit:referral-cap-overpayment` counts bonuses paid before this fix on
-the uncapped amount (read-only), with 0-cap shops on their own line.
+`npm run audit:referral-cap-overpayment` counts bonuses paid before #2847 on
+the uncapped amount (read-only). Since #4110 a 0-cap shop is Off there too, so
+its `overpaid_zero_cap` line stays empty.
 
 ## Referral bonus states (#3484)
 
