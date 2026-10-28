@@ -37,6 +37,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.merchant_order_identity_conflict',
   'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
+  'ops.fx.bot_rate_unavailable',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
@@ -430,6 +431,18 @@ function adminUrl(path: string): string {
   ).replace(/\/+$/, '');
   return `${base}${path}`;
 }
+
+/**
+ * #3097 (D7 follow-up): the closed cause codes `bot-fx-rates.ts` reports, in
+ * words. An unknown code prints no row, so free text never reaches the email.
+ */
+const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
+  ['key_missing', 'The server has no Bank of Thailand key, so it does not ask'],
+  [
+    'request_failed',
+    'The Bank of Thailand did not answer, or refused the request',
+  ],
+]);
 
 function optionalRow(
   label: string,
@@ -1335,6 +1348,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'The rate comes from a free public website. If this email comes again tomorrow, send it to a developer.',
+    ],
+  },
+  /**
+   * #3097 (D7 follow-up) — with the Bank of Thailand switch on, BOT has given
+   * no rate for 24 hours in a row, so every currency is priced by the free
+   * backup site. Raised by `BotFxOutageService` at most once per Bangkok day.
+   * Times and a closed cause code only: no order, no member, no key.
+   */
+  'ops.fx.bot_rate_unavailable': {
+    key: 'ops.fx.bot_rate_unavailable',
+    label: 'Bank of Thailand rate unavailable (ops)',
+    tag: 'Exchange rate',
+    subject: () =>
+      'The Bank of Thailand exchange rate has not worked for a day',
+    lines: () => [
+      'For at least 24 hours in a row we could not get an exchange rate from the Bank of Thailand, our main rate source.',
+      'No order is lost. Orders are still priced, from the free backup website we used before the Bank of Thailand source.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Failing since', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Last failure', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow(
+        'Cause',
+        BOT_FX_OUTAGE_CAUSES.get(vars.reason?.trim() ?? ''),
+      ),
+    ],
+    closingLines: () => [
+      'Send this email to a developer: the key and the server log show why. While the outage lasts, this email comes once a day.',
     ],
   },
   /**

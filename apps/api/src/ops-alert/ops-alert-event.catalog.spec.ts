@@ -1187,6 +1187,69 @@ describe('ops.fx.rate_fetch_failed', () => {
   });
 });
 
+describe('ops.fx.bot_rate_unavailable', () => {
+  it('given the times and a cause > then it says the Bank of Thailand rate failed for a day, that orders are still priced, and to get a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      occurredAt: '2026-10-02T02:00:00.000Z',
+      occurredAtFailure: '2026-10-03T02:00:00.000Z',
+      reason: 'request_failed',
+    });
+
+    expect(rendered.subject).toBe(
+      'The Bank of Thailand exchange rate has not worked for a day',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        // Bangkok clock: 02:00Z is 09:00 in Bangkok.
+        expect.objectContaining({
+          label: 'Failing since',
+          value: '02-10-2026 (09:00)',
+        }),
+        expect.objectContaining({
+          label: 'Last failure',
+          value: '03-10-2026 (09:00)',
+        }),
+        expect.objectContaining({
+          label: 'Cause',
+          value: 'The Bank of Thailand did not answer, or refused the request',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('24 hours');
+    expect(rendered.text).toContain('No order is lost');
+    expect(rendered.text).toContain('developer');
+    expect(rendered.text).not.toMatch(/exchangerate-api|https?:|#\d{4}|_[A-Z]/);
+  });
+
+  it('given the key is missing > then the cause says the server has no key', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      reason: 'key_missing',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value: 'The server has no Bank of Thailand key, so it does not ask',
+        }),
+      ]),
+    );
+  });
+
+  it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
+    // The times are always sent (BotFxOutageService sends them); without them
+    // the render has no rows at all and `rows` is undefined.
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      occurredAt: '2026-10-02T02:00:00.000Z',
+      occurredAtFailure: '2026-10-03T02:00:00.000Z',
+      reason: 'HTTP 401 for key abc',
+    });
+
+    expect(rendered.rows?.map((row) => row.label)).not.toContain('Cause');
+    expect(rendered.text).not.toContain('HTTP 401');
+  });
+});
+
 /**
  * #3093 — the merchant-order fence held back an update because another
  * conversion already holds the same order number. The reader needs to know

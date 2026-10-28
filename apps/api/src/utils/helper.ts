@@ -255,7 +255,9 @@ async function loadExchangeRates(
     });
     persistLastGood(base, live.rates, now, live.source);
     if (fxRetryAfter.delete(base)) {
-      console.log(`FX rates for ${base}: the exchange-rate site answers again`);
+      // Name the source that priced it: with BOT on, BOT can come back while
+      // exchangerate-api.com, which other currencies depend on, is still down.
+      console.log(`FX rates for ${base}: priced again by ${live.source}`);
     }
     return live.rates;
   } catch (error) {

@@ -87,6 +87,9 @@ const AUDIENCE_BY_EVENT: Record<
   // #3097 — orders waiting for an exchange rate; same audience as the other
   // conversion alerts until a dedicated FX on-call list exists.
   'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],
+  // #3097 (D7 follow-up): the Bank of Thailand rate down for a day; the same
+  // people as the exchange-rate alert above.
+  'ops.fx.bot_rate_unavailable': ['superadmin', 'approver'],
   // #3133 — notice silence, notices not saved, orders past their confirmation
   // time. The same people as the other conversion alerts until the email
   // alert plan names each audience.

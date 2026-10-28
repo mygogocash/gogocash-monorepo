@@ -338,7 +338,7 @@ describe('FX helpers resilience', () => {
       fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.031 }));
       await convertToUSD('EUR', 1);
       expect(info).toHaveBeenCalledWith(
-        'FX rates for EUR: the exchange-rate site answers again',
+        'FX rates for EUR: priced again by exchangerate-api.com/v4/latest',
       );
 
       now += TEN_MINUTES_AND_A_BIT;
@@ -460,6 +460,29 @@ describe('FX helpers resilience', () => {
         expect.stringContaining(
           'FX rates for MYR: the Bank of Thailand rate failed (BOT unreachable)',
         ),
+      );
+    });
+
+    it('given both sources down and then BOT back first > then the recovery log names BOT, not the exchange-rate site', async () => {
+      switchOn();
+      memoryStore();
+      routeFetch({ bot: 'down' });
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(SATURDAY_BANGKOK_NOON + FX_RETRY_AFTER_FAILURE_MS);
+      routeFetch({ bot: 'ok' });
+      await convertToUSD('MYR', 10);
+
+      expect(console.log).toHaveBeenCalledWith(
+        'FX rates for MYR: priced again by bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+      );
+      expect(console.log).not.toHaveBeenCalledWith(
+        'FX rates for MYR: the exchange-rate site answers again',
       );
     });
 

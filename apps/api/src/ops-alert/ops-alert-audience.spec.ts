@@ -99,6 +99,8 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.involve_mint_quota_warn',
       // #3097 — orders waiting for an exchange rate: same conversion queue.
       'ops.fx.rate_fetch_failed',
+      // #3097 (D7 follow-up) — the Bank of Thailand rate down for a day.
+      'ops.fx.bot_rate_unavailable',
       // #3093 — an approval held back as a possible repeat order: the same
       // conversion operators.
       'ops.conversion.merchant_order_identity_conflict',

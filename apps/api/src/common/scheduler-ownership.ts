@@ -20,7 +20,12 @@
  * (stored in the database, so a boot line cannot know its value), and
  * `referral_view_tracking=on` says invitation tracking is always on. Both keep
  * their place so existing greps still find them.
+ *
+ * `bot_fx` and `bot_fx_key` (#3097, founder decision D7) are the Bank of
+ * Thailand rate switch, as its literal-`1`-only gate reads it, and whether
+ * `BOT_FX_API_KEY` is set (`set` or `missing`, never the value).
  */
+import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
@@ -36,6 +41,12 @@ import {
 const BOOLEAN_SPELLINGS = ['true', 'false'];
 /** `apply` writes; the other two are the names the code and docs give report mode. */
 const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
+/**
+ * `BOT_FX_ENABLED` spellings the gate and its docs name. Compared exactly, not
+ * trimmed or lowercased, because the gate is exact: only the literal `1` is
+ * on, so `true` or ` 1 ` must show as `off(invalid)`.
+ */
+const BOT_FX_SPELLINGS = ['1', '0'];
 
 /**
  * A resolved state, suffixed `(invalid)` when the raw value was set to
@@ -116,6 +127,18 @@ export function describeSchedulerOwnership(
     env.PURCHASE_PAYOUT_REPAIR,
     PURCHASE_PAYOUT_REPAIR_SPELLINGS,
   );
+  // #3097 (D7): the Bank of Thailand switch as its own gate reads it (the
+  // injected env, never ambient process.env), and whether its key is present
+  // by the same trimmed test fetchBotFxRates uses. Never the key itself.
+  const botFxRaw = env.BOT_FX_ENABLED;
+  const botFxState = onOff(isBotFxEnabled(env));
+  const botFx =
+    botFxRaw === undefined ||
+    botFxRaw === '' ||
+    BOT_FX_SPELLINGS.includes(botFxRaw)
+      ? botFxState
+      : `${botFxState}(invalid)`;
+  const botFxKey = env.BOT_FX_API_KEY?.trim() ? 'set' : 'missing';
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -131,6 +154,8 @@ export function describeSchedulerOwnership(
     `referral_bonus=${referralBonus} ` +
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
-    `purchase_payout_repair=${purchasePayoutRepair}`
+    `purchase_payout_repair=${purchasePayoutRepair} ` +
+    `bot_fx=${botFx} ` +
+    `bot_fx_key=${botFxKey}`
   );
 }
