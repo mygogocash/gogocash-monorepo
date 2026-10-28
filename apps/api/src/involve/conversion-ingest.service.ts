@@ -480,9 +480,12 @@ const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
 
 /**
  * #3107 D3: true when this lifecycle write moved the row into approved. The
- * legacy path reports `legacy_applied` only for a new row or a status change;
- * the v2 path names both statuses. A duplicate never counts, so a row approved
- * before the stamp existed is never stamped by a later re-read.
+ * legacy path reports `legacy_applied` only for a new row or a status change.
+ * The v2 path names `from_status` only once the row's lifecycle is initialized,
+ * so a new row, and the first v2 write over a pre-v2 row, names none; the caller
+ * stamps such an `applied` only when this ingest first stored the row. A
+ * duplicate never counts, so a row approved before the stamp existed is never
+ * stamped by a later re-read.
  */
 function movedIntoApproved(
   outcome: ConversionLifecycleOutcome,
@@ -2440,9 +2443,17 @@ export class ConversionIngestService {
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
         await this.recordPartnerStatus(priced, partner);
-        // #3107 D3: after the word, as the last write of this branch.
+        // #3107 D3: after the word, as the last write of this branch. An
+        // `applied` write that names no prior status stamps only a row this
+        // ingest first stored (see `recordApprovedTime`).
         if (movedIntoApproved(outcome, priced)) {
-          await this.recordApprovedTime(priced, partner);
+          await this.recordApprovedTime(
+            priced,
+            partner,
+            outcome.outcome === 'applied' && outcome.from_status === undefined
+              ? firstStoredFrom
+              : undefined,
+          );
         }
       }
       return sideEffectPayload;
@@ -2519,10 +2530,19 @@ export class ConversionIngestService {
    * Guarded on the stored status still being approved and on the stamp being
    * absent or null, so a racing rejection is not stamped and no later write
    * moves the time. Runs only after `movedIntoApproved`.
+   *
+   * `firstStoredFrom` is passed only for an `applied` write that names no prior
+   * status. A pre-v2 row's first v2 re-read is such a write, so the stamp is
+   * written only for a row created at or after that instant, that is, a row this
+   * ingest first stored (the rule `stampPurchaseTerms` uses).
+   * Known limit: a pre-v2 pending row whose very first v2 write is its approval
+   * gets no stamp and falls back to the purchase-time rule in
+   * `isConfirmedConversion`.
    */
   private async recordApprovedTime(
     stored: Record<string, unknown>,
     partner: PartnerStatusReceipt,
+    firstStoredFrom?: Date,
   ): Promise<void> {
     await this.conversionModel.updateOne(
       {
@@ -2533,6 +2553,7 @@ export class ConversionIngestService {
             : partner.network,
         conversion_status: approvedConversionStatusMongoMatch(),
         partner_approved_at: null,
+        ...(firstStoredFrom ? { createdAt: { $gte: firstStoredFrom } } : {}),
       } as never,
       { $set: { partner_approved_at: new Date() } },
     );

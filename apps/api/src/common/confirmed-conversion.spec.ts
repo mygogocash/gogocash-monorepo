@@ -132,6 +132,24 @@ const rows: Array<{ name: string; row: Row; confirmed: boolean }> = [
     confirmed: true,
   },
   {
+    name: 'Involve, stamped after, unreadable purchase time, not paid',
+    row: approved({
+      source: 'involve',
+      partner_approved_at: AFTER,
+      datetime_conversion: '2026-12-01T00:00:00.000Z',
+    }),
+    confirmed: false,
+  },
+  {
+    name: 'Involve, invalid stamp date, bought after, not paid',
+    row: approved({
+      source: 'involve',
+      partner_approved_at: new Date(Number.NaN),
+      datetime_conversion: AFTER,
+    }),
+    confirmed: false,
+  },
+  {
     name: 'legacy row stored paid, stamped after',
     row: {
       source: 'involve',

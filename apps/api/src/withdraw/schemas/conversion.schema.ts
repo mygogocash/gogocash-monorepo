@@ -187,10 +187,11 @@ export class Conversion {
   /**
    * #3107 D3: when a partner ingest first moved this row into approved (or paid).
    * Set once by a guarded write (only while absent or null) after a lifecycle
-   * write that changed the status into approved, never on a duplicate notice, so
-   * a row approved before this field existed keeps no stamp and counts as
-   * approved before the paid-only cut-over. Written by ingest only; a feed cannot
-   * set it. Read through `isConfirmedConversion`. No index.
+   * write that changed the status into approved, never on a duplicate notice. A
+   * v2 write names its prior status only once the row's lifecycle is initialized,
+   * so a write that names none stamps only a row this ingest first stored. A row
+   * with no stamp is judged by its purchase time instead. Written by ingest only;
+   * a feed cannot set it. Read through `isConfirmedConversion`. No index.
    */
   @Prop({ type: Date, required: false })
   partner_approved_at?: Date;
