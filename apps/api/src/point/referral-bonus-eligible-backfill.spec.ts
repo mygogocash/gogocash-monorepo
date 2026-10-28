@@ -433,6 +433,26 @@ describe('planReferralBonusBackfill (#3101)', () => {
     });
   });
 
+  it('given the two groups owe different due counts > then each owed-purchases number comes from its own group', async () => {
+    const state = mixedState({
+      purchases: {
+        ...mixedState().purchases,
+        'u-before-inv': { owed: 2, due: 1 },
+      },
+    });
+    const { collections } = fakeDatabase(state);
+
+    const plan = await planReferralBonusBackfill({
+      collections,
+      runStartedAt: RUN_STARTED_AT,
+    });
+
+    expect({
+      payable: plan.report.owed_purchases_becoming_payable,
+      ineligible: plan.report.owed_purchases_settling_ineligible,
+    }).toEqual({ payable: 2, ineligible: 1 });
+  });
+
   it('given invited accounts > then owed purchases are counted as owed and as the nightly sweep would pick them up', async () => {
     const state = mixedState();
     const { collections, calls } = fakeDatabase(state);
@@ -619,7 +639,13 @@ describe('planReferralBonusBackfill (#3101)', () => {
       switchOn: plan.report.programme_switch_on,
       refused: plan.report.apply_off_refused,
       startLine: plan.report.programme_start_line,
-    }).toEqual({ switchOn: false, refused: null, startLine: null });
+      hold: plan.report.programme_hold_on,
+    }).toEqual({
+      switchOn: false,
+      refused: null,
+      startLine: null,
+      hold: false,
+    });
   });
 
   it('given an inviter stored as a number > then the account is counted, but not as invited', async () => {
@@ -890,4 +916,54 @@ describe('backfill-referral-bonus-eligible CLI (#3101)', () => {
       }).toEqual({ status: 1, refusal: REFUSAL, announcedApply: false });
     },
   );
+
+  it('given a refused argument and a password in MONGO_URI > then the password is redacted from the error', () => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-r',
+        './scripts/register-swc-runtime.cjs',
+        'scripts/backfill-referral-bonus-eligible.ts',
+        '--confirm-targt=s3cr3t-pass',
+      ],
+      {
+        cwd: path.resolve(__dirname, '../..'),
+        env: {
+          ...process.env,
+          MONGO_URI:
+            'mongodb://backfill-user:s3cr3t-pass@127.0.0.1:1/none?serverSelectionTimeoutMS=500',
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    expect({
+      status: result.status,
+      failed: result.stderr.includes('failed: Unknown argument'),
+      leaked: result.stderr.includes('s3cr3t-pass'),
+    }).toEqual({ status: 1, failed: true, leaked: false });
+  });
+
+  it('given no MONGO_URI > then it aborts before it reads the arguments or connects', () => {
+    const env = { ...process.env };
+    delete env.MONGO_URI;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-r',
+        './scripts/register-swc-runtime.cjs',
+        'scripts/backfill-referral-bonus-eligible.ts',
+      ],
+      {
+        cwd: path.resolve(__dirname, '../..'),
+        env,
+        encoding: 'utf8',
+      },
+    );
+
+    expect({
+      status: result.status,
+      aborted: result.stderr.includes('MONGO_URI is not set. Aborting.'),
+    }).toEqual({ status: 1, aborted: true });
+  });
 });
