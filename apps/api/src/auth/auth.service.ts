@@ -198,18 +198,21 @@ function isPhoneAddStepUpEnabled(
 }
 
 /**
- * #3670: how recent a password, Google or Facebook sign-in must be to earn a
- * phone-add proof. `auth_time` survives ID-token refreshes, so this is the
- * age of the sign-in itself.
+ * #3670: how recent a password or Facebook sign-in must be to earn a phone-add
+ * proof. `auth_time` survives ID-token refreshes, so this is the age of the
+ * sign-in itself.
  */
 export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 
-type PhoneAddMethod = 'email_code' | 'password' | 'google' | 'facebook';
+type PhoneAddMethod = 'email_code' | 'password' | 'facebook';
 
-/** The proof method each fresh Firebase sign-in earns (#3670). A Map, so no inherited key can match. */
+/**
+ * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
+ * inherited key can match. Google is not here: a Google member proves it with
+ * the code to the verified email, and proveForPhoneAdd refuses a Google sign-in.
+ */
 const PHONE_ADD_SIGN_IN_METHODS = new Map<string, PhoneAddMethod>([
   ['password', 'password'],
-  ['google.com', 'google'],
   ['facebook.com', 'facebook'],
 ]);
 
@@ -220,9 +223,11 @@ function loginText(value: unknown): string {
 /**
  * #3670 (D19): the ways this member can prove it is them before adding a
  * phone: a code to their verified email (a Google member's Gmail too), their
- * password, or a fresh Google or Facebook sign-in. LINE and Telegram
- * re-sign-ins come in a later slice. A member with none of these adds an
- * email first (the D19 fallback).
+ * own password, or a fresh Facebook sign-in through the account's main login
+ * (`id_firebase`). A login linked from Profile never counts, and a retired
+ * password login never counts (#4400). LINE and Telegram re-sign-ins come in a
+ * later slice. A member with none of these adds an email first (the D19
+ * fallback).
  */
 function phoneAddStepUpMethods(user: unknown): PhoneAddMethod[] {
   const row = (user ?? {}) as Record<string, unknown>;
@@ -235,17 +240,11 @@ function phoneAddStepUpMethods(user: unknown): PhoneAddMethod[] {
     !main.startsWith('deleted:');
   const methods: PhoneAddMethod[] = [];
   if (verifiedEmailOf(user)) methods.push('email_code');
-  if (hasPasswordLogin(user)) methods.push('password');
-  if (
-    loginText(row.id_google) ||
-    (realMain && (provider === 'google.com' || provider === 'google'))
-  ) {
-    methods.push('google');
-  }
-  if (
-    loginText(row.id_facebook) ||
-    (realMain && (provider === 'facebook.com' || provider === 'facebook'))
-  ) {
+  const linkedPassword = loginText(row.id_password) !== '';
+  const registeredPassword =
+    provider === 'password' && !passwordSignInRetired(row, main, 'password');
+  if (linkedPassword || registeredPassword) methods.push('password');
+  if (realMain && (provider === 'facebook.com' || provider === 'facebook')) {
     methods.push('facebook');
   }
   return methods;
@@ -255,8 +254,10 @@ function phoneAddStepUpMethods(user: unknown): PhoneAddMethod[] {
  * #3670: whether a fresh Firebase sign-in is one of THIS account's own logins
  * for its provider, the way signInFirebase resolves it. A password sign-in
  * counts only through the account's current password login: `id_password`
- * when it is set, else the password sign-up's `id_firebase`. So the old
- * address of a changed email never counts.
+ * when it is set, else the password sign-up's `id_firebase`, and never once
+ * that login is retired (#4400). So the old address of a changed email never
+ * counts. A Facebook sign-in counts only through the main login (`id_firebase`),
+ * never through a login linked from Profile.
  */
 function isOwnFirebaseLogin(
   user: unknown,
@@ -265,17 +266,20 @@ function isOwnFirebaseLogin(
 ): boolean {
   if (!uid) return false;
   const row = (user ?? {}) as Record<string, unknown>;
+  if (passwordSignInRetired(row, uid, provider)) return false;
   const main = loginText(row.id_firebase);
   if (provider === 'password') {
     const linked = loginText(row.id_password);
     if (linked) return uid === linked;
     return loginText(row.provider).toLowerCase() === 'password' && uid === main;
   }
-  if (provider === 'google.com') {
-    return uid === main || uid === loginText(row.id_google);
-  }
   if (provider === 'facebook.com') {
-    return uid === main || uid === loginText(row.id_facebook);
+    // Only an account created with Facebook keeps that login as id_firebase.
+    const accountProvider = loginText(row.provider).toLowerCase();
+    return (
+      (accountProvider === 'facebook.com' || accountProvider === 'facebook') &&
+      uid === main
+    );
   }
   return false;
 }
@@ -1553,10 +1557,12 @@ export class AuthService {
   /**
    * Link a Firebase-verified phone to the signed-in member.
    *
-   * #3665 — a member who already has a verified phone must first prove the
+   * #3665: a member who already has a verified phone must first prove the
    * current number ({@link proveCurrentPhone}) and pass that proof here before
-   * a DIFFERENT number replaces it. A member with no verified phone, or one
-   * confirming the number they already have, needs no proof.
+   * a DIFFERENT number replaces it. A member confirming the number they already
+   * have needs no proof. A first phone needs no proof, unless
+   * PHONE_ADD_STEP_UP_ENABLED=1 (#3670): then it needs the single-use
+   * `phone_add` proof from {@link proveForPhoneAdd}.
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
@@ -1616,11 +1622,12 @@ export class AuthService {
   /**
    * #3670 (D19) step 1 of adding a first phone: prove it is the member by how
    * they sign in. `firebaseIdToken` is a Firebase sign-in made in the last
-   * five minutes with one of the account's own password, Google or Facebook
-   * logins; `tempToken` is POST /auth/email/verify-otp's token for a code to
-   * the account's verified email. Exactly one of them. Returns a single-use,
-   * 10-minute `phone_add` proof for POST /auth/firebase. Nothing is written to
-   * the account, no session is minted, and no proof, token or email is logged.
+   * five minutes with the account's own password or its main Facebook login
+   * (`id_firebase`); `tempToken` is POST /auth/email/verify-otp's token for a
+   * code to the account's verified email, which is how a Google member proves
+   * it. Exactly one of them. Returns a single-use, 10-minute `phone_add` proof
+   * for POST /auth/firebase. Nothing is written to the account, no session is
+   * minted, and no proof, token or email is logged.
    */
   async proveForPhoneAdd(
     input: { userId: string; tempToken?: string; firebaseIdToken?: string },
@@ -1665,6 +1672,15 @@ export class AuthService {
         typeof decoded.firebase?.sign_in_provider === 'string'
           ? decoded.firebase.sign_in_provider
           : '';
+      // #3670: D19 never approved a Google re-sign-in. A Google member proves
+      // it with the code to the verified email instead.
+      if (provider === 'google.com') {
+        throw new BadRequestException({
+          code: 'USE_EMAIL_CODE',
+          message:
+            'Google sign-in cannot confirm a phone number. Use the code sent to your verified email instead.',
+        });
+      }
       const method = PHONE_ADD_SIGN_IN_METHODS.get(provider);
       const authTimeMs =
         typeof decoded.auth_time === 'number' &&

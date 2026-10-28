@@ -621,8 +621,8 @@ describe('API route inventory', () => {
     //   (step 3: spends the proof with a code to the new email). +3 paths,
     //   +3 total, +3 authenticated; Firebase + terms + per-member rate limit.
     // 2026-10-28 (#3670): POST /auth/reauth/add-phone (+1 path, +1 total,
-    //   +1 authenticated). Step 1 of adding a first phone: a fresh password,
-    //   Google or Facebook sign-in, or a code to the account's email, earns a
+    //   +1 authenticated). Step 1 of adding a first phone: a fresh password or
+    //   main Facebook sign-in, or a code to the account's email, earns a
     //   single-use phone_add proof. Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at

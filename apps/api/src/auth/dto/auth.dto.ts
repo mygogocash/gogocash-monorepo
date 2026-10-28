@@ -314,15 +314,15 @@ export class ProveCurrentPhoneDto {
 /**
  * POST /auth/reauth/add-phone body (#3670, step 1 of adding a first phone).
  * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
- * one of the account's own password, Google or Facebook logins, or
- * `temp_token` from POST /auth/email/verify-otp for a code to the account's
- * verified email.
+ * the account's own password or its main Facebook login, or `temp_token` from
+ * POST /auth/email/verify-otp for a code to the account's verified email (a
+ * Google member sends that).
  */
 export class ProveForPhoneAddDto {
   @ApiProperty({
     required: false,
     description:
-      "Firebase ID token from a fresh sign-in with one of the account's own password, Google or Facebook logins",
+      "Firebase ID token from a fresh sign-in with the account's own password or its main Facebook login",
   })
   @IsString()
   @IsOptional()

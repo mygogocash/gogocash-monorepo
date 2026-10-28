@@ -585,10 +585,11 @@ export class AuthController {
 
   /**
    * #3670 (D19) step 1 of adding a first phone: prove it is you by how you
-   * sign in (a fresh password, Google or Facebook sign-in, or a code to the
-   * account's email). Returns a single-use `reauth_proof` (10 minutes) for
-   * POST /auth/firebase, which needs it only while PHONE_ADD_STEP_UP_ENABLED=1.
-   * The proof is never logged, and only its hash is stored.
+   * sign in (a fresh password or main Facebook sign-in, or a code to the
+   * account's email; a Google member uses the code). Returns a single-use
+   * `reauth_proof` (10 minutes) for POST /auth/firebase, which needs it only
+   * while PHONE_ADD_STEP_UP_ENABLED=1. The proof is never logged, and only its
+   * hash is stored.
    */
   @Post('reauth/add-phone')
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

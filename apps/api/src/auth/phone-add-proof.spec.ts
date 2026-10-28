@@ -111,12 +111,22 @@ const MEMBER_FB = new Types.ObjectId('64d0000000000000000000d4');
 const MEMBER_LINE_ONLY = new Types.ObjectId('64d0000000000000000000e5');
 const MEMBER_CHANGED = new Types.ObjectId('64d0000000000000000000f6');
 const MEMBER_WITH_PHONE = new Types.ObjectId('64d0000000000000000000a7');
+const MEMBER_LINKED_GOOGLE = new Types.ObjectId('64d000000000000000000101');
+const MEMBER_LINE_LINKED_FB = new Types.ObjectId('64d000000000000000000102');
+const MEMBER_EMAIL_LINKED_FB = new Types.ObjectId('64d000000000000000000103');
+const MEMBER_RETIRED = new Types.ObjectId('64d000000000000000000104');
+const MEMBER_RETIRED_ONLY = new Types.ObjectId('64d000000000000000000105');
+const MEMBER_PHONE_AND_EMAIL = new Types.ObjectId('64d000000000000000000106');
 
 const EMAIL_PW = 'member.pw@gogocash.co';
 const EMAIL_LINE = 'member.line@gogocash.co';
 const GMAIL = 'member.g@gmail.com';
 const NEW_ADDRESS = 'new.address@gogocash.co';
+const EMAIL_FB_LINKED = 'fb.linked@gogocash.co';
+const EMAIL_RETIRED = 'retired.member@gogocash.co';
+const EMAIL_PHONE = 'phone.member@gogocash.co';
 const PHONE_HELD = '+66811111111';
+const PHONE_OTHER = '+66822222222';
 const NEW_PHONE = '+66833333333';
 const JWT_SECRET = 'phone-add-spec-secret';
 
@@ -127,6 +137,9 @@ type Member = {
   email?: string;
   email_verified?: boolean;
   id_password?: string;
+  id_google?: string;
+  id_facebook?: string;
+  retired_password_uids?: string[];
   verified_phone_e164?: string;
   mobile?: string;
   sessions_revoked_at?: Date;
@@ -179,6 +192,56 @@ function makeHarness() {
       provider: 'line',
       verified_phone_e164: PHONE_HELD,
       mobile: PHONE_HELD,
+    },
+    // LINE sign-up that linked a Google login from Profile: no email, no password.
+    {
+      _id: MEMBER_LINKED_GOOGLE,
+      id_firebase: 'line_h',
+      provider: 'line',
+      id_google: 'google-linked',
+    },
+    // LINE sign-up that linked a Facebook login from Profile: no email.
+    {
+      _id: MEMBER_LINE_LINKED_FB,
+      id_firebase: 'line_i',
+      provider: 'line',
+      id_facebook: 'fb-linked-line',
+    },
+    // Email and password sign-up that linked a Facebook login from Profile.
+    {
+      _id: MEMBER_EMAIL_LINKED_FB,
+      id_firebase: 'pw-fbl',
+      provider: 'password',
+      email: EMAIL_FB_LINKED,
+      email_verified: true,
+      id_facebook: 'fb-linked-email',
+    },
+    // Password sign-up whose login an email change retired (#4400), with no
+    // password linked since.
+    {
+      _id: MEMBER_RETIRED,
+      id_firebase: 'pw-retired',
+      provider: 'password',
+      email: EMAIL_RETIRED,
+      email_verified: true,
+      retired_password_uids: ['pw-retired'],
+    },
+    // The same, with no verified email: its only login is retired.
+    {
+      _id: MEMBER_RETIRED_ONLY,
+      id_firebase: 'pw-retired-only',
+      provider: 'password',
+      retired_password_uids: ['pw-retired-only'],
+    },
+    // Has a verified email and a verified phone, so it can prove itself.
+    {
+      _id: MEMBER_PHONE_AND_EMAIL,
+      id_firebase: 'pw-phone',
+      provider: 'password',
+      email: EMAIL_PHONE,
+      email_verified: true,
+      verified_phone_e164: PHONE_OTHER,
+      mobile: PHONE_OTHER,
     },
   ];
   const byId = (id: Types.ObjectId) =>
@@ -244,7 +307,14 @@ beforeEach(() => {
     'pw-new': signIn('pw-new', 'password'),
     'google-main': signIn('google-main', 'google.com'),
     'fb-main': signIn('fb-main', 'facebook.com'),
-    'google-other': signIn('google-someone-else', 'google.com'),
+    'google-linked': signIn('google-linked', 'google.com'),
+    'fb-stranger': signIn('fb-stranger', 'facebook.com'),
+    'fb-linked-line': signIn('fb-linked-line', 'facebook.com'),
+    'fb-linked-email': signIn('fb-linked-email', 'facebook.com'),
+    'fb-same-uid': signIn('google-main', 'facebook.com'),
+    'pw-retired': signIn('pw-retired', 'password'),
+    'pw-retired-only': signIn('pw-retired-only', 'password'),
+    'pw-phone': signIn('pw-phone', 'password'),
     'pw-stale': signIn(
       'pw-main',
       'password',
@@ -253,6 +323,12 @@ beforeEach(() => {
     'new-number': {
       uid: `phone-uid-${NEW_PHONE}`,
       phone_number: NEW_PHONE,
+      auth_time: Math.floor(Date.now() / 1000),
+      firebase: { sign_in_provider: 'phone' },
+    },
+    'held-number': {
+      uid: `phone-uid-${PHONE_HELD}`,
+      phone_number: PHONE_HELD,
       auth_time: Math.floor(Date.now() / 1000),
       firebase: { sign_in_provider: 'phone' },
     },
@@ -322,7 +398,7 @@ describe('POST /auth/firebase: a first phone needs a fresh proof while the switc
     );
     const someoneElse = await service.proveForPhoneAdd({
       userId: MEMBER_GOOGLE.toHexString(),
-      firebaseIdToken: 'google-main',
+      tempToken: await codeFor(service, GMAIL),
     });
 
     for (const proof of [emailChange.reauth_proof, someoneElse.reauth_proof]) {
@@ -380,6 +456,40 @@ describe('POST /auth/firebase: a first phone needs a fresh proof while the switc
     });
     expect(claimVerifiedPhone).not.toHaveBeenCalled();
   });
+
+  it('lets a member confirm the number already on the account with no proof, switch on', async () => {
+    const { service, claimVerifiedPhone } = makeHarness();
+
+    const result = await service.verifyPhone(
+      'held-number',
+      MEMBER_WITH_PHONE.toHexString(),
+    );
+
+    expect(result.user).toMatchObject({ verified_phone_e164: PHONE_HELD });
+    expect(claimVerifiedPhone).toHaveBeenCalledTimes(1);
+    expect(claimVerifiedPhone.mock.calls[0][1]).toBe(PHONE_HELD);
+  });
+
+  it('replacing a verified phone needs the #3665 proof, so a phone_add proof is refused', async () => {
+    const { service, claimVerifiedPhone } = makeHarness();
+    const { reauth_proof } = await service.proveForPhoneAdd({
+      userId: MEMBER_PHONE_AND_EMAIL.toHexString(),
+      firebaseIdToken: 'pw-phone',
+    });
+
+    const error = await refusal(
+      service.verifyPhone(
+        'new-number',
+        MEMBER_PHONE_AND_EMAIL.toHexString(),
+        reauth_proof,
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PHONE_PROOF_REQUIRED',
+    });
+    expect(claimVerifiedPhone).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670)', () => {
@@ -390,12 +500,6 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       MEMBER_LINE_PW,
       'pw-linked',
       'password',
-    ],
-    [
-      'a Google member, with a fresh Google sign-in',
-      MEMBER_GOOGLE,
-      'google-main',
-      'google',
     ],
     [
       'a Facebook member, with a fresh Facebook sign-in',
@@ -427,6 +531,19 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       });
     },
   );
+
+  it('accepts a fresh sign-in through the main Facebook login (id_firebase), end to end', async () => {
+    const { service, byId } = makeHarness();
+    const { reauth_proof } = await service.proveForPhoneAdd({
+      userId: MEMBER_FB.toHexString(),
+      firebaseIdToken: 'fb-main',
+    });
+
+    await expect(
+      service.verifyPhone('new-number', MEMBER_FB.toHexString(), reauth_proof),
+    ).resolves.toMatchObject({ user: { verified_phone_e164: NEW_PHONE } });
+    expect(byId(MEMBER_FB)?.verified_phone_e164).toBe(NEW_PHONE);
+  });
 
   it("issues one for a code to the account's verified email (a Google member's Gmail too)", async () => {
     const { service, proofModel } = makeHarness();
@@ -463,7 +580,6 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
     const { service, proofModel } = makeHarness();
 
     for (const [member, token] of [
-      [MEMBER_GOOGLE, 'google-other'],
       [MEMBER_LINE_PW, 'pw-main'],
       [MEMBER_CHANGED, 'pw-old'],
     ] as const) {
@@ -483,6 +599,125 @@ describe('POST /auth/reauth/add-phone: prove it is you by how you sign in (#3670
       }),
     ).resolves.toMatchObject({ purpose: 'phone_add' });
   });
+
+  it('refuses a Google sign-in even for the main login, and says to use the code sent to the verified email', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_GOOGLE.toHexString(),
+        firebaseIdToken: 'google-main',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'USE_EMAIL_CODE' });
+    expect((error.getResponse() as { message: string }).message).toMatch(
+      /code sent to your verified email/,
+    );
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it("refuses a Google login linked from Profile, which is not the account's main login", async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_LINKED_GOOGLE.toHexString(),
+        firebaseIdToken: 'google-linked',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'ADD_EMAIL_FIRST' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'a LINE member with no email',
+      MEMBER_LINE_LINKED_FB,
+      'fb-linked-line',
+      'ADD_EMAIL_FIRST',
+    ],
+    [
+      'a member with a verified email',
+      MEMBER_EMAIL_LINKED_FB,
+      'fb-linked-email',
+      'SIGN_IN_MISMATCH',
+    ],
+  ] as const)(
+    'refuses a Facebook login linked from Profile (%s)',
+    async (_who, member, token, code) => {
+      const { service, proofModel } = makeHarness();
+
+      const error = await refusal(
+        service.proveForPhoneAdd({
+          userId: member.toHexString(),
+          firebaseIdToken: token,
+        }),
+      );
+
+      expect(error.getResponse()).toMatchObject({ code });
+      expect(proofModel.rows).toHaveLength(0);
+    },
+  );
+
+  it("refuses a stranger's fresh Facebook sign-in for a member whose main login is Facebook", async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_FB.toHexString(),
+        firebaseIdToken: 'fb-stranger',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SIGN_IN_MISMATCH' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('refuses a Facebook sign-in that shares the uid of an account created with Google', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_GOOGLE.toHexString(),
+        firebaseIdToken: 'fb-same-uid',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SIGN_IN_MISMATCH' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'the old password login of a changed email, with a verified email',
+      MEMBER_RETIRED,
+      'pw-retired',
+      'SIGN_IN_MISMATCH',
+    ],
+    [
+      'a retired password login, with no verified email',
+      MEMBER_RETIRED_ONLY,
+      'pw-retired-only',
+      'ADD_EMAIL_FIRST',
+    ],
+  ] as const)(
+    'a retired password login never proves a phone add (%s)',
+    async (_who, member, token, code) => {
+      const { service, proofModel } = makeHarness();
+
+      const error = await refusal(
+        service.proveForPhoneAdd({
+          userId: member.toHexString(),
+          firebaseIdToken: token,
+        }),
+      );
+
+      expect(error.getResponse()).toMatchObject({ code });
+      expect(proofModel.rows).toHaveLength(0);
+    },
+  );
 
   it('refuses a code to another address, a forged code, and the email route for a member with no verified email', async () => {
     const { service } = makeHarness();
