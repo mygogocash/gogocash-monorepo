@@ -193,18 +193,21 @@ export default function FormField(props: FormFieldProps) {
         className={`${base} ${INPUT_BOX} ${icon ? "pr-10 pl-3" : "px-3"}`}
       />
     );
-    control = icon ? (
+    // One element tree with or without an icon. Swapping a bare <input> for a
+    // wrapped one remounts it, and a focused box loses focus and its caret
+    // (MemberLookupField's icon comes and goes with each answer).
+    control = (
       <span className="relative flex">
         {input}
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute top-2.5 right-3 flex h-5 w-5 items-center justify-center ${STATE_ICON[state]}`}
-        >
-          <FrameIcon name={icon} size={20} strokeWidth={2} />
-        </span>
+        {icon ? (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-2.5 right-3 flex h-5 w-5 items-center justify-center ${STATE_ICON[state]}`}
+          >
+            <FrameIcon name={icon} size={20} strokeWidth={2} />
+          </span>
+        ) : null}
       </span>
-    ) : (
-      input
     );
   }
 

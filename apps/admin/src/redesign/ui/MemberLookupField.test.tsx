@@ -217,6 +217,53 @@ describe("redesign MemberLookupField", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onMember).toHaveBeenLastCalledWith(null);
     expect(onMember).toHaveBeenCalledTimes(4);
+    // The box agrees with the page: nothing found is shown for the cleared text.
+    expect(screen.queryByText("somchai.k")).toBeNull();
+    expect(box()).toHaveAccessibleDescription(HINT);
+  });
+
+  it("given a failure that lands after the text changed > then it is dropped, and the lookup for the new text stays busy", async () => {
+    let failOld!: (error: unknown) => void;
+    const old = new Promise<AdminV2MemberLookupResponse>((_, reject) => {
+      failOld = reject;
+    });
+    const fresh = deferred<AdminV2MemberLookupResponse>();
+    lookup.mockReturnValueOnce(old).mockReturnValueOnce(fresh.promise);
+    render(<Lookup />);
+    typeText("somchai@example.com");
+    await pause();
+    typeText("nok@example.com");
+    await pause();
+    const busyArea = () => document.querySelector('[aria-busy="true"]');
+    expect(busyArea()).not.toBeNull();
+    await act(async () => {
+      failOld(Object.assign(new Error("Server error"), { status: 500 }));
+    });
+    expect(busyArea()).not.toBeNull();
+    await act(async () => {
+      fresh.resolve(found(NOK));
+    });
+    expect(screen.getByText("nok.p")).toBeTruthy();
+  });
+
+  it("given an answer while the admin is typing > then the box stays the same element and keeps focus, so the next keys land in it", async () => {
+    lookup.mockResolvedValueOnce(NONE).mockResolvedValue(found(SOMCHAI));
+    render(<Lookup />);
+    const input = box() as HTMLInputElement;
+    input.focus();
+    typeText("nobody@example.com");
+    await pause();
+    expect(input).toHaveAccessibleDescription(NOT_FOUND);
+    expect(box()).toBe(input);
+    expect(input).toHaveFocus();
+    typeText("somchai@example.com");
+    await pause();
+    expect(input).toHaveAccessibleDescription("Member found by email.");
+    expect(box()).toBe(input);
+    expect(input).toHaveFocus();
+    typeText("somchai@example.co");
+    expect(box()).toBe(input);
+    expect(input).toHaveFocus();
   });
 
   it("given no member > then the red cross look with the Merge board's words, and the page gets nothing", async () => {

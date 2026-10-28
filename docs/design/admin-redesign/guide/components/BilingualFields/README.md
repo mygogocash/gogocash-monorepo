@@ -1,6 +1,6 @@
 # BilingualFields
 
-One text in Thai and English (and Vietnamese where a board draws it), side by side, with a character counter that counts Thai and Vietnamese as a reader sees them, and locked words such as {percent} that typing cannot remove.
+One text in Thai and English (and Vietnamese where a board draws it), side by side, with a character counter that counts Thai and Vietnamese as a reader sees them, and locked words such as {percent} that typing cannot remove while other text stays.
 
 ## When to use
 
@@ -36,6 +36,7 @@ Not for:
 
 - Default, too long, a locked word missing (after a paste or a drop), a refused edit ("{percent} stays in the English text. Type around it."), disabled.
 - A required box left empty is reported to the page (Save off) but not drawn red.
+- Text that is only spaces counts as empty. Trim each value before saving, or an optional box can save " ".
 
 ## Keyboard and screen readers
 
@@ -54,5 +55,5 @@ Not for:
 ## Source
 
 - `apps/admin/src/redesign/ui/BilingualFields.tsx` and its test.
-- Page 45 (#4234): English and Thai side by side; {percent} and {limit} locked; 1C a paste that lost one. Page 38 (#4226): three languages and 50,000 characters a language. Page 50 (#4239): English required, Thai and Vietnamese optional. Page 59 (#4249): a card line with a counter.
+- Page 45 (#4234): English and Thai side by side; {percent} and {limit} locked; 1C a paste that lost one. Page 38 (#4226): three languages and 50,000 characters a language (see the unit note under `maxCharacters`). Page 50 (#4239): English required, Thai and Vietnamese optional. Page 59 (#4249): a card line with a counter.
 - `docs/design/admin-redesign/v2/README.md`, section 11: Thai text uses combining marks.

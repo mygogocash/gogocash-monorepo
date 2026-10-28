@@ -30,7 +30,7 @@ Not for:
 ## Keyboard and screen readers
 
 - Enter, a comma, or leaving the box adds the typed word. Enter never submits the form around the box, and the Enter that confirms an input method (Vietnamese Telex) adds nothing.
-- Pasting "nike, adidas, puma" adds every word before the last comma; the last one stays typed.
+- Pasting "nike, adidas, puma" adds every word before the last comma; the last one stays typed. A list pasted one word per line, or a spreadsheet row (tab separated), splits the same way.
 - A word already there, in any case or Unicode form, is not added again; the status line says so.
 - Each remove button is named "Remove <word>". Removing a word puts focus back in the box.
 - The status line is a live region from the first render; the same message twice is announced twice.

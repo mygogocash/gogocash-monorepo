@@ -20,7 +20,7 @@ Not for:
 
 ## Anatomy and sizes
 
-- A table in a `line` bordered box with `radius-xl`; it scrolls sideways if it must.
+- A table in a `line` bordered box with `radius-xl`; below about 640px wide its columns narrow instead of scrolling (a minimum width is a known follow-up).
 - Columns: the fact (160px, `ink-muted`, 500), the left record, a 128px middle column for the pill and `between`, the right record.
 - The heading row on `subtle`: each record's title with its action 8px under it.
 - Rows: 12px 16px padding over a `line` hairline; long values wrap.

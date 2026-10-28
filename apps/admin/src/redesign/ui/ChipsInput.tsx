@@ -108,17 +108,18 @@ export default function ChipsInput({
     setDraft(rest);
   }
 
-  // A one-line box turns the line breaks of a pasted list into spaces
-  // (Chrome), so a list pasted one word per line is split here instead.
+  // A one-line box turns the line breaks of a pasted list into spaces and
+  // keeps a spreadsheet row's tabs (Chrome), so a list pasted one word per
+  // line or per cell is split here instead.
   function onDraftPaste(event: ReactClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData.getData("text/plain");
-    if (!/[\r\n]/.test(pasted)) return;
+    if (!/[\t\r\n]/.test(pasted)) return;
     event.preventDefault();
     const input = event.currentTarget;
     const start = input.selectionStart ?? draft.length;
     const end = input.selectionEnd ?? draft.length;
     const parts = `${draft.slice(0, start)}${pasted}${draft.slice(end)}`.split(
-      /[,\r\n]/,
+      /[,\t\r\n]/,
     );
     const rest = parts.pop() ?? "";
     add(parts);

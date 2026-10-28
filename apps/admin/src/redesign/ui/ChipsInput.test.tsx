@@ -76,6 +76,26 @@ describe("redesign ChipsInput", () => {
     expect(box().value).toBe("puma");
   });
 
+  it("given a list pasted over selected text > then the pasted words replace the selection", () => {
+    render(<Words />);
+    fireEvent.change(box(), { target: { value: "nike" } });
+    box().setSelectionRange(0, 4);
+    fireEvent.paste(box(), {
+      clipboardData: { getData: () => "adidas\npuma" },
+    });
+    expect(chips()).toEqual(["adidas"]);
+    expect(box().value).toBe("puma");
+  });
+
+  it("given a spreadsheet row pasted (tab separated) > then each cell becomes a chip", () => {
+    render(<Words />);
+    fireEvent.paste(box(), {
+      clipboardData: { getData: () => "asics\tfila\tpuma" },
+    });
+    expect(chips()).toEqual(["asics", "fila"]);
+    expect(box().value).toBe("puma");
+  });
+
   it("given a paste with no line break > then the browser pastes it as usual", () => {
     render(<Words />);
     expect(

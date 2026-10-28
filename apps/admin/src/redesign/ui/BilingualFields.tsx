@@ -26,7 +26,8 @@ export type BilingualFieldsProps = {
   hint?: string;
   /**
    * Words every box with text must keep, written exactly: `["{percent}", "{limit}"]`.
-   * Typing, deleting or cutting cannot remove or change one. A paste or a drop
+   * Typing, deleting or cutting cannot remove the last copy of one, or change
+   * it, while other text stays (clearing the whole box is allowed). A paste or a drop
    * that loses one is kept, drawn in red and reported as a problem (page 45, 1C).
    */
   placeholders?: readonly string[];
@@ -176,7 +177,8 @@ type Refusal = { id: number; text: string };
  * The BilingualFields card: one text in two or three languages, side by side
  * (one under another on narrow screens). Each box counts characters as a
  * reader sees them, Thai and Vietnamese marks included, and keeps the locked
- * words such as {percent}: typing cannot remove or change one, the locked
+ * words such as {percent}: typing cannot remove the last copy of one or change
+ * it (clearing the whole box is allowed), the locked
  * words show as chips under the box, and a paste that loses one turns the box
  * red. A refused edit is explained in the status line under the boxes.
  */
