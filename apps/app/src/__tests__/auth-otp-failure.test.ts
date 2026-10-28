@@ -108,4 +108,15 @@ describe("auth failure copy (issues #250/#236)", () => {
     );
     expect(nextOtpSendCooldownSeconds("rate-limit", 0)).toBe(OTP_RATE_LIMIT_COOLDOWN_SECONDS);
   });
+
+  it("#2816 > the stale phone sign-in copy resolves to Thai and Vietnamese", () => {
+    const stale =
+      "Your phone sign-in has expired. Request a new code and try again.";
+    expect(translateCopy(stale, "th")).toBe(
+      "การเข้าสู่ระบบด้วยหมายเลขโทรศัพท์หมดอายุแล้ว ขอรหัสใหม่แล้วลองอีกครั้ง",
+    );
+    expect(translateCopy(stale, "vi")).toBe(
+      "Lượt đăng nhập bằng số điện thoại đã hết hạn. Hãy yêu cầu mã mới rồi thử lại.",
+    );
+  });
 });
