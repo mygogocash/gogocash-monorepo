@@ -238,6 +238,20 @@ export function assertBackfillApplyTarget(
 }
 
 /**
+ * The pre-connect gate, run before MongoClient connects: reads the arguments
+ * and, for any write, confirms the target. A refused run touches no database.
+ */
+export function resolveBackfillRun(
+  argv: readonly string[],
+  uri: string,
+): { applyOn: boolean; applyOff: boolean } {
+  const { applyOn, applyOff, confirmTarget } =
+    parseReferralBonusBackfillArgs(argv);
+  if (applyOn || applyOff) assertBackfillApplyTarget(uri, confirmTarget);
+  return { applyOn, applyOff };
+}
+
+/**
  * What the backfill does with one account. Reads the stamp and the creation
  * date the way the payout engine reads them (`resolveReferee`,
  * `readStoredDate`), so the script and the engine agree on who is unstamped.
@@ -507,9 +521,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const log = (line: string) => console.log(`${LOG_PREFIX} ${line}`);
-  const { applyOn, applyOff, confirmTarget } = parseReferralBonusBackfillArgs(
-    process.argv.slice(2),
-  );
   const described = describeMongoTarget(uri);
   log(
     `target: ${
@@ -518,7 +529,7 @@ async function main(): Promise<void> {
         : 'unreadable MONGO_URI'
     }`,
   );
-  if (applyOn || applyOff) assertBackfillApplyTarget(uri, confirmTarget);
+  const { applyOn, applyOff } = resolveBackfillRun(process.argv.slice(2), uri);
   log(
     `mode: ${
       applyOn || applyOff

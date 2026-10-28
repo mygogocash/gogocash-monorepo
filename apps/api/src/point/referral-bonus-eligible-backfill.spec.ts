@@ -9,6 +9,7 @@ import {
   classifyBackfillAccount,
   parseReferralBonusBackfillArgs,
   planReferralBonusBackfill,
+  resolveBackfillRun,
   runReferralBonusEligibleBackfill,
   type BackfillAccountRow,
   type ReferralBonusBackfillCollections,
@@ -218,6 +219,17 @@ describe('parseReferralBonusBackfillArgs (#3101)', () => {
     ).toEqual({ applyOn: true, applyOff: true, confirmTarget: LABEL });
   });
 
+  it('given one apply flag > then only that write is asked for', () => {
+    const confirm = `--confirm-target=${LABEL}`;
+    expect({
+      on: parseReferralBonusBackfillArgs(['--apply', confirm]),
+      off: parseReferralBonusBackfillArgs(['--apply-off', confirm]),
+    }).toEqual({
+      on: { applyOn: true, applyOff: false, confirmTarget: LABEL },
+      off: { applyOn: false, applyOff: true, confirmTarget: LABEL },
+    });
+  });
+
   it('given --dry-run beside an apply flag > then the dry run wins', () => {
     expect(
       parseReferralBonusBackfillArgs(['--apply', '--apply-off', '--dry-run']),
@@ -263,6 +275,29 @@ describe('assertBackfillApplyTarget (#3101)', () => {
     expect(
       thrownMessage(() => assertBackfillApplyTarget('not-a-mongo-uri', LABEL)),
     ).toBe('MONGO_URI could not be read safely; refusing to apply.');
+  });
+});
+
+describe('resolveBackfillRun (#3101)', () => {
+  it('given a write flag and no target > then it refuses, naming the target, before any write is asked for', () => {
+    const expected = `Apply requires --confirm-target=${LABEL}.`;
+    expect({
+      on: thrownMessage(() => resolveBackfillRun(['--apply'], URI)),
+      off: thrownMessage(() => resolveBackfillRun(['--apply-off'], URI)),
+    }).toEqual({ on: expected, off: expected });
+  });
+
+  it('given a dry run, or one write with its target > then only the asked-for write is returned and nothing is refused', () => {
+    const confirm = `--confirm-target=${LABEL}`;
+    expect({
+      dryRun: resolveBackfillRun([], URI),
+      on: resolveBackfillRun(['--apply', confirm], URI),
+      off: resolveBackfillRun(['--apply-off', confirm], URI),
+    }).toEqual({
+      dryRun: { applyOn: false, applyOff: false },
+      on: { applyOn: true, applyOff: false },
+      off: { applyOn: false, applyOff: true },
+    });
   });
 });
 
@@ -495,6 +530,25 @@ describe('planReferralBonusBackfill (#3101)', () => {
       ],
     });
     expect(SWITCH_TURNED_ON_FILTER).toEqual(calls.activityFind[0].filter);
+  });
+
+  it('given the activity log records the switch turned on after the run started > then the cut-off stays at the run start and the newer account is left', async () => {
+    const state = mixedState({
+      switchOnRows: [
+        { occurred_at: new Date(RUN_STARTED_AT.getTime() + 3_600_000) },
+      ],
+    });
+    const { collections } = fakeDatabase(state);
+
+    const plan = await planReferralBonusBackfill({
+      collections,
+      runStartedAt: RUN_STARTED_AT,
+    });
+
+    expect({
+      cutoff: plan.report.apply_off_cutoff,
+      left: plan.report.left_unstamped_after_cutoff,
+    }).toEqual({ cutoff: '2026-10-28T12:00:00.000Z', left: 1 });
   });
 
   it('given the switch is on now with no record of it being turned on > then the report says --apply-off would refuse', async () => {
