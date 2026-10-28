@@ -92,6 +92,32 @@ export function isConfirmedConversion(
 }
 
 /**
+ * #3107 paid-only, for the "we tracked your purchase" notice: whether this
+ * order, still waiting for the partner's approval, will also need the partner's
+ * payment before it is Confirmed (withdrawable). It asks
+ * {@link isConfirmedConversion} about the same row approved at the cut-over, so
+ * the notice never promises the money sooner than the withdraw gate releases
+ * it. The cut-over stands in for the approval time because an order still
+ * pending when the notice goes out is, in practice, approved after the cut-over
+ * (Involve validates for about 60 days); the rare order approved before it
+ * becomes withdrawable sooner than the notice says, never later. A row the
+ * partner has already paid does not wait. With no cut-over nothing waits.
+ */
+export function waitsForPartnerPayment(
+  row: Record<string, unknown>,
+  paidOnlyFrom: Date | null,
+): boolean {
+  return !isConfirmedConversion(
+    {
+      ...row,
+      conversion_status: 'approved',
+      partner_approved_at: paidOnlyFrom,
+    },
+    paidOnlyFrom,
+  );
+}
+
+/**
  * The Mongo twin of {@link isConfirmedConversion} for a row whose status the
  * caller already matched as approved. One clause per branch, in the same order;
  * the spec checks the two agree row for row. Built fresh on every call, because

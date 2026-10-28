@@ -88,6 +88,14 @@ export class NotificationDeliveryVars {
    */
   @Prop({ type: String, required: false })
   dueAt?: string;
+
+  /**
+   * The `cashback.tracked` copy selector (#3107 paid-only). Stored so the
+   * Activity row repeats the sentence the email and LINE message carried;
+   * without it the row would re-render with today's "once the store confirms".
+   */
+  @Prop({ type: String, required: false })
+  withdrawableWhen?: string;
 }
 
 export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(

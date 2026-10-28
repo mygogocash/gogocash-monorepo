@@ -2408,6 +2408,21 @@ describe('ConversionIngestService', () => {
       ...overrides,
     });
 
+    // #3107: these tests own PAID_ONLY_WITHDRAW_FROM, so a value in the shell
+    // or an .env file cannot change what they see.
+    const savedPaidOnlyFrom = process.env.PAID_ONLY_WITHDRAW_FROM;
+    const CUT_OVER = '2026-11-10T00:00:00+07:00';
+    beforeEach(() => {
+      delete process.env.PAID_ONLY_WITHDRAW_FROM;
+    });
+    afterEach(() => {
+      if (savedPaidOnlyFrom === undefined) {
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+      } else {
+        process.env.PAID_ONLY_WITHDRAW_FROM = savedPaidOnlyFrom;
+      }
+    });
+
     it('given a pending postback for a known user > then dispatches cashback.tracked keyed on the conversion id', async () => {
       await service.upsertFromPostback(trackedPostback());
 
@@ -2436,6 +2451,70 @@ describe('ConversionIngestService', () => {
         }),
       );
     });
+
+    it("given the paid-only cut-over is set and a pending Involve postback > then the tracked notice says the cashback waits for the store's payment, even for a purchase made before the cut-over (#3107)", async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+      await service.upsertFromPostback(
+        trackedPostback({ conversion_id: '9120' }),
+      );
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: HEX24,
+        event: 'cashback.tracked',
+        occurrenceId: 'involve:conversion:9120',
+        vars: {
+          amount: '42.50',
+          currency: 'THB',
+          merchant: 'Shopee',
+          reference: '9120',
+          withdrawableWhen: 'partner_paid',
+        },
+      });
+    });
+
+    it.each([[''], ['   '], ['10 Nov please']])(
+      "given the paid-only cut-over is %p > then the tracked vars are exactly today's",
+      async (value) => {
+        const warn = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        process.env.PAID_ONLY_WITHDRAW_FROM = value;
+
+        await service.upsertFromPostback(
+          trackedPostback({ conversion_id: '9121' }),
+        );
+
+        expect(notifications.dispatch).toHaveBeenCalledWith({
+          userId: HEX24,
+          event: 'cashback.tracked',
+          occurrenceId: 'involve:conversion:9121',
+          vars: {
+            amount: '42.50',
+            currency: 'THB',
+            merchant: 'Shopee',
+            reference: '9121',
+          },
+        });
+        expect(notifications.dispatch.mock.calls[0][0].vars).not.toHaveProperty(
+          'withdrawableWhen',
+        );
+        warn.mockRestore();
+      },
+    );
+
+    it.each([['approved'], ['paid']])(
+      'given the paid-only cut-over is set and a %s postback > then no member notice is sent (#3107)',
+      async (status) => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        await service.upsertFromPostback(
+          trackedPostback({ status, conversion_id: '9122' }),
+        );
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      },
+    );
 
     it('given an already-approved postback > then no tracked notification is dispatched', async () => {
       // The approved transition has no member notice until a correct "confirmed"

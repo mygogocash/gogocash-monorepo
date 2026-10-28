@@ -80,6 +80,16 @@ function promisesInviterCash(vars: NotificationEventVars): boolean {
 }
 
 /**
+ * Whether the tracked notice says the cashback becomes withdrawable once the
+ * store has paid GoGoCash rather than once it confirms the order (#3107
+ * paid-only). Only the exact value the sender writes counts, so a missing or
+ * mistyped selector keeps today's sentence.
+ */
+function withdrawableOncePaid(vars: NotificationEventVars): boolean {
+  return vars.withdrawableWhen === 'partner_paid';
+}
+
+/**
  * "25.00 USDT" — the amount and currency exactly as the caller formatted them.
  *
  * Only the no-amount fallback is localized. Translating the number itself (Thai
@@ -148,11 +158,17 @@ const en: NotificationLocaleCopy = {
     subject: (vars) => `We tracked ${enMoney(vars)} cashback on your purchase`,
     lines: (vars) => [
       `We tracked your purchase at ${vars.merchant?.trim() || 'a partner store'}. ${enMoney(vars)} cashback is now pending.`,
-      'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+      withdrawableOncePaid(vars)
+        ? 'Pending means the store still has to confirm your order and pay GoGoCash for it. Once the store has paid, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.'
+        : 'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
       'You do not need to do anything. We will let you know when it is confirmed.',
       ...enReference(vars),
     ],
   },
+  // #3107: nothing sends this notice today (#4158 removed the purchase
+  // payout's sender). A new sender must send it only when
+  // `isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom())` first turns
+  // true, so that under paid-only it waits for the partner's payment.
   'cashback.confirmed': {
     subject: (vars) => `Your ${enMoney(vars)} cashback is confirmed`,
     lines: (vars) => [
@@ -337,7 +353,9 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: (vars) => `เราบันทึกเงินคืน ${thMoney(vars)} จากการซื้อของคุณแล้ว`,
     lines: (vars) => [
       `เราบันทึกการซื้อของคุณที่ ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} แล้ว เงินคืน ${thMoney(vars)} อยู่ระหว่างรอดำเนินการ`,
-      'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+      withdrawableOncePaid(vars)
+        ? 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณและชำระเงินให้ GoGoCash เมื่อร้านค้าชำระเงินแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน'
+        : 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
       'คุณไม่ต้องทำอะไรเพิ่ม เราจะแจ้งให้ทราบเมื่อเงินคืนได้รับการยืนยัน',
       ...thReference(vars),
     ],
@@ -512,7 +530,9 @@ const vi: Partial<NotificationLocaleCopy> = {
       `Đã ghi nhận ${viMoney(vars)} hoàn tiền cho đơn hàng của bạn`,
     lines: (vars) => [
       `Chúng tôi đã ghi nhận đơn hàng của bạn tại ${vars.merchant?.trim() || 'cửa hàng đối tác'}. Khoản hoàn tiền ${viMoney(vars)} đang chờ xử lý.`,
-      'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+      withdrawableOncePaid(vars)
+        ? 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn và thanh toán cho GoGoCash. Khi cửa hàng đã thanh toán, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.'
+        : 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
       'Bạn không cần làm gì thêm. Chúng tôi sẽ báo cho bạn khi khoản này được xác nhận.',
       ...viReference(vars),
     ],
