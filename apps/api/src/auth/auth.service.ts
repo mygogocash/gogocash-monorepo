@@ -206,6 +206,24 @@ function isPhoneAddStepUpEnabled(
 export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 
 /**
+ * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
+ * the phone number now. `auth_time` is in seconds and survives token refreshes.
+ * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
+ * that need proof of the number (the holder of a number and a match by phone
+ * number) use this one test.
+ */
+function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
+  const authTimeMs =
+    typeof authTime === 'number' && Number.isFinite(authTime)
+      ? authTime * 1000
+      : Number.NaN;
+  return (
+    Number.isFinite(authTimeMs) &&
+    nowMs - authTimeMs <= PHONE_ADD_SIGN_IN_MAX_AGE_MS
+  );
+}
+
+/**
  * #3670 (option A): how old an email or password login attached by the
  * session (`email_linked_at`) must be before it can prove a first phone.
  */
@@ -627,9 +645,11 @@ export class AuthService {
         });
         resolvedByPasswordLink = Boolean(userExist);
       }
+      let resolvedByPhoneLookup = false;
       // A staging token never matches an account by phone.
       if (!viaSecondary && !userExist && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
+        resolvedByPhoneLookup = Boolean(userExist);
       }
 
       if (userExist) {
@@ -637,6 +657,25 @@ export class AuthService {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
           );
+        }
+        // #2816: a phone sign-in that reaches this account only through a phone
+        // number match is a fresh sign-in too. The phone login it arrives on may
+        // still hold an old number at Google, and a session for that login can
+        // mint tokens for the number without an SMS. Sign-ins that match by uid
+        // are unchanged.
+        if (
+          resolvedByPhoneLookup &&
+          isPhoneSignIn &&
+          !freshFirebaseSignIn(data.auth_time, Date.now())
+        ) {
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: a phone-number match needs a fresh sign-in (#2816)`,
+          );
+          throw new UnauthorizedException({
+            code: 'PHONE_LINK_REQUIRED',
+            message:
+              'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+          });
         }
         // #3664: an email change retires the old address's password login when
         // the same uid is still the account's main or a linked social login,
@@ -685,15 +724,7 @@ export class AuthService {
             // that left that number may still hold a Firebase session for P
             // and mint fresh tokens for it without an SMS. Only a sign-in made
             // in the last few minutes proves the signer holds the number now.
-            const authTimeMs =
-              typeof data.auth_time === 'number' &&
-              Number.isFinite(data.auth_time)
-                ? data.auth_time * 1000
-                : Number.NaN;
-            if (
-              !Number.isFinite(authTimeMs) ||
-              Date.now() - authTimeMs > PHONE_ADD_SIGN_IN_MAX_AGE_MS
-            ) {
+            if (!freshFirebaseSignIn(data.auth_time, Date.now())) {
               this.logger.warn(
                 `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
               );

@@ -404,6 +404,8 @@ describe('AuthService', () => {
         uid: 'phone-existing',
         phone_number: '+66812345678',
         firebase: { sign_in_provider: 'phone' },
+        // #2816: a phone-number match needs a sign-in made in the last few minutes.
+        auth_time: Math.floor(Date.now() / 1000) - 60,
       });
 
       const result = await service.signInFirebase(
@@ -530,6 +532,8 @@ describe('AuthService', () => {
         uid: 'phone-uid-new',
         phone_number: '+66899999999',
         firebase: { sign_in_provider: 'phone' },
+        // #2816: a phone-number match needs a sign-in made in the last few minutes.
+        auth_time: Math.floor(Date.now() / 1000) - 60,
       });
 
       const result = await service.signInFirebase(
@@ -829,6 +833,186 @@ describe('AuthService', () => {
       expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone login of a Google account that moved to another number, for a number another account now holds, signed in an hour ago > then refuses it and issues no session to that account (#2816)', async () => {
+      // B signed up with Google and verified +66899999999 by phone in Profile.
+      // Its phone login P is kept in firebase_phone_uids, not in id_firebase,
+      // and still holds +66812345678 at Google. C verified that number later.
+      // A Firebase session for P can mint tokens carrying C's number with no
+      // SMS, so an hour-old sign-in must not reach C.
+      const HOLDER_ID = '507f191e810c19729de860eb';
+      const googleAccount = {
+        ...makeUser({ id_firebase: 'google-uid-b', provider: 'google.com' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+        firebase_phone_uids: ['phone-uid-moved'],
+      };
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => HOLDER_ID },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) => {
+        if (query.verified_phone_e164 === '+66899999999') return googleAccount;
+        if (query.verified_phone_e164 === '+66812345678') return holder;
+        return null;
+      });
+      const { service, userService, jwtService, accountRegistration } =
+        makeService({
+          userService: {
+            findOne,
+            claimVerifiedPhone: jest.fn().mockResolvedValue(holder),
+            update: jest.fn().mockResolvedValue(holder),
+          },
+        });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60 * 60,
+      });
+
+      const error = await service
+        .signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        })
+        .then(
+          () => null,
+          (rejection: unknown) => rejection,
+        );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        code: 'PHONE_LINK_REQUIRED',
+        message:
+          'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+      });
+      expect(issue).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given that same phone login for the number another account holds, signed in a minute ago > then signs in as that account (#2816)', async () => {
+      const HOLDER_ID = '507f191e810c19729de860eb';
+      const holder = {
+        ...makeUser({
+          _id: { toString: () => HOLDER_ID },
+          id_firebase: 'holder-uid',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.verified_phone_e164 === '+66812345678' ? holder : null,
+      );
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne,
+          claimVerifiedPhone: jest.fn().mockResolvedValue(holder),
+          update: jest.fn().mockResolvedValue(holder),
+        },
+      });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-moved',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60,
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH' } as any,
+        { allowPhoneRegistration: true },
+      );
+
+      expect(result).toMatchObject({
+        user: holder,
+        is_new_user: false,
+        auth_flow: 'login',
+        token: 'signed.jwt.token',
+      });
+      expect(findOne).toHaveBeenCalledWith({
+        verified_phone_e164: '+66812345678',
+      });
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        holder._id,
+        '+66812345678',
+        'phone-uid-moved',
+      );
+      expect(issue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: HOLDER_ID,
+          firebaseId: 'holder-uid',
+        }),
+      );
+      expect(jwtService.sign).toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone sign-up whose login is its id_firebase, signed in an hour ago > then still signs in through that login (#2816)', async () => {
+      // A phone sign-up keeps its phone login as id_firebase, so the account is
+      // found by uid and never by a phone-number match. The freshness rule for
+      // phone-number matches does not apply.
+      const ACCOUNT_ID = '507f191e810c19729de860ec';
+      const signUp = {
+        ...makeUser({
+          _id: { toString: () => ACCOUNT_ID },
+          id_firebase: 'phone-uid-signup',
+          provider: 'phone',
+        }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.id_firebase === 'phone-uid-signup' ? signUp : null,
+      );
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne,
+          claimVerifiedPhone: jest.fn().mockResolvedValue(signUp),
+          update: jest.fn().mockResolvedValue(signUp),
+        },
+      });
+      const issue = jest.spyOn(service, 'issueSessionTokens');
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-signup',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60 * 60,
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result).toMatchObject({
+        user: signUp,
+        is_new_user: false,
+        auth_flow: 'login',
+        token: 'signed.jwt.token',
+      });
+      expect(findOne).not.toHaveBeenCalledWith({
+        verified_phone_e164: '+66812345678',
+      });
+      expect(issue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: ACCOUNT_ID,
+          firebaseId: 'phone-uid-signup',
+        }),
+      );
+      expect(jwtService.sign).toHaveBeenCalled();
     });
 
     it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {
