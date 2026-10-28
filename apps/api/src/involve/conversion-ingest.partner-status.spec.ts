@@ -458,6 +458,48 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
       conversionModel.updateOne.mock.calls.filter(
         ([filter]) => 'partner_approved_at' in (filter as Doc),
       );
+    const NOW = new Date('2026-11-20T03:00:00.000Z');
+    // The stored row as it reads after the ingest's own write: approved, and
+    // created long before this ingest, so only the stamp's guards decide.
+    const OLD_ROW = (): Doc => ({
+      conversion_id: CONVERSION_ID,
+      source: 'involve',
+      conversion_status: 'approved',
+      createdAt: new Date('2026-09-01T00:00:00.000Z'),
+    });
+
+    it('a legacy re-read that moves an existing pending row into approved stamps it, however old the row', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const row = OLD_ROW();
+      conversionModel.updateOne.mockImplementation(storeUpdateOne(row));
+      lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
+
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+
+      expect(row.partner_approved_at).toEqual(NOW);
+    });
+
+    it('a v2 move from pending to approved stamps an existing row created long before this ingest', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const row = OLD_ROW();
+      conversionModel.updateOne.mockImplementation(storeUpdateOne(row));
+      lifecycle.ingest.mockResolvedValue({
+        outcome: 'applied',
+        from_status: 'pending',
+        to_status: 'approved',
+        transition_version: 2,
+      });
+
+      await makeService().upsertConversion(involveRow(), POSTBACK, {
+        network: 'involve',
+        word: 'approved',
+      });
+
+      expect(row.partner_approved_at).toEqual(NOW);
+    });
 
     it('a legacy_applied approved notice stamps the approval time, guarded on approved and absent', async () => {
       lifecycle.ingest.mockResolvedValue({ outcome: 'legacy_applied' });
