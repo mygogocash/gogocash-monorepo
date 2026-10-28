@@ -34,6 +34,7 @@ Not for:
 
 - The classic forms check 32 MB (`MAX_ADMIN_UPLOAD_BYTES`, the admin proxy's body cap). The API refuses anything over its per-file limit first, so 32 MB is never a slot's rule.
 - The API's 10 MB can be changed with `MEDIA_MAX_UPLOAD_BYTES` (or `GCS_MAX_UPLOAD_BYTES`) on the API. If it is, change this table.
+- A page that sends several images in one request must keep their total within `MAX_ADMIN_UPLOAD_BYTES` (32 MB, `apps/admin/src/lib/uploadLimits.ts`), and check that total before upload. The admin proxy refuses a request body above it (`apps/admin/src/lib/backendProxy.ts`), and the body is the whole request, so form fields and multipart overhead count too. The server takes these in one request, and both totals are over 32 MB: home banners `image_1` to `image_5` (the `banner-home` route, `apps/api/src/admin/admin.controller.ts`), 10 MB each, 50 MB in all; and a quest save with up to eight banner files (`QUEST_BANNER_FIELDS` in `apps/api/src/point/quest-media.validation.ts`), 8 MB each, 64 MB in all.
 
 ## Anatomy and sizes
 

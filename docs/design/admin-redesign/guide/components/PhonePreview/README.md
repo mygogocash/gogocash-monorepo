@@ -13,7 +13,7 @@ Not for:
 ## What you provide
 
 - `label`: the preview's name for screen readers, "Home screen preview, Thailand".
-- `children`: the screen. Pop-ups and the bubble sit over it with absolute positions; the screen is their positioning box and clips what does not fit.
+- `children`: a static picture of the screen, drawn from the page's own data. The screen is `inert`: a link or button drawn inside it cannot take focus or a click. Pop-ups and the bubble sit over it with absolute positions; the screen is their positioning box and clips what does not fit.
 
 ## Anatomy and sizes
 
@@ -28,6 +28,7 @@ Not for:
 
 - Do draw the unsaved order or picture, so the preview changes as the admin edits.
 - Don't scale the content to fit; the size is the phone's.
+- Don't put a working control in the children. The preview is a picture, and `inert` keeps its links and buttons from taking focus or a click.
 
 ## Source
 

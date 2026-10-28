@@ -26,9 +26,10 @@ const OPTION_ROW =
 /**
  * The CountryPicker card: a 36px button that opens a listbox of the
  * admin's countries, all of them first. It narrows the section or page it
- * sits on. Escape, Tab or a click outside closes it and focus returns to
- * the button; the arrow keys, Home and End move between the options. Moved
- * from the dashboard ("How the platform did", board 1C) by #4352.
+ * sits on. Escape closes it and focus returns to the button; Tab closes it
+ * and moves on; a click outside closes it. The arrow keys, Home and End move
+ * between the options. Moved from the dashboard ("How the platform did",
+ * board 1C) by #4352.
  */
 export default function CountryPicker({
   countries,

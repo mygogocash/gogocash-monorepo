@@ -34,6 +34,8 @@ function List({
       disabled={disabled}
       onReorder={(next) => {
         onReorder(next);
+        // Drop focus first: the list must put it back on the moved row's handle.
+        (document.activeElement as HTMLElement | null)?.blur();
         setItems(next);
       }}
     />
@@ -61,6 +63,12 @@ describe("SortableList", () => {
       "Move Lazada TH, position 2 of 3",
       "Move Central, position 3 of 3",
     ]);
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(
+      screen.getByRole("button", { name: "Move Shopee TH, position 1 of 3" }),
+    ).toHaveAccessibleDescription(
+      "Press the up or down arrow to move a row. Home and End move it to the top or the bottom.",
+    );
   });
 
   it("the up arrow moves a row up, announces the new position, and focus stays on the row's handle", () => {
@@ -92,6 +100,9 @@ describe("SortableList", () => {
       { key: "ArrowDown" },
     );
     expect(handles()[1]).toBe("Move Shopee TH, position 2 of 3");
+    expect(
+      screen.getByRole("button", { name: "Move Shopee TH, position 2 of 3" }),
+    ).toHaveFocus();
     fireEvent.keyDown(
       screen.getByRole("button", { name: "Move Shopee TH, position 2 of 3" }),
       { key: "End" },
@@ -126,7 +137,7 @@ describe("SortableList", () => {
     render(<List onReorder={onReorder} />);
     const rows = screen.getAllByRole("listitem");
     fireEvent.dragStart(rows[0]);
-    fireEvent.dragOver(rows[2]);
+    expect(fireEvent.dragOver(rows[2])).toBe(false);
     fireEvent.drop(rows[2]);
     expect(onReorder).toHaveBeenCalledWith([BRANDS[1], BRANDS[2], BRANDS[0]]);
     expect(handles()).toEqual([

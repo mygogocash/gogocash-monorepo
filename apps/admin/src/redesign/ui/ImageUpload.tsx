@@ -63,9 +63,11 @@ function limitWords(bytes: number): string {
   return `${bytes.toLocaleString("en-US")} bytes`;
 }
 
-/** A picked file's size: "12.5 MB", "25 KB". */
+/** A picked file's size: "12.5 MB", "25 KB". The MB figure rounds up to a tenth. */
 function sizeWords(bytes: number): string {
-  if (bytes >= MB) return `${(bytes / MB).toFixed(1)} MB`;
+  if (bytes >= MB) {
+    return `${(Math.ceil((bytes / MB) * 10) / 10).toFixed(1)} MB`;
+  }
   return `${Math.max(1, Math.ceil(bytes / KB)).toLocaleString("en-US")} KB`;
 }
 

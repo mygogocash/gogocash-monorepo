@@ -4,6 +4,7 @@
  * accessible label.
  */
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import PhonePreview from "./PhonePreview";
@@ -43,5 +44,34 @@ describe("PhonePreview", () => {
     expect(
       screen.getByRole("figure", { name: "Pop-up preview" }).className,
     ).toContain("shrink-0");
+  });
+
+  it("the screen is inert, so the link a page draws inside it sits in an inert element", () => {
+    render(
+      <PhonePreview label="Brands preview">
+        <a href="/brands">Shopee TH</a>
+      </PhonePreview>,
+    );
+    const link = screen.getByRole("link", { name: "Shopee TH" });
+    expect(link.parentElement).toHaveAttribute("inert");
+  });
+
+  it("a link inside the inert screen is not reachable by Tab", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <PhonePreview label="Brands preview">
+          <a href="/brands">Shopee TH</a>
+        </PhonePreview>
+      </>,
+    );
+    const before = screen.getByRole("button", { name: "Before" });
+    before.focus();
+    expect(document.activeElement).toBe(before);
+    await user.tab();
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("link", { name: "Shopee TH" }),
+    );
   });
 });

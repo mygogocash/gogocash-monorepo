@@ -114,6 +114,14 @@ describe("ImageUpload", () => {
     );
   });
 
+  it("rounds a size up, so a file one byte over the limit reads 10.1 MB, not 10.0", () => {
+    render(<Slot />);
+    pick(image("logo.png", "image/png", TEN_MB + 1));
+    expect(screen.getByRole("alert").textContent).toBe(
+      '"logo.png" is 10.1 MB. Choose an image up to 10 MB.',
+    );
+  });
+
   it("takes a file of exactly the limit", () => {
     const onFile = vi.fn();
     render(<Slot onFile={onFile} />);
@@ -147,6 +155,7 @@ describe("ImageUpload", () => {
     const box = screen
       .getByText("Drop an image here, or choose a file")
       .closest("div") as HTMLElement;
+    expect(fireEvent.dragOver(box)).toBe(false);
     fireEvent.drop(box, {
       dataTransfer: { files: [image("bubble.gif", "image/gif")] },
     });
