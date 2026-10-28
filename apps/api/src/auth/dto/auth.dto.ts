@@ -281,14 +281,15 @@ export class FirebaseIdTokenDto {
   idToken: string;
 
   /**
-   * #3665 — required only when the account already has a verified phone and
-   * `idToken` proves a different number: the proof from
-   * POST /auth/reauth/phone. Ignored otherwise.
+   * #3665: the proof from POST /auth/reauth/phone, needed when the account
+   * already has a verified phone and `idToken` proves a different number.
+   * #3670: the proof from POST /auth/reauth/add-phone, needed to add a first
+   * phone while PHONE_ADD_STEP_UP_ENABLED=1. Ignored otherwise.
    */
   @ApiProperty({
     required: false,
     description:
-      'Proof from POST /auth/reauth/phone; needed to replace an existing verified phone',
+      'Proof from POST /auth/reauth/phone (to replace a verified phone) or POST /auth/reauth/add-phone (to add a first phone)',
   })
   @IsString()
   @IsOptional()
@@ -308,6 +309,35 @@ export class ProveCurrentPhoneDto {
   @IsString()
   @IsNotEmpty()
   idToken: string;
+}
+
+/**
+ * POST /auth/reauth/add-phone body (#3670, step 1 of adding a first phone).
+ * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
+ * one of the account's own password, Google or Facebook logins, or
+ * `temp_token` from POST /auth/email/verify-otp for a code to the account's
+ * verified email.
+ */
+export class ProveForPhoneAddDto {
+  @ApiProperty({
+    required: false,
+    description:
+      "Firebase ID token from a fresh sign-in with one of the account's own password, Google or Facebook logins",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  idToken?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Email OTP temp token from POST /auth/email/verify-otp for the account's verified email",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(4096)
+  temp_token?: string;
 }
 
 /**

@@ -620,6 +620,10 @@ describe('API route inventory', () => {
     //   account's password, for a single-use proof) and POST /auth/email/change
     //   (step 3: spends the proof with a code to the new email). +3 paths,
     //   +3 total, +3 authenticated; Firebase + terms + per-member rate limit.
+    // 2026-10-28 (#3670): POST /auth/reauth/add-phone (+1 path, +1 total,
+    //   +1 authenticated). Step 1 of adding a first phone: a fresh password,
+    //   Google or Facebook sign-in, or a code to the account's email, earns a
+    //   single-use phone_add proof. Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
     //   `viewer`. The public GET /offer/get-category/list now returns only
@@ -761,11 +765,13 @@ describe('API route inventory', () => {
       // /admin/activity/export, `support` (a bulk export, like the transactions
       // export), not MCP-allowlisted, rate limited, country scoped like the
       // list, and access-logged as activity.exported. Read only.
-      total: 643,
+      // +1 path / +1 total / +1 authenticated 2026-10-28 (#3670):
+      // POST /auth/reauth/add-phone, described above.
+      total: 644,
       controllers: 107,
-      paths: 556,
+      paths: 557,
       public: 96,
-      authenticated: 145,
+      authenticated: 146,
       role_gated: 391,
       partner_scoped: 1,
       internal: 10,
@@ -1395,8 +1401,13 @@ describe('API route inventory', () => {
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
-    // #3665: proving the current phone, and the phone link that spends it.
-    for (const path of ['/auth/reauth/phone', '/auth/firebase']) {
+    // #3665 / #3670: proving the current phone, proving it is you before a
+    // first phone, and the phone link that spends either proof.
+    for (const path of [
+      '/auth/reauth/phone',
+      '/auth/reauth/add-phone',
+      '/auth/firebase',
+    ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
         classification: 'authenticated',
         guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
