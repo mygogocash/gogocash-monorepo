@@ -230,6 +230,50 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     });
   });
 
+  it('prices from the latest day even when BOT lists the newest day first', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          ['2026-10-02', 'MYR', '7.0000000'],
+          ['2026-10-01', 'USD', '34.5000000'],
+          ['2026-10-01', 'MYR', '6.9000000'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+  });
+
+  it('includes today in Bangkok and the first day of the lookback window', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-09-22', 'USD', '30.0000000'],
+          ['2026-09-22', 'SGD', '25.0000000'],
+          ['2026-10-01', 'USD', '34.5000000'],
+          ['2026-10-01', 'MYR', '6.9000000'],
+          ['2026-10-02', 'USD', '35.0000000'],
+          ['2026-10-02', 'MYR', '7.0000000'],
+        ]),
+      ),
+    );
+    // Friday 19:00 in Bangkok: today is 2026-10-02 and the lookback starts on 2026-09-22.
+    const friday = ctx(fetchImpl, new Date('2026-10-02T12:00:00.000Z'));
+
+    await expect(fetchBotFxRates('MYR', friday)).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+    await expect(fetchBotFxRates('SGD', friday)).resolves.toEqual({
+      period: '2026-09-22',
+      rates: { THB: 25, USD: Number('0.833333333333333333') },
+    });
+  });
+
   it('keeps the first row when BOT lists one currency twice on a day', async () => {
     const fetchImpl = botFetch(async () =>
       jsonResponse(
@@ -268,6 +312,22 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     await expect(fetchBotFxRates('SGD', ctx(fetchImpl))).resolves.toBeNull();
   });
 
+  it('reads a base, a currency code and a day with stray spaces or in lower case', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          [' 2026-10-02 ', ' usd ', '35.0000000', 'USA : DOLLAR (USD)'],
+          ['2026-10-02', 'myr', '7.0000000', 'MALAYSIA : RINGGIT (MYR)'],
+        ]),
+      ),
+    );
+
+    await expect(fetchBotFxRates(' MYR ', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 7, USD: 0.2 },
+    });
+  });
+
   it('refuses an IDR row whose name no longer states 1,000, instead of pricing it 1,000 times off', async () => {
     const fetchImpl = botFetch(async () =>
       jsonResponse(
@@ -279,6 +339,13 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     );
 
     await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toBeNull();
+    // A second refusal of the same currency is not logged again.
+    await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toBeNull();
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        'FX rates for IDR: the Bank of Thailand rate failed (no usable IDR rate on a day that also has the USD rate in the last 10 days)',
+      ),
+    ]);
     await expect(fetchBotFxRates('USD', ctx(fetchImpl))).resolves.toEqual({
       period: '2026-10-02',
       rates: { THB: 35 },

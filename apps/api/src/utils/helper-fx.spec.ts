@@ -475,6 +475,12 @@ describe('FX helpers resilience', () => {
       await Promise.resolve();
 
       expect(askedHosts()).toEqual(['gateway.api.bot.or.th']);
+      const botInit = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+      expect({
+        authorization: (botInit?.headers as Record<string, string> | undefined)
+          ?.Authorization,
+        signal: botInit?.signal instanceof AbortSignal,
+      }).toEqual({ authorization: TEST_KEY, signal: true });
       expect(saved.get('MYR')?.rates).toEqual({ THB: 7, USD: 0.2 });
       expect(sources.get('MYR')).toBe(BOT_FX_SOURCE);
     });
