@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { programmeRows } from 'src/test-support/offer-programme-rows';
 
 import {
   BACKUP_PARTNER_ENABLED_ENV,
@@ -167,6 +168,8 @@ describe('BackupPartnerResolver (#2880)', () => {
     candidates?: Row[];
     brand?: Row | null;
     enabled?: Record<string, boolean>;
+    /** #2880: the offer rows the "Partner allows cashback" check reads. */
+    programme?: Row[];
   }) {
     const primary = opts.primary === undefined ? lazadaInvolve : opts.primary;
     const candidates = opts.candidates ?? [lazadaAccesstrade];
@@ -190,6 +193,10 @@ describe('BackupPartnerResolver (#2880)', () => {
         }),
       }),
     }));
+    const flagRead = programmeRows(opts.programme ?? []);
+    const offerExists = jest.fn((filter: Row) => ({
+      maxTimeMS: jest.fn(() => flagRead(filter)),
+    }));
     const enabled = opts.enabled ?? {};
     const providers = {
       providerFor: (source: string) =>
@@ -198,11 +205,11 @@ describe('BackupPartnerResolver (#2880)', () => {
           : { source, isEnabled: () => true },
     };
     const resolver = new BackupPartnerResolver(
-      { findOne: offerFindOne, find: offerFind } as never,
+      { findOne: offerFindOne, find: offerFind, exists: offerExists } as never,
       { findById: brandFindById } as never,
       providers as never,
     );
-    return { resolver, offerFind, offerFindOne };
+    return { resolver, offerFind, offerFindOne, offerExists };
   }
 
   const primaryRequest = {
@@ -367,5 +374,122 @@ describe('BackupPartnerResolver (#2880)', () => {
       throw new Error('mongo down');
     });
     await expect(resolver.findBackup(primaryRequest, 500)).resolves.toBeNull();
+  });
+
+  describe('a programme the partner forbids cashback on (#2880, decided 27 Oct)', () => {
+    it('refuses a backup when the primary programme records "Partner allows cashback: No"', async () => {
+      const { resolver, offerFind, offerExists } = build({
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 4648 }, { provider_offer_id: 4648 }],
+      });
+      expect(offerExists.mock.results[0].value.maxTimeMS).toHaveBeenCalledWith(
+        500,
+      );
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
+    it('one "No" is enough: a flagged legacy row beside the unflagged primary refuses it', async () => {
+      const { resolver } = build({
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: true },
+          { offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+    });
+
+    it('a relinked row that wraps the programme and records "No" refuses it', async () => {
+      const { resolver } = build({
+        programme: [
+          {
+            source: 'involve',
+            offer_id: 9001,
+            provider_offer_id: 4648,
+            cashback_allowed: false,
+          },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+    });
+
+    it("a No on another network's row with the same offer id does not count", async () => {
+      const { resolver } = build({
+        programme: [
+          { source: 'accesstrade', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toMatchObject({ source: 'accesstrade', offer_id: 520 });
+    });
+
+    it('an unanswered or Yes answer keeps the backup (only No refuses)', async () => {
+      for (const answer of [null, true, undefined]) {
+        const { resolver } = build({
+          programme: [
+            { source: 'involve', offer_id: 4648, cashback_allowed: answer },
+          ],
+        });
+        await expect(
+          resolver.findBackup(primaryRequest, 500),
+        ).resolves.toMatchObject({ offer_id: 520 });
+      }
+    });
+
+    it('applies to every network: a flagged AccessTrade primary gets no Involve backup', async () => {
+      const accesstradeRequest = {
+        source: 'accesstrade' as const,
+        offer_id: 520,
+        merchant_id: 22,
+        deeplink: '',
+      };
+      const primary = { ...lazadaAccesstrade, _id: primaryId };
+      const involveCandidate = { ...lazadaInvolve, _id: new Types.ObjectId() };
+
+      const control = build({ primary, candidates: [involveCandidate] });
+      await expect(
+        control.resolver.findBackup(accesstradeRequest, 500),
+      ).resolves.toMatchObject({ source: 'involve', offer_id: 4648 });
+
+      const flagged = build({
+        primary,
+        candidates: [involveCandidate],
+        programme: [
+          { source: 'accesstrade', offer_id: 520, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        flagged.resolver.findBackup(accesstradeRequest, 500),
+      ).resolves.toBeNull();
+      expect(flagged.offerExists).toHaveBeenCalledWith({
+        source: { $in: ['accesstrade'] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 520 }, { provider_offer_id: 520 }],
+      });
+    });
+
+    it('answers "no backup" when the cashback-flag read fails (fail closed)', async () => {
+      const { resolver, offerExists, offerFind } = build({});
+      offerExists.mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+      expect(offerFind).not.toHaveBeenCalled();
+    });
   });
 });

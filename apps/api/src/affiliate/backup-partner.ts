@@ -55,17 +55,16 @@ export const BACKUP_STATUS_WINDOW_MS = 30_000;
  *
  * `CASHBACK_NOT_ALLOWED` is deliberately NOT here either. On the twin path (a
  * flagged Involve row beside an unflagged row for the same offer id) the mint
- * refuses with that code, so the flagged programme is not re-routed to a backup
- * partner until #2880 decides it (#3118).
+ * refuses with that code, so the tap never asks for a backup (#3118).
  *
- * Open #2880 question, to settle before BACKUP_PARTNER_ENABLED is turned on: a
- * flagged row with no unflagged twin fails earlier with OFFER_NOT_ACTIVE, which
- * is in this set, and findBackup does not check the primary row's flag, so that
- * path can still re-route a flagged programme. The status poll does not apply
- * this set either: when its primary read throws for any reason, it can return a
- * cached backup link if the member's primary tap failed recently
- * (readMintStatus). Backup runs only when BACKUP_PARTNER_ENABLED is "1", and it
- * is off by default.
+ * #2880, decided 27 Oct 2026: a programme marked "Partner allows cashback: No"
+ * is never re-routed to a backup partner. A flagged row with no unflagged twin
+ * fails earlier with OFFER_NOT_ACTIVE, which is in this set, so findBackup
+ * itself refuses any primary programme the partner forbids cashback on
+ * (`primaryRefusesCashback`). The status poll reads a backup only through
+ * findBackup (readBackupMintStatus), so it applies the same rule, whatever its
+ * primary read threw. Backup runs only when BACKUP_PARTNER_ENABLED is "1", and
+ * it is off by default.
  */
 const BACKUP_QUALIFYING_CODES = new Set([
   // Involve: timeout, 5xx or network drop at the partner.
@@ -230,6 +229,9 @@ export class BackupPartnerResolver {
     primary: BackupMintRequest,
     maxTimeMs: number,
   ): Promise<BackupMintRequest | null> {
+    // #2880, decided 27 Oct 2026: never re-route a programme the partner
+    // forbids cashback on, whatever made its own link fail.
+    if (await this.primaryRefusesCashback(primary, maxTimeMs)) return null;
     const sourceFilter: Record<string, unknown> =
       primary.source === 'involve'
         ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
@@ -324,5 +326,34 @@ export class BackupPartnerResolver {
       merchant_id: positiveId(chosen.merchant_id) as number,
       deeplink: general ? '' : requested,
     };
+  }
+
+  /**
+   * #2880: true when the partner forbids cashback on the primary programme.
+   * It is #3118's rule: any row of the primary's own network that records
+   * "Partner allows cashback: No", under the programme's offer id or as the
+   * programme a relinked row wraps (`provider_offer_id`), refuses it, even
+   * beside an unflagged twin. Involve includes legacy rows with no `source`.
+   * Missing, `null` and `true` stay allowed, as `CASHBACK_ALLOWED_CLAUSE`
+   * reads them. Bounded like every other read of this lookup.
+   */
+  private async primaryRefusesCashback(
+    primary: BackupMintRequest,
+    maxTimeMs: number,
+  ): Promise<boolean> {
+    const flagged = await this.offerModel
+      .exists({
+        source: {
+          $in:
+            primary.source === 'involve' ? ['involve', null] : [primary.source],
+        },
+        cashback_allowed: false,
+        $or: [
+          { offer_id: primary.offer_id },
+          { provider_offer_id: primary.offer_id },
+        ],
+      })
+      .maxTimeMS(maxTimeMs);
+    return flagged !== null;
   }
 }

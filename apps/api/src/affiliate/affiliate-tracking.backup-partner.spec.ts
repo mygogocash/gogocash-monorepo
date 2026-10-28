@@ -2,10 +2,17 @@ import {
   BadGatewayException,
   BadRequestException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
+import { Types } from 'mongoose';
+import { isActiveOffer } from 'src/offer/active-offer-filter';
+import { programmeRows } from 'src/test-support/offer-programme-rows';
 
 import { AffiliateTrackingService } from './affiliate-tracking.service';
-import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
+import {
+  BACKUP_PARTNER_ENABLED_ENV,
+  BackupPartnerResolver,
+} from './backup-partner';
 
 /**
  * #2880 — same-tap backup partner on `/affiliate/tracking-link`.
@@ -585,6 +592,192 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         status: 'pending',
       });
       expect(resolver.findBackup).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a programme marked "Partner allows cashback: No" (#2880, decided 27 Oct)', () => {
+    type Row = Record<string, unknown>;
+    type QueryStub = {
+      select: () => QueryStub;
+      limit: () => QueryStub;
+      maxTimeMS: () => QueryStub;
+      lean: () => Promise<unknown>;
+    };
+
+    /** A chainable query stub: each builder call returns itself; lean() settles. */
+    function query(value: unknown): QueryStub {
+      const q: QueryStub = {
+        select: () => q,
+        limit: () => q,
+        maxTimeMS: () => q,
+        lean: () => Promise.resolve(value),
+      };
+      return q;
+    }
+
+    const brandId = new Types.ObjectId();
+    const involveRow = (extra: Row = {}): Row => ({
+      _id: new Types.ObjectId(),
+      brand_id: brandId,
+      source: 'involve',
+      offer_id: 4648,
+      merchant_id: 11,
+      countries_iso: ['TH'],
+      tracking_link: 'https://invol.co/lazada',
+      merchant_domains: ['lazada.co.th'],
+      ...extra,
+    });
+    const accesstradeRow: Row = {
+      _id: new Types.ObjectId(),
+      brand_id: brandId,
+      source: 'accesstrade',
+      offer_id: 520,
+      merchant_id: 22,
+      countries_iso: ['TH'],
+      offer_name: 'Lazada TH (AccessTrade)',
+      tracking_link: 'https://atsrv.example/c/520',
+      merchant_domains: ['lazada.co.th'],
+    };
+
+    /**
+     * The service with the REAL BackupPartnerResolver over one in-memory
+     * catalogue, so the backup decision is the production one. The live
+     * lookups spread ACTIVE_OFFER_FILTER (they carry `disabled`), and
+     * isActiveOffer is its in-memory twin.
+     */
+    function buildWithResolver(opts: { rows: Row[]; primary?: ProviderStub }) {
+      const { rows } = opts;
+      const primary =
+        opts.primary ??
+        provider(() => Promise.resolve({ deeplink: PRIMARY_LINK }), {
+          pollable: true,
+          cached: null,
+        });
+      const backup = provider(
+        () => Promise.resolve({ deeplink: BACKUP_LINK }),
+        {
+          pollable: true,
+          cached: BACKUP_LINK,
+        },
+      );
+      const offerModel = {
+        findOne: jest.fn((filter: Row) => {
+          const matches = rows.filter((r) => r.offer_id === filter.offer_id);
+          const live =
+            'disabled' in filter
+              ? matches.filter((r) => isActiveOffer(r))
+              : matches;
+          return query(live[0] ?? null);
+        }),
+        find: jest.fn(() =>
+          query(
+            rows.filter((r) => r.source === 'accesstrade' && isActiveOffer(r)),
+          ),
+        ),
+        exists: jest.fn((filter: Row) => ({
+          maxTimeMS: () => programmeRows(rows)(filter),
+        })),
+      };
+      const providers = {
+        providerFor: (source: string) =>
+          source === 'involve'
+            ? primary
+            : source === 'accesstrade'
+              ? backup
+              : undefined,
+      };
+      const taps = {
+        recordFailure: jest.fn(),
+        observe: jest.fn((...args: unknown[]) => Promise.resolve(args[1])),
+        hasRecentFailure: jest.fn().mockResolvedValue(true),
+      };
+      const resolver = new BackupPartnerResolver(
+        offerModel as never,
+        { findById: () => query({}) } as never,
+        providers as never,
+      );
+      const service = new AffiliateTrackingService(
+        offerModel as never,
+        providers as never,
+        taps as never,
+        resolver,
+      );
+      return { service, primary, backup, offerModel, taps };
+    }
+
+    it('gets no backup link from /affiliate/tracking-link when it fails as OFFER_NOT_ACTIVE', async () => {
+      const { service, primary, backup, offerModel } = buildWithResolver({
+        rows: [involveRow({ cashback_allowed: false }), accesstradeRow],
+      });
+
+      const error = await service
+        .mintForUserWithinBudget(primaryRequest, userId, 1_500)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as BadRequestException).getResponse()).toMatchObject({
+        code: 'OFFER_NOT_ACTIVE',
+      });
+      // The backup lookup ran, read the flag, and refused.
+      expect(offerModel.exists).toHaveBeenCalledTimes(1);
+      expect(primary.mintTrackingLink).not.toHaveBeenCalled();
+      expect(backup.mintTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it('gets no backup link from its status poll, even with a cached backup link and a recent failure', async () => {
+      const { service, backup, offerModel, taps } = buildWithResolver({
+        rows: [involveRow({ cashback_allowed: false }), accesstradeRow],
+      });
+
+      const error = await service
+        .readMintStatus(primaryRequest, userId)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as BadRequestException).getResponse()).toMatchObject({
+        code: 'OFFER_NOT_ACTIVE',
+      });
+      expect(taps.hasRecentFailure).toHaveBeenCalled();
+      expect(offerModel.exists).toHaveBeenCalledTimes(1);
+      expect(backup.readCachedTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it('its status poll gets no backup on the twin path either (a flagged row beside an unflagged legacy row)', async () => {
+      const refusal = new UnprocessableEntityException({
+        code: 'CASHBACK_NOT_ALLOWED',
+      });
+      const primary = provider(() => Promise.reject(refusal), {
+        pollable: true,
+      });
+      primary.readCachedTrackingLink = jest.fn().mockRejectedValue(refusal);
+      const { service, backup } = buildWithResolver({
+        primary,
+        rows: [
+          involveRow({ cashback_allowed: false }),
+          involveRow({ source: undefined }),
+          accesstradeRow,
+        ],
+      });
+
+      await expect(service.readMintStatus(primaryRequest, userId)).rejects.toBe(
+        refusal,
+      );
+      expect(backup.readCachedTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: a programme only switched off in the catalogue still gets the backup, on the tap and the poll', async () => {
+      const rows = [involveRow({ disabled: true }), accesstradeRow];
+
+      const tap = buildWithResolver({ rows });
+      await expect(
+        tap.service.mintForUserWithinBudget(primaryRequest, userId, 1_500),
+      ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+      expect(tap.backup.mintTrackingLink).toHaveBeenCalledTimes(1);
+
+      const poll = buildWithResolver({ rows });
+      await expect(
+        poll.service.readMintStatus(primaryRequest, userId),
+      ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
     });
   });
 });
