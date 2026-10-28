@@ -76,15 +76,15 @@ describe("redesign ChipsInput", () => {
     expect(box().value).toBe("puma");
   });
 
-  it("given a list pasted over selected text > then the pasted words replace the selection", () => {
+  it("given a list pasted over selected text > then the pasted words replace the selection, and the text after it stays", () => {
     render(<Words />);
-    fireEvent.change(box(), { target: { value: "nike" } });
+    fireEvent.change(box(), { target: { value: "nike shoes" } });
     box().setSelectionRange(0, 4);
     fireEvent.paste(box(), {
       clipboardData: { getData: () => "adidas\npuma" },
     });
     expect(chips()).toEqual(["adidas"]);
-    expect(box().value).toBe("puma");
+    expect(box().value).toBe("puma shoes");
   });
 
   it("given a spreadsheet row pasted (tab separated) > then each cell becomes a chip", () => {
