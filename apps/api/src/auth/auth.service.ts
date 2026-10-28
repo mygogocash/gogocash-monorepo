@@ -264,8 +264,11 @@ function phoneAddStepUpMethods(
   }
   const linkedPassword =
     loginText(row.id_password) !== '' && !linkedLoginTooRecent(row, nowMs);
+  // Once id_password is set, sign-in goes through it (isOwnFirebaseLogin), so only linkedPassword's 7-day rule applies.
   const registeredPassword =
-    provider === 'password' && !passwordSignInRetired(row, main, 'password');
+    provider === 'password' &&
+    loginText(row.id_password) === '' &&
+    !passwordSignInRetired(row, main, 'password');
   if (linkedPassword || registeredPassword) methods.push('password');
   if (realMain && (provider === 'facebook.com' || provider === 'facebook')) {
     methods.push('facebook');

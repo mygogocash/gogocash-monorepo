@@ -918,6 +918,44 @@ describe('POST /auth/reauth/add-phone: a login the session attached counts after
     });
   });
 
+  it('refuses a password the session linked to a sign-up account 1 hour ago, and says to contact support', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_PW);
+    if (member) {
+      member.id_password = 'pw-new';
+      member.email_linked_at = new Date(Date.now() - ONE_HOUR_MS);
+    }
+
+    const error = await refusal(
+      service.proveForPhoneAdd({
+        userId: MEMBER_PW.toHexString(),
+        firebaseIdToken: 'pw-new',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SUPPORT_REQUIRED' });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('accepts a fresh sign-in through a password the session linked to a sign-up account once it is 8 days old', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const member = byId(MEMBER_PW);
+    if (member) {
+      member.id_password = 'pw-new';
+      member.email_linked_at = new Date(Date.now() - EIGHT_DAYS_MS);
+    }
+
+    await service.proveForPhoneAdd({
+      userId: MEMBER_PW.toHexString(),
+      firebaseIdToken: 'pw-new',
+    });
+
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'phone_add',
+      method: 'password',
+    });
+  });
+
   it('refuses a fresh password sign-in through a login linked 1 hour ago when the main login is Facebook', async () => {
     const { service, byId, proofModel } = makeHarness();
     const member = byId(MEMBER_FB);
