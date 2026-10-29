@@ -112,7 +112,13 @@ export class TrackingTestOrdersAdminController {
       entity_type: 'tracking_test_order',
       entity_id: updated.id,
       summary: `Set the test order at ${updated.shop_name} to ${RESULT_LABEL[updated.result]}`,
-      metadata: { result: updated.result },
+      metadata: {
+        result: updated.result,
+        // Logged only when the body had the key: the link, or null once cleared.
+        ...(body.conversion_id === undefined
+          ? {}
+          : { conversion_id: updated.conversion_id ?? null }),
+      },
     });
     return updated;
   }

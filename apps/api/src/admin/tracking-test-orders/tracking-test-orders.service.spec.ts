@@ -199,6 +199,49 @@ describe('TrackingTestOrdersService (#3133 B4)', () => {
     });
   });
 
+  it('clears the partner record link on a null, and still sets the result', async () => {
+    const id = new Types.ObjectId();
+    const { service, model } = harness();
+    model.findOneAndUpdate.mockReturnValue({
+      lean: () => ({
+        exec: async () => ({
+          _id: id,
+          tested_at: new Date('2026-10-28T09:15:00.000Z'),
+          platform: 'ios',
+          app_version: '1.0.12',
+          shop_name: 'Lazada TH',
+          result: 'tracked',
+          recorded_by_id: 'admin-9',
+          recorded_by_label: 'tester',
+          result_updated_at: NOW,
+          result_updated_by_id: 'admin-1',
+          result_updated_by_label: 'ops',
+        }),
+      }),
+    });
+    const view = await service.updateResult(
+      id.toHexString(),
+      { result: 'tracked', conversion_id: null } as never,
+      ACTOR,
+      NOW,
+    );
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: id },
+      {
+        $set: {
+          result: 'tracked',
+          result_updated_at: NOW,
+          result_updated_by_id: 'admin-1',
+          result_updated_by_label: 'ops',
+        },
+        $unset: { conversion_id: '' },
+      },
+      { returnDocument: 'after', runValidators: true },
+    );
+    expect(view).toMatchObject({ result: 'tracked' });
+    expect(view).not.toHaveProperty('conversion_id');
+  });
+
   it('refuses a malformed id or result, and answers 404 for an unknown id', async () => {
     const { service, model } = harness();
     await expect(

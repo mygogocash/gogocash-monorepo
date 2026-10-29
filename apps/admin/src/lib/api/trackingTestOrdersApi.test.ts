@@ -111,6 +111,18 @@ describe("trackingTestOrdersApi (#3133 B4)", () => {
     );
   });
 
+  it("clears the partner record link with a null conversion_id", async () => {
+    vi.mocked(client.patch).mockResolvedValue({ data: ROW });
+    await updateTrackingTestOrderResult(ROW.id, {
+      result: "tracked",
+      conversionId: null,
+    });
+    expect(client.patch).toHaveBeenCalledWith(
+      `/admin/tracking-test-orders/${ROW.id}/result`,
+      { result: "tracked", conversion_id: null },
+    );
+  });
+
   it("fails loudly when a save answers something that is not a row", async () => {
     vi.mocked(client.post).mockResolvedValue({ data: {} });
     await expect(

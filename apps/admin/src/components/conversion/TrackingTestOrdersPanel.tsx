@@ -75,6 +75,25 @@ function phoneOf(row: TrackingTestOrder): string {
   return row.device ? `${platform} · ${row.device}` : platform;
 }
 
+type PartnerRecordChange =
+  | { kind: "keep" }
+  | { kind: "set"; id: string }
+  | { kind: "clear" }
+  | { kind: "invalid" };
+
+/** What the typed partner record id asks for: nothing, a link, a clear, or a refusal (#3133). */
+function partnerRecordChange(
+  row: TrackingTestOrder,
+  typed: string | undefined,
+): PartnerRecordChange {
+  if (typed === undefined) return { kind: "keep" };
+  const next = typed.trim();
+  if (next === (row.conversionId ?? "")) return { kind: "keep" };
+  if (next === "") return { kind: "clear" };
+  if (/^\d{1,16}$/.test(next)) return { kind: "set", id: next };
+  return { kind: "invalid" };
+}
+
 /**
  * Admin → Conversion Management → Test orders (#3133 B4).
  *
@@ -91,6 +110,7 @@ export default function TrackingTestOrdersPanel() {
   const [choices, setChoices] = useState<
     Record<string, TrackingTestOrderResult>
   >({});
+  const [recordIds, setRecordIds] = useState<Record<string, string>>({});
 
   const query = useQuery<TrackingTestOrder[]>({
     queryKey: QUERY_KEY,
@@ -109,13 +129,27 @@ export default function TrackingTestOrdersPanel() {
     },
   });
   const setResult = useMutation({
-    mutationFn: (input: { id: string; result: TrackingTestOrderResult }) =>
-      updateTrackingTestOrderResult(input.id, { result: input.result }),
+    mutationFn: (input: {
+      id: string;
+      result: TrackingTestOrderResult;
+      conversionId?: string | null;
+    }) =>
+      updateTrackingTestOrderResult(
+        input.id,
+        input.conversionId === undefined
+          ? { result: input.result }
+          : { result: input.result, conversionId: input.conversionId },
+      ),
     onSuccess: (row) => {
       toast.success(
         `Result saved as "${TRACKING_TEST_ORDER_RESULT_LABEL[row.result]}".`,
       );
       setChoices((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+      setRecordIds((prev) => {
         const next = { ...prev };
         delete next[row.id];
         return next;
@@ -339,6 +373,7 @@ export default function TrackingTestOrdersPanel() {
               <tr>
                 <th className="px-3 py-2">When</th>
                 <th className="px-3 py-2">Shop</th>
+                <th className="px-3 py-2">Offer id</th>
                 <th className="px-3 py-2">Phone</th>
                 <th className="px-3 py-2">App version</th>
                 <th className="px-3 py-2">Order number</th>
@@ -350,6 +385,7 @@ export default function TrackingTestOrdersPanel() {
             <tbody>
               {rows.map((row) => {
                 const choice = choices[row.id] ?? row.result;
+                const change = partnerRecordChange(row, recordIds[row.id]);
                 const saving =
                   setResult.isPending && setResult.variables?.id === row.id;
                 return (
@@ -364,6 +400,7 @@ export default function TrackingTestOrdersPanel() {
                       {row.shopName}
                       {row.note ? ` (${row.note})` : ""}
                     </td>
+                    <td className="px-3 py-2">{row.offerId ?? "—"}</td>
                     <td className="px-3 py-2">{phoneOf(row)}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {row.appVersion}
@@ -406,14 +443,44 @@ export default function TrackingTestOrdersPanel() {
                               </option>
                             ))}
                           </select>
+                          <input
+                            aria-label="Partner record id"
+                            inputMode="numeric"
+                            value={recordIds[row.id] ?? row.conversionId ?? ""}
+                            disabled={setResult.isPending}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setRecordIds((prev) => ({
+                                ...prev,
+                                [row.id]: value,
+                              }));
+                            }}
+                            className={INPUT_CLASS}
+                          />
                           <SecondaryButton
                             variant="blue"
                             disabled={
-                              choice === row.result || setResult.isPending
+                              (choice === row.result &&
+                                change.kind === "keep") ||
+                              setResult.isPending
                             }
-                            onClick={() =>
-                              setResult.mutate({ id: row.id, result: choice })
-                            }
+                            onClick={() => {
+                              if (change.kind === "invalid") {
+                                toast.error(
+                                  "The partner record id is 1 to 16 digits.",
+                                );
+                                return;
+                              }
+                              setResult.mutate({
+                                id: row.id,
+                                result: choice,
+                                ...(change.kind === "set"
+                                  ? { conversionId: change.id }
+                                  : change.kind === "clear"
+                                    ? { conversionId: null }
+                                    : {}),
+                              });
+                            }}
                           >
                             {saving ? "Saving…" : "Save result"}
                           </SecondaryButton>

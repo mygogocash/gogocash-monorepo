@@ -58,6 +58,15 @@ describe('tracking test-order DTOs (#3133 B4)', () => {
     ).toEqual(['conversion_id', 'note', 'offer_id', 'result']);
   });
 
+  it('PIN: a null partner record id is accepted on a result update, since it clears the link', async () => {
+    expect(
+      await errorsOf(UpdateTrackingTestOrderResultDto, {
+        result: 'tracked',
+        conversion_id: null,
+      }),
+    ).toEqual([]);
+  });
+
   it('needs a known result to update, and checks the optional fields the same way', async () => {
     expect(
       await errorsOf(UpdateTrackingTestOrderResultDto, { result: 'tracked' }),
