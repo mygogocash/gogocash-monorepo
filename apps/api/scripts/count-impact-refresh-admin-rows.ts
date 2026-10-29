@@ -8,9 +8,13 @@
  * READ ONLY: it never writes, and it refuses --apply, --dry-run and every
  * flag but --confirm-target. It prints counts only (no ids, names or rates).
  *
- * Run (on gogocash-worker, over `railway ssh`):
- *   npm run audit:impact-refresh-admin-rows -w gogocash-api -- \
- *     --confirm-target=<hosts>/<database>
+ * Run on gogocash-worker, over `railway ssh`. npm is removed from that image
+ * (apps/api/Dockerfile), so run node directly from /app/apps/api, the
+ * container's working directory, with no npm-style `--` before the flags:
+ *   railway ssh --environment production --service gogocash-worker -- 'node -r ./scripts/register-swc-runtime.cjs scripts/count-impact-refresh-admin-rows.ts --confirm-target=<hosts>/<database>'
+ * Production migrations used mongodb.railway.internal:27017/gogocash
+ * (docs/mongo-index-baseline.md). On a local checkout, the npm form works:
+ *   npm run audit:impact-refresh-admin-rows -w gogocash-api -- --confirm-target=<hosts>/<database>
  */
 import 'dotenv/config';
 import mongoose from 'mongoose';

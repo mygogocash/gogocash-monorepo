@@ -193,6 +193,15 @@ describe('audit:impact-refresh-admin-rows CLI', () => {
     expect(result.stdout).not.toContain('READ ONLY');
   });
 
+  it('refuses a URI passed as an argument without echoing its credentials', () => {
+    const result = run(['mongodb://reader:secret@h1:27017/gogocash']);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Unknown flag');
+    expect(result.stderr).not.toContain('secret');
+    expect(result.stdout).not.toContain('READ ONLY');
+  });
+
   it('stops at a missing MONGO_URI, and at a target that is not confirmed, before connecting', () => {
     const missing = run(['--confirm-target=h1/gogocash']);
     expect(missing.status).toBe(1);

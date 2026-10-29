@@ -13,7 +13,7 @@ import { IMPACT_REFRESH_STORED_FILTER } from './impact-catalogue-refresh';
  * (`npm run ingest:impact-active:apply`, `impactSeedUpsert`) sets
  * `sync_mode: 'managed'` on each programme it matches by offer id, so a
  * hand-attached row the seed also lists turns managed, and the refresh would
- * replace the partner terms its admin entered (`commissions`).
+ * replace any partner terms already stored on it (`commissions`).
  *
  * Read only: four counts, never a document, so the report carries no id,
  * name or rate. A database without `offers` is reported as not found, never
@@ -48,7 +48,7 @@ export type ImpactRefreshAdminRowsReport =
       refreshed: number;
       /** Of those, programmes the admin attach made: the seed set them to managed. */
       admin_attached: number;
-      /** Of those, programmes holding partner terms an admin entered. */
+      /** Of those, programmes already holding partner terms (`commissions`). */
       admin_attached_with_terms: number;
     };
 

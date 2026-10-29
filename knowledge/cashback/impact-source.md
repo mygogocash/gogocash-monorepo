@@ -100,11 +100,12 @@ percent from 1 to 100 or a plain amount; anything else keeps the stored terms
 and is counted in the `impact_catalogue_refresh` log line. Run it in dry-run
 first: Impact does not document whether a rate reads `5` or `0.05`.
 
-Before setting `1`, and after any later seed apply, run the read-only count
-`npm run audit:impact-refresh-admin-rows -w gogocash-api -- --confirm-target=<hosts>/<database>`.
+Before setting `1`, and after any later seed apply, run the read-only count with
+`railway ssh --environment production --service gogocash-worker -- 'node -r ./scripts/register-swc-runtime.cjs scripts/count-impact-refresh-admin-rows.ts --confirm-target=<hosts>/<database>'`
+(npm is removed from that image; the container starts in `/app/apps/api`; production migrations used `mongodb.railway.internal:27017/gogocash`, see `docs/mongo-index-baseline.md`). On a local checkout: `npm run audit:impact-refresh-admin-rows -w gogocash-api -- --confirm-target=<hosts>/<database>`.
 `admin_attached` counts the rows an admin attached from a pasted Impact click
 URL (`commission_tracking: 'impact'`, born manual sync) that a seed apply has
-since set to managed: the refresh would replace the terms their admin entered.
+since set to managed: the refresh would replace any partner terms already stored on them.
 It must be 0 (see the `IMPACT_CATALOGUE_REFRESH_ENABLED` row in
 [kill-switches](../delivery/kill-switches.md)).
 
