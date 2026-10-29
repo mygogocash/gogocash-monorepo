@@ -108,7 +108,7 @@ function UniversalSearchResultsLoaded({ query }: { query: string }) {
     notices.push(
       result.order_key_unavailable
         ? "Order numbers are matched on missing-order claims. To find an order nobody claimed, search its partner record (conversion) id or its member."
-        : "Order numbers are matched on partner records and on missing-order claims. If an older order does not show, search its partner record (conversion) id or its member.",
+        : "Order numbers are matched on partner records and on missing-order claims. If an order does not show (an older order, or one from a partner that sends no order number), search its partner record (conversion) id or its member.",
     );
   }
   if (result.claims_unavailable) {

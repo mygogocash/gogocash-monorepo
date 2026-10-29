@@ -21,6 +21,7 @@ import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
@@ -647,6 +648,61 @@ describe('ConversionIngestService', () => {
       const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
       expect(persisted.conversion_status).toBe('rejected');
       expect(persisted.order_number_keys).toEqual(['LZD-888']);
+    });
+
+    it('a held write still carries the keys of its stored and written order fields (#3114, #3132)', async () => {
+      // The compensation lookup, as in conversion-ingest.compensated-order.spec.ts:
+      // the member has a compensation for the order, so the write is held.
+      const compensatedOrder = {
+        _id: new Types.ObjectId(),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      };
+      const compensationQuery = {
+        sort: () => compensationQuery,
+        select: () => compensationQuery,
+        lean: async () => compensatedOrder,
+      };
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: conversionModel,
+          },
+          { provide: getModelToken(Offer.name), useValue: offerModel },
+          { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+          { provide: getModelToken(User.name), useValue: userModel },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: { findOne: jest.fn(() => compensationQuery) },
+          },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+        ],
+      }).compile();
+      const holding = moduleRef.get(ConversionIngestService);
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 136,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-901',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await holding.upsertConversion({
+        ...base,
+        conversion_id: 136,
+        adv_sub5: 'LZD-902',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.flag_reason).toBe('order_compensated');
+      expect([...persisted.order_number_keys].sort()).toEqual([
+        'LZD-901',
+        'LZD-902',
+      ]);
     });
 
     it('stores an empty list for a quest reward, which names no order', async () => {

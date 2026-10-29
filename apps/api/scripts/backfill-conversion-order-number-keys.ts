@@ -1,12 +1,12 @@
 /**
  * #3132: give stored partner rows their `order_number_keys`.
  *
- * Ingest keys every partner row it writes from this release on. Rows stored
- * before it have no key, and a re-read does not add one: the lifecycle treats
- * an unchanged row as a duplicate and writes nothing. This backfill keys them
- * from the same key builder the compensation hold uses. See
- * `src/withdraw/conversion-order-number-keys.ts` for what is selected and how
- * each write is guarded.
+ * Ingest keys every partner row it writes from this release on. A later ingest
+ * write keys a row as it lands; a row no write touches again keeps no key until
+ * this backfill runs. It keys them from the same key builder the compensation
+ * hold uses, with timestamps off so updatedAt keeps each row's last real change.
+ * See `src/withdraw/conversion-order-number-keys.ts` for what is selected and
+ * how each write is guarded.
  *
  * Run (dry run is the DEFAULT; apply writes one bookkeeping field on conversions):
  *   npm run backfill:conversion-order-number-keys -w gogocash-api

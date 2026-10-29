@@ -60,6 +60,17 @@ describe('orderNumberKeysAfterWrite (#3132)', () => {
       }),
     ).toEqual([]);
   });
+
+  it('a write that carries an order field as null clears the stored key, as its $set does', () => {
+    // The lifecycle $set and the direct write both store a null as null, so the
+    // stored key is gone after the write, and the helper must drop it too.
+    expect(
+      orderNumberKeysAfterWrite(
+        { ...LAZADA, adv_sub2: 'LZD-901' },
+        { adv_sub2: null },
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('backfill:conversion-order-number-keys (#3132)', () => {
@@ -120,15 +131,18 @@ describe('backfill:conversion-order-number-keys (#3132)', () => {
       { conversionModel: model },
       { apply: true },
     );
+    // timestamps: false keeps updatedAt on the row's last real change.
     expect(model.updateOne).toHaveBeenNthCalledWith(
       1,
       { _id: 'a', order_number_keys: { $exists: false } },
       { $set: { order_number_keys: ['LZD-555'] } },
+      { timestamps: false },
     );
     expect(model.updateOne).toHaveBeenNthCalledWith(
       2,
       { _id: 'b', order_number_keys: { $exists: false } },
       { $set: { order_number_keys: [] } },
+      { timestamps: false },
     );
     expect(report).toMatchObject({ mode: 'apply', keyed: 1, keyed_empty: 1 });
   });

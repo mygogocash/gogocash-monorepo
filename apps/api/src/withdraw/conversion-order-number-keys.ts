@@ -23,13 +23,15 @@ export function orderNumberKeysAfterWrite(
 
 /**
  * #3132: `backfill:conversion-order-number-keys` gives rows stored before the
- * ingest keyed them their `order_number_keys`. A re-read does not: the
- * lifecycle treats an unchanged row as a duplicate and writes nothing.
+ * ingest keyed them their `order_number_keys`. A later ingest write keys a row
+ * as it lands; a row no write touches again keeps no key until this backfill
+ * runs.
  *
  * Writes nothing unless `apply` is set. Each write is one `$set` of
  * `order_number_keys`, guarded on the field still being absent, so a row the
- * ingest keyed after the read is skipped. It never reads or writes a status,
- * an amount or a payout. Idempotent: a finished run selects nothing.
+ * ingest keyed after the read is skipped. It runs with `timestamps: false`, so
+ * `updatedAt` keeps the row's last real change. It never reads or writes a
+ * status, an amount or a payout. Idempotent: a finished run selects nothing.
  */
 export type OrderNumberKeysBackfillOptions = { apply: boolean };
 
@@ -58,6 +60,7 @@ export type OrderNumberKeysBackfillConversionModel = {
   updateOne(
     filter: Record<string, unknown>,
     update: { $set: { order_number_keys: string[] } },
+    options?: { timestamps?: boolean },
   ): Promise<{ modifiedCount?: number }>;
 };
 
@@ -104,9 +107,12 @@ export async function runOrderNumberKeysBackfill(
       continue;
     }
     try {
+      // timestamps: false: a key is bookkeeping, so updatedAt keeps the row's
+      // last real change (the schema sets timestamps on every update).
       const result = await deps.conversionModel.updateOne(
         { _id: row._id, order_number_keys: { $exists: false } },
         { $set: { order_number_keys: keys } },
+        { timestamps: false },
       );
       if (result.modifiedCount === 1) count(keys);
       else report.skipped_changed += 1;

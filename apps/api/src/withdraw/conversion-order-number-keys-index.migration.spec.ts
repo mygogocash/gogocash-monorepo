@@ -83,6 +83,38 @@ describe('conversions order-number key index (#3132)', () => {
     ).toBe(false);
   });
 
+  it('refuses a same-name, same-key index with a collation as a conflict, never as ready', async () => {
+    // The simple collation is the default one, so it still counts as the index.
+    expect(
+      conversionOrderNumberKeysIndexMatches({
+        ...asInfo(),
+        collation: { locale: 'simple' },
+      }),
+    ).toBe(true);
+    for (const collation of [{ locale: 'th' }, { locale: 'en' }]) {
+      const { database, createIndex } = fakeDatabase([
+        { ...asInfo(), collation },
+      ]);
+
+      const report = await migrateConversionOrderNumberKeysIndex(database, {
+        apply: true,
+      });
+
+      expect(report).toEqual({
+        indexes: [
+          {
+            action: 'conflict',
+            collection: 'conversions',
+            name: CONVERSION_ORDER_NUMBER_KEYS_INDEX,
+            ready: false,
+          },
+        ],
+        ready: false,
+      });
+      expect(createIndex).not.toHaveBeenCalled();
+    }
+  });
+
   it('dry run reports the index missing and writes nothing', async () => {
     const { database, collection, createIndex } = fakeDatabase();
 

@@ -81,7 +81,7 @@ describe("UniversalSearchResults (#3132)", () => {
     );
     expect(
       screen.getByText(
-        /Order numbers are matched on partner records and on missing-order claims/,
+        /Order numbers are matched on partner records and on missing-order claims\. If an order does not show \(an older order, or one from a partner that sends no order number\), search its partner record \(conversion\) id or its member\./,
       ),
     ).toBeInTheDocument();
   });
