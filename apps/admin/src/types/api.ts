@@ -1493,6 +1493,10 @@ export interface DataConversion {
   original_bonus_payout?: number | null;
   ingest_fx_rate?: number | null;
   ingest_fx_at?: Date | string | null;
+  /** #3097 — which rate priced the pin; absent on rows priced before it was kept. */
+  ingest_fx_source?: string | null;
+  ingest_fx_bot_day?: string | null;
+  ingest_fx_last_good?: boolean | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */

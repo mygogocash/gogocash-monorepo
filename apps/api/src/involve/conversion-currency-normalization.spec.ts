@@ -408,3 +408,217 @@ describe('normalizeConversionCurrency cuts, never rounds (#3106)', () => {
     ).toBe(4.85182);
   });
 });
+
+/**
+ * #3097 — which rate priced the row: written with a fresh rate, never on a
+ * re-pull at the pinned rate, never from the incoming payload.
+ */
+describe('normalizeConversionCurrency records which rate priced the row (#3097)', () => {
+  const BOT_SOURCE = 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE';
+  const FREE_SOURCE = 'exchangerate-api.com/v4/latest';
+  const SOURCE_FIELDS = [
+    'ingest_fx_source',
+    'ingest_fx_bot_day',
+    'ingest_fx_last_good',
+  ];
+  const FORGED = {
+    ingest_fx_source: 'forged-by-feed',
+    ingest_fx_bot_day: '1999-01-01',
+    ingest_fx_last_good: false,
+  };
+
+  function fxWithSource(
+    rate: number,
+    fxSource: {
+      provider: string | null;
+      botDay: string | null;
+      lastGood: boolean;
+    },
+  ): FxToUsd {
+    return async () => ({ usdAmount: rate, exchangeRate: rate, fxSource });
+  }
+
+  function presentSourceFields(conversion: Record<string, unknown>): string[] {
+    return SOURCE_FIELDS.filter((field) => field in conversion);
+  }
+
+  it('given a fresh Bank of Thailand quote > then the row stores the provider, the BOT day and lastGood false', async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fxWithSource(0.2, {
+        provider: BOT_SOURCE,
+        botDay: '2026-10-02',
+        lastGood: false,
+      }),
+      null,
+      NOW,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        outcome: 'converted',
+        conversion: expect.objectContaining({
+          ingest_fx_rate: 0.2,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: false,
+        }),
+      }),
+    );
+  });
+
+  it('given a last-good exchangerate-api.com quote > then lastGood is true and there is no BOT day', async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fxWithSource(0.2, {
+        provider: FREE_SOURCE,
+        botDay: null,
+        lastGood: true,
+      }),
+      null,
+      NOW,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        outcome: 'converted',
+        conversion: expect.objectContaining({
+          ingest_fx_source: FREE_SOURCE,
+          ingest_fx_bot_day: null,
+          ingest_fx_last_good: true,
+        }),
+      }),
+    );
+  });
+
+  it('given a quote that names no source > then the three fields are stored as null, never guessed', async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fxReturning(0.2),
+      null,
+      NOW,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        outcome: 'converted',
+        conversion: expect.objectContaining({
+          ingest_fx_rate: 0.2,
+          ingest_fx_source: null,
+          ingest_fx_bot_day: null,
+          ingest_fx_last_good: null,
+        }),
+      }),
+    );
+  });
+
+  it('given a re-pull at the pinned rate > then none of the three fields is written and no quote is asked', async () => {
+    const fx = jest.fn(
+      fxWithSource(0.21, {
+        provider: FREE_SOURCE,
+        botDay: null,
+        lastGood: true,
+      }),
+    );
+
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fx,
+      { original_currency: 'MYR', ingest_fx_rate: 0.2 },
+      NOW,
+    );
+
+    expect({
+      outcome: result.outcome,
+      present:
+        'conversion' in result ? presentSourceFields(result.conversion) : null,
+      asked: fx.mock.calls.length,
+    }).toEqual({ outcome: 'converted', present: [], asked: 0 });
+  });
+
+  it.each([
+    [
+      'a re-pull at the pinned rate',
+      { currency: 'MYR' },
+      { original_currency: 'MYR', ingest_fx_rate: 0.2 },
+      'converted',
+    ],
+    ['a THB row', { currency: 'THB' }, null, 'ledger'],
+    [
+      'a row deferred while no rate exists',
+      { currency: 'MYR' },
+      null,
+      'deferred',
+    ],
+  ])(
+    'given %s whose payload carries the source fields > then none of them reaches the write',
+    async (_label, row, existing, expectedOutcome) => {
+      const result = await normalizeConversionCurrency(
+        { conversion_id: 1, payout: 10, ...row, ...FORGED },
+        fxUnavailable,
+        existing,
+        NOW,
+      );
+
+      expect({
+        outcome: result.outcome,
+        present:
+          'conversion' in result
+            ? presentSourceFields(result.conversion)
+            : null,
+      }).toEqual({ outcome: expectedOutcome, present: [] });
+    },
+  );
+
+  it('given a row that waited for a rate > then the write that prices it stores the source', async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fxWithSource(0.2, {
+        provider: BOT_SOURCE,
+        botDay: '2026-10-02',
+        lastGood: false,
+      }),
+      { original_currency: 'MYR', ingest_fx_pending: true },
+      NOW,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        outcome: 'converted',
+        conversion: expect.objectContaining({
+          ingest_fx_pending: false,
+          ingest_fx_rate: 0.2,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: false,
+        }),
+      }),
+    );
+  });
+
+  it("given the provider changed the currency > then the fresh quote's source replaces the stored one", async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 1, currency: 'MYR', payout: 10 },
+      fxWithSource(0.2, {
+        provider: FREE_SOURCE,
+        botDay: null,
+        lastGood: false,
+      }),
+      { original_currency: 'PHP', ingest_fx_rate: 0.017 },
+      NOW,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        outcome: 'converted',
+        conversion: expect.objectContaining({
+          original_currency: 'MYR',
+          ingest_fx_rate: 0.2,
+          ingest_fx_source: FREE_SOURCE,
+          ingest_fx_bot_day: null,
+          ingest_fx_last_good: false,
+        }),
+      }),
+    );
+  });
+});

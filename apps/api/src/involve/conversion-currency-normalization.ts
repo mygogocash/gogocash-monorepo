@@ -25,8 +25,14 @@
  *   places), never rounded. A re-pull at the pinned rate keeps the USD
  *   amount an earlier ingest stored from the same partner amount, so nothing
  *   stored is re-priced.
+ * - #3097: the write that pins a FRESH rate also stores which table priced it
+ *   (`ingest_fx_source`, `ingest_fx_bot_day`, `ingest_fx_last_good`). A re-pull
+ *   at the pinned rate leaves them out, and an incoming payload can never set
+ *   them, so they always describe the stored `ingest_fx_rate`.
  * - Non-numeric money is UNPRICEABLE: retrying cannot help.
  */
+
+import type { FxRateSource } from 'src/fx/fx-rate-persistence';
 
 export const LEDGER_CURRENCIES = ['THB', 'USD'] as const;
 
@@ -35,11 +41,18 @@ export type LedgerCurrency = (typeof LEDGER_CURRENCIES)[number];
 /** Machine flag_reason while a row awaits its first USD rate (#3097). */
 export const INGEST_FX_PENDING_REASON = 'ingest_fx_pending';
 
-/** Shape of `convertToUSD` in `utils/helper.ts`. */
+/**
+ * Shape of `convertToUSDWithSource` in `utils/helper.ts`. `fxSource` (#3097)
+ * is optional, so a plain `convertToUSD` still fits and stores null sources.
+ */
 export type FxToUsd = (
   currency: string,
   amount: number,
-) => Promise<{ usdAmount: number | null; exchangeRate: number | null }>;
+) => Promise<{
+  usdAmount: number | null;
+  exchangeRate: number | null;
+  fxSource?: FxRateSource | null;
+}>;
 
 /** Monetary fields on a conversion that are denominated in `currency`. */
 const CONVERTIBLE_AMOUNT_FIELDS = [
@@ -51,6 +64,16 @@ const CONVERTIBLE_AMOUNT_FIELDS = [
 
 /** Micro-USD per USD: a converted amount keeps six places (#3106). */
 const MICRO_USD_PER_USD = 1_000_000;
+
+/**
+ * #3097 — which table priced a row's rate, stored with the rate it describes.
+ * Only a fresh quote here writes them; an incoming payload never does.
+ */
+const INGEST_FX_SOURCE_FIELDS = [
+  'ingest_fx_source',
+  'ingest_fx_bot_day',
+  'ingest_fx_last_good',
+] as const;
 
 export type PinnedIngestFx = {
   original_currency?: unknown;
@@ -121,13 +144,45 @@ function pinnedUsdRate(
   return null;
 }
 
+/** A fresh quote and which table priced it (#3097). */
+type FreshUsdQuote = {
+  readonly rate: number;
+  readonly fxSource: FxRateSource | null;
+};
+
 async function freshUsdRate(
   currency: string,
   fxToUsd: FxToUsd,
-): Promise<number | null> {
+): Promise<FreshUsdQuote | null> {
   const quoted = await fxToUsd(currency, 1);
   const rate = Number(quoted.exchangeRate);
-  return Number.isFinite(rate) && rate > 0 ? rate : null;
+  return Number.isFinite(rate) && rate > 0
+    ? { rate, fxSource: quoted.fxSource ?? null }
+    : null;
+}
+
+/** The incoming row without the three source fields: a feed never sets them (#3097). */
+function withoutIngestFxSource(
+  conversion: Record<string, unknown>,
+): Record<string, unknown> {
+  const rest = { ...conversion };
+  for (const field of INGEST_FX_SOURCE_FIELDS) delete rest[field];
+  return rest;
+}
+
+/**
+ * #3097 — the three source fields a fresh quote writes beside its rate. Null
+ * for what the quote did not say, never a guess, so a row re-priced at a fresh
+ * rate never keeps the source of its old one.
+ */
+function ingestFxSourceFields(
+  fxSource: FxRateSource | null,
+): Record<string, unknown> {
+  return {
+    ingest_fx_source: fxSource?.provider ?? null,
+    ingest_fx_bot_day: fxSource?.botDay ?? null,
+    ingest_fx_last_good: fxSource?.lastGood ?? null,
+  };
 }
 
 /**
@@ -205,31 +260,39 @@ export async function normalizeConversionCurrency(
   existing?: PinnedIngestFx | null,
   now: Date = new Date(),
 ): Promise<ConversionCurrencyNormalization> {
+  // #3097: only a fresh quote below may set the source fields.
+  const incoming = withoutIngestFxSource(conversion);
   const currency = canonicalCurrency(conversion.currency);
   if (isLedgerCurrency(currency)) {
     return {
       outcome: 'ledger',
-      conversion: { ...conversion, currency },
+      conversion: { ...incoming, currency },
     };
   }
 
   const pinnedRate = pinnedUsdRate(currency, existing);
-  const rate = pinnedRate ?? (await freshUsdRate(currency, fxToUsd));
+  const fresh =
+    pinnedRate === null ? await freshUsdRate(currency, fxToUsd) : null;
+  const rate = pinnedRate ?? fresh?.rate ?? null;
   if (rate === null) {
-    const deferred = deferUnpricedConversion(conversion, currency);
+    const deferred = deferUnpricedConversion(incoming, currency);
     return deferred
       ? { outcome: 'deferred', conversion: deferred, currency }
       : { outcome: 'unpriceable', currency };
   }
 
   const converted: Record<string, unknown> = {
-    ...conversion,
+    ...incoming,
     currency: 'USD',
     original_currency: currency,
     ingest_fx_rate: rate,
     ingest_fx_at: now,
     // Explicit false so the write clears a pending flag a deferred ingest left.
     ingest_fx_pending: false,
+    // #3097: which table priced a fresh rate, written with that rate. A
+    // re-pull at the pinned rate leaves the three fields out, so what is
+    // stored (or its absence on a row priced before them) is never rewritten.
+    ...(fresh ? ingestFxSourceFields(fresh.fxSource) : {}),
   };
   for (const field of CONVERTIBLE_AMOUNT_FIELDS) {
     const raw = conversion[field];

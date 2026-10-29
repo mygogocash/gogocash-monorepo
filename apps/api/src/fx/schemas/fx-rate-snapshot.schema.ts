@@ -28,6 +28,15 @@ export class FxRateSnapshot {
 
   @Prop({ type: String, required: true })
   source: string;
+
+  /**
+   * #3097 — the Bank of Thailand day (YYYY-MM-DD) the table was published
+   * for, when BOT priced it; null when exchangerate-api.com did. Absent on a
+   * row stored before this field. A conversion priced from this stored table
+   * copies it to `ingest_fx_bot_day`.
+   */
+  @Prop({ type: String, required: false })
+  bot_day?: string | null;
 }
 
 export const FxRateSnapshotSchema =
