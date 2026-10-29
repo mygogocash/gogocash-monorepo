@@ -86,3 +86,31 @@ describe("payout method · Thai bank list", () => {
     expect(findBankBySavedName("")).toBeNull();
   });
 });
+
+describe("payout method · SME D Bank search aliases (#3415)", () => {
+  it("search > given 'SME Bank', the name members use > finds SME D Bank", () => {
+    expect(searchBanks("SME Bank").map((bank) => bank.id)).toEqual(["smebank"]);
+  });
+
+  it("search > given 'SME Development Bank' in lower case > finds SME D Bank", () => {
+    expect(searchBanks("sme development bank").map((bank) => bank.id)).toEqual([
+      "smebank",
+    ]);
+  });
+
+  it("search > given padding and upper case around 'SME BANK' > finds SME D Bank", () => {
+    expect(searchBanks("  SME BANK ").map((bank) => bank.id)).toEqual([
+      "smebank",
+    ]);
+  });
+
+  it("saved name > given an alias typed before the list > is not recognised, SME D Bank's own name still is", () => {
+    expect(findBankBySavedName("SME Bank")).toBeNull();
+    expect(findBankBySavedName("SME D Bank")?.id).toBe("smebank");
+  });
+
+  it("search > given the short name or a blank query > unchanged: SME finds SME D Bank, blank lists all 18", () => {
+    expect(searchBanks("SME").map((bank) => bank.id)).toEqual(["smebank"]);
+    expect(searchBanks("")).toHaveLength(18);
+  });
+});
