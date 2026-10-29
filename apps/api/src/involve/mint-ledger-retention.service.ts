@@ -19,8 +19,9 @@ import { AffiliateMintReservation } from './schemas/affiliate-mint-reservation.s
 /** Rows read per batch of member and order lookups. */
 const BATCH_SIZE = 500;
 /**
- * Orders read per batch, newest first; reaching it sets `truncated`. A row
- * whose only orders are older than the cut is left to expire, as before.
+ * Orders read per batch, newest first; reaching it sets `truncated`. Orders
+ * older than the cut are not counted. A row whose deciding order is older than
+ * the cut is kept for less time than D28 asks, or left to expire as before.
  */
 const ORDERS_PER_BATCH = 20_000;
 /** An order may be stamped up to a day before the row (partner clocks). */
@@ -226,6 +227,10 @@ export class MintLedgerRetentionService {
         },
       )
       // Newest first, ties broken by id, so the cut is the same on every run.
+      // No index serves this sort, so Mongo sorts the top 20,000 in memory.
+      // Orders older than the cut are not counted. A row whose deciding order
+      // is older than the cut is kept for less time than D28 asks, or left to
+      // expire as before.
       // The newest orders count for the most rows (an order counts for each
       // row its member made before it), and an order still Pending is almost
       // always recent (Involve confirms within 60 + 45 days). The read reaches
@@ -255,11 +260,18 @@ export class MintLedgerRetentionService {
         ) {
           continue;
         }
-        // Direct first: an order on a provider id that is the member's own
-        // mint stays with that mint (see `ownMintKeys`).
+        // Direct first: an order on a provider id stays with the member's own
+        // mint when that mint was made before the order, a day's clock skew
+        // allowed (see `ownMintKeys`).
         if (order.offer_id !== row.offer_id) {
           const key = mintKey(order.user_id, order.offer_id, order.merchant_id);
-          if (key !== null && ownMints.has(key)) continue;
+          const ownMade = key === null ? undefined : ownMints.get(key);
+          if (
+            ownMade !== undefined &&
+            placed.getTime() >= ownMade - CLOCK_SKEW_MS
+          ) {
+            continue;
+          }
         }
         mine.push({
           state: tapOrderStateForStatus(order.conversion_status),
@@ -300,18 +312,19 @@ export class MintLedgerRetentionService {
    * for the member's own mint on the order's offer and merchant before it
    * looks at a relinked card, so an order on a relinked card's provider id
    * keeps that card's row only when the member has no committed ledger row of
-   * their own on that offer and merchant. Returns the `mintKey` of each such
-   * row. Reads nothing unless an order is on a provider id. The ledger has no
-   * index on member and offer, so this read goes through the committed rows;
+   * their own on that offer and merchant made before the order (a day's clock
+   * skew allowed). Returns each such row's `mintKey` with the earliest time it
+   * was made. Reads nothing unless an order is on a provider id. The ledger has
+   * no index on member and offer, so this read goes through the committed rows;
    * it runs only for a batch holding a relinked card's order.
    */
   private async ownMintKeys(
     kept: readonly DueRow[],
     orders: readonly OrderRow[],
     relinkedIds: ReadonlySet<number>,
-  ): Promise<Set<string>> {
+  ): Promise<Map<string, number>> {
     if (!orders.some((order) => relinkedIds.has(order.offer_id as number))) {
-      return new Set();
+      return new Map();
     }
     const own = (await this.reservations
       .find(
@@ -320,18 +333,21 @@ export class MintLedgerRetentionService {
           user_id: { $in: uniqueMembers(kept) },
           offer_id: { $in: [...relinkedIds] },
         },
-        { user_id: 1, offer_id: 1, merchant_id: 1 },
+        { user_id: 1, offer_id: 1, merchant_id: 1, created_at: 1 },
       )
       .lean()) as unknown as Array<{
       user_id?: unknown;
       offer_id?: unknown;
       merchant_id?: unknown;
+      created_at?: unknown;
     }>;
-    const keys = new Set<string>();
+    const madeAt = new Map<string, number>();
     for (const mint of own) {
       const key = mintKey(mint.user_id, mint.offer_id, mint.merchant_id);
-      if (key !== null) keys.add(key);
+      const made = dateOf(mint.created_at)?.getTime();
+      if (key === null || made === undefined) continue;
+      madeAt.set(key, Math.min(madeAt.get(key) ?? made, made));
     }
-    return keys;
+    return madeAt;
   }
 }

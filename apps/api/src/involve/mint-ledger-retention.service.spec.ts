@@ -65,11 +65,22 @@ function sortKey(value: unknown): number | string {
   return value as number | string;
 }
 
+/** Mongo style inclusion projection: only the named fields, and `_id`. */
+function project(rows: Doc[], fields?: Record<string, unknown>): Doc[] {
+  if (!fields) return rows;
+  return rows.map((doc) =>
+    Object.fromEntries(
+      Object.entries(doc).filter(([key]) => key === '_id' || fields[key] === 1),
+    ),
+  );
+}
+
 /** A collection: find(filter).sort().limit().select().lean(), and updateOne. */
 function collection(store: Doc[]) {
   return {
-    find: jest.fn((filter: Doc) => {
+    find: jest.fn((filter: Doc, projection?: Record<string, unknown>) => {
       let rows = store.filter((doc) => matches(doc, filter));
+      let fields = projection;
       const query = {
         // Every key in order, as Mongo sorts: the next key breaks a tie.
         sort: jest.fn((order: Record<string, 1 | -1>) => {
@@ -89,8 +100,11 @@ function collection(store: Doc[]) {
           rows = rows.slice(0, count);
           return query;
         }),
-        select: jest.fn(() => query),
-        lean: jest.fn(async () => rows),
+        select: jest.fn((selected: Record<string, unknown>) => {
+          fields = selected;
+          return query;
+        }),
+        lean: jest.fn(async () => project(rows, fields)),
       };
       return query;
     }),
@@ -667,6 +681,133 @@ describe('MintLedgerRetentionService.sweep (#3109, D28)', () => {
       await service.sweep({ apply: true, now: NOW });
 
       expect(reservations.find).toHaveBeenCalledTimes(1);
+    });
+
+    it("given their own row on the provider offer was made after the order > then the order still keeps the card's row", async () => {
+      const { service, reservations } = setup({
+        reservations: [
+          reservation({ _id: 'r-card', offer_id: 9001, merchant_id: 1001 }),
+          reservation({
+            _id: 'r-own',
+            offer_id: 501,
+            merchant_id: 5010,
+            created_at: at(-30),
+            expires_at: at(60),
+          }),
+        ],
+        conversions: [order({ offer_id: 501, merchant_id: 5010 })],
+        offers: [card()],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(reservations.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'r-card' }),
+        { $max: { expires_at: at(7) } },
+      );
+      expect(result).toMatchObject({ due: 1, extended: 1 });
+    });
+
+    it("given their own row on the provider offer is due and was made after the order > then the order keeps only the card's row", async () => {
+      const { service, reservations } = setup({
+        reservations: [
+          reservation({
+            _id: 'r-card',
+            offer_id: 9001,
+            merchant_id: 1001,
+            expires_at: at(1),
+          }),
+          reservation({
+            _id: 'r-own',
+            offer_id: 501,
+            merchant_id: 5010,
+            created_at: at(-30),
+            expires_at: at(2),
+          }),
+        ],
+        conversions: [order({ offer_id: 501, merchant_id: 5010 })],
+        offers: [
+          card(),
+          card({
+            offer_id: 501,
+            merchant_id: 5010,
+            provider_offer_id: undefined,
+            provider_merchant_id: undefined,
+          }),
+        ],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(reservations.updateOne).toHaveBeenCalledTimes(1);
+      expect(reservations.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'r-card' }),
+        { $max: { expires_at: at(7) } },
+      );
+      expect(result).toMatchObject({ due: 2, extended: 1, unchanged: 1 });
+    });
+
+    it('given their own row on the provider offer was made less than a day after the order > then the order keeps only that row', async () => {
+      const { service, reservations } = setup({
+        reservations: [
+          reservation({
+            _id: 'r-card',
+            offer_id: 9001,
+            merchant_id: 1001,
+            expires_at: at(1),
+          }),
+          reservation({
+            _id: 'r-own',
+            offer_id: 501,
+            merchant_id: 5010,
+            created_at: at(-79.5),
+            expires_at: at(2),
+          }),
+        ],
+        conversions: [order({ offer_id: 501, merchant_id: 5010 })],
+        offers: [
+          card(),
+          card({
+            offer_id: 501,
+            merchant_id: 5010,
+            provider_offer_id: undefined,
+            provider_merchant_id: undefined,
+          }),
+        ],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(reservations.updateOne).toHaveBeenCalledTimes(1);
+      expect(reservations.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'r-own' }),
+        { $max: { expires_at: at(7) } },
+      );
+      expect(result).toMatchObject({ due: 2, extended: 1, unchanged: 1 });
+    });
+
+    it("given the order and the member's own row both have merchant id 0 > then the card's row is still kept", async () => {
+      const { service, reservations } = setup({
+        reservations: [
+          reservation({ _id: 'r-card', offer_id: 9001, merchant_id: 1001 }),
+          reservation({
+            _id: 'r-own',
+            offer_id: 501,
+            merchant_id: 0,
+            expires_at: at(40),
+          }),
+        ],
+        conversions: [order({ offer_id: 501, merchant_id: 0 })],
+        offers: [card()],
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(reservations.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'r-card' }),
+        { $max: { expires_at: at(7) } },
+      );
+      expect(result).toMatchObject({ due: 1, extended: 1 });
     });
   });
 });
