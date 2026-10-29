@@ -251,6 +251,10 @@ describe('programme intake rules (#3884)', () => {
           String.fromCharCode(0x00ad) +
           'hibited',
         'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media\nAll of the above are prohibited',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are prohibited\nContact your account manager for details',
+        'Allowed: Cashback, Coupons\nProhibited unless approved in writing\nContact us for details',
+        'Allowed:\n- <s class="old">Cashback</s>\n- Coupons',
+        'Allowed:\n- <S>Cashback</S>\n- Coupons',
       ];
 
       it.each(UNCLEAN_4419)('Involve: %j is not brought in', (description) => {
@@ -282,6 +286,7 @@ describe('programme intake rules (#3884)', () => {
         'Allowed: Cashback, Coupons\n\nCommission is paid only on validated orders',
         'Allowed promotion methods:\n- Cashback\nProhibited promotion methods:\nAny method that is not listed above',
         'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media',
+        'Allowed promotion methods:\n- Cashback\nRestricted\n- Email',
       ];
 
       it.each(CLEAN_4419)('Involve: %j is born answered Yes', (description) => {
