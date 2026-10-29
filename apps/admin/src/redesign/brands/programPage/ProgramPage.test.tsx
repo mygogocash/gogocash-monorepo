@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { offerTermsHistoryQueryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 
 const mocks = vi.hoisted(() => ({
@@ -125,10 +126,11 @@ function offer(over: Partial<Offer> = {}): Offer {
   } as Offer;
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   return render(
     createElement(
       QueryClientProvider,
@@ -246,5 +248,32 @@ describe("ProgramPage", () => {
     expect(
       (await screen.findByTestId("cashback-terms-history")).textContent,
     ).toBe("66f1c2a9e4b07d3a1c5e8f20|USD|25|7");
+  });
+
+  it("given a save on the program > then the cashback terms history is read again (#3106)", async () => {
+    mocks.apiRole = "superadmin";
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const historyKey = offerTermsHistoryQueryKey(
+      "66f1c2a9e4b07d3a1c5e8f20",
+      null,
+      7,
+    );
+    client.setQueryData(historyKey, { data: [], total: 0 });
+    renderPage(client);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit partner and tracking link",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Tracking link"), {
+      target: { value: "https://invl.me/cl000099" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(client.getQueryState(historyKey)?.isInvalidated).toBe(true),
+    );
   });
 });

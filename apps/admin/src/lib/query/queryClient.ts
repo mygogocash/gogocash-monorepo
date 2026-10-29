@@ -44,7 +44,7 @@ function retryOnlyTransient(failureCount: number, error: unknown): boolean {
  *
  * So: a fresh client per render on the server, a singleton in the browser.
  */
-function makeQueryClient() {
+export function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {

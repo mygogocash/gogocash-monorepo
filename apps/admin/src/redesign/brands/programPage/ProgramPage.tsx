@@ -16,6 +16,7 @@ import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
 import { maxCapCurrency } from "@/lib/offerMaxCap";
+import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
 
@@ -96,6 +97,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
     void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
+    // A save may have recorded a Max cap or member rate version: read the
+    // history again, whatever Max cap and member rate the offer now shows.
+    void queryClient.invalidateQueries({
+      queryKey: offerTermsHistoryKey(offer?._id ?? offerId),
+    });
   };
 
   if (offerQuery.isPending) {

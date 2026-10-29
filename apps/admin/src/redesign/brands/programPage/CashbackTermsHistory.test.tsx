@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTimeLine } from "../../format";
+import { makeQueryClient } from "@/lib/query/queryClient";
 import type { OfferTermsHistoryEntry } from "@/types/api";
 
 const mocks = vi.hoisted(() => ({ getOfferTermsHistory: vi.fn() }));
@@ -105,5 +106,42 @@ describe("CashbackTermsHistory (#3106)", () => {
     expect(
       await screen.findByText("Showing the newest 1 of 51 changes."),
     ).toBeTruthy();
+  });
+
+  it("given the app's query defaults and the Max cap goes 10 -> 20 -> 10 > then the history is read again and lists both changes", async () => {
+    const raised: OfferTermsHistoryEntry = {
+      id: "v-raise",
+      effective_from: "2026-10-29T01:00:00.000Z",
+      actor: { id: "admin-7", label: "ploy.k", role: "superadmin" },
+      before: { max_cap: 10.129, member_rate: 5.999 },
+      after: { max_cap: 20, member_rate: 5.999 },
+    };
+    const restored: OfferTermsHistoryEntry = {
+      id: "v-restore",
+      effective_from: "2026-10-29T01:05:00.000Z",
+      actor: { id: "admin-7", label: "ploy.k", role: "superadmin" },
+      before: { max_cap: 20, member_rate: 5.999 },
+      after: { max_cap: 10.129, member_rate: 5.999 },
+    };
+    mocks.getOfferTermsHistory
+      .mockResolvedValueOnce({ data: [], total: 0 })
+      .mockResolvedValueOnce({ data: [raised], total: 1 })
+      .mockResolvedValueOnce({ data: [restored, raised], total: 2 });
+    const client = makeQueryClient();
+    const view = render(section(BASE, client));
+    await waitFor(() =>
+      expect(mocks.getOfferTermsHistory).toHaveBeenCalledTimes(1),
+    );
+
+    view.rerender(section({ ...BASE, maxCap: 20 }, client));
+    await waitFor(() =>
+      expect(mocks.getOfferTermsHistory).toHaveBeenCalledTimes(2),
+    );
+
+    view.rerender(section(BASE, client));
+    await waitFor(() =>
+      expect(mocks.getOfferTermsHistory).toHaveBeenCalledTimes(3),
+    );
+    expect(await screen.findAllByText(/^Max cap: /)).toHaveLength(2);
   });
 });

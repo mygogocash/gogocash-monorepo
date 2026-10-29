@@ -46,10 +46,16 @@ export function offerTermsSavedBy(entry: OfferTermsHistoryEntry): string {
   return who ? `By ${who}` : "Who saved it was not recorded";
 }
 
+/** Every history query of one offer, whatever Max cap and member rate its key carries. */
+export function offerTermsHistoryKey(offerId: string) {
+  return ["admin", "offer-terms-history", offerId] as const;
+}
+
 /**
- * The history's query key. It carries the offer's stored Max cap and member
- * rate: a save that moves either records a version and refetches the offer,
- * which changes the key, so the history is read again.
+ * The history's query key for one offer. The key carries the offer's stored
+ * Max cap and member rate. A save invalidates `offerTermsHistoryKey`, and the
+ * cards read the history with `staleTime: 0`, so a key switch back to an
+ * earlier value never serves a list read before the latest version.
  */
 export function offerTermsHistoryQueryKey(
   offerId: string,
@@ -57,9 +63,7 @@ export function offerTermsHistoryQueryKey(
   memberRate: number | null | undefined,
 ) {
   return [
-    "admin",
-    "offer-terms-history",
-    offerId,
+    ...offerTermsHistoryKey(offerId),
     maxCap ?? null,
     memberRate ?? null,
   ] as const;

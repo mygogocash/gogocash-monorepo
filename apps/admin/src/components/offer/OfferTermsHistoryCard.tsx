@@ -39,6 +39,10 @@ export default function OfferTermsHistoryCard({
   const history = useQuery({
     queryKey: offerTermsHistoryQueryKey(offerId, maxCap, memberRate),
     queryFn: () => apiClient.getOfferTermsHistory(offerId),
+    // Read again on every key switch. The app's client treats a query as fresh
+    // for two minutes, so a term moved back to an earlier value would show the
+    // list read before the latest save.
+    staleTime: 0,
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;

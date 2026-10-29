@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { offerTermsHistoryQueryKey } from "@/lib/offerTermsHistory";
 
 const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
@@ -24,9 +32,20 @@ vi.mock("@/components/offer/OffersManagementTabs", () => ({
   default: () => null,
 }));
 vi.mock("@/components/offer/FormOffer", () => ({
-  default: ({ openModal }: { openModal: { merchant_domains?: string[] } }) => (
-    <div data-testid="saved-merchant-domains">
-      {(openModal.merchant_domains ?? []).join(",")}
+  default: ({
+    openModal,
+    fetchOffers,
+  }: {
+    openModal: { merchant_domains?: string[] };
+    fetchOffers: () => void;
+  }) => (
+    <div>
+      <div data-testid="saved-merchant-domains">
+        {(openModal.merchant_domains ?? []).join(",")}
+      </div>
+      <button type="button" onClick={() => fetchOffers()}>
+        Save from the form
+      </button>
     </div>
   ),
 }));
@@ -37,6 +56,10 @@ vi.mock("@/components/offer/OfferTermsHistoryCard", () => ({
 import BrandDetailRouteClient from "./BrandDetailRouteClient";
 
 describe("BrandDetailRouteClient admin detail contract", () => {
+  // Admin vitest does not register RTL's cleanup, so a page from one test would
+  // still be mounted for the next and answer its button press.
+  afterEach(() => cleanup());
+
   it("reads the authenticated full offer so a save cannot erase an unseen merchant allowlist", async () => {
     mocks.fetcher.mockResolvedValue({
       _id: "68bf99fed9667685c1637607",
@@ -62,5 +85,35 @@ describe("BrandDetailRouteClient admin detail contract", () => {
     expect(
       await screen.findByTestId("saved-merchant-domains"),
     ).toHaveTextContent("shopee.co.th,seller.shopee.co.th");
+  });
+
+  it("given the form saves > then the cashback terms history is read again (#3106)", async () => {
+    const offerId = "68bf99fed9667685c1637607";
+    mocks.fetcher.mockResolvedValue({
+      _id: offerId,
+      offer_name: "Shopee",
+      disabled: false,
+      merchant_domains: [],
+      max_cap: 10,
+      commission_store: 7,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const historyKey = offerTermsHistoryQueryKey(offerId, 10, 7);
+    queryClient.setQueryData(historyKey, { data: [], total: 0 });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BrandDetailRouteClient offerId={offerId} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save from the form" }),
+    );
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(true),
+    );
   });
 });
