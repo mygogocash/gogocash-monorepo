@@ -625,6 +625,45 @@ describe('ConversionIngestService', () => {
       expect(persisted.order_number_keys).toEqual([]);
     });
 
+    it("the partner pull strips a feed's keys before the stamp, so the stamp is never handed them (#3132)", async () => {
+      // The stamp overwrites the field, so the stored keys alone cannot show
+      // the strip. The row the stamp is handed does: a feed's own keys must be
+      // gone by then, whatever a later stamp does with an incoming value.
+      const keyed = service as unknown as {
+        stampOrderNumberKeys(
+          row: Record<string, unknown>,
+          stored: unknown,
+        ): void;
+      };
+      const stamp = keyed.stampOrderNumberKeys.bind(service);
+      const handedToStamp: unknown[] = [];
+      jest
+        .spyOn(keyed, 'stampOrderNumberKeys')
+        .mockImplementation((row, stored) => {
+          handedToStamp.push(row.order_number_keys);
+          stamp(row, stored);
+        });
+
+      await service.upsertFromAuthoritativePull(
+        {
+          ...base,
+          conversion_id: 137,
+          conversion_status: 'approved',
+          adv_sub2: 'LZD-560',
+          order_number_keys: ['FORGED-1'],
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          datetime_conversion: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        },
+        'involve',
+      );
+
+      expect(handedToStamp).toEqual([undefined]);
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-560']);
+    });
+
     it('keeps the keys of the stored order fields when a write does not carry them', async () => {
       conversionModel.findOne.mockImplementation(() =>
         queryReturning({
