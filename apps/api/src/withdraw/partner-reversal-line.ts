@@ -217,7 +217,10 @@ function memberIdOf(row: Doc): Types.ObjectId | null {
   return /^[0-9a-f]{24}$/i.test(id) ? new Types.ObjectId(id) : null;
 }
 
-/** The take-back line's amount and currency as the ledger reads them, or null. */
+/**
+ * The take-back line's amount and currency as the line schema stores them (a
+ * number above 0, THB or USD), or null.
+ */
 function lineEffectOf(
   line: Doc | null,
 ): { amount: number; currency: 'THB' | 'USD' } | null {

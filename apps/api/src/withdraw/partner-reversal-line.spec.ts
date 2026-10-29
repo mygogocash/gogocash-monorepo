@@ -1257,11 +1257,71 @@ describe('a take-back or restore a crash split is finished by the next notice (#
     expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
   });
 
+  it('take-back split of a USD order, then the switch is turned off: the next rejection writes the marker and is refused', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({ currency: 'USD' }),
+    });
+    await splitTakeBack(deps);
+    expect(lineDocs).toHaveLength(1);
+    expect(lineDocs[0]).toMatchObject({ type: 'debit', currency: 'USD' });
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, env: {} },
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 1,
+      amount: 50,
+      currency: 'USD',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('take-back split of a USD order: the next pull approval writes the marker and restores the USD line', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({ currency: 'USD' }),
+    });
+    await splitTakeBack(deps);
+
+    const verdict = await applyPartnerReversal(deps, approval(), PULL_APPROVED);
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restored',
+      episode: 1,
+      amount: 50,
+      currency: 'USD',
+    });
+    expect(
+      lineDocs.map((line) => [
+        line.type,
+        line.amount,
+        line.currency,
+        line.idempotency_key,
+      ]),
+    ).toEqual([
+      ['debit', 50, 'USD', TAKE_BACK_KEY],
+      ['credit', 50, 'USD', RESTORE_KEY],
+    ]);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+
   it.each([
     ['amount 0', { amount: 0 }],
     ['a negative amount', { amount: -5 }],
     ['a currency the ledger does not hold', { currency: 'EUR' }],
-    ['an amount stored as text', { amount: '50' }],
+    [
+      'an amount stored as text, which the line schema never writes',
+      { amount: '50' },
+    ],
   ])(
     'a take-back line the ledger cannot read is never restored: %s',
     async (_label, over) => {
