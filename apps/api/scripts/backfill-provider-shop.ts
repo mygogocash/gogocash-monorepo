@@ -22,6 +22,7 @@ import {
   ConversionSchema,
 } from '../src/withdraw/schemas/conversion.schema';
 import {
+  assertProviderShopApplyTarget,
   parseProviderShopBackfillOptions,
   runProviderShopBackfill,
   type ProviderShopBackfillConversionModel,
@@ -30,43 +31,14 @@ import {
 const log = (message: string) =>
   console.log(`[backfill-provider-shop] ${message}`);
 
-function argument(name: string): string | undefined {
-  const prefix = `--${name}=`;
-  return process.argv
-    .find((value) => value.startsWith(prefix))
-    ?.slice(prefix.length);
-}
-
-function sanitizedMongoTarget(uri: string): {
-  hosts: string;
-  database: string | null;
-} {
-  const match = /^mongodb(?:\+srv)?:\/\/([^/?]+)(?:\/([^?]*))?(?:\?.*)?$/i.exec(
-    uri.trim(),
-  );
-  if (!match) throw new Error('MONGO_URI is not a valid MongoDB URI.');
-  const hosts = match[1].slice(match[1].lastIndexOf('@') + 1).toLowerCase();
-  const database = match[2] ? decodeURIComponent(match[2]).trim() : '';
-  return { hosts, database: database || null };
-}
-
 async function main() {
-  const options = parseProviderShopBackfillOptions(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const options = parseProviderShopBackfillOptions(argv);
   const uri = process.env.MONGO_URI;
   if (!uri) throw new Error('MONGO_URI is required.');
 
-  const target = sanitizedMongoTarget(uri);
-  const expectedTarget = `${target.hosts}/${target.database ?? 'test'}`;
-  if (options.apply) {
-    if (!target.database) {
-      throw new Error(
-        'Apply requires MONGO_URI to include an explicit database name; an implicit MongoDB default is not safe.',
-      );
-    }
-    if (argument('confirm-target') !== expectedTarget) {
-      throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
-    }
-  }
+  // Throws before any connection when an apply lacks its confirmed target.
+  const target = assertProviderShopApplyTarget(uri, argv);
 
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
@@ -83,7 +55,7 @@ async function main() {
       },
       options,
     );
-    console.log(JSON.stringify({ target: expectedTarget, ...report }, null, 2));
+    console.log(JSON.stringify({ target, ...report }, null, 2));
     if (!options.apply) {
       log('dry run complete: nothing was written.');
     }

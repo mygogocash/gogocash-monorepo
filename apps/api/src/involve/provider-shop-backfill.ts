@@ -30,6 +30,46 @@ export function parseProviderShopBackfillOptions(
   return { apply: argv.includes('--apply') && !argv.includes('--dry-run') };
 }
 
+const CONFIRM_TARGET_FLAG = '--confirm-target=';
+
+type ProviderShopMongoTarget = { hosts: string; database: string | null };
+
+/** The hosts and database a MongoDB URI names, with its credentials removed. */
+function mongoTargetOf(uri: string): ProviderShopMongoTarget {
+  const match = /^mongodb(?:\+srv)?:\/\/([^/?]+)(?:\/([^?]*))?(?:\?.*)?$/i.exec(
+    uri.trim(),
+  );
+  if (!match) throw new Error('MONGO_URI is not a valid MongoDB URI.');
+  const hosts = match[1].slice(match[1].lastIndexOf('@') + 1).toLowerCase();
+  const database = match[2] ? decodeURIComponent(match[2]).trim() : '';
+  return { hosts, database: database || null };
+}
+
+/**
+ * The `hosts/database` label a run reads. An apply throws unless the URI names
+ * its database and `--confirm-target` repeats the label exactly. A dry run
+ * needs no confirmation; it labels a URI that names no database `test`, the
+ * database the driver would read.
+ */
+export function assertProviderShopApplyTarget(
+  uri: string,
+  argv: readonly string[],
+): string {
+  const target = mongoTargetOf(uri);
+  const label = `${target.hosts}/${target.database ?? 'test'}`;
+  if (!parseProviderShopBackfillOptions(argv).apply) return label;
+  if (!target.database) {
+    throw new Error(
+      'Apply requires MONGO_URI to include an explicit database name; an implicit MongoDB default is not safe.',
+    );
+  }
+  const flag = argv.find((arg) => arg.startsWith(CONFIRM_TARGET_FLAG));
+  if (flag === undefined || flag.slice(CONFIRM_TARGET_FLAG.length) !== label) {
+    throw new Error(`Apply requires --confirm-target=${label}.`);
+  }
+  return label;
+}
+
 type ProviderShopBackfillRow = {
   _id: unknown;
   source?: unknown;

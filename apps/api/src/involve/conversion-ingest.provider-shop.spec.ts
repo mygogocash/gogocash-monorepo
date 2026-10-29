@@ -252,6 +252,30 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
     warn.mockRestore();
   });
 
+  it.each(['duplicate', 'stale'])(
+    'given a stored order with no shop and a notice the lifecycle answers %s (a re-read or a retry) > then the shop is still stamped',
+    async (outcome) => {
+      lifecycle.ingest
+        .mockReset()
+        .mockImplementation(async () => ({ outcome, transition_version: 1 }));
+
+      await makeService().upsertConversion(shopeeRow(), POSTBACK);
+
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(STAMP_FILTER, {
+        $set: {
+          provider_shop_id: '123456789',
+          provider_shop_type: 'PREFERRED_CB',
+          provider_same_shop: true,
+        },
+      });
+      expect(store).toMatchObject({
+        provider_shop_id: '123456789',
+        provider_shop_type: 'PREFERRED_CB',
+        provider_same_shop: true,
+      });
+    },
+  );
+
   it('given the legacy direct write (no lifecycle) > then the shop is stamped too', async () => {
     await makeService(null).upsertConversion(shopeeRow(), POSTBACK);
 

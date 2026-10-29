@@ -1,4 +1,5 @@
 import {
+  assertProviderShopApplyTarget,
   parseProviderShopBackfillOptions,
   runProviderShopBackfill,
 } from './provider-shop-backfill';
@@ -186,5 +187,54 @@ describe('provider shop backfill (#2835)', () => {
     const report = await runProviderShopBackfill(deps, { apply: true });
     expect(bulkWrite).not.toHaveBeenCalled();
     expect(report).toMatchObject({ scanned: 2, filled: 0, unreadable: 2 });
+  });
+});
+
+describe('assertProviderShopApplyTarget (#2835)', () => {
+  const URI =
+    'mongodb://user:pass@Host-A.example:27017,host-b.example:27017/gogocash?authSource=admin';
+  const LABEL = 'host-a.example:27017,host-b.example:27017/gogocash';
+
+  it('given a dry run > then it needs no confirmation and names the database it reads, test when the URI names none', () => {
+    expect(assertProviderShopApplyTarget(URI, [])).toBe(LABEL);
+    expect(assertProviderShopApplyTarget('mongodb://host-a:27017', [])).toBe(
+      'host-a:27017/test',
+    );
+    expect(assertProviderShopApplyTarget(URI, ['--apply', '--dry-run'])).toBe(
+      LABEL,
+    );
+  });
+
+  it('given --apply and no --confirm-target > then it throws and names the target to confirm', () => {
+    expect(() => assertProviderShopApplyTarget(URI, ['--apply'])).toThrow(
+      `Apply requires --confirm-target=${LABEL}.`,
+    );
+  });
+
+  it('given --apply and another target > then it throws and names the target to confirm', () => {
+    expect(() =>
+      assertProviderShopApplyTarget(URI, [
+        '--apply',
+        '--confirm-target=host-a.example:27017/gogocash',
+      ]),
+    ).toThrow(`Apply requires --confirm-target=${LABEL}.`);
+  });
+
+  it('given --apply and a URI that names no database > then it throws, even when the confirmed label is the implicit test database', () => {
+    expect(() =>
+      assertProviderShopApplyTarget('mongodb://host-a:27017', [
+        '--apply',
+        '--confirm-target=host-a:27017/test',
+      ]),
+    ).toThrow('Apply requires MONGO_URI to include an explicit database name');
+  });
+
+  it('given --apply and the matching hosts and database > then it passes, and the label carries no credentials', () => {
+    expect(
+      assertProviderShopApplyTarget(URI, [
+        '--apply',
+        `--confirm-target=${LABEL}`,
+      ]),
+    ).toBe(LABEL);
   });
 });
