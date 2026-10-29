@@ -25,7 +25,8 @@ const STAMP_FILTER = {
 const STAMP_OPTIONS = { timestamps: false };
 
 // MongoDB's semantics for the operators these writes use: `$in` holding null,
-// and a bare null, match a missing or null field.
+// and a bare null, match a missing or null field. `$ne` matches a missing field
+// unless it names null.
 function matches(doc: Doc, filter: Doc): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     const value = doc[key];
@@ -35,6 +36,11 @@ function matches(doc: Doc, filter: Doc): boolean {
       !(condition instanceof Date)
     ) {
       return Object.entries(condition as Doc).every(([operator, operand]) => {
+        if (operator === '$ne') {
+          return operand === null
+            ? value !== undefined && value !== null
+            : value !== operand;
+        }
         if (operator !== '$in') {
           throw new Error(`unsupported operator ${operator}`);
         }
@@ -121,6 +127,14 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
     conversionModel.updateOne.mock.calls
       .map(([filter]) => filter as Doc)
       .filter((filter) => 'provider_shop_id' in filter);
+
+  // The invocation order of each `updateOne` write that `pick` accepts.
+  const writeOrders = (pick: (filter: Doc, set: Doc) => boolean): number[] =>
+    conversionModel.updateOne.mock.calls.flatMap(([filter, update], index) =>
+      pick(filter as Doc, (update as { $set?: Doc } | undefined)?.$set ?? {})
+        ? [conversionModel.updateOne.mock.invocationCallOrder[index]]
+        : [],
+    );
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -296,4 +310,64 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
       provider_same_shop: true,
     });
   });
+
+  // The row is created by the write itself, so a stamp that runs before the
+  // write matches nothing. The seeded row in beforeEach hides that, so these
+  // tests start with no row stored.
+  it('given the first Involve Shopee TH order, with no row stored yet, through the lifecycle > then the new row keeps the shop id, the shop type and the same-shop flag', async () => {
+    store = {};
+
+    await makeService().upsertConversion(shopeeRow(), POSTBACK);
+
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    expect(store).toMatchObject({
+      conversion_id: CONVERSION_ID,
+      provider_shop_id: '123456789',
+      provider_shop_type: 'PREFERRED_CB',
+      provider_same_shop: true,
+    });
+  });
+
+  it('given the first Involve Shopee TH order, with no row stored yet, through the legacy direct write > then the new row keeps the shop id, the shop type and the same-shop flag', async () => {
+    store = {};
+
+    await makeService(null).upsertConversion(shopeeRow(), POSTBACK);
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    expect(store).toMatchObject({
+      conversion_id: CONVERSION_ID,
+      provider_shop_id: '123456789',
+      provider_shop_type: 'PREFERRED_CB',
+      provider_same_shop: true,
+    });
+  });
+
+  // The partner word goes last (#3484 M1), so the shop stamp must come before it.
+  it.each<[string, unknown]>([
+    ['lifecycle', lifecycle],
+    ['legacy', null],
+  ])(
+    'given the first Involve Shopee TH order through the %s branch, with the partner word pending > then the shop stamp is written before the partner word, and both are stored',
+    async (_branch, lifecycleService) => {
+      store = {};
+
+      await makeService(lifecycleService).upsertConversion(
+        shopeeRow(),
+        POSTBACK,
+        { network: 'involve', word: 'pending' },
+      );
+
+      const stamps = writeOrders((filter) => 'provider_shop_id' in filter);
+      const words = writeOrders((_filter, set) => 'partner_status' in set);
+      expect({ stamps: stamps.length, words: words.length }).toEqual({
+        stamps: 1,
+        words: 1,
+      });
+      expect(stamps[0]).toBeLessThan(words[0]);
+      expect(store).toMatchObject({
+        provider_shop_id: '123456789',
+        partner_status: 'pending',
+      });
+    },
+  );
 });
