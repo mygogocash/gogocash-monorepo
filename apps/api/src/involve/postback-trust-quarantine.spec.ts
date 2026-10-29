@@ -1154,4 +1154,74 @@ describe('postback trust quarantine (SEC-9)', () => {
       });
     });
   });
+
+  describe('#3107 D3-B: a notice the take-back line refused is noted as dropped, not saved (review r2 LOW 4)', () => {
+    /** An approved order whose take-back line is open. No line store is wired here: the refusal needs none. */
+    const takenBack = (over: Record<string, unknown> = {}) => ({
+      _id: '64b000000000000000009101',
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${HEX24}`,
+      partner_reversal_open_at: new Date('2026-10-29T00:00:00.000Z'),
+      partner_reversal_count: 1,
+      ...over,
+    });
+    let noteSpy: { mockRestore: () => void } | undefined;
+    afterEach(() => {
+      noteSpy?.mockRestore();
+      noteSpy = undefined;
+    });
+
+    it('given an Involve rejection of an order whose take-back is open > then nothing is written and the notice log says dropped, partner_reversal_refused', async () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          noteInvolveNotice: (input: unknown) => void;
+        },
+        'noteInvolveNotice',
+      );
+      noteSpy = spy;
+      existingRow = takenBack();
+
+      await expect(involvePostback({ status: 'rejected' })).resolves.toBe(
+        'upserted',
+      );
+
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(spy.mock.calls).toEqual([
+        [
+          {
+            outcome: 'dropped',
+            reason: 'partner_reversal_refused',
+            conversion_id: 9101,
+            offer_id: 10,
+          },
+        ],
+      ]);
+    });
+
+    it('given an AccessTrade rejection of an order whose take-back is open > then nothing is written and the notice log says dropped, partner_reversal_refused', async () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          notePartnerNotice: (partner: unknown, input: unknown) => void;
+        },
+        'notePartnerNotice',
+      );
+      noteSpy = spy;
+      existingRow = takenBack({ source: 'accesstrade' });
+
+      await networkPostback('accesstrade', { conversion_status: 'rejected' });
+
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(spy.mock.calls).toEqual([
+        [
+          'accesstrade',
+          {
+            outcome: 'dropped',
+            reason: 'partner_reversal_refused',
+            conversion_id: 'accesstrade-1',
+            offer_id: 10,
+          },
+        ],
+      ]);
+    });
+  });
 });

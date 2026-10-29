@@ -214,19 +214,26 @@ interface NetworkNoticeTrail {
   /** `save` from the write onwards; a throw before it is a lookup failure. */
   phase: 'lookup' | 'save';
   /** Set only when the notice was skipped on purpose, never on a failure. */
-  dropped?: 'released_row_postback';
+  dropped?: 'released_row_postback' | 'partner_reversal_refused';
 }
 
 /**
  * #3107: the lifecycle's verdict on one write, filled in place by
- * `storeConversion` for a caller that acts on it after the write. Only
- * `upsertFromPostback` passes one, for its tracked notice; every other caller
- * reads the returned payload as before. One object per call, so concurrent
- * postbacks never share a verdict. It stays empty when nothing was written (a
- * refusal returns null before any write).
+ * `storeConversion` for a caller that acts on it after the write.
+ * `upsertFromPostback` passes one, for its tracked notice and its notice-log
+ * row, and `upsertWithAttributionReceipt` for the Optimise and AccessTrade
+ * notice-log row; every other caller reads the returned payload as before. One
+ * object per call, so concurrent postbacks never share a verdict. It stays
+ * empty when nothing was written (a refusal returns null before any write).
  */
 interface ConversionWriteReceipt {
   outcome?: ConversionLifecycleOutcome['outcome'];
+  /**
+   * #3107 D3-B: true when the take-back line refused this notice
+   * (`applyPartnerReversal`), so nothing of it was written. The postback
+   * handlers note it as dropped (`partner_reversal_refused`), not saved.
+   */
+  partnerReversalRefused?: boolean;
 }
 
 /**
@@ -570,6 +577,13 @@ const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
  * and so wrote nothing.
  */
 const POSTBACK_ON_APPROVED_ORDER_REASON = 'postback_on_approved_order';
+
+/**
+ * #3107 D3-B: the order-notice log reason for a partner reversal the take-back
+ * line refused (`applyPartnerReversal`): its line stands for it, so the notice
+ * wrote nothing.
+ */
+const PARTNER_REVERSAL_REFUSED_REASON = 'partner_reversal_refused';
 
 /**
  * #3107 (#4483 follow-up 3): true when an Involve postback must change nothing
@@ -1691,6 +1705,14 @@ export class ConversionIngestService {
       );
       return null;
     }
+    if (trail.dropped === PARTNER_REVERSAL_REFUSED_REASON) {
+      this.notePartnerNotice(trustedSource, {
+        outcome: 'dropped',
+        reason: trail.dropped,
+        ...ids,
+      });
+      return stored;
+    }
     const savedStatus = String(stored.conversion_status ?? '')
       .trim()
       .toLowerCase();
@@ -1888,12 +1910,19 @@ export class ConversionIngestService {
         : carried;
 
     if (trail) trail.phase = 'save';
-    return this.storeConversion(
+    const receipt: ConversionWriteReceipt = {};
+    const written = await this.storeConversion(
       receipted,
       lifecycleOptions,
       pullTrust?.holdRelease ?? null,
       partner,
+      receipt,
     );
+    // #3107 D3-B: a notice the take-back line refused wrote nothing.
+    if (trail && receipt.partnerReversalRefused === true) {
+      trail.dropped = PARTNER_REVERSAL_REFUSED_REASON;
+    }
+    return written;
   }
 
   /**
@@ -2189,19 +2218,30 @@ export class ConversionIngestService {
       return 'skipped';
     }
 
-    const savedStatus = String(finalized.conversion_status ?? '')
-      .trim()
-      .toLowerCase();
-    const held = savedStatus === QUARANTINE_STATUS;
-    this.noteInvolveNotice({
-      outcome: held ? 'held' : 'saved',
-      reason: held
-        ? String(finalized.flag_reason ?? '') || 'quarantined'
-        : savedStatus || 'saved',
-      conversion_id: finalized.conversion_id,
-      offer_id: finalized.offer_id,
-      conversion_status: savedStatus,
-    });
+    if (writeReceipt.partnerReversalRefused === true) {
+      // #3107 D3-B: the take-back line refused the notice, so nothing of it
+      // was saved.
+      this.noteInvolveNotice({
+        outcome: 'dropped',
+        reason: PARTNER_REVERSAL_REFUSED_REASON,
+        conversion_id: payload.conversion_id,
+        offer_id: payload.offer_id,
+      });
+    } else {
+      const savedStatus = String(finalized.conversion_status ?? '')
+        .trim()
+        .toLowerCase();
+      const held = savedStatus === QUARANTINE_STATUS;
+      this.noteInvolveNotice({
+        outcome: held ? 'held' : 'saved',
+        reason: held
+          ? String(finalized.flag_reason ?? '') || 'quarantined'
+          : savedStatus || 'saved',
+        conversion_id: finalized.conversion_id,
+        offer_id: finalized.offer_id,
+        conversion_status: savedStatus,
+      });
+    }
 
     this.captureConversionRecorded(sanitized, finalized);
     // Use the post-linkage payload. Manual activation identity checks run
@@ -2672,7 +2712,10 @@ export class ConversionIngestService {
     if (reversal.refuseNotice) {
       // Refused like a backwards move: no status, amount, partner word or
       // stamp is written, no notice is sent and no quest score is queued.
-      if (writeReceipt) writeReceipt.outcome = 'ignored_regression';
+      if (writeReceipt) {
+        writeReceipt.outcome = 'ignored_regression';
+        writeReceipt.partnerReversalRefused = true;
+      }
       if (
         reversal.outcome === 'take_back_recorded' &&
         this.sponsorAttribution

@@ -1040,3 +1040,412 @@ describe('values the line store would refuse or misread are made safe before the
     });
   });
 });
+
+describe('a take-back or restore a crash split is finished by the next notice (#3107 D3-B, review r2 LOW 1)', () => {
+  const ARMED = { ...ON, PAID_ONLY_WITHDRAW_FROM: '2026-11-13T00:00:00+07:00' };
+  const CUT_OVER = new Date('2026-11-13T00:00:00+07:00');
+  /** Approved after that cut-over and not paid: Confirmed only while the cut-over is unset or a take-back is open. */
+  const approvedAfterCutOver = () =>
+    confirmedRow({ partner_approved_at: new Date('2026-11-20T00:00:00.000Z') });
+  const approval = () =>
+    notice({ conversion_status: 'approved', rejection_reason_type: undefined });
+  const POSTBACK_APPROVED = {
+    adapter: 'postback',
+    authoritative: false,
+    partnerWord: 'approved',
+  };
+  const TAKE_BACK_2_KEY =
+    'partner-reversal:64b000000000000000003107:2:take_back';
+
+  type Deps = ReturnType<typeof harness>['deps'];
+
+  /** The take-back writes its debit, then the process stops before the marker. */
+  async function splitTakeBack(deps: Deps): Promise<void> {
+    deps.conversionModel.updateOne.mockRejectedValueOnce(new Error('crash'));
+    await expect(applyPartnerReversal(deps, notice(), REJECT)).rejects.toThrow(
+      'crash',
+    );
+  }
+
+  /** A take-back, then the restore writes its credit and stops before clearing the marker. */
+  async function splitRestore(deps: Deps): Promise<void> {
+    await applyPartnerReversal(deps, notice(), REJECT);
+    deps.conversionModel.updateOne.mockRejectedValueOnce(new Error('crash'));
+    await expect(
+      applyPartnerReversal(deps, approval(), PULL_APPROVED),
+    ).rejects.toThrow('crash');
+  }
+
+  it('take-back split, then the switch is turned off: the next rejection writes the marker and is refused', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitTakeBack(deps);
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, env: {} },
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(deps.walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('take-back split, then the cut-over is armed: the next rejection writes the marker and is refused, and the order stays counted', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: approvedAfterCutOver(),
+    });
+    await splitTakeBack(deps);
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, env: ARMED },
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+    expect(isConfirmedConversion(conversions[0], CUT_OVER)).toBe(true);
+  });
+
+  it('take-back split: the next pull approval writes the marker and restores the line', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitTakeBack(deps);
+
+    const verdict = await applyPartnerReversal(deps, approval(), PULL_APPROVED);
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restored',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(
+      lineDocs.map((line) => [line.type, line.amount, line.idempotency_key]),
+    ).toEqual([
+      ['debit', 50, TAKE_BACK_KEY],
+      ['credit', 50, RESTORE_KEY],
+    ]);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    expect(conversions[0].partner_reversal_count).toBe(1);
+  });
+
+  it('take-back split: a postback approval writes the marker but restores nothing', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitTakeBack(deps);
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      approval(),
+      POSTBACK_APPROVED,
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restore_skipped',
+      reason: 'not_authoritative',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('restore split: the next rejection takes the order back again as episode 2', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitRestore(deps);
+    expect(lineDocs).toHaveLength(2);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 2,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(3);
+    expect(lineDocs[2]).toMatchObject({
+      type: 'debit',
+      amount: 50,
+      idempotency_key: TAKE_BACK_2_KEY,
+    });
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 2,
+    });
+  });
+
+  it('restore split, then the switch is turned off: the next rejection clears the marker and leaves the status move', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitRestore(deps);
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, env: {} },
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toEqual({ refuseNotice: false, outcome: 'off' });
+    expect(lineDocs).toHaveLength(2);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    expect(conversions[0].partner_reversal_count).toBe(1);
+  });
+
+  it('restore split, then the cut-over is armed: the next rejection of the unpaid order clears the marker and leaves the status move', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: approvedAfterCutOver(),
+    });
+    await splitRestore(deps);
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, env: ARMED },
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toEqual({ refuseNotice: false, outcome: 'not_confirmed' });
+    expect(lineDocs).toHaveLength(2);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+
+  it('restore split: the next pull approval writes no second credit and clears the marker', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await splitRestore(deps);
+
+    const verdict = await applyPartnerReversal(deps, approval(), PULL_APPROVED);
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restored',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(2);
+    expect(deps.walletAdjustmentModel.create).toHaveBeenCalledTimes(2);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+
+  it.each([
+    ['amount 0', { amount: 0 }],
+    ['a negative amount', { amount: -5 }],
+    ['a currency the ledger does not hold', { currency: 'EUR' }],
+  ])(
+    'a take-back line the ledger cannot read is never restored: %s',
+    async (_label, over) => {
+      const { deps, lineDocs, conversions } = harness({
+        row: confirmedRow({
+          partner_reversal_open_at: NOW,
+          partner_reversal_count: 1,
+        }),
+        lines: [
+          {
+            user_id: new Types.ObjectId(USER),
+            idempotency_key: TAKE_BACK_KEY,
+            type: 'debit',
+            amount: 50,
+            currency: 'THB',
+            ...over,
+          },
+        ],
+      });
+
+      const verdict = await applyPartnerReversal(
+        deps,
+        approval(),
+        PULL_APPROVED,
+      );
+
+      expect(verdict).toEqual({
+        refuseNotice: false,
+        outcome: 'restore_skipped',
+        reason: 'take_back_line_missing',
+        episode: 1,
+      });
+      expect(lineDocs).toHaveLength(1);
+      expect(conversions[0]).toMatchObject({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      });
+    },
+  );
+});
+
+describe('a notice is judged only against its own order (#3107 D3-B, review r2 LOW 2)', () => {
+  const OTHER_USER = 'bbbbbbbbbbbbbbbbbbbb3107';
+  const approval = () =>
+    notice({ conversion_status: 'approved', rejection_reason_type: undefined });
+  const openTakeBack = (over: Doc = {}) =>
+    confirmedRow({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+      ...over,
+    });
+  const takeBackLine: Doc = {
+    user_id: new Types.ObjectId(USER),
+    idempotency_key: TAKE_BACK_KEY,
+    type: 'debit',
+    amount: 50,
+    currency: 'THB',
+  };
+  const OTHER_ORDER = {
+    refuseNotice: false,
+    outcome: 'not_judged',
+    reason: 'other_order',
+  };
+
+  it.each(['optimise', 'accesstrade'])(
+    'an Involve rejection that finds a stored %s order with the same number is not judged',
+    async (source) => {
+      const { deps, lineDocs, conversions } = harness({
+        row: confirmedRow({ source }),
+      });
+
+      const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+      expect(verdict).toEqual(OTHER_ORDER);
+      expect(lineDocs).toHaveLength(0);
+      expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    },
+  );
+
+  it("an Involve pull approval never restores another network's taken-back order", async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: openTakeBack({ source: 'accesstrade' }),
+      lines: [takeBackLine],
+    });
+
+    const verdict = await applyPartnerReversal(deps, approval(), PULL_APPROVED);
+
+    expect(verdict).toEqual(OTHER_ORDER);
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it("switch off: an Involve rejection is not refused by another network's open take-back", async () => {
+    const { deps } = harness({
+      row: openTakeBack({ source: 'optimise' }),
+      env: {},
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toEqual(OTHER_ORDER);
+  });
+
+  it('a rejection naming another member is not judged', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      notice({ aff_sub1: `user_id:${OTHER_USER}` }),
+      REJECT,
+    );
+
+    expect(verdict).toEqual(OTHER_ORDER);
+    expect(lineDocs).toHaveLength(0);
+  });
+
+  it('a pull approval naming another member restores nothing', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: openTakeBack(),
+      lines: [takeBackLine],
+    });
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+        aff_sub1: `user_id:${OTHER_USER}`,
+      }),
+      PULL_APPROVED,
+    );
+
+    expect(verdict).toEqual(OTHER_ORDER);
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('a stored row with no readable member is not the order of a notice that names one', async () => {
+    const { deps } = harness({
+      row: confirmedRow({ user_id: 'legacy-member-7', aff_sub1: undefined }),
+    });
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      notice({ aff_sub1: `user_id:${USER}` }),
+      REJECT,
+    );
+
+    expect(verdict).toEqual(OTHER_ORDER);
+  });
+
+  it.each([
+    ['a stored row with no source reads as Involve', { source: undefined }, {}],
+    ['a notice with no source reads as Involve', {}, { source: undefined }],
+    ['a padded, capitalised source', { source: ' Involve ' }, {}],
+    [
+      'the notice names the same member by tag',
+      {},
+      { aff_sub1: `user_id:${USER}` },
+    ],
+    [
+      'the notice names the same member by id',
+      {},
+      { user_id: new Types.ObjectId(USER) },
+    ],
+  ])('the same order is judged: %s', async (_label, rowOver, noticeOver) => {
+    const { deps, lineDocs } = harness({ row: confirmedRow(rowOver) });
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      notice(noticeOver),
+      REJECT,
+    );
+
+    expect(verdict).toMatchObject({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(1);
+  });
+});

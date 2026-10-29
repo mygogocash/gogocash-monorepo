@@ -61,6 +61,16 @@ import {
  * Kill switch `PARTNER_REVERSAL_LINE_ENABLED`: only the literal `1` turns it on.
  * Off, no take-back or restore is written; a reversal for an order whose
  * take-back is still open is still refused, so a cashback is never taken twice.
+ *
+ * A line is written before its marker (the take-back), or before the marker is
+ * cleared (the restore). When a crash or a failed write splits the pair, the
+ * order's next judged notice finishes it from the idempotency-keyed line
+ * (`finishSplitPair`), whatever the switch or the cut-over says by then.
+ *
+ * A notice is judged only against its own order (`isNoticeOrder`): for Involve
+ * the stored row is read by `conversion_id` alone, and a row stored before
+ * #3110 keeps another network's id, so a row of another network, or of another
+ * member than the one the notice names, is left to the status move.
  */
 
 type Doc = Record<string, unknown>;
@@ -205,6 +215,72 @@ function memberIdOf(row: Doc): Types.ObjectId | null {
     return null;
   }
   return /^[0-9a-f]{24}$/i.test(id) ? new Types.ObjectId(id) : null;
+}
+
+/** The take-back line's amount and currency as the ledger reads them, or null. */
+function lineEffectOf(
+  line: Doc | null,
+): { amount: number; currency: 'THB' | 'USD' } | null {
+  const amount = line ? line.amount : undefined;
+  const currency = line ? line.currency : undefined;
+  if (typeof amount !== 'number' || !(amount > 0)) return null;
+  return currency === 'THB' || currency === 'USD' ? { amount, currency } : null;
+}
+
+/**
+ * True when the stored row is the notice's own order: the same network (a
+ * missing source reads as Involve) and, when the notice names a member, the
+ * same member. A notice that names no member is matched on the network alone.
+ */
+function isNoticeOrder(row: Doc, conversion: Doc): boolean {
+  if (
+    lowerWord(row.source, 'involve') !== lowerWord(conversion.source, 'involve')
+  ) {
+    return false;
+  }
+  const noticeMember = memberIdOf(conversion);
+  if (noticeMember === null) return true;
+  const storedMember = memberIdOf(row);
+  return storedMember !== null && storedMember.equals(noticeMember);
+}
+
+/** Open take-back `episode` on the order, only from the state the caller read. */
+async function openMarker(
+  deps: PartnerReversalDeps,
+  rowId: unknown,
+  episode: number,
+): Promise<Date> {
+  const openAt = deps.now ? deps.now() : new Date();
+  await deps.conversionModel.updateOne(
+    {
+      _id: rowId,
+      partner_reversal_open_at: { $exists: false },
+      partner_reversal_count: episode === 1 ? { $exists: false } : episode - 1,
+    },
+    {
+      $set: {
+        partner_reversal_open_at: openAt,
+        partner_reversal_count: episode,
+      },
+    },
+  );
+  return openAt;
+}
+
+/** Close take-back `episode` on the order, only while that episode is open. */
+async function closeMarker(
+  deps: PartnerReversalDeps,
+  rowId: unknown,
+  episode: number,
+): Promise<void> {
+  await deps.conversionModel.updateOne(
+    {
+      _id: rowId,
+      partner_reversal_open_at: { $exists: true },
+      partner_reversal_count: episode,
+    },
+    { $unset: { partner_reversal_open_at: '' } },
+  );
 }
 
 type PricedTakeBack = {
@@ -355,19 +431,7 @@ async function takeBack(
       conversion: String(row._id),
     }),
   });
-  await deps.conversionModel.updateOne(
-    {
-      _id: row._id,
-      partner_reversal_open_at: { $exists: false },
-      partner_reversal_count: episode === 1 ? { $exists: false } : episode - 1,
-    },
-    {
-      $set: {
-        partner_reversal_open_at: deps.now ? deps.now() : new Date(),
-        partner_reversal_count: episode,
-      },
-    },
-  );
+  await openMarker(deps, row._id, episode);
   return {
     refuseNotice: true,
     outcome: 'take_back_recorded',
@@ -409,25 +473,18 @@ async function restore(
     };
   }
   const userId = memberIdOf(row);
-  const takeBackLine =
+  const effect =
     userId && episode > 0
-      ? ((await store
-          .findOne({
-            user_id: userId,
-            idempotency_key: lineKey(row._id, episode, 'take_back'),
-          })
-          .lean()) as Doc | null)
+      ? lineEffectOf(
+          (await store
+            .findOne({
+              user_id: userId,
+              idempotency_key: lineKey(row._id, episode, 'take_back'),
+            })
+            .lean()) as Doc | null,
+        )
       : null;
-  const amount = takeBackLine ? takeBackLine.amount : undefined;
-  const lineCurrency = takeBackLine ? takeBackLine.currency : undefined;
-  const currency =
-    lineCurrency === 'THB' || lineCurrency === 'USD' ? lineCurrency : null;
-  if (
-    !userId ||
-    typeof amount !== 'number' ||
-    !(amount > 0) ||
-    currency === null
-  ) {
+  if (!userId || !effect) {
     return {
       refuseNotice: false,
       outcome: 'restore_skipped',
@@ -435,6 +492,7 @@ async function restore(
       episode,
     };
   }
+  const { amount, currency } = effect;
   const key = lineKey(row._id, episode, 'restore');
   const brand = brandOf(row);
   const partnerReversal: PartnerReversalLine = {
@@ -467,14 +525,7 @@ async function restore(
       conversion: String(row._id),
     }),
   });
-  await deps.conversionModel.updateOne(
-    {
-      _id: row._id,
-      partner_reversal_open_at: { $exists: true },
-      partner_reversal_count: episode,
-    },
-    { $unset: { partner_reversal_open_at: '' } },
-  );
+  await closeMarker(deps, row._id, episode);
   return {
     refuseNotice: false,
     outcome: 'restored',
@@ -484,11 +535,84 @@ async function restore(
   };
 }
 
+type SettledRow = { row: Doc; verdict?: PartnerReversalVerdict };
+
+/**
+ * #3107 D3-B: a take-back line is written before its marker, and a restore
+ * line before the marker is cleared, so a crash or a failed marker write
+ * between the two leaves a line without its marker. The idempotency-keyed
+ * line proves what was written, so the pair is finished here, before the
+ * notice is judged, whatever the switch or the cut-over says now:
+ * - a take-back line for the next episode and no open marker: the take-back
+ *   stands, so the marker is written. A refusal is then answered as that
+ *   take-back (`take_back_recorded`, so the ingest logs it and the sponsor
+ *   ledger hears it); an approval goes on to the restore.
+ * - an open marker and a restore line for that episode: the restore stands,
+ *   so the marker is cleared and a refusal is judged as a new reversal. An
+ *   approval needs nothing here: `restore` finds its own line and clears it.
+ * Both writes are guarded on the state read, so a racing writer is not undone.
+ */
+async function finishSplitPair(
+  deps: PartnerReversalDeps,
+  row: Doc,
+  refusal: boolean,
+): Promise<SettledRow> {
+  const store = deps.walletAdjustmentModel;
+  const userId = memberIdOf(row);
+  if (!store || !userId) return { row };
+  const count = priorCountOf(row);
+  if (hasOpenPartnerReversal(row)) {
+    if (!refusal) return { row };
+    const restoreLine = await store
+      .findOne({
+        user_id: userId,
+        idempotency_key: lineKey(row._id, count, 'restore'),
+      })
+      .lean();
+    if (!restoreLine) return { row };
+    await closeMarker(deps, row._id, count);
+    const closed: Doc = { ...row };
+    delete closed.partner_reversal_open_at;
+    return { row: closed };
+  }
+  const episode = count + 1;
+  const effect = lineEffectOf(
+    (await store
+      .findOne({
+        user_id: userId,
+        idempotency_key: lineKey(row._id, episode, 'take_back'),
+      })
+      .lean()) as Doc | null,
+  );
+  if (!effect) return { row };
+  const openAt = await openMarker(deps, row._id, episode);
+  if (refusal) {
+    return {
+      row,
+      verdict: {
+        refuseNotice: true,
+        outcome: 'take_back_recorded',
+        episode,
+        amount: effect.amount,
+        currency: effect.currency,
+      },
+    };
+  }
+  return {
+    row: {
+      ...row,
+      partner_reversal_open_at: openAt,
+      partner_reversal_count: episode,
+    },
+  };
+}
+
 /**
  * Judge one incoming partner notice before it is written. Returns what it did;
  * a store error is thrown to the caller, so the notice is not written and its
  * re-send (or the next pull) tries again: the line and the marker are written
- * once whatever the number of tries.
+ * once whatever the number of tries, and a line written before the failure
+ * gets its marker on the order's next judged notice (`finishSplitPair`).
  */
 export async function applyPartnerReversal(
   deps: PartnerReversalDeps,
@@ -513,16 +637,28 @@ export async function applyPartnerReversal(
   if (!refusal && !(approval && enabled)) {
     return { refuseNotice: false, outcome: enabled ? 'not_judged' : 'off' };
   }
-  const row = (await deps.conversionModel
+  const found = (await deps.conversionModel
     .findOne(storedRowFilter(conversion))
     .lean()) as Doc | null;
-  if (!row || row._id === undefined || row._id === null) {
+  if (!found || found._id === undefined || found._id === null) {
     return {
       refuseNotice: false,
       outcome: enabled ? 'not_judged' : 'off',
       reason: 'not_stored',
     };
   }
+  // Another network's order, or another member's, with the same number is
+  // left to the status move (review r2 LOW 2).
+  if (!isNoticeOrder(found, conversion)) {
+    return {
+      refuseNotice: false,
+      outcome: 'not_judged',
+      reason: 'other_order',
+    };
+  }
+  const settled = await finishSplitPair(deps, found, refusal);
+  if (settled.verdict) return settled.verdict;
+  const row = settled.row;
   if (refusal && hasOpenPartnerReversal(row)) {
     return {
       refuseNotice: true,

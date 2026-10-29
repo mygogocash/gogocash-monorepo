@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { queryReturning } from 'src/test-support/query-returning';
@@ -412,5 +413,135 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
       'ignored_regression',
     );
     expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  describe('the watched log lines (#3107 D3-B, review r2 LOW 4)', () => {
+    let warnSpy: jest.SpyInstance;
+    let errorSpy: jest.SpyInstance;
+    beforeEach(() => {
+      warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+    /** The `partner_reversal_*` lines one logger level printed. */
+    const reversalLines = (spy: jest.SpyInstance): string[] =>
+      spy.mock.calls
+        .map((call) => String((call as unknown[])[0]))
+        .filter((line) => line.startsWith('partner_reversal_'));
+
+    it('a take-back logs one partner_reversal_take_back line with its episode and currency, never the amount', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'rejected' }),
+        REJECT_POSTBACK,
+        { network: 'involve', word: 'rejected' },
+      );
+
+      expect(reversalLines(warnSpy)).toEqual([
+        'partner_reversal_take_back source=involve conversion_id=900001 episode=1 currency=THB',
+      ]);
+    });
+
+    it('an order the line cannot price logs partner_reversal_take_back_skipped with the reason', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      feeRateModel.findOne.mockImplementation(() => queryReturning(null));
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'rejected' }),
+        REJECT_POSTBACK,
+        { network: 'involve', word: 'rejected' },
+      );
+
+      expect(reversalLines(warnSpy)).toEqual([
+        'partner_reversal_take_back_skipped source=involve conversion_id=900001 reason=fee_unreadable',
+      ]);
+    });
+
+    it('a line-store error logs partner_reversal_failed with the error name only', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      walletAdjustmentModel.create.mockRejectedValueOnce(new Error('down'));
+
+      await expect(
+        makeService().upsertConversion(
+          involveRow({ conversion_status: 'rejected' }),
+          REJECT_POSTBACK,
+          { network: 'involve', word: 'rejected' },
+        ),
+      ).rejects.toThrow('down');
+      expect(reversalLines(errorSpy)).toEqual([
+        'partner_reversal_failed source=involve conversion_id=900001 error=Error',
+      ]);
+    });
+
+    it('a restore logs partner_reversal_restored with its episode and currency', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      storedRow = {
+        ...storedRow,
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      };
+      lineDocs.push(takeBackLine());
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'approved' }),
+        PULL,
+        { network: 'involve', word: 'approved' },
+      );
+
+      expect(reversalLines(warnSpy)).toEqual([
+        'partner_reversal_restored source=involve conversion_id=900001 episode=1 currency=THB',
+      ]);
+    });
+
+    it('a postback approval of a taken-back order logs partner_reversal_restore_skipped with the reason', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      storedRow = {
+        ...storedRow,
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      };
+      lineDocs.push(takeBackLine());
+
+      await makeService().upsertConversion(
+        involveRow({ conversion_status: 'approved' }),
+        REJECT_POSTBACK,
+        { network: 'involve', word: 'approved' },
+      );
+
+      expect(reversalLines(warnSpy)).toEqual([
+        'partner_reversal_restore_skipped source=involve conversion_id=900001 reason=not_authoritative',
+      ]);
+    });
+
+    it('switch off: a rejection after a take-back whose marker write failed is refused, logs the take-back and tells the sponsor ledger', async () => {
+      lineDocs.push(takeBackLine());
+      const service = makeService();
+      const receipt = {} as never;
+
+      await service.upsertConversion(
+        involveRow({ conversion_status: 'rejected' }),
+        REJECT_POSTBACK,
+        { network: 'involve', word: 'rejected' },
+        receipt,
+      );
+
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect((receipt as { outcome?: string }).outcome).toBe(
+        'ignored_regression',
+      );
+      expect(sponsorAttribution.observeConversion).toHaveBeenCalledTimes(1);
+      expect(lineDocs).toHaveLength(1);
+      expect(reversalLines(warnSpy)).toEqual([
+        'partner_reversal_take_back source=involve conversion_id=900001 episode=1 currency=THB',
+      ]);
+    });
   });
 });
