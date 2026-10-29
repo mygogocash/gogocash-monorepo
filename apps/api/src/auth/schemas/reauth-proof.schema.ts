@@ -64,6 +64,8 @@ export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
  * - `facebook` (#3670): the same with one of its own Facebook logins.
  * - `telegram` (#3670 slice 2a): a fresh Telegram Login Widget confirmation
  *   through the account's main Telegram login.
+ * - `line` (#3670 slice 2b): a fresh LINE sign-in (an ID token) through the
+ *   account's main LINE login.
  */
 export const REAUTH_PROOF_METHODS = [
   'phone_code',
@@ -72,6 +74,7 @@ export const REAUTH_PROOF_METHODS = [
   'google',
   'facebook',
   'telegram',
+  'line',
 ] as const;
 export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
 

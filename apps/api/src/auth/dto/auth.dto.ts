@@ -391,8 +391,10 @@ export class TelegramReauthDto {
  * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
  * the account's own password or its main Facebook login, `temp_token` from
  * POST /auth/email/verify-otp for a code to the account's verified email (a
- * Google member sends that), or `telegram` (#3670 slice 2a): the Login Widget
- * result of a fresh confirmation with the account's main Telegram login.
+ * Google member sends that), `telegram` (#3670 slice 2a): the Login Widget
+ * result of a fresh confirmation with the account's main Telegram login, or
+ * `line_id_token` (#3670 slice 2b): the ID token of a fresh LINE login with
+ * the account's main LINE login.
  */
 export class ProveForPhoneAddDto {
   @ApiProperty({
@@ -426,6 +428,16 @@ export class ProveForPhoneAddDto {
   @ValidateNested()
   @Type(() => TelegramReauthDto)
   telegram?: TelegramReauthDto;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "LINE ID token from a LINE login made in the last five minutes with the account's main LINE login (openid scope). Never a LINE access token.",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  line_id_token?: string;
 }
 
 /**
@@ -434,9 +446,10 @@ export class ProveForPhoneAddDto {
  * one of `idToken` (a Firebase sign-in made moments ago through the account's
  * own password, its main Facebook login, or a phone sign-up's own phone login),
  * `temp_token` (POST /auth/email/verify-otp for a code to the account's
- * verified email; a Google member sends that) and `telegram` (#3670 slice 2a:
+ * verified email; a Google member sends that), `telegram` (#3670 slice 2a:
  * the Login Widget result of a fresh confirmation with the account's main
- * Telegram login).
+ * Telegram login) and `line_id_token` (#3670 slice 2b: the ID token of a
+ * fresh LINE login with the account's main LINE login).
  */
 export class ProveForSignInAddDto {
   @ApiProperty({
@@ -479,6 +492,16 @@ export class ProveForSignInAddDto {
   @ValidateNested()
   @Type(() => TelegramReauthDto)
   telegram?: TelegramReauthDto;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "LINE ID token from a LINE login made in the last five minutes with the account's main LINE login (openid scope). Never a LINE access token.",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  line_id_token?: string;
 }
 
 /**
