@@ -463,6 +463,29 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh Telegram confirm
     expect(proofModel.rows).toHaveLength(0);
   });
 
+  it('PIN: refuses a used widget payload re-sent with its hash upper-cased, and burns nothing new', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    const telegram = widget();
+    replayModel.digests.add(widgetDigest(telegram.hash));
+
+    // Telegram sends lower-case hex. An upper-cased copy of a used hash would
+    // key a fresh burn, so it is refused before any burn is attempted.
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_TG.toHexString(),
+        purpose: 'social_link',
+        telegram: { ...telegram, hash: telegram.hash.toUpperCase() },
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'FRESH_SIGN_IN_REQUIRED',
+    });
+    expect(proofModel.rows).toHaveLength(0);
+    expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(replayModel.digests.size).toBe(1);
+  });
+
   it.each([
     ['older than 60 seconds', (now: number) => widget({ auth_date: now - 61 })],
     [
@@ -504,6 +527,31 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh Telegram confirm
       expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
     },
   );
+
+  it('PIN: refuses a fresh widget payload whose hash is upper-cased, and stores and burns nothing', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    const now = new Date();
+    const telegram = widget({ auth_date: nowSeconds(now) });
+
+    // Genuine and fresh, but the hash is not the canonical lower-case form.
+    const error = await refusal(
+      service.proveForSignInAdd(
+        {
+          userId: MEMBER_TG.toHexString(),
+          purpose: 'social_link',
+          telegram: { ...telegram, hash: telegram.hash.toUpperCase() },
+        },
+        now,
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'FRESH_SIGN_IN_REQUIRED',
+    });
+    expect(proofModel.rows).toHaveLength(0);
+    expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(replayModel.digests.size).toBe(0);
+  });
 
   it('accepts a payload exactly 60 seconds old', async () => {
     const { service, proofModel } = makeHarness();

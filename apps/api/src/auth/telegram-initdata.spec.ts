@@ -300,6 +300,8 @@ describe('isTelegramHash > given a Telegram hash value > then true only for exac
     ['undefined', undefined],
     ['null', null],
     ['a number', 1234],
+    ['an array holding a valid hash', ['a'.repeat(64)]],
+    ['a String object holding a valid hash', new String('a'.repeat(64))],
   ])('rejects %s', (_label, value) => {
     expect(isTelegramHash(value)).toBe(false);
   });
