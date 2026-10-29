@@ -633,6 +633,34 @@ describe('claim-attach claim fence (#3108 slice 3)', () => {
     expect(ctx.previews.docs).toHaveLength(1);
   });
 
+  it('matches a slash order number on the row to the member claim, folded to upper case', async () => {
+    const ctx = build({
+      row: { ...HELD_ROW, adv_sub2: 'TH-2208/77889' },
+      claims: [claimDoc(CLAIM_1, USER_ID, { order_id: 'th-2208/77889' })],
+    });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      { ...PARAMS, order_id: 'TH-2208/77889' },
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+
+    expect(preview.preview_token).toEqual(expect.any(String));
+    expect(preview.summary).toMatchObject({
+      attachable: true,
+      evidence_kind: 'member_claim',
+      order_numbers: ['TH-2208/77889'],
+      claims: [
+        expect.objectContaining({
+          claim_id: CLAIM_1,
+          user_id: USER_ID,
+          order_number: 'TH-2208/77889',
+        }),
+      ],
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+  });
+
   it('refuses when two members claimed the order, with no preview to confirm', async () => {
     const ctx = build({
       claims: [claimDoc(CLAIM_1, USER_ID), claimDoc(CLAIM_2, OTHER_USER_ID)],

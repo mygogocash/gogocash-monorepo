@@ -28,6 +28,8 @@ describe('admin money operations HTTP boundary', () => {
     listUnclaimedConversions: jest.fn(async () => ({ rows: [] })),
     previewHeldConversion: jest.fn(async () => ({ preview_token: 't' })),
     decideHeldConversion: jest.fn(async () => ({ released: true })),
+    previewClaimAttach: jest.fn(async () => ({ preview_token: 't' })),
+    claimAttach: jest.fn(async () => ({ attached: true })),
     listStrandedMyCashbackAccounts: jest.fn(async () => ({ rows: [] })),
     previewMyCashbackAdjudication: jest.fn(async () => ({ summary: {} })),
     adjudicateMyCashback: jest.fn(async () => ({ linked: true })),
@@ -112,6 +114,56 @@ describe('admin money operations HTTP boundary', () => {
         })
         .expect(400);
       expect(service.decideHeldConversion).not.toHaveBeenCalled();
+    },
+  );
+
+  const attach = {
+    conversion_id: '900003516',
+    user_id: 'aaaaaaaaaaaaaaaaaaaa3516',
+  };
+
+  it('reaches the claim-attach preview with a slash in the order number', async () => {
+    await request(app.getHttpServer())
+      .post('/admin/money-operations/claim-attach/preview')
+      .send({ ...attach, order_id: 'TH-2208/77889' })
+      .expect(201);
+    expect(service.previewClaimAttach).toHaveBeenCalledWith(
+      expect.objectContaining({ order_id: 'TH-2208/77889' }),
+      expect.objectContaining({ id: 'admin-1' }),
+      HQ_ACCESS,
+    );
+  });
+
+  it('reaches the claim-attach apply with a slash in the order number', async () => {
+    await request(app.getHttpServer())
+      .post('/admin/money-operations/claim-attach')
+      .send({ ...confirm, ...attach, order_id: 'TH-2208/77889' })
+      .expect(201);
+    expect(service.claimAttach).toHaveBeenCalledWith(
+      expect.objectContaining({ order_id: 'TH-2208/77889', confirm: true }),
+      expect.objectContaining({ id: 'admin-1' }),
+      HQ_ACCESS,
+    );
+  });
+
+  it.each([
+    ['a space', 'TH 2208'],
+    ['a backslash', 'TH\\2208'],
+    ['markup', '<b>1234</b>'],
+    ['an empty string', ''],
+  ])(
+    'still rejects a claim-attach order number with %s before it reaches the service',
+    async (_label, orderId) => {
+      await request(app.getHttpServer())
+        .post('/admin/money-operations/claim-attach/preview')
+        .send({ ...attach, order_id: orderId })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/admin/money-operations/claim-attach')
+        .send({ ...confirm, ...attach, order_id: orderId })
+        .expect(400);
+      expect(service.previewClaimAttach).not.toHaveBeenCalled();
+      expect(service.claimAttach).not.toHaveBeenCalled();
     },
   );
 
