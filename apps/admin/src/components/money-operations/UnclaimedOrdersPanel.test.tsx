@@ -145,10 +145,12 @@ function attachableSummary(
 /** A preview answer the test resolves itself, so it can land after the admin has moved on. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 /** #3108 slice 3 — Conversion management › Unclaimed: read, then Attach member through a reviewed preview. */
@@ -613,5 +615,79 @@ describe("UnclaimedOrdersPanel", () => {
       within(region).queryByRole("button", { name: "Attach member" }),
     ).toBeNull();
     expect(api.claimAttach).not.toHaveBeenCalled();
+  });
+
+  it("ignores a failed preview that lands after the member id was edited", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(list([row()]));
+    const answer = deferred<Preview<ClaimAttachSummary>>();
+    api.previewClaimAttach.mockReturnValueOnce(answer.promise);
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    const member = within(region).getByLabelText(
+      "Member id",
+    ) as HTMLInputElement;
+    fireEvent.change(member, { target: { value: MEMBER_A } });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+    fireEvent.change(member, { target: { value: MEMBER_B } });
+
+    await act(async () =>
+      answer.reject({
+        isAxiosError: true,
+        response: {
+          status: 404,
+          data: { message: "That user does not exist." },
+        },
+      }),
+    );
+
+    expect(within(region).queryByRole("alert")).toBeNull();
+    expect(within(region).queryByText(/That user does not exist/)).toBeNull();
+  });
+
+  it("ignores a failed preview that lands after another row was opened", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(
+      list([
+        row({ conversion_id: "900000001" }),
+        row({ conversion_id: "900000002" }),
+      ]),
+    );
+    const answer = deferred<Preview<ClaimAttachSummary>>();
+    api.previewClaimAttach.mockReturnValueOnce(answer.promise);
+    renderPanel();
+
+    const [firstAttach, secondAttach] = await screen.findAllByRole("button", {
+      name: "Attach member",
+    });
+    fireEvent.click(firstAttach);
+    const first = screen.getByRole("region", {
+      name: "Attach a member to order 900000001",
+    });
+    fireEvent.change(within(first).getByLabelText("Member id"), {
+      target: { value: MEMBER_A },
+    });
+    fireEvent.click(within(first).getByRole("button", { name: "Preview" }));
+    fireEvent.click(secondAttach);
+
+    await act(async () =>
+      answer.reject({
+        isAxiosError: true,
+        response: {
+          status: 404,
+          data: { message: "That user does not exist." },
+        },
+      }),
+    );
+
+    const second = screen.getByRole("region", {
+      name: "Attach a member to order 900000002",
+    });
+    expect(within(second).queryByRole("alert")).toBeNull();
+    expect(within(second).queryByText(/That user does not exist/)).toBeNull();
   });
 });
