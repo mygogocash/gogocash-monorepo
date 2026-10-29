@@ -3,10 +3,12 @@ import {
   purchaseTermsPayoutExpression,
 } from './conversion-payout-stages';
 import { cutMoney2Expression } from './cut-money';
+import { lockedCashbackOf } from './cashback-lock';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from './synthetic-payout-conversion';
 import {
   conversionCapTimeExpression,
   DEFAULT_MAX_CAP_ENFORCE_FROM,
+  purchaseTermsNet,
 } from './withdraw-conversion-cap';
 import { payoutNewOf } from '../test-support/payout-new-evaluator';
 
@@ -183,5 +185,67 @@ describe('buildConversionPayoutStages — purchase-time terms (#3106)', () => {
       'max_cap',
       'catalog_policy_resolved',
     ]);
+  });
+});
+
+describe('buildConversionPayoutStages — cashback locked at Confirmed (#3106)', () => {
+  const previous = process.env.CASHBACK_LOCK_ENABLED;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+    else process.env.CASHBACK_LOCK_ENABLED = previous;
+  });
+  const build = () =>
+    buildConversionPayoutStages({
+      feeSystemPercent: 30,
+      feeMaxCap: 1000,
+      maxCapEnforceFrom: DEFAULT_MAX_CAP_ENFORCE_FROM,
+      upsizeEnforceFrom: null,
+    }) as unknown as Record<string, unknown>[];
+  // Saved 30%, no cap: the partner's later 30 pays 21; the lock says 28.
+  const lockedOrder = {
+    payout: 30,
+    terms_fee_percent: 30,
+    locked_cashback: 28,
+  };
+
+  it('pays the locked cashback, not the partner later amount, while the switch is on', () => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    expect(payoutNewOf(build(), lockedOrder)).toBe(28);
+    expect(payoutNewOf(build(), { ...lockedOrder, locked_cashback: 0 })).toBe(
+      0,
+    );
+  });
+
+  it('is the unlocked expression while the switch is off or not the literal 1', () => {
+    delete process.env.CASHBACK_LOCK_ENABLED;
+    const off = build();
+    process.env.CASHBACK_LOCK_ENABLED = 'true';
+    expect(build()).toEqual(off);
+    expect(payoutNewOf(off, lockedOrder)).toBe(21);
+  });
+
+  it('still pays a minted payout in full, whatever lock it carries', () => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    expect(
+      payoutNewOf(build(), {
+        payout: 100,
+        offer_name: 'reward_conversion_quest',
+        locked_cashback: 5,
+      }),
+    ).toBe(100);
+  });
+
+  it('agrees with lockedCashbackOf on what counts as a lock (the JS twin)', () => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    for (const value of [28, 0, -1, '28', null, undefined]) {
+      const row = { ...lockedOrder, locked_cashback: value };
+      const js =
+        lockedCashbackOf(row) ??
+        purchaseTermsNet(30, {
+          feeSystemPercent: 30,
+          maxCap: Number.POSITIVE_INFINITY,
+        });
+      expect([value, payoutNewOf(build(), row)]).toEqual([value, js]);
+    }
   });
 });

@@ -78,6 +78,8 @@ const SETTLEMENT_PROJECTION = [
   'currency',
   'terms_fee_percent',
   'terms_max_cap',
+  // #3106: the cashback locked at Confirmed (`lockedCashbackOf`).
+  'locked_cashback',
   'createdAt',
   'updatedAt',
   'lifecycle_occurred_at',

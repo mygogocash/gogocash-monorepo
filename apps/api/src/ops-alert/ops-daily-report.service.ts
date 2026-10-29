@@ -3,6 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+  canonicalConversionStatus,
+} from 'src/common/conversion-status';
+import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import {
   partnerRecordSyncMode,
@@ -44,6 +49,7 @@ import { OpsAlertService } from './ops-alert.service';
 import { INVOLVE_NOTICE_PARTNER } from './partner-order-notice';
 import {
   PartnerOrderNoticeService,
+  type AwaitingPullNotices,
   type PartnerNoticeTotals,
 } from './partner-order-notice.service';
 
@@ -66,6 +72,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const POINTS_OWED_GRACE_DAYS = 2;
 /** #3100: a slow owed-points count degrades to "Could not be read" instead of stalling the report. */
 const POINTS_OWED_MAX_TIME_MS = 20_000;
+/** #3107 D36: a slow order read degrades to "Could not be read" instead of stalling the report. */
+const AWAITING_PULL_MAX_TIME_MS = 20_000;
+/**
+ * #3107 D36: what the confirmed check reads on each order a waiting postback
+ * names. The status and the partner stamps only, never a member field.
+ */
+const AWAITING_PULL_FIELDS = {
+  _id: 0,
+  conversion_id: 1,
+  source: 1,
+  conversion_status: 1,
+  partner_status: 1,
+  partner_paid_at: 1,
+  partner_approved_at: 1,
+};
 
 /**
  * What the brand page's country and liveness rules read (`multiLinkBrands`),
@@ -189,6 +210,12 @@ export interface OpsDailyReportInput {
    */
   readonly involveNotices?: PartnerNoticeTotals | null;
   /**
+   * #3107 D36 — yesterday's Involve postbacks that waited for the daily pull.
+   * Optional so a caller that predates it reads as "not handed"; `null` when
+   * the notice log could not be read.
+   */
+  readonly awaitingPull?: AwaitingPullSection | null;
+  /**
    * #3100: approved member purchases still without their GGQ points. Optional
    * so a caller that predates it reads as "not handed"; `null` when unreadable.
    */
@@ -202,6 +229,17 @@ export interface PointsOwedSection {
   /** Of those, the ones outside the nightly job's 90-day reach. */
   readonly tooOld: number;
   readonly job: PurchasePayoutRepairMode;
+}
+
+/**
+ * #3107 D36: yesterday's Involve postbacks that waited for the daily pull, the
+ * distinct orders they name, and how many of those orders the re-read has
+ * confirmed since (`null` when that read failed).
+ */
+export interface AwaitingPullSection {
+  readonly postbacks: number;
+  readonly orders: number;
+  readonly confirmed: number | null;
 }
 
 interface ClaimGroupRow {
@@ -269,6 +307,34 @@ function refreshResultOf(
     return 'failed';
   }
   return 'not_run';
+}
+
+/**
+ * #3107 D36: true when the re-read has confirmed what a waiting postback said.
+ * The order must read approved now, and either carry Involve's paid signal or
+ * have been moved into approved at or after the order's latest waiting
+ * postback. Only an ingest stamps `partner_approved_at`, and while D36 is on a
+ * postback cannot approve an order we store, so a stamp that late is the
+ * pull's. A `paid` word for an order approved earlier therefore counts only
+ * once the paid signal is recorded. Known limits, both read as not confirmed:
+ * an order re-approved after a rejection keeps its first approval time, and a
+ * pre-v2 row approved by its first v2 write has none (see `recordApprovedTime`).
+ */
+function confirmedSincePostback(
+  row: Record<string, unknown>,
+  latestAt: Date,
+): boolean {
+  if (
+    canonicalConversionStatus(row.conversion_status) !==
+    CANONICAL_APPROVED_CONVERSION_STATUS
+  ) {
+    return false;
+  }
+  if (isPartnerPaidConversion(row)) return true;
+  const approvedAt = row.partner_approved_at;
+  return (
+    approvedAt instanceof Date && approvedAt.getTime() >= latestAt.getTime()
+  );
 }
 
 /** dd-MM-yyyy (HH:mm) on the Bangkok clock, the shape every ops alert uses. */
@@ -465,6 +531,20 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.involveNotices = COULD_NOT_READ;
   }
 
+  // 5b. #3107 D36: yesterday's Involve postbacks that waited for the daily
+  // pull, the orders they name, and how many of those the re-read has
+  // confirmed since. Counts only; never a row in the table.
+  if (input.awaitingPull) {
+    vars.postbacksAwaitingPull = String(input.awaitingPull.postbacks);
+    vars.postbacksAwaitingPullOrders = String(input.awaitingPull.orders);
+    vars.postbacksAwaitingPullConfirmed =
+      input.awaitingPull.confirmed === null
+        ? COULD_NOT_READ
+        : String(input.awaitingPull.confirmed);
+  } else if (input.awaitingPull === null) {
+    vars.postbacksAwaitingPull = COULD_NOT_READ;
+  }
+
   // 6. #3100: approved member purchases still without their GGQ points.
   // Counts and the job's mode only; never a row in the table.
   if (input.pointsOwed) {
@@ -483,7 +563,8 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
 
 /**
  * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
- * claims, offers, tap records, (#3133) the order-notice log and (#3100)
+ * claims, offers, tap records, (#3133) the order-notice log, (#3107 D36) the
+ * status of each order a waiting postback names, and (#3100)
  * approved purchases still without their GGQ points, counted, never listed. It
  * writes nothing but the delivery ledger row `OpsAlertService` keeps for every
  * alert.
@@ -518,6 +599,7 @@ export class OpsDailyReportService {
       failedTaps,
       droppedTaps,
       involveNotices,
+      awaitingPull,
       pointsOwed,
     ] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
@@ -546,6 +628,9 @@ export class OpsDailyReportService {
           window.todayStart,
         ),
       ),
+      this.section('postbacks awaiting the pull', () =>
+        this.readAwaitingPull(window.yesterdayStart, window.todayStart),
+      ),
       this.section('purchases owed points', () => this.readPointsOwed(now)),
     ]);
 
@@ -557,6 +642,7 @@ export class OpsDailyReportService {
       failedTaps,
       droppedTaps,
       involveNotices,
+      awaitingPull,
       pointsOwed,
       partnerRecordSync: partnerRecordSyncMode(),
     });
@@ -859,5 +945,82 @@ export class OpsDailyReportService {
         repair: process.env.PURCHASE_PAYOUT_REPAIR,
       }),
     };
+  }
+
+  /**
+   * #3107 D36: yesterday's Involve postbacks that waited for the daily pull
+   * (the order-notice log's `dropped` / `postback_awaits_pull` rows), the
+   * orders they name, and how many of those orders the re-read has confirmed
+   * since. Counts only: no order id or member reaches the email.
+   */
+  private async readAwaitingPull(
+    from: Date,
+    to: Date,
+  ): Promise<AwaitingPullSection> {
+    const notices = await this.partnerNotices.awaitingPullBetween(
+      INVOLVE_NOTICE_PARTNER,
+      from,
+      to,
+    );
+    return {
+      postbacks: notices.postbacks,
+      orders: notices.orders.length,
+      confirmed: await this.countConfirmedSincePostback(notices.orders),
+    };
+  }
+
+  /**
+   * #3107 D36: of the orders the waiting postbacks name, how many the re-read
+   * has confirmed since (`confirmedSincePostback`). One read, with a time
+   * limit, of the Involve and no-source rows under those conversion ids: the
+   * identity the postback path itself uses. An id that is not a positive whole
+   * number is never queried and counts as not confirmed; an order stored under
+   * one id more than once counts only when every row is confirmed. `null` when
+   * the read fails, so the other counts still go out.
+   */
+  private async countConfirmedSincePostback(
+    orders: AwaitingPullNotices['orders'],
+  ): Promise<number | null> {
+    const latestById = new Map<number, Date>();
+    for (const order of orders) {
+      const id = Number(order.conversion_id);
+      if (Number.isSafeInteger(id) && id > 0) {
+        latestById.set(id, order.latest_at);
+      }
+    }
+    if (latestById.size === 0) return 0;
+    try {
+      const rows = (await this.offerModel.db
+        .collection('conversions')
+        .find(
+          {
+            conversion_id: { $in: [...latestById.keys()] },
+            source: { $in: ['involve', null] },
+          },
+          {
+            projection: AWAITING_PULL_FIELDS,
+            maxTimeMS: AWAITING_PULL_MAX_TIME_MS,
+          },
+        )
+        .toArray()) as unknown as Record<string, unknown>[];
+      const confirmedById = new Map<number, boolean>();
+      for (const row of rows) {
+        const id = Number(row.conversion_id);
+        const latestAt = latestById.get(id);
+        if (!latestAt) continue;
+        confirmedById.set(
+          id,
+          (confirmedById.get(id) ?? true) &&
+            confirmedSincePostback(row, latestAt),
+        );
+      }
+      return [...confirmedById.values()].filter(Boolean).length;
+    } catch (error) {
+      this.logger.error(
+        'Daily ops report: the orders named by waiting postbacks could not be read.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
   }
 }

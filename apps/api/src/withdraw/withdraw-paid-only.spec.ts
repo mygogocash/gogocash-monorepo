@@ -138,6 +138,23 @@ const ROWS: Row[] = [
   declined,
 ].map((row) => ({ ...row, member_paid_only: projectedFacts(row) }));
 
+/** The same orders as the admin pipeline returns them: facts under `admin_paid_only`. */
+const ADMIN_ROWS: Row[] = [
+  awaiting,
+  paid,
+  grandfathered,
+  accesstrade,
+  open,
+  declined,
+].map((row) => ({ ...row, admin_paid_only: projectedFacts(row) }));
+
+/** Ids of the rows the admin read marked as waiting for the partner's payment. */
+function markedIds(rows: unknown): unknown[] {
+  return (rows as Row[])
+    .filter((row) => row.awaiting_partner_payment === true)
+    .map((row) => row._id);
+}
+
 // The gate tests read only the captured pipeline. A larger `paid` payout keeps
 // the withdrawal minimum (FEE.minimum_withdraw_thb: 100) out of the way.
 const GATE_ROWS: Row[] = ROWS.map((row) =>
@@ -389,6 +406,100 @@ describe('paid-only withdrawals (#3107 D3)', () => {
       expect(statusesById(result.allConversions).awaiting).toBe('approved');
       expect(result.data.approved.totalPayout).toBe(152);
       expect(lastProject(aggregate)).not.toHaveProperty('member_paid_only');
+    });
+  });
+
+  describe('the admin member page (listCheckWithdrawNew, adminRewardRows)', () => {
+    it('given the cut-over set > the admin route marks the waiting order and keeps every stored status, bucket and total', async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+      const { service } = buildService(ADMIN_ROWS);
+
+      const result = (await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { adminRewardRows: true },
+      )) as unknown as WalletList;
+
+      expect(markedIds(result.allConversions)).toEqual(['awaiting']);
+      expect(statusesById(result.allConversions)).toEqual({
+        awaiting: 'approved',
+        paid: 'approved',
+        grandfathered: 'approved',
+        accesstrade: 'approved',
+        open: 'pending',
+        declined: 'rejected',
+      });
+      expect({
+        approvedCount: result.data.approved.count,
+        approvedPayout: result.data.approved.totalPayout,
+        pendingCount: result.data.pending.count,
+        approvedTHB: result.totalsByStatusAndCurrency.find(
+          (entry) => entry.status === 'approved',
+        )?.totalTHB,
+      }).toEqual({
+        approvedCount: 4,
+        approvedPayout: 152,
+        pendingCount: 1,
+        approvedTHB: 152,
+      });
+      expect(
+        (result.allConversions as Row[])
+          .filter((row) => 'admin_paid_only' in row)
+          .map((row) => row._id),
+      ).toEqual([]);
+    });
+
+    it('given the cut-over set > the admin route projects the admin facts and no member facts', async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+      const { service, aggregate } = buildService(ADMIN_ROWS);
+
+      await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { adminRewardRows: true },
+      );
+
+      const project = lastProject(aggregate);
+      expect({
+        admin: project.admin_paid_only,
+        member: 'member_paid_only' in project,
+      }).toEqual({ admin: EXPECTED_PROJECTION, member: false });
+    });
+
+    it('given the cut-over unset > the admin route projects nothing new and marks nothing', async () => {
+      const { service, aggregate } = buildService(ROWS);
+
+      const result = (await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { adminRewardRows: true },
+      )) as unknown as WalletList;
+
+      expect({
+        projected: 'admin_paid_only' in lastProject(aggregate),
+        marked: markedIds(result.allConversions),
+      }).toEqual({ projected: false, marked: [] });
+    });
+
+    it('given the cut-over set > the member route gets no admin facts and no mark', async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+      const { service, aggregate } = buildService(ROWS);
+
+      const result = (await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { memberStatusWords: true },
+      )) as unknown as WalletList;
+
+      expect({
+        projected: 'admin_paid_only' in lastProject(aggregate),
+        marked: markedIds(result.allConversions),
+        awaiting: statusesById(result.allConversions).awaiting,
+      }).toEqual({ projected: false, marked: [], awaiting: 'pending' });
     });
   });
 });

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   BOT_FX_RETRY_AFTER_FAILURE_MS,
   BOT_FX_TABLE_TTL_MS,
+  configureBotFxOutcomeSink,
   fetchBotFxRates,
   isBotFxEnabled,
   resetBotFxStateForTests,
@@ -715,5 +716,108 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('outcome sink (#3097 BOT outage alert)', () => {
+    afterEach(() => {
+      configureBotFxOutcomeSink(null);
+    });
+
+    function recordingSink() {
+      const sink = { failed: jest.fn(), answered: jest.fn() };
+      configureBotFxOutcomeSink(sink);
+      return sink;
+    }
+
+    it('reports each BOT request once: request_failed on a failure, answered on an answer, nothing while backing off or answering from the cached table', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () =>
+        jsonResponse({ error: 'unavailable' }, 503),
+      );
+
+      await fetchBotFxRates('MYR', ctx(fetchImpl, later(0)));
+      await fetchBotFxRates('PHP', ctx(fetchImpl, later(1_000)));
+      fetchImpl.mockImplementation(async () => jsonResponse(FIXTURE));
+      await fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS)),
+      );
+      // Same currency again, answered from the cached table: no new request.
+      await fetchBotFxRates(
+        'MYR',
+        ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS + 1_000)),
+      );
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(sink.failed.mock.calls).toEqual([['request_failed', later(0)]]);
+      expect(sink.answered.mock.calls).toEqual([
+        [later(BOT_FX_RETRY_AFTER_FAILURE_MS)],
+      ]);
+    });
+
+    it('reports key_missing on every call while switched on without a key, and never for a currency BOT does not price', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+      const noKey = { BOT_FX_ENABLED: '1', BOT_FX_API_KEY: '   ' };
+
+      await fetchBotFxRates('MYR', ctx(fetchImpl, later(0), noKey));
+      await fetchBotFxRates('PHP', ctx(fetchImpl, later(1_000), noKey));
+      await fetchBotFxRates('TWD', ctx(fetchImpl, later(2_000), noKey));
+
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(sink.failed.mock.calls).toEqual([
+        ['key_missing', later(0)],
+        ['key_missing', later(1_000)],
+      ]);
+      expect(sink.answered).not.toHaveBeenCalled();
+    });
+
+    it('does not report a currency BOT answers without a usable row as a failure', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () =>
+        jsonResponse(
+          botPayload([
+            ['2026-10-02', 'USD', '35.0000000', 'USA : DOLLAR (USD)'],
+          ]),
+        ),
+      );
+
+      await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toBeNull();
+
+      expect(sink.failed).not.toHaveBeenCalled();
+      expect(sink.answered.mock.calls).toEqual([[SATURDAY_BANGKOK_NOON]]);
+    });
+
+    it('never lets a throwing sink change a rate or a fallback', async () => {
+      configureBotFxOutcomeSink({
+        failed: () => {
+          throw new Error('sink down');
+        },
+        answered: () => {
+          throw new Error('sink down');
+        },
+      });
+      const fetchImpl = botFetch(async () =>
+        jsonResponse({ error: 'unavailable' }, 503),
+      );
+
+      await expect(
+        fetchBotFxRates('MYR', ctx(fetchImpl, later(0))),
+      ).resolves.toBeNull();
+      fetchImpl.mockImplementation(async () => jsonResponse(FIXTURE));
+      await expect(
+        fetchBotFxRates(
+          'MYR',
+          ctx(fetchImpl, later(BOT_FX_RETRY_AFTER_FAILURE_MS)),
+        ),
+      ).resolves.toEqual({ period: '2026-10-02', rates: { THB: 7, USD: 0.2 } });
+      await expect(
+        fetchBotFxRates(
+          'MYR',
+          ctx(fetchImpl, later(0), { BOT_FX_ENABLED: '1' }),
+        ),
+      ).resolves.toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
   });
 });

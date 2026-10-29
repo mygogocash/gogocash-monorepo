@@ -1,0 +1,172 @@
+import {
+  isConfirmedConversion,
+  resolvePaidOnlyWithdrawFrom,
+} from 'src/common/confirmed-conversion';
+
+import {
+  storedRowFilter,
+  type FeeSingletonLike,
+  type PurchaseTermsConversionStore,
+  type PurchaseTermsFeeReader,
+} from './purchase-terms-snapshot';
+import { isFeeExemptConversion } from './synthetic-payout-conversion';
+import {
+  purchaseTermsNet,
+  storedPurchaseTerms,
+  storedTermsCapIsOff,
+} from './withdraw-conversion-cap';
+
+/**
+ * #3106 — lock each order's member cashback once it is Confirmed.
+ *
+ * Owner decision (2 Oct 2026): while Pending the amount follows the partner;
+ * at Confirmed the member's cashback is locked for good; any later partner
+ * change is its own line, never a silent re-price. Confirmed is the #3107 rule
+ * (`isConfirmedConversion`).
+ *
+ * The ingest calls `lockConfirmedCashback` before it writes a partner notice
+ * and again as its last write. An order it reads as Confirmed, with saved
+ * purchase-time terms and no lock yet, gets `locked_cashback`: the amount every
+ * reader already shows for it (`purchaseTermsNet`, cut to 2 decimals), with the
+ * partner payout it came from (`locked_payout`) and the time (`locked_at`).
+ * `payout` keeps the partner's latest amount. Written once: guarded on
+ * `locked_cashback` being absent and on the payout and status it read.
+ *
+ * Not locked, so worked out exactly as before: Pending orders, payouts
+ * GoGoCash minted, a stored payout of 0, rows waiting for an exchange rate,
+ * and orders without saved terms (stored before #3803 and not stamped since).
+ */
+export const CASHBACK_LOCK_FIELDS = [
+  'locked_cashback',
+  'locked_payout',
+  'locked_at',
+] as const;
+
+/**
+ * The kill switch. Fail-closed: only the literal `1` turns the lock on; unset,
+ * `0`, `true` or ` 1 ` keep it off. Off, nothing is locked and saved locks are
+ * not read, so every amount is worked out exactly as before. Read on every
+ * call, never at module load.
+ */
+export function isCashbackLockEnabled(
+  env: NodeJS.Dict<string> = process.env,
+): boolean {
+  return env.CASHBACK_LOCK_ENABLED === '1';
+}
+
+/**
+ * The member cashback saved when an order became Confirmed, or null when the
+ * switch is off or there is none: that order is worked out exactly as before.
+ * Only a number at or above 0 counts, the same test as the wallet
+ * aggregation's (`buildConversionPayoutStages`).
+ */
+export function lockedCashbackOf(
+  row:
+    { locked_cashback?: unknown; [field: string]: unknown } | null | undefined,
+  env: NodeJS.Dict<string> = process.env,
+): number | null {
+  if (!isCashbackLockEnabled(env)) return null;
+  const value = row?.locked_cashback;
+  return typeof value === 'number' && value >= 0 ? value : null;
+}
+
+export type CashbackLockOutcome =
+  | 'off'
+  | 'missing'
+  | 'already_locked'
+  | 'fee_exempt'
+  | 'fx_pending'
+  | 'not_confirmed'
+  | 'no_terms'
+  | 'payout_unreadable'
+  | 'payout_zero'
+  | 'fee_limit_unreadable'
+  | 'raced'
+  | 'locked';
+
+/** The stored fields the lock reads. A fresh copy is passed on every read. */
+const LOCK_READ_PROJECTION: Record<string, 1> = {
+  _id: 1,
+  conversion_status: 1,
+  source: 1,
+  offer_name: 1,
+  quest_synthetic_reward: 1,
+  datetime_conversion: 1,
+  partner_status: 1,
+  partner_paid_at: 1,
+  partner_approved_at: 1,
+  ingest_fx_pending: 1,
+  payout: 1,
+  terms_fee_percent: 1,
+  terms_max_cap: 1,
+  locked_cashback: 1,
+};
+
+/**
+ * Lock the member cashback of the stored order a conversion payload addresses,
+ * once, if it is Confirmed. Returns what it did; never throws on a business
+ * reason (the caller logs and swallows store errors).
+ */
+export async function lockConfirmedCashback(
+  deps: {
+    conversionModel: PurchaseTermsConversionStore;
+    feeRateModel?: PurchaseTermsFeeReader | null;
+    env?: NodeJS.Dict<string>;
+    now?: () => Date;
+  },
+  conversion: Record<string, unknown>,
+): Promise<CashbackLockOutcome> {
+  const env = deps.env ?? process.env;
+  if (!isCashbackLockEnabled(env)) return 'off';
+  const row = (await deps.conversionModel
+    .findOne(storedRowFilter(conversion), { ...LOCK_READ_PROJECTION })
+    .lean()) as Record<string, unknown> | null;
+  if (!row || row._id === undefined) return 'missing';
+  if (row.locked_cashback !== undefined) return 'already_locked';
+  if (isFeeExemptConversion(row)) return 'fee_exempt';
+  if (row.ingest_fx_pending === true) return 'fx_pending';
+  if (!isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom(env))) {
+    return 'not_confirmed';
+  }
+  if (storedPurchaseTerms(row, Number.POSITIVE_INFINITY) === null) {
+    return 'no_terms';
+  }
+  const payout = row.payout;
+  if (typeof payout !== 'number' || !Number.isFinite(payout) || payout < 0) {
+    return 'payout_unreadable';
+  }
+  // The mappers store 0 when the partner sends no amount, so a stored 0 may
+  // not be the partner's amount. It is not locked: the order keeps following
+  // the partner until a real amount is Confirmed (#3106).
+  if (payout === 0) return 'payout_zero';
+  // #2837 / D1: a saved cap that is Off pays the live global limit. Lock it
+  // only when that limit is readable, never the fail-closed 0.
+  let feeMaxCap = Number.POSITIVE_INFINITY;
+  if (storedTermsCapIsOff(row)) {
+    const fee = (await deps.feeRateModel?.findOne().lean()) as
+      FeeSingletonLike | undefined;
+    const limit = fee?.max_cap;
+    if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
+      return 'fee_limit_unreadable';
+    }
+    feeMaxCap = limit;
+  }
+  const terms = storedPurchaseTerms(row, feeMaxCap);
+  if (terms === null) return 'no_terms';
+  const result = (await deps.conversionModel.updateOne(
+    {
+      _id: row._id,
+      locked_cashback: { $exists: false },
+      payout,
+      conversion_status: row.conversion_status,
+    },
+    {
+      $set: {
+        locked_cashback: purchaseTermsNet(payout, terms),
+        locked_payout: payout,
+        locked_at: deps.now ? deps.now() : new Date(),
+      },
+    },
+  )) as { modifiedCount?: number } | null;
+  return (result?.modifiedCount ?? 0) > 0 ? 'locked' : 'raced';
+}

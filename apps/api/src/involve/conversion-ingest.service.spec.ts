@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSD, convertToUSDWithSource } from 'src/utils/helper';
 import { ConversionIngestService } from './conversion-ingest.service';
 
 // #1912 — the FX quote is the only thing separating a retryable refusal from a
@@ -10,8 +10,12 @@ import { ConversionIngestService } from './conversion-ingest.service';
 jest.mock('src/utils/helper', () => ({
   ...jest.requireActual('src/utils/helper'),
   convertToUSD: jest.fn(),
+  // #3097: ingest asks this one. By default it answers what `convertToUSD`
+  // answers, with no source (see the beforeEach).
+  convertToUSDWithSource: jest.fn(),
 }));
 const mockedConvertToUSD = convertToUSD as jest.Mock;
+const mockedConvertToUSDWithSource = convertToUSDWithSource as jest.Mock;
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -21,6 +25,7 @@ import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
@@ -85,6 +90,16 @@ describe('ConversionIngestService', () => {
       Promise.resolve({
         usdAmount: amount * STUB_USD_RATE,
         exchangeRate: STUB_USD_RATE,
+      }),
+    );
+    // #3097: ingest now asks `convertToUSDWithSource`. By default it answers
+    // whatever `mockedConvertToUSD` answers, with no source, so every test
+    // that drives the quote through `mockedConvertToUSD` keeps doing so.
+    mockedConvertToUSDWithSource.mockReset();
+    mockedConvertToUSDWithSource.mockImplementation(
+      async (currency: string, amount: number) => ({
+        ...(await mockedConvertToUSD(currency, amount)),
+        fxSource: null,
       }),
     );
     offerModel = {
@@ -577,6 +592,169 @@ describe('ConversionIngestService', () => {
     for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
       expect(update).not.toHaveProperty('hold_release');
     }
+  });
+
+  describe('order number keys (#3132)', () => {
+    const base = {
+      offer_id: 1,
+      merchant_id: 77,
+      offer_name: 'Lazada TH',
+      conversion_status: 'pending',
+      aff_sub1: `user_id:${HEX24}`,
+    };
+
+    it('stores the order-number keys the row names', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 130,
+        adv_sub2: ' lzd-555 ',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-555']);
+    });
+
+    it('a feed cannot set them: they are computed from the row', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 131,
+        order_number_keys: ['FORGED-1'],
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('keeps the keys of the stored order fields when a write does not carry them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 132,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-777',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({ ...base, conversion_id: 132 });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-777']);
+    });
+
+    it('a rejected write keeps the keys of the stored order fields, which the hold never reads (#3132)', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 135,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-888',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 135,
+        conversion_status: 'rejected',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.conversion_status).toBe('rejected');
+      expect(persisted.order_number_keys).toEqual(['LZD-888']);
+    });
+
+    it('a held write still carries the keys of its stored and written order fields (#3114, #3132)', async () => {
+      // The compensation lookup, as in conversion-ingest.compensated-order.spec.ts:
+      // the member has a compensation for the order, so the write is held.
+      const compensatedOrder = {
+        _id: new Types.ObjectId(),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      };
+      const compensationQuery = {
+        sort: () => compensationQuery,
+        select: () => compensationQuery,
+        lean: async () => compensatedOrder,
+      };
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: conversionModel,
+          },
+          { provide: getModelToken(Offer.name), useValue: offerModel },
+          { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+          { provide: getModelToken(User.name), useValue: userModel },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: { findOne: jest.fn(() => compensationQuery) },
+          },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+        ],
+      }).compile();
+      const holding = moduleRef.get(ConversionIngestService);
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 136,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-901',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await holding.upsertConversion({
+        ...base,
+        conversion_id: 136,
+        adv_sub5: 'LZD-902',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.flag_reason).toBe('order_compensated');
+      expect([...persisted.order_number_keys].sort()).toEqual([
+        'LZD-901',
+        'LZD-902',
+      ]);
+    });
+
+    it('stores an empty list for a quest reward, which names no order', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 133,
+        adv_sub2: 'QUEST-123',
+        quest_synthetic_reward: true,
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('hands the keys to the lifecycle write too', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const withLifecycle = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await withLifecycle.upsertConversion({
+        ...base,
+        conversion_id: 134,
+        adv_sub2: 'LZD-558',
+      });
+
+      expect(lifecycle.ingest.mock.calls[0][0].order_number_keys).toEqual([
+        'LZD-558',
+      ]);
+    });
   });
 
   describe('upsertFromPostback > attribution', () => {
@@ -3216,6 +3394,158 @@ describe('ConversionIngestService', () => {
           payout: 4.851821,
           original_payout: 123_456,
           ingest_fx_rate: 0.0000393,
+        }),
+      );
+    });
+  });
+
+  /**
+   * #3097 — which rate priced each non-THB order: written with a fresh rate,
+   * never on a re-pull at the pinned rate, never from the incoming payload.
+   */
+  describe('FX source on each priced order (#3097)', () => {
+    const BOT_SOURCE = 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE';
+    const SOURCE_FIELDS = [
+      'ingest_fx_source',
+      'ingest_fx_bot_day',
+      'ingest_fx_last_good',
+    ];
+    const FORGED = {
+      ingest_fx_source: 'forged-by-feed',
+      ingest_fx_bot_day: '1999-01-01',
+      ingest_fx_last_good: false,
+    };
+    const PULL = {
+      adapter: 'authoritative_pull',
+      authoritative: true,
+    } as const;
+    const vndRow = (
+      conversionId: number,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      conversion_id: conversionId,
+      offer_id: 100,
+      currency: 'VND',
+      payout: 123_456,
+      aff_sub1: `user_id:${HEX24}`,
+      conversion_status: 'pending',
+      ...extra,
+    });
+    /** The document the no-lifecycle write stored for this conversion. */
+    const writtenFor = (conversionId: number) =>
+      conversionModel.findOneAndUpdate.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { conversion_id?: unknown } | undefined)
+            ?.conversion_id === conversionId,
+      )?.[1] as Record<string, unknown> | undefined;
+    const presentSourceFields = (
+      written: Record<string, unknown> | undefined,
+    ) => (written ? SOURCE_FIELDS.filter((field) => field in written) : null);
+
+    it('given a first ingest priced by the Bank of Thailand > then the write stores the source, the BOT day and lastGood false', async () => {
+      mockedConvertToUSDWithSource.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: 0.0000393,
+        fxSource: {
+          provider: BOT_SOURCE,
+          botDay: '2026-10-02',
+          lastGood: false,
+        },
+      });
+
+      await service.upsertConversion(vndRow(9301), PULL);
+
+      expect(mockedConvertToUSDWithSource).toHaveBeenCalledWith('VND', 1);
+      expect(writtenFor(9301)).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          ingest_fx_rate: 0.0000393,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: false,
+        }),
+      );
+    });
+
+    it('given a re-pull at the pinned rate > then the write leaves the stored source alone and asks for no quote', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-01',
+          ingest_fx_last_good: false,
+        }),
+      );
+
+      await service.upsertConversion(vndRow(9302), PULL);
+
+      expect({
+        present: presentSourceFields(writtenFor(9302)),
+        asked: mockedConvertToUSDWithSource.mock.calls.length,
+      }).toEqual({ present: [], asked: 0 });
+    });
+
+    it('given a re-pull whose payload carries the source fields > then none of them is stored', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+
+      await service.upsertConversion(vndRow(9303, FORGED), PULL);
+
+      expect(presentSourceFields(writtenFor(9303))).toEqual([]);
+    });
+
+    it('given a THB order whose payload carries the source fields > then none of them is stored', async () => {
+      await service.upsertConversion(
+        {
+          conversion_id: 9304,
+          offer_id: 100,
+          currency: 'THB',
+          payout: 30,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+          ...FORGED,
+        },
+        { adapter: 'postback', authoritative: false },
+      );
+
+      expect(presentSourceFields(writtenFor(9304))).toEqual([]);
+    });
+
+    it('given an order that waited for a rate > then the write that prices it stores the source', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_pending: true,
+          flagged: true,
+          flag_reason: 'ingest_fx_pending',
+        }),
+      );
+      mockedConvertToUSDWithSource.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: 0.0000393,
+        fxSource: {
+          provider: BOT_SOURCE,
+          botDay: '2026-10-02',
+          lastGood: true,
+        },
+      });
+
+      await service.upsertConversion(vndRow(9305), PULL);
+
+      expect(writtenFor(9305)).toEqual(
+        expect.objectContaining({
+          ingest_fx_pending: false,
+          ingest_fx_rate: 0.0000393,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: true,
         }),
       );
     });

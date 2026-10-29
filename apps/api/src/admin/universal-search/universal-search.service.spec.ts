@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -35,6 +36,10 @@ function matchesValue(value: unknown, cond: unknown): boolean {
     cond instanceof Types.ObjectId ||
     Array.isArray(cond)
   ) {
+    // Mongo: an equality on an array field matches any element (#3132).
+    if (Array.isArray(value) && !Array.isArray(cond)) {
+      return value.some((item) => same(item, cond));
+    }
     return same(value, cond);
   }
   const ops = cond as Record<string, unknown>;
@@ -311,6 +316,7 @@ function setup(
     extraConversions?: Doc[];
     compensationsFail?: boolean;
     extraWalletAdjustments?: Doc[];
+    orderKeyIndexMissing?: boolean;
   } = {},
 ) {
   const data = fixtures();
@@ -318,7 +324,9 @@ function setup(
   data.walletAdjustments.push(...(opts.extraWalletAdjustments ?? []));
   const models = {
     user: fakeModel(data.users),
-    conversion: fakeModel(data.conversions),
+    conversion: fakeModel(data.conversions, {
+      failOnHint: opts.orderKeyIndexMissing,
+    }),
     claim: fakeModel(data.claims, { failAlways: opts.claimsFail }),
     tap: fakeModel(data.taps, { failOnHint: opts.tapIndexMissing }),
     withdraw: fakeModel(data.withdraws),
@@ -637,9 +645,15 @@ describe('UniversalSearchService (#3132)', () => {
           { orderId: { $regex: '^\\s*LZD-555\\s*$', $options: 'i' } },
         ],
       });
-      // Never looked up across every partner record (no index serves it).
+      // Never looked up across every partner record without an index: the one
+      // order-number read on partner records is the key read, pinned to its
+      // index (#3132).
       for (const call of models.conversion.calls) {
         expect(call.filter).not.toHaveProperty('adv_sub2');
+        if (JSON.stringify(call.filter).includes('order_number_keys')) {
+          expect(call.hint).toBe(CONVERSION_ORDER_NUMBER_KEYS_INDEX);
+          continue;
+        }
         expect(JSON.stringify(call.filter)).toMatch(/user_id|conversion_id/);
       }
       const chain = result.chains[0];
@@ -694,6 +708,87 @@ describe('UniversalSearchService (#3132)', () => {
       );
 
       expect(result.chains[0].matched_by).toContain('claim');
+    });
+  });
+
+  describe('order number on partner records (#3132)', () => {
+    const keyed = {
+      conversion_id: 777000111,
+      offer_name: 'Lazada TH',
+      merchant_id: 42,
+      adv_sub2: 'LZD-321',
+      order_number_keys: ['LZD-321'],
+      conversion_status: 'pending',
+      user_id: thMember,
+      market: 'TH',
+    };
+    const keyRead = (calls: FindCall[]) =>
+      calls.find((call) =>
+        JSON.stringify(call.filter).includes('order_number_keys'),
+      );
+
+    it('finds an order nobody claimed by its order key, through the key index', async () => {
+      const { service, models } = setup({ extraConversions: [keyed] });
+
+      const result = await service.search('lzd-321', {}, HQ_ACCESS);
+
+      expect(keyRead(models.conversion.calls)).toMatchObject({
+        filter: { order_number_keys: 'LZD-321' },
+        hint: CONVERSION_ORDER_NUMBER_KEYS_INDEX,
+        maxTimeMS: 3_000,
+      });
+      expect(keyRead(models.conversion.calls)?.limit).toBeLessThanOrEqual(
+        UNIVERSAL_SEARCH_MAX_LIMIT,
+      );
+      const chain = result.chains.find((c) =>
+        c.conversions.some((row) => row.conversion_id === '777000111'),
+      );
+      expect(chain?.matched_by).toContain('order_key');
+      expect(chain?.member?._id).toBe(thMember.toHexString());
+      expect(result.order_key_unavailable).toBeUndefined();
+    });
+
+    it('says the order key is unavailable while its index is missing, scans nothing, and still traces the claim', async () => {
+      const { service } = setup({
+        extraConversions: [keyed],
+        orderKeyIndexMissing: true,
+      });
+
+      const result = await service.search('LZD-555', {}, HQ_ACCESS);
+
+      expect(result.order_key_unavailable).toBe(true);
+      expect(result.chains[0].claims).toHaveLength(1);
+      expect(
+        result.chains[0].conversions.map((c) => c.conversion_id),
+      ).toContain('763322654');
+    });
+
+    it('PIN: reads no key for a query that is not an order number', async () => {
+      const { service, models } = setup({ extraConversions: [keyed] });
+
+      await service.search(thMember.toHexString(), {}, HQ_ACCESS);
+      await service.search('2026-10-28', {}, HQ_ACCESS);
+
+      expect(keyRead(models.conversion.calls)).toBeUndefined();
+    });
+
+    it("PIN: never shows another market's keyed order to a country admin", async () => {
+      const { service } = setup({
+        extraConversions: [
+          {
+            ...keyed,
+            conversion_id: 777000222,
+            order_number_keys: ['VN-321'],
+            adv_sub2: 'VN-321',
+            user_id: vnMember,
+            market: 'VN',
+          },
+        ],
+      });
+
+      const result = await service.search('VN-321', {}, TH_ONLY);
+
+      expect(result.chains).toEqual([]);
     });
   });
 

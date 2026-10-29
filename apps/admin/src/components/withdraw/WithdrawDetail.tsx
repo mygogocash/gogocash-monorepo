@@ -93,8 +93,10 @@ import { CheckPill, VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
+  AWAITING_PARTNER_PAYMENT_LABEL,
   canonicalConversionStatus,
   isApprovedConversionStatus,
+  isAwaitingPartnerPayment,
 } from "@/lib/conversionStatus";
 import {
   classifyConversionType,
@@ -559,12 +561,24 @@ const WithdrawDetail = () => {
         headerName: "Status",
         width: 100,
         renderCell: (params) => {
+          // #3107 follow-up 6: the API marks an approved order that still
+          // waits for the partner's payment. It is not withdrawable yet, so
+          // it reads in the pending colour with its label. The label is one
+          // truncating line with its line height reset, as the Offer name cell
+          // does: the column is 100px wide and this grid lets text wrap, so a
+          // wrapped label would draw over the rows below. The full text stays
+          // in the tooltip and the accessible name.
+          const awaiting = isAwaitingPartnerPayment(params.row);
           return (
-            <span
-              className={`${isApprovedConversionStatus(params.value) ? "text-green-600" : canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+            <div
+              className={`flex h-full w-full min-w-0 flex-col justify-center leading-tight ${isApprovedConversionStatus(params.value) && !awaiting ? "text-green-600" : awaiting || canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              title={awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : undefined}
+              aria-label={awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : undefined}
             >
-              {params.value}
-            </span>
+              <span className="block truncate">
+                {awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : params.value}
+              </span>
+            </div>
           );
         },
       },

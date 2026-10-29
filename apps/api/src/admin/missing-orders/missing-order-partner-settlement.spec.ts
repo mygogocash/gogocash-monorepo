@@ -159,6 +159,46 @@ describe('member cashback (#3502)', () => {
       ),
     ).toBe(80);
   });
+
+  describe('#3106 lock at Confirmed', () => {
+    const previous = process.env.CASHBACK_LOCK_ENABLED;
+    afterEach(() => {
+      if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+      else process.env.CASHBACK_LOCK_ENABLED = previous;
+    });
+    // Saved 30%: the partner's later 30 prices 21; the lock says 28.
+    const locked = {
+      payout: 30,
+      terms_fee_percent: 30,
+      currency: 'THB',
+      locked_cashback: 28,
+    };
+
+    it('#3106 lock > shows the cashback locked at Confirmed while the switch is on', () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      expect(memberCashbackOf(locked, noOffer)).toBe(28);
+      expect(memberCashbackOf({ ...locked, payout: 'n/a' }, noOffer)).toBe(28);
+    });
+
+    it('#3106 lock > prices the partner amount on the saved terms while the switch is off, as before', () => {
+      delete process.env.CASHBACK_LOCK_ENABLED;
+      expect(memberCashbackOf(locked, noOffer)).toBe(21);
+    });
+
+    it('#3106 lock > pays a minted payout in full whatever lock it carries', () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      expect(
+        memberCashbackOf(
+          {
+            payout: 12.5,
+            offer_name: 'reward_conversion_quest',
+            locked_cashback: 1,
+          },
+          noOffer,
+        ),
+      ).toBe(12.5);
+    });
+  });
 });
 
 describe('settleConversions (#3502)', () => {

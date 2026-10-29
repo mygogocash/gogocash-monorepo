@@ -939,6 +939,32 @@ describe('the bonus is a share of what the friend actually receives', () => {
     ).toBe(100);
   });
 
+  describe('#3106 lock at Confirmed', () => {
+    const previous = process.env.CASHBACK_LOCK_ENABLED;
+    afterEach(() => {
+      if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+      else process.env.CASHBACK_LOCK_ENABLED = previous;
+    });
+    const lockedPurchase = {
+      sourceRawPayout: 30,
+      sourcePurchaseTerms: { terms_fee_percent: 30, locked_cashback: 28 },
+    };
+
+    it('#3106 lock > friendNetCashbackFrom: a locked purchase is valued at the locked cashback while the switch is on', () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      expect(
+        friendNetCashbackFrom({ system: 40, max_cap: 1000 }, lockedPurchase),
+      ).toBe(28);
+    });
+
+    it('#3106 lock > friendNetCashbackFrom: with the switch off the saved terms price the partner amount, as before', () => {
+      delete process.env.CASHBACK_LOCK_ENABLED;
+      expect(
+        friendNetCashbackFrom({ system: 40, max_cap: 1000 }, lockedPurchase),
+      ).toBe(21);
+    });
+  });
+
   it('#2837 / D1 > reads the fee singleton once for a stored cap that is Off, and never for a stored cap above 0', async () => {
     // Global limit 100: the Off row's friend net is 100 (1400 after the fee,
     // capped), so its bonus is 15. Uncapped it would be 210.

@@ -9,6 +9,7 @@ import { Model } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
+  cleanFxBotDay,
   cleanFxRates,
   configureFxRatePersistence,
   EXCHANGERATE_API_FX_SOURCE,
@@ -58,8 +59,8 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     configureFxRatePersistence({
       loadLastGood: (base) => this.loadLastGood(base),
-      saveLastGood: (base, rates, fetchedAt, source) =>
-        this.saveLastGood(base, rates, fetchedAt, source),
+      saveLastGood: (base, rates, fetchedAt, source, botDay) =>
+        this.saveLastGood(base, rates, fetchedAt, source, botDay),
       onColdFetchFailure: (base) => {
         void this.alertColdFetchFailure(base);
       },
@@ -81,7 +82,18 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
       if (!rates || !fetchedAt || Number.isNaN(fetchedAt.getTime())) {
         return null;
       }
-      return { rates, fetchedAt };
+      // #3097: what priced the stored table travels with it. Undefined, never
+      // null, when a row stored before these fields lacks them.
+      const source =
+        typeof doc?.source === 'string' && doc.source.trim() !== ''
+          ? doc.source
+          : undefined;
+      return {
+        rates,
+        fetchedAt,
+        source,
+        botDay: cleanFxBotDay(doc?.bot_day) ?? undefined,
+      };
     } catch (error) {
       this.logger.warn(
         `fx_rate_snapshot_load_failed base=${key} reason=${
@@ -101,12 +113,17 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
    *
    * `source` names the provider that priced the table (#3097 D7). It defaults
    * to exchangerate-api.com, the only provider before D7.
+   *
+   * `botDay` is the Bank of Thailand day of a BOT table (#3097). It is always
+   * written, null for any other provider, so a newer exchangerate-api.com
+   * table never keeps the day an older BOT table left on the row.
    */
   async saveLastGood(
     base: string,
     rates: Record<string, number>,
     fetchedAt: Date,
     source: string = EXCHANGERATE_API_FX_SOURCE,
+    botDay: string | null = null,
   ): Promise<void> {
     const key = normalizeBase(base);
     const cleaned = cleanFxRates(rates);
@@ -120,6 +137,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
               rates: cleaned,
               fetched_at: fetchedAt,
               source,
+              bot_day: cleanFxBotDay(botDay),
             },
           },
           { upsert: true },

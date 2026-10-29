@@ -50,6 +50,8 @@ import {
 } from "@mobile/analytics/withdrawTelemetry";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { paidOnlyNoticeFrom } from "@mobile/account/paidOnlyWithdrawNotice";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
@@ -652,6 +654,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     resourceId: "wallet",
     enabled: mode === "withdraw" && env.accountDataSource === "backend",
   });
+  // #3107: the paid-only cut-over the server announces on POST /withdraw/check.
+  const paidOnlyFrom = paidOnlyNoticeFrom(walletResource.data);
   const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   const balance = useMemo(() => {
     // A genuine zero-balance wallet normalizes to "ready" with netAmountTHB 0
@@ -1899,6 +1903,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             setSelectedMethodId(methodId);
             clearWithdrawMethodValidation();
           }}
+          paidOnlyFrom={paidOnlyFrom}
           processingDays={withdrawProcessingDays}
           receipt={guideReceipt}
           receive={youWillReceive}
@@ -1987,6 +1992,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               ))}
             </View>
           ) : null}
+
+          <PaidOnlyWithdrawNotice
+            from={paidOnlyFrom}
+            testID="withdraw-paid-only-notice"
+          />
 
           <View style={styles.innerSection}>
             {/* Amount block — big centered input with the brand-green underline */}

@@ -28,6 +28,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+    EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1",
     EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
     EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line,facebook",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
@@ -304,6 +305,40 @@ test("production OTA preflight > rejects an OTA that would re-hide launched GoGo
         readAppConfig: () => validAppConfig(env),
       }),
     /EXPO_PUBLIC_GOLINK_COMING_SOON/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that leaves the GoGoLink server resolver unset", () => {
+  // The server resolver is launched by founder decision D32 (#2587). eas.json
+  // and the web Dockerfiles pin "1", but an OTA reads only the EAS production
+  // environment. A missing value would ship installed apps on the client
+  // resolver with no signal, so the preflight must refuse it.
+  const env = validEnv();
+  delete env.EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER;
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must equal the production release contract/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that pins the GoGoLink server resolver off", () => {
+  // "0" is the rollback. The preflight refuses an EAS-only "0" while the pin
+  // says "1", so the rollback sets the pin and the EAS production value to "0"
+  // in the same change.
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "0" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must equal the production release contract/,
   );
 });
 

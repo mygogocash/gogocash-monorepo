@@ -31,7 +31,11 @@ import {
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
 import { User } from 'src/user/schemas/user.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
+  CONVERSION_ORDER_NUMBER_KEYS_INDEX,
+  Conversion,
+} from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
   isEmptyCountryAssignment,
@@ -82,7 +86,13 @@ export type UniversalSearchQueryKind =
 
 /** Which seed row put a chain in the results. */
 export type UniversalSearchMatchKind =
-  'member' | 'partner_record' | 'claim' | 'order_number' | 'tap' | 'payout';
+  | 'member'
+  | 'partner_record'
+  | 'claim'
+  | 'order_number'
+  | 'tap'
+  | 'payout'
+  | 'order_key';
 
 /**
  * A member as the search returns it. `email` and `mobile` are MASKED the way
@@ -184,6 +194,11 @@ export type UniversalSearchResult = {
   compensations_unavailable?: true;
   /** Present when the caller may not open the Rewards history, so compensations were not read. */
   compensations_hidden?: true;
+  /**
+   * #3132: present when the order-key read failed (for example its index is
+   * not built yet); order numbers were then matched on claims only.
+   */
+  order_key_unavailable?: true;
 };
 
 type Row = Record<string, unknown>;
@@ -212,10 +227,12 @@ type Seeded<T> = {
  * The exception is the claims collection (`missionorders`), which has no index
  * on `order_id` or `user_id`: claims are matched by exact order number and by
  * member there, the same fields the Missing Conversions list already searches.
- * An order number is NOT looked up across all partner records or compensations:
- * no index can serve that until the order key (#3108) lands, so it is traced
- * only through a matching claim (the claimant's own records, `user_id` first, as
- * #3094 does).
+ * An order number is looked up on partner records only through their stored
+ * order-number keys (`order_number_keys`, #3132), pinned to
+ * `conversion_order_number_keys_v1` with a hint, so a missing index fails
+ * closed instead of scanning. It is also traced through a matching claim (the
+ * claimant's own records, `user_id` first, as #3094 does). Compensations are
+ * never searched by order number.
  *
  * Country scope: users, partner records and payouts carry `market` and are
  * filtered by it; claims, taps and compensations are kept only when their
@@ -257,14 +274,23 @@ export class UniversalSearchService {
     const hq = isHqCountrySet(access.countrySet);
 
     // 1. Seeds: rows the query itself names.
-    const [seedMembers, seedConversions, seedClaimRead, seedTaps, seedPayouts] =
-      await Promise.all([
-        this.findMembers(query, kinds, limit, access),
-        this.findConversionsById(query, kinds, limit, access),
-        this.findClaims(query, kinds, limit),
-        this.findTaps(query, kinds, limit),
-        this.findPayoutsById(query, kinds, limit, access),
-      ]);
+    const [
+      seedMembers,
+      seedConversions,
+      seedClaimRead,
+      seedTaps,
+      seedPayouts,
+      seedOrderKeyRead,
+    ] = await Promise.all([
+      this.findMembers(query, kinds, limit, access),
+      this.findConversionsById(query, kinds, limit, access),
+      this.findClaims(query, kinds, limit),
+      this.findTaps(query, kinds, limit),
+      this.findPayoutsById(query, kinds, limit, access),
+      // Last, so the conversion-id read stays the first partner-record read.
+      this.findConversionsByOrderKey(query, kinds, limit, access),
+    ]);
+    const seedOrderKeyConversions = seedOrderKeyRead ?? [];
     const seedClaims = seedClaimRead ?? [];
 
     // 2. The members those rows belong to, inside this admin's scope.
@@ -273,6 +299,7 @@ export class UniversalSearchService {
     const seedUserIds = uniqueIds([
       ...seedMembers.map((row) => row.userId),
       ...seedConversions.map((row) => row.userId),
+      ...seedOrderKeyConversions.map((row) => row.userId),
       ...seedClaims.map((row) => row.userId),
       ...seedTaps.map((row) => row.userId),
       ...seedPayouts.map((row) => row.userId),
@@ -344,6 +371,7 @@ export class UniversalSearchService {
     for (const row of seedMembers) builder.member(row);
     for (const row of [
       ...seedConversions,
+      ...seedOrderKeyConversions,
       ...recordConversions,
       ...claimOrderConversions,
       ...linkedConversions,
@@ -372,6 +400,7 @@ export class UniversalSearchService {
       chains,
       truncated,
       ...(memberTaps === null ? { taps_unavailable: true } : {}),
+      ...(seedOrderKeyRead === null ? { order_key_unavailable: true } : {}),
       ...(seedClaimRead === null || linkedClaimRead === null
         ? { claims_unavailable: true }
         : {}),
@@ -449,6 +478,53 @@ export class UniversalSearchService {
       access,
     );
     return rows.map((row) => ({ ...row, seed: 'partner_record' as const }));
+  }
+
+  /**
+   * #3132: partner records whose stored order-number keys hold the query
+   * (`order_number_keys`, written by the ingest and the backfill). Pinned to
+   * its index with a hint: until `migrate:conversion-order-number-keys-index`
+   * has run here the hint fails, nothing is scanned, and this answers null,
+   * which the result reports as `order_key_unavailable`. A row stored before
+   * the backfill has no key; it is still found through a claim on its number,
+   * its partner record id or its member.
+   */
+  private async findConversionsByOrderKey(
+    query: string,
+    kinds: ReadonlySet<UniversalSearchQueryKind>,
+    limit: number,
+    access: AdminGeoAccess,
+  ): Promise<Seeded<UniversalSearchConversion>[] | null> {
+    if (!kinds.has('order_number')) return [];
+    const key = normalizeClaimOrderNumber(query);
+    if (!key) return [];
+    try {
+      const rows = (await this.conversionModel
+        .find(
+          mergeMarketScope(
+            mongoFilter({ [CONVERSION_ORDER_NUMBER_KEYS_FIELD]: key }),
+            access.countrySet,
+          ),
+        )
+        .select(CONVERSION_PROJECTION)
+        .sort({ datetime_conversion: -1 })
+        .limit(limit)
+        .maxTimeMS(READ_MAX_TIME_MS)
+        .hint(CONVERSION_ORDER_NUMBER_KEYS_INDEX)
+        .lean()
+        .exec()) as unknown as Row[];
+      return rows.map((row) => ({
+        ...toConversion(row),
+        seed: 'order_key' as const,
+      }));
+    } catch (error) {
+      this.logger.warn(
+        `universal search: order key read failed (${
+          error instanceof Error ? error.name : 'unknown'
+        })`,
+      );
+      return null;
+    }
   }
 
   private async conversionsByIds(

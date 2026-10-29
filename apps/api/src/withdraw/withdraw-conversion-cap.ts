@@ -158,16 +158,21 @@ export function cappedConversionNet(
  */
 export type PurchaseTerms = { feeSystemPercent: number; maxCap: number };
 
-/** The two stored fields the terms are read from. */
+/** The stored fields the terms (and the #3106 locked cashback) are read from. */
 export type PurchaseTermsFields = {
   terms_fee_percent?: unknown;
   terms_max_cap?: unknown;
+  /** #3106: the member cashback locked at Confirmed (`lockedCashbackOf`). */
+  locked_cashback?: unknown;
 };
 
-/** Projection for the fields `storedPurchaseTerms` reads. */
+/**
+ * Projection for the fields `storedPurchaseTerms` and `lockedCashbackOf` read.
+ */
 export const PURCHASE_TERMS_NET_FIELDS = [
   'terms_fee_percent',
   'terms_max_cap',
+  'locked_cashback',
 ] as const;
 
 /**
@@ -186,6 +191,11 @@ export function purchaseTermsFieldsOf(
   return {
     terms_fee_percent: row.terms_fee_percent,
     terms_max_cap: row.terms_max_cap,
+    // #3106: the locked cashback travels with the terms, so the referral
+    // friend net pays what the wallet pays.
+    ...(row.locked_cashback !== undefined
+      ? { locked_cashback: row.locked_cashback }
+      : {}),
   };
 }
 

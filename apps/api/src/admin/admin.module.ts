@@ -104,6 +104,7 @@ import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
+import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -166,6 +167,10 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -339,6 +344,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
       { name: ShopLink.name, schema: ShopLinkSchema },
@@ -444,6 +450,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3112 accept this list: the short-list guard's state and the super
     // admin accept of a refused partner list, /admin/partner-lists/*.
     PartnerListsModule,
+    // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
+    TrackingTestOrdersModule,
   ],
   controllers: [
     AdminController,

@@ -1458,6 +1458,12 @@ export interface DataConversion {
    * will fail the same way.
    */
   release_refused_reason?: string | null;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
@@ -1487,6 +1493,10 @@ export interface DataConversion {
   original_bonus_payout?: number | null;
   ingest_fx_rate?: number | null;
   ingest_fx_at?: Date | string | null;
+  /** #3097 — which rate priced the pin; absent on rows priced before it was kept. */
+  ingest_fx_source?: string | null;
+  ingest_fx_bot_day?: string | null;
+  ingest_fx_last_good?: boolean | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */

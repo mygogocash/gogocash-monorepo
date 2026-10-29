@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
+  Conversion,
+} from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
@@ -16,9 +19,14 @@ import {
   PURCHASE_TERMS_SNAPSHOT_FIELDS,
   stampPurchaseTermsSnapshot,
 } from 'src/withdraw/purchase-terms-snapshot';
+import {
+  CASHBACK_LOCK_FIELDS,
+  lockConfirmedCashback,
+} from 'src/withdraw/cashback-lock';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSDWithSource } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
@@ -124,6 +132,7 @@ import {
   orderCompensationKeysFilter,
   orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -442,6 +451,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // first write by `stampPurchaseTermsSnapshot`. A feed that could set them
   // could set its own fee.
   ...PURCHASE_TERMS_SNAPSHOT_FIELDS,
+  // #3106: the locked member cashback is ours, written once by
+  // `lockConfirmedCashback` when the order is Confirmed. A feed that could set
+  // it could set its own cashback.
+  ...CASHBACK_LOCK_FIELDS,
   // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
   // record that `aff_sub3` names. No feed or replay may set it directly.
   ...TAP_SNAPSHOT_FIELDS,
@@ -467,6 +480,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
+  // #3132: the order-number keys are ours, computed by `stampOrderNumberKeys`
+  // from the row's own order fields. A feed that could set them could make an
+  // order findable under a number it does not name.
+  'order_number_keys',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -537,6 +554,42 @@ function movedIntoApproved(
  * store, or recorded the partner's `paid` word for one, and so wrote nothing.
  */
 const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
+
+/**
+ * #3107 (#4483 follow-up 3): the order-notice log reason for an Involve
+ * postback that would have rewritten an order we already store as approved,
+ * and so wrote nothing.
+ */
+const POSTBACK_ON_APPROVED_ORDER_REASON = 'postback_on_approved_order';
+
+/**
+ * #3107 (#4483 follow-up 3): true when an Involve postback must change nothing
+ * because the order we store is already approved (a legacy `paid` row
+ * included) and the postback keeps it approved. Such a postback could only
+ * rewrite what the order pays (payout, sale amount, currency), its purchase
+ * time, its flag and its partner word, and it is as easy to forge as an
+ * approval, so, as with D36, those changes wait for the authenticated daily
+ * pull, which applies Involve's own figures. A postback that rejects the order
+ * still lands (decision B), and one that would move it back to pending or a
+ * hold goes on to the lifecycle's forward-only guard, which refuses it.
+ * Checked after `postbackAwaitsPull`, so Involve's `paid` word on an approved
+ * order is still noted as `postback_awaits_pull`.
+ *
+ * Brake: the D36 brake, `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that
+ * literal string only), restores the earlier rule. Read on every postback.
+ */
+function postbackKeepsApprovedOrder(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  return (
+    canonicalConversionStatus(stored.conversion_status) === 'approved' &&
+    canonicalConversionStatus(incomingStatus) === 'approved'
+  );
+}
 
 /**
  * #3107 D36: true when an Involve postback must change nothing and wait for the
@@ -950,6 +1003,10 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
+    // #3106: the brand-terms history the purchase-terms stamp reads.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {}
 
   /**
@@ -1445,6 +1502,27 @@ export class ConversionIngestService {
   }
 
   /**
+   * #3132: sets `order_number_keys` on a write to the keys the stored row will
+   * name once the write lands (`orderNumberKeysAfterWrite`): the stored row's
+   * order fields, read as the hold reads them, overlaid by the write's own
+   * values. `stored` is the write-time read the hold uses, passed in, so this
+   * makes no read. An empty list is set too, so a row that carries the field has
+   * been keyed. Every insert and update the ingest makes through
+   * `storeConversion` passes here. The quarantine release and the claim attach
+   * write a copy of the stored row, so they keep its keys and add none; the
+   * backfill keys a row stored before this change.
+   */
+  private stampOrderNumberKeys(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+  ): void {
+    row[CONVERSION_ORDER_NUMBER_KEYS_FIELD] = orderNumberKeysAfterWrite(
+      stored as Record<string, unknown> | null,
+      row,
+    );
+  }
+
+  /**
    * #3114: the member's compensation for any of the order keys, or null. One
    * `$in` read on the `user_id` index, scoped to one member. Null without the
    * model, a member or a key: no keys means no read.
@@ -1489,22 +1567,27 @@ export class ConversionIngestService {
    * #3114: hold a partner row for an order its member was compensated for, in
    * every lane (storeConversion is the one write gate). A rejection passes. A row
    * that already pays is never moved: money is never taken back, and an operator
-   * write skips the lifecycle's forward-only rule, so the stored status is read
-   * here. A held row stays held: a write that does not name the compensated order
-   * keeps the hold the stored row already carries. The keys looked up are the
-   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
-   * rejection that already landed cannot let a later write release the hold,
-   * whichever order-like value that write carries. Logs carry no member id and no
-   * amounts.
+   * write skips the lifecycle's forward-only rule, so the stored status comes
+   * from `stored`. A held row stays held: a write that does not name the
+   * compensated order keeps the hold the stored row already carries. The keys
+   * looked up are the union of the write's own keys and the stored row's keys
+   * (#3114 round 3), so a rejection that already landed cannot let a later write
+   * release the hold, whichever order-like value that write carries. Logs carry
+   * no member id and no amounts.
+   *
+   * #3132: `stored` is the write-time read of the stored row that storeConversion
+   * makes once per write, shared with the order-number keys. The hold makes no
+   * read of its own. It is null when the write names no conversion id or the row
+   * is not stored yet.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
+    stored: StoredTrustState | null,
   ): Promise<Record<string, unknown>> {
     if (isRejectedConversionStatus(row.conversion_status)) return row;
     const source = (
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
-    const stored = await this.findPostbackPredecessor(row, source);
     const orderKeys = [
       ...new Set([
         ...orderNumberKeysOf(row),
@@ -2044,6 +2127,23 @@ export class ConversionIngestService {
         return 'skipped';
       }
 
+      // #3107 (#4483 follow-up 3): an order we store as approved keeps what it
+      // pays. A postback that keeps it approved writes nothing: it is noted as
+      // dropped and answered 200, and the nightly re-read applies Involve's own
+      // figures. See `postbackKeepsApprovedOrder`.
+      if (postbackKeepsApprovedOrder(stored, guarded.conversion_status)) {
+        this.logger.warn(
+          `${POSTBACK_ON_APPROVED_ORDER_REASON} source=involve conversion_id=${String(payload.conversion_id)}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_ON_APPROVED_ORDER_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
       // An FX outage no longer refuses here: the row is stored as pending in its
       // original currency (#3097). A null is a refusal: nothing was written, so the
       // old `?? guarded` fallback was telling the member "we tracked your
@@ -2505,10 +2605,23 @@ export class ConversionIngestService {
       }
       return null;
     }
+    // #3114, #3132: one write-time read of the stored row, shared by the
+    // compensation hold and the order-number keys, so a write still reads the
+    // stored row twice: the decision read and this one (#3108).
+    const writeSource = (
+      typeof pricing.priced.source === 'string' && pricing.priced.source
+        ? pricing.priced.source
+        : 'involve'
+    ) as NetworkSource;
+    const storedAtWrite = await this.findPostbackPredecessor(
+      pricing.priced,
+      writeSource,
+    );
     // #3114: a partner row for an order the member was compensated for is held
     // here, before any write, so the lifecycle and the direct write see it.
     const priced = (await this.holdCompensatedOrder(
       pricing.priced,
+      storedAtWrite,
     )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
@@ -2523,6 +2636,9 @@ export class ConversionIngestService {
           : 'involve',
       );
     }
+    // #3132: the order-number keys the admin search reads, from the row as it
+    // will be stored: its stored order fields overlaid by this write.
+    this.stampOrderNumberKeys(priced as Record<string, unknown>, storedAtWrite);
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would
@@ -2533,6 +2649,9 @@ export class ConversionIngestService {
       lifecycleOptions.adapter === 'authoritative_pull';
     // #3106 — a row first stored from here on is a new purchase.
     const firstStoredFrom = new Date();
+    // #3106: an order already Confirmed is locked at its stored amount before
+    // this notice can change it.
+    await this.lockCashback(priced, 'before_write');
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
@@ -2614,6 +2733,9 @@ export class ConversionIngestService {
         }
         await this.recordPartnerStatus(priced, partner);
       }
+      // #3106: last, after the partner word, so an order this write made
+      // Confirmed (approved, or paid under the #3107 cut-over) is locked now.
+      await this.lockCashback(priced, 'after_write');
       return sideEffectPayload;
     }
 
@@ -2653,6 +2775,8 @@ export class ConversionIngestService {
     if (partner) {
       await this.recordPartnerStatus(priced, partner);
     }
+    // #3106: last, as in the lifecycle branch above.
+    await this.lockCashback(priced, 'after_write');
     return priced;
   }
 
@@ -2781,6 +2905,8 @@ export class ConversionIngestService {
    * so the saved Max cap includes the saved upsize decision. A failure is
    * logged and swallowed: the purchase then keeps the live terms, as every
    * purchase did before #3106, and is never stamped later by a re-ingest.
+   * With BRAND_TERMS_HISTORY_FROM set, the terms are the ones in force at the
+   * purchase time (#3106).
    */
   private async stampPurchaseTerms(
     conversion: Record<string, unknown>,
@@ -2792,6 +2918,8 @@ export class ConversionIngestService {
           conversionModel: this.conversionModel as never,
           offerModel: this.offerModel as never,
           feeRateModel: (this.feeRateModel ?? null) as never,
+          termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
+          warn: (message: string) => this.logger.warn(message),
         },
         conversion,
         { firstStoredFrom },
@@ -2808,6 +2936,50 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `purchase_terms_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #3106 — lock the member cashback of an order this ingest reads as
+   * Confirmed, once (`lockConfirmedCashback`). Called before the write, so a
+   * partner change to an order that is already Confirmed is recorded in
+   * `payout` but no longer re-prices it, and again as the last write, so an
+   * order this write made Confirmed is locked at once. Off while
+   * CASHBACK_LOCK_ENABLED is not `1`. A failure is logged and swallowed: the
+   * order keeps today's computation and its next ingest tries again.
+   */
+  private async lockCashback(
+    conversion: Record<string, unknown>,
+    stage: 'before_write' | 'after_write',
+  ): Promise<void> {
+    try {
+      const outcome = await lockConfirmedCashback(
+        {
+          conversionModel: this.conversionModel as never,
+          feeRateModel: (this.feeRateModel ?? null) as never,
+        },
+        conversion,
+      );
+      if (outcome === 'locked') {
+        this.logger.log(
+          `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
+        );
+      } else if (
+        outcome === 'raced' ||
+        outcome === 'payout_unreadable' ||
+        outcome === 'payout_zero' ||
+        outcome === 'fee_limit_unreadable'
+      ) {
+        this.logger.warn(
+          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );
@@ -2951,7 +3123,7 @@ export class ConversionIngestService {
           .exec()) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
-      convertToUSD,
+      convertToUSDWithSource,
       existing,
     );
     if (normalization.outcome === 'deferred') {

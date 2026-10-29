@@ -619,6 +619,12 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     },
   };
 
+  // #3107: a test that pins the postback write path the D36 brake restores
+  // sets the brake off itself.
+  afterEach(() => {
+    delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+  });
+
   function buildReRead(stored: Row | null, mintExists = false) {
     const conversionModel = {
       findOne: jest.fn(() => queryReturning(stored)),
@@ -687,6 +693,10 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
   });
 
   it('an untagged postback keeps the attached row payable', async () => {
+    // #3107 (#4483 follow-up 3): with the brake on, an approved postback for an
+    // order stored as approved writes nothing (postback-trust-quarantine.spec.ts).
+    // This pins the write path the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const { service, lifecycle } = buildReRead(ATTACHED);
 
     await service.upsertFromPostback({

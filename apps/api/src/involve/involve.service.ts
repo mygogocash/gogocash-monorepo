@@ -50,6 +50,12 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
+import {
+  memberConversionStatusWord,
+  memberHoldFactsProjection,
+  memberPaidOnlyFactsProjection,
+} from 'src/withdraw/member-conversion-status';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -4317,6 +4323,9 @@ export class InvolveService implements OnModuleInit {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: the cut-over the member's words read. Unset, blank or
+    // invalid is off: no order waits for the partner's payment.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
     // const allConversions = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${id}` },
@@ -4327,6 +4336,22 @@ export class InvolveService implements OnModuleInit {
       .aggregate([
         {
           $match: buildUserConversionScopeFilter(user._id),
+        },
+        {
+          // #3095, #3107: the stored facts the member's word reads, taken
+          // before the next stage rewrites conversion_status (a legacy
+          // `paid` row counts as partner-paid only while it still reads
+          // `paid`). Removed from every row below, so no fact reaches a
+          // response.
+          $addFields: {
+            member_hold: {
+              ...memberHoldFactsProjection(),
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            ...(paidOnlyFrom
+              ? { member_paid_only: memberPaidOnlyFactsProjection() }
+              : {}),
+          },
         },
         {
           // Canonicalise conversion_status ONCE, up front: lowercased, and
@@ -4442,6 +4467,9 @@ export class InvolveService implements OnModuleInit {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3095, #3107: the facts added above, removed in the loop below.
+            member_hold: 1,
+            ...(paidOnlyFrom ? { member_paid_only: 1 } : {}),
           },
         },
         // {
@@ -4459,11 +4487,29 @@ export class InvolveService implements OnModuleInit {
         },
       ])
       .exec();
-    // #3131 — the same server-decided rejection fields as list-check. This
-    // route is member-only, so a typed rejected order also loses the
-    // partner's own note in the rows it returns.
+    // #3131 — the same server-decided rejection fields as list-check, from
+    // the stored status. This route is member-only, so a typed rejected
+    // order also loses the partner's own note in the rows it returns.
+    // #3095, #3107: then each row is sent as pending, approved or rejected
+    // (`memberConversionStatusWord`), so the totals below follow the
+    // member's words. Amounts are not read or changed here.
     for (const item of allConversions) {
+      // The facts never leave this loop.
+      const holdFacts = item.member_hold;
+      const paidOnlyFacts = item.member_paid_only;
+      delete item.member_hold;
+      delete item.member_paid_only;
       Object.assign(item, resolveMemberRejectionFields(item));
+      const word = memberConversionStatusWord(
+        {
+          conversion_status: item.conversion_status,
+          original_conversion_status: holdFacts?.original_conversion_status,
+        },
+        holdFacts,
+        paidOnlyFacts,
+        paidOnlyFrom,
+      );
+      if (word !== item.conversion_status) item.conversion_status = word;
     }
     const memberConversions = withoutPartnerRejectionNotes(allConversions);
     // const fee = await this.feeRateModel.findOne().exec();

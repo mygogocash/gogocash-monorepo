@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -102,6 +104,8 @@ import {
   slugifyBrandName,
 } from './brand-slug';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
+import { offerTermsVersionRecord } from '../withdraw/brand-terms-versions';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -460,6 +464,12 @@ export class BrandService {
     private readonly brandGroupingModel: Model<BrandGrouping>,
     // #3130 slice D: going live needs the programme's rules record.
     private readonly programmeRules: ProgrammeRulesService,
+    // #3106: the brand-terms history a Max cap or member rate save appends to.
+    // Optional so specs that build the service without it keep working;
+    // production registers it in BrandModule.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -2438,6 +2448,14 @@ export class BrandService {
       dto.commission_store !== undefined
         ? await this.loadMemberRateFeePercent()
         : undefined;
+    // #3106: the stored Max cap and member rate before the write, read with the
+    // same filter, so a change to either appends a brand-terms version.
+    const termsBefore = this.brandTermsVersionModel
+      ? await this.offerModel
+          .findOne({ _id: integrationId, brand_id: brandId })
+          .select('source offer_id max_cap commission_store')
+          .lean()
+      : null;
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
       { $set: patch },
@@ -2445,6 +2463,7 @@ export class BrandService {
     );
     if (!updated)
       throw new NotFoundException('Affiliate integration not found.');
+    await this.recordBrandTermsVersion(termsBefore, updated, auditActor);
     await this.adminActivity.append(
       this.integrationActivity(
         auditActor,
@@ -2464,6 +2483,42 @@ export class BrandService {
       );
     }
     return projectIntegrationMutationResponse(brand as BrandLean, updated);
+  }
+
+  /**
+   * #3106: a brand-integration save that moves the Max cap or member rate
+   * appends a terms version, effective now, naming the admin. The save runs
+   * outside a transaction, so a failed write is logged and the save stands,
+   * as the admin save does outside one.
+   */
+  private async recordBrandTermsVersion(
+    before: {
+      _id?: unknown;
+      source?: unknown;
+      offer_id?: unknown;
+      max_cap?: unknown;
+      commission_store?: unknown;
+    } | null,
+    after: { max_cap?: unknown; commission_store?: unknown },
+    actor: BrandMutationActor,
+  ): Promise<void> {
+    if (!this.brandTermsVersionModel) return;
+    const record = offerTermsVersionRecord({
+      before,
+      after,
+      effectiveFrom: new Date(),
+      actor,
+    });
+    if (!record) return;
+    try {
+      await this.brandTermsVersionModel.create([record]);
+    } catch (error) {
+      new Logger('BrandService').error(
+        `brand_terms_version_not_recorded offer=${String(before?._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
   }
 
   /**

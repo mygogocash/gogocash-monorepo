@@ -12,6 +12,29 @@
 export type FxRateSnapshotValue = {
   readonly rates: Record<string, number>;
   readonly fetchedAt: Date;
+  /** #3097 — the provider the table was stored with; absent on old rows. */
+  readonly source?: string;
+  /** #3097 — the Bank of Thailand day it was published for, when BOT priced it. */
+  readonly botDay?: string;
+};
+
+/**
+ * #3097 — which table priced a rate, as partner-order ingest stores it on a
+ * non-THB order (`ingest_fx_source`, `ingest_fx_bot_day`,
+ * `ingest_fx_last_good`).
+ */
+export type FxRateSource = {
+  /** BOT_FX_SOURCE or EXCHANGERATE_API_FX_SOURCE; null when a stored table names none. */
+  readonly provider: string | null;
+  /** The Bank of Thailand publication day (YYYY-MM-DD) when BOT priced the table, else null. */
+  readonly botDay: string | null;
+  /**
+   * True when a last-good table answered because the live fetch failed or was
+   * backing off: process memory past its ten-minute window, or the stored
+   * snapshot (also while a stored table is held in memory). False for a live
+   * fetch of the last ten minutes.
+   */
+  readonly lastGood: boolean;
 };
 
 /** The `source` stored with a table exchangerate-api.com priced. */
@@ -21,13 +44,15 @@ export type FxRatePersistence = {
   loadLastGood(base: string): Promise<FxRateSnapshotValue | null>;
   /**
    * `source` names the provider that priced the table (#3097 D7): the Bank of
-   * Thailand or exchangerate-api.com.
+   * Thailand or exchangerate-api.com. `botDay` is the Bank of Thailand day the
+   * table was published for, or null when BOT did not price it (#3097).
    */
   saveLastGood(
     base: string,
     rates: Record<string, number>,
     fetchedAt: Date,
     source: string,
+    botDay: string | null,
   ): Promise<void>;
   /**
    * Fired when the live fetch failed AND neither process memory nor the stored
@@ -59,6 +84,16 @@ export function cleanFxRates(rates: unknown): Record<string, number> | null {
     }
   }
   return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * #3097 — a Bank of Thailand day as stored and read: `YYYY-MM-DD`, else null.
+ * A timestamp, a blank or a non-string is never stored or shown as a day.
+ */
+export function cleanFxBotDay(value: unknown): string | null {
+  return typeof value === 'string' && ISO_DAY.test(value) ? value : null;
 }
 
 let fxRatePersistence: FxRatePersistence | null = null;

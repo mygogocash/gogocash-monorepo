@@ -160,6 +160,19 @@ export class Conversion {
   @Prop({ required: false })
   adv_sub5: string;
 
+  /**
+   * #3132: every order-number key this partner row names, upper case, from the
+   * key builder the compensation hold and claim-attach share
+   * (`orderNumberKeysOf`, admin/rewards/compensation-order.ts). The admin
+   * universal search finds an order by number through it. Ours: set by the
+   * ingest on every write (an empty list when the row names no order) and on
+   * older rows by `backfill:conversion-order-number-keys`; no feed may set it.
+   * Absent means not keyed yet. `default: undefined`, so Mongoose stamps no
+   * `[]` on a row it did not key.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  order_number_keys?: string[];
+
   /*
    * #2835 — Shopee's own shop on an Involve Shopee TH order, read from
    * `adv_sub5` (`<shop id> | <shop type> | <attribution>`) by
@@ -269,6 +282,28 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   terms_snapshot_at?: Date;
 
+  /*
+   * #3106 — the member cashback locked when this order became Confirmed (the
+   * #3107 rule, `isConfirmedConversion`), written ONCE by
+   * `lockConfirmedCashback` while CASHBACK_LOCK_ENABLED is `1` and never
+   * changed. While the switch is on the wallet, the withdrawal gate, the
+   * referral friend net and the missing-order claim panel pay
+   * `locked_cashback`; `payout` keeps the partner's latest amount, so a later
+   * partner change is recorded but no longer re-prices the order. Written by
+   * ingest only; a feed cannot set them. No index.
+   */
+
+  /** The member cashback, cut to 2 decimals (`purchaseTermsNet`). */
+  @Prop({ type: Number, required: false })
+  locked_cashback?: number;
+
+  /** The partner payout the locked cashback was worked out from. */
+  @Prop({ type: Number, required: false })
+  locked_payout?: number;
+
+  @Prop({ type: Date, required: false })
+  locked_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
 
@@ -334,6 +369,29 @@ export class Conversion {
    */
   @Prop({ type: Boolean, required: false })
   ingest_fx_pending?: boolean;
+
+  /**
+   * #3097 — which table priced `ingest_fx_rate`, written in the same write as
+   * a fresh rate and never on a re-pull at the pinned rate (see
+   * `involve/conversion-currency-normalization.ts`). The provider string is
+   * the one `fx_rate_snapshots.source` stores: the Bank of Thailand daily
+   * average or exchangerate-api.com. Null when the pricing call did not say.
+   * Absent on every row priced before this field; never back-filled.
+   */
+  @Prop({ type: String, required: false })
+  ingest_fx_source?: string | null;
+
+  /** #3097 — the Bank of Thailand day (YYYY-MM-DD) whose rate priced the row; null for any other provider. */
+  @Prop({ type: String, required: false })
+  ingest_fx_bot_day?: string | null;
+
+  /**
+   * #3097 — true when a last-good table priced the row because the live
+   * fetch failed or was backing off (process memory past its ten-minute
+   * window, or the stored snapshot); false for a live fetch.
+   */
+  @Prop({ type: Boolean, required: false })
+  ingest_fx_last_good?: boolean | null;
 
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })
@@ -693,3 +751,18 @@ ConversionSchema.index(REWARD_CONVERSION_IDEMPOTENCY_INDEX.key, {
   partialFilterExpression:
     REWARD_CONVERSION_IDEMPOTENCY_INDEX.partialFilterExpression,
 });
+
+/** #3132: the field and index the admin search reads order numbers through. */
+export const CONVERSION_ORDER_NUMBER_KEYS_FIELD = 'order_number_keys' as const;
+export const CONVERSION_ORDER_NUMBER_KEYS_INDEX =
+  'conversion_order_number_keys_v1';
+/**
+ * INERT like every declaration in this file (`autoIndex: false`). Created only
+ * by `npm run migrate:conversion-order-number-keys-index` (dry run by
+ * default). Until it exists, the search's hinted read fails closed: it scans
+ * nothing and says the order key is unavailable.
+ */
+ConversionSchema.index(
+  { order_number_keys: 1 },
+  { name: CONVERSION_ORDER_NUMBER_KEYS_INDEX },
+);

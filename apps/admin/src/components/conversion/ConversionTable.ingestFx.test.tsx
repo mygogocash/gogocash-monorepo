@@ -83,6 +83,15 @@ const VN_ROW = {
   ingest_fx_at: new Date("2026-08-19T01:00:00.000Z"),
 };
 
+const VN_ROW_BOT = {
+  ...VN_ROW,
+  conversion_id: 880000002,
+  offer_name: "Lazada VN - CPS",
+  ingest_fx_source: "bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE",
+  ingest_fx_bot_day: "2026-10-02",
+  ingest_fx_last_good: false,
+};
+
 const page = (data: unknown[] = []) => ({
   data,
   pagination: { page: 1, limit: 10, total: data.length, totalPages: 1 },
@@ -127,5 +136,29 @@ describe("ConversionTable ingest FX modal", () => {
       await screen.findByRole("button", { name: /^close$/i }),
     ).toBeTruthy();
     expect(screen.queryByText("Ingest FX")).toBeNull();
+  });
+
+  it("given a VND pin priced by the Bank of Thailand > then the quick view shows the rate source and BOT day", async () => {
+    mocks.getConversion.mockResolvedValue(page([VN_ROW_BOT]));
+    const user = userEvent.setup();
+    render(<ConversionTable />);
+
+    await user.click(await screen.findByText(/Lazada VN - CPS/));
+
+    expect(screen.getByText("Rate source")).toBeTruthy();
+    expect(
+      screen.getByText("Bank of Thailand · BOT day 2026-10-02"),
+    ).toBeTruthy();
+  });
+
+  it("given a VND pin priced before the source was kept > then the quick view shows no rate source", async () => {
+    mocks.getConversion.mockResolvedValue(page([VN_ROW]));
+    const user = userEvent.setup();
+    render(<ConversionTable />);
+
+    await user.click(await screen.findByText(/Adidas VN - CPS/));
+
+    expect(screen.getByText("Ingest FX")).toBeTruthy();
+    expect(screen.queryByText("Rate source")).toBeNull();
   });
 });

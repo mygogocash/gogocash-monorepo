@@ -15,6 +15,10 @@ import {
   CatalogProductSchema,
 } from '../catalog/schemas/catalog-product.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from '../withdraw/schemas/brand-terms-version.schema';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CatalogModule } from 'src/catalog/catalog.module';
@@ -55,6 +59,8 @@ import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module'
       },
       { name: CatalogProduct.name, schema: CatalogProductSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      // #3106: a Max cap or member rate save appends a terms version.
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       // Read-only here (#2875): deleting a brand that an active grouping
       // made is refused until the grouping is undone.
       { name: BrandGrouping.name, schema: BrandGroupingSchema },

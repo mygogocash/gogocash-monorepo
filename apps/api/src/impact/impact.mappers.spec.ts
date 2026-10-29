@@ -228,7 +228,9 @@ describe('mapImpactNoticeToConversionPayload (#3111 slice 2)', () => {
     ['non-numeric', 'abc'],
     ['an unfilled macro', '{CampaignId}'],
     ['zero', 0],
+    ['negative', -1],
     ['fractional', 1.5],
+    ['above the safe integer range', '9007199254740993'],
   ])(
     'given CampaignId %s > then nothing is stored, since the first write fixes offer_id',
     (_label, campaignId) => {
@@ -246,6 +248,8 @@ describe('mapImpactNoticeToConversionPayload (#3111 slice 2)', () => {
     ['an unfilled macro', '{SubId1}'],
     ['an unfilled macro with the prefix', 'user_id:{SubId1}'],
     ['23 hex digits', '64b7f0c2a1b2c3d4e5f6071'],
+    ['a letter before 24 hex digits', `x${MEMBER}`],
+    ['a digit after 24 hex digits', `${MEMBER}0`],
   ])(
     'given SubId1 %s > then nothing is stored, since the first write fixes aff_sub1',
     (_label, subId1) => {

@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { POSTBACK_AWAITS_PULL_NOTICE_REASON } from 'src/ops-alert/partner-order-notice';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 import {
@@ -723,6 +725,97 @@ describe('postback trust quarantine (SEC-9)', () => {
       ]);
     });
 
+    describe('the postback_awaits_pull log line and notice (#4483 review)', () => {
+      let warn: jest.SpyInstance;
+      beforeEach(() => {
+        warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+      });
+      afterEach(() => {
+        warn.mockRestore();
+      });
+
+      /** The `postback_awaits_pull` lines this ingest logged. */
+      const awaitsPullLines = () =>
+        warn.mock.calls
+          .map((call) => String((call as unknown[])[0]))
+          .filter((line) => line.startsWith('postback_awaits_pull '));
+
+      it('given an approval for an order stored as pending > then it logs the one line the rollout check greps', async () => {
+        existingRow = { conversion_status: 'pending' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=pending paid_word=no',
+        ]);
+      });
+
+      it("given Involve's paid word for an order stored as approved > then the line says paid_word=yes", async () => {
+        existingRow = { conversion_status: 'approved' };
+
+        await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=approved paid_word=yes',
+        ]);
+      });
+
+      it('given an approval for an order stored with no status > then the line says stored_status=none', async () => {
+        existingRow = { conversion_status: '' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=none paid_word=no',
+        ]);
+      });
+
+      it.each([
+        [
+          'a pending notice for an order stored as pending',
+          'pending',
+          undefined,
+        ],
+        ['an approval with the brake set to false', 'approved', 'false'],
+      ] as const)(
+        'given %s > then it logs no postback_awaits_pull line',
+        async (_label, status, brake) => {
+          if (brake !== undefined) {
+            process.env[BRAKE] = brake;
+          }
+          existingRow = { conversion_status: 'pending' };
+
+          await expect(involvePostback({ status })).resolves.toBe('upserted');
+          expect(awaitsPullLines()).toEqual([]);
+        },
+      );
+
+      it('given a refused postback > then its notice reason is the code the daily ops report counts', async () => {
+        const spy = jest.spyOn(
+          ConversionIngestService.prototype as unknown as {
+            noteInvolveNotice: (input: unknown) => void;
+          },
+          'noteInvolveNotice',
+        );
+        noteSpy = spy;
+        existingRow = { conversion_status: 'pending' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(
+          spy.mock.calls.map(
+            (call) => (call[0] as { reason?: unknown }).reason,
+          ),
+        ).toEqual([POSTBACK_AWAITS_PULL_NOTICE_REASON]);
+      });
+    });
+
     it.each(['FALSE', '0', 'off', ''])(
       'given the brake set to %p > then the guard stays on',
       async (value) => {
@@ -759,16 +852,6 @@ describe('postback trust quarantine (SEC-9)', () => {
       );
       expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
       expect(persisted().conversion_status).toBe('pending');
-    });
-
-    it('given an approved notice for an order stored as approved > then it is written as before', async () => {
-      existingRow = { conversion_status: 'approved' };
-
-      await expect(involvePostback({ status: 'approved' })).resolves.toBe(
-        'upserted',
-      );
-      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
-      expect(persisted().conversion_status).toBe('approved');
     });
 
     it('given a rejection for an order stored as pending > then it is written as before', async () => {
@@ -838,6 +921,234 @@ describe('postback trust quarantine (SEC-9)', () => {
         }),
         { $set: { partner_status: 'paid' } },
       );
+    });
+  });
+
+  describe('#3107: a postback cannot change an order stored as approved (Involve, #4483 follow-up 3)', () => {
+    const BRAKE = 'INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED';
+    const LOCK = 'CASHBACK_LOCK_ENABLED';
+    let warnSpy: jest.SpyInstance | undefined;
+    let noteSpy: { mockRestore: () => void } | undefined;
+
+    beforeEach(() => {
+      delete process.env[BRAKE];
+      delete process.env[LOCK];
+      warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      delete process.env[BRAKE];
+      delete process.env[LOCK];
+      warnSpy?.mockRestore();
+      warnSpy = undefined;
+      noteSpy?.mockRestore();
+      noteSpy = undefined;
+    });
+
+    /** Spy on the order-notice log for one test. */
+    const spyOnNotices = () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          noteInvolveNotice: (input: unknown) => void;
+        },
+        'noteInvolveNotice',
+      );
+      noteSpy = spy;
+      return spy;
+    };
+
+    /** The `postback_on_approved_order` lines this ingest logged. */
+    const approvedOrderLines = () =>
+      (warnSpy?.mock.calls ?? [])
+        .map((call) => String((call as unknown[])[0]))
+        .filter((line) => line.startsWith('postback_on_approved_order '));
+
+    /** No lifecycle write, no direct write, no partner word or time. */
+    const expectNothingWritten = () => {
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    };
+
+    it.each<[string, Record<string, string>]>([
+      ['a new payout and sale amount', { payout: '9', sale_amount: '180' }],
+      ['a new currency', { currency: 'USD' }],
+      ['the same amounts (a plain re-send)', {}],
+    ])(
+      'given an approved notice with %s for an order stored as approved > then nothing is written',
+      async (_label, over) => {
+        existingRow = { conversion_status: 'approved' };
+
+        await expect(
+          involvePostback({ status: 'approved', ...over }),
+        ).resolves.toBe('skipped');
+        expectNothingWritten();
+      },
+    );
+
+    it.each<[string, string]>([
+      ['legacy paid', 'paid'],
+      ['approved with padding and capitals', ' Approved '],
+    ])(
+      'given an approved notice for an order stored as %s > then nothing is written, so the stored status stays',
+      async (_label, storedStatus) => {
+        existingRow = { conversion_status: storedStatus };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expectNothingWritten();
+      },
+    );
+
+    it('given an approved notice for an approved order with no locked cashback (payout 0, cashback lock on) > then nothing is written, so the postback does not lock it', async () => {
+      process.env[LOCK] = '1';
+      existingRow = { conversion_status: 'approved', payout: 0 };
+
+      await expect(
+        involvePostback({ status: 'approved', payout: '9' }),
+      ).resolves.toBe('skipped');
+      expectNothingWritten();
+    });
+
+    it('given a refused postback > then the notice log records it as dropped, postback_on_approved_order', async () => {
+      const spy = spyOnNotices();
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(
+        involvePostback({ status: 'approved', payout: '9' }),
+      ).resolves.toBe('skipped');
+      expect(spy.mock.calls).toEqual([
+        [
+          {
+            outcome: 'dropped',
+            reason: 'postback_on_approved_order',
+            conversion_id: 9101,
+            offer_id: 10,
+          },
+        ],
+      ]);
+    });
+
+    it('given a refused postback > then it logs one postback_on_approved_order line, with no amount', async () => {
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(
+        involvePostback({ status: 'approved', payout: '9' }),
+      ).resolves.toBe('skipped');
+      expect(approvedOrderLines()).toEqual([
+        'postback_on_approved_order source=involve conversion_id=9101',
+      ]);
+    });
+
+    it.each(['FALSE', 'False', '0', 'off', ''])(
+      'given the brake set to %p > then an approved order still keeps its amounts',
+      async (value) => {
+        process.env[BRAKE] = value;
+        existingRow = { conversion_status: 'approved' };
+
+        await expect(
+          involvePostback({ status: 'approved', payout: '9' }),
+        ).resolves.toBe('skipped');
+        expectNothingWritten();
+      },
+    );
+
+    it('given the brake set to false > then an approved notice rewrites an order stored as approved, as before', async () => {
+      process.env[BRAKE] = 'false';
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(
+        involvePostback({ status: 'approved', payout: '9' }),
+      ).resolves.toBe('upserted');
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted()).toMatchObject({
+        conversion_status: 'approved',
+        payout: 9,
+      });
+      expect(approvedOrderLines()).toEqual([]);
+    });
+
+    it('given a rejection for an order stored as approved > then it is written, so a partner reversal still lands (decision B)', async () => {
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(involvePostback({ status: 'rejected' })).resolves.toBe(
+        'upserted',
+      );
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('rejected');
+    });
+
+    it('given a pending notice for an order stored as approved > then it goes on to the lifecycle, whose forward-only guard refuses it', async () => {
+      const spy = spyOnNotices();
+      existingRow = { conversion_status: 'approved' };
+
+      await involvePostback({ status: 'pending' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('pending');
+      expect(
+        spy.mock.calls.map(([note]) => (note as { reason?: string }).reason),
+      ).not.toContain('postback_on_approved_order');
+    });
+
+    it("given Involve's paid word for an order stored as approved > then it is noted as postback_awaits_pull, since only the pull records paid", async () => {
+      const spy = spyOnNotices();
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+        'skipped',
+      );
+      expect(spy.mock.calls).toEqual([
+        [
+          {
+            outcome: 'dropped',
+            reason: 'postback_awaits_pull',
+            conversion_id: 9101,
+            offer_id: 10,
+          },
+        ],
+      ]);
+      expect(approvedOrderLines()).toEqual([]);
+    });
+
+    it('given an approval an earlier guard holds (dated before the tracking link) for an order stored as approved > then the hold goes on to the lifecycle', async () => {
+      existingRow = { conversion_status: 'approved' };
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 40 * DAY_MS)),
+      });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a first-seen approval > then it is stored held, not judged by this guard', async () => {
+      await involvePostback({ status: 'approved' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(UNCONFIRMED_FIRST_APPROVAL_REASON);
+      expect(approvedOrderLines()).toEqual([]);
+    });
+
+    it('given an Optimise postback with a new payout for an order stored as approved > then it is written as before (this guard is Involve only)', async () => {
+      existingRow = { conversion_id: 5151, conversion_status: 'approved' };
+
+      await networkPostback('optimise', {
+        conversion_status: 'approved',
+        payout: 9,
+      });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted()).toMatchObject({
+        conversion_status: 'approved',
+        payout: 9,
+      });
     });
   });
 });
