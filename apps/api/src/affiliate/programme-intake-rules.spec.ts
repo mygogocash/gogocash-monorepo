@@ -243,6 +243,14 @@ describe('programme intake rules (#3884)', () => {
         'Allowed: Cashback, Coupons\nAll of the above are subject to approval',
         'Allowed with advertiser consent, allowed methods:\n- Cashback',
         'Allowed with advertiser consent, allowed methods: Cashback, Coupons',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nProhibited: all of the above',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nNot allowed',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nNot allowed\n\n- Email',
+        'Allowed promotion methods\n- Cashback\n- Coupons\nAll of the above are prohibited for this campaign',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are pro' +
+          String.fromCharCode(0x00ad) +
+          'hibited',
+        'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media\nAll of the above are prohibited',
       ];
 
       it.each(UNCLEAN_4419)('Involve: %j is not brought in', (description) => {
@@ -265,6 +273,15 @@ describe('programme intake rules (#3884)', () => {
           String.fromCharCode(0xff1a) +
           '\n- Cashback\n- Coupons',
         'Allowed promotion methods:\n- <span class="x">Cashback</span>\n- <strong>Coupons</strong>',
+        'Allowed Promotion Methods: Cashback, Coupons\nProhibited Promotion Methods: Email',
+        '<p><b>Allowed Promotion Methods</b><br>Cashback<br>Coupons</p><p><b>Prohibited Promotion Methods</b><br>Sub-network</p>',
+        'Allowed Promotion Methods:\n- Cashback\n- Coupons\nNot Allowed\n- Social Media',
+        'Allowed: Cashback\nNot allowed: Email',
+        'Allowed promotion methods:\n- Incentivized subnetwork\n- Cashback',
+        'Allowed promotion methods:\n- Extensions\n- Search engines\n- Promos\n- Push notification\n- Cashback',
+        'Allowed: Cashback, Coupons\n\nCommission is paid only on validated orders',
+        'Allowed promotion methods:\n- Cashback\nProhibited promotion methods:\nAny method that is not listed above',
+        'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media',
       ];
 
       it.each(CLEAN_4419)('Involve: %j is born answered Yes', (description) => {

@@ -53,7 +53,7 @@ const CASHBACK_MENTION = /cashback/;
  * withdrawn, whatever its words say. The tag name needs a boundary, so `<span>`,
  * `<strong>`, `<small>`, `<sup>`, `<sub>` and `<section>` do not match.
  */
-const STRIKETHROUGH = /<\s*(?:s|del|strike)(?:\s[^>]*)?\s*\/?>|line-through/i;
+const STRIKETHROUGH = /<\s*(?:s|del|strike)(?=[\s/>])|line-through/i;
 
 /**
  * The second gate: a cashback line, or an allow heading, with a negation,
@@ -170,6 +170,14 @@ const COLON_ALLOW_HEADING =
   /^(?:allowed|permitted|accepted|approved)(?:\s+(?:promotion|promotional|marketing|methods?|traffic|sources?|types?|channels?))*$/;
 
 /**
+ * #4419 review: a deny heading starts a new section ("Prohibited promotion
+ * methods", "Not allowed", "Not allowed: Email"). It ends the allow list but
+ * does not negate it, so the trailing-negation check skips it.
+ */
+const DENY_HEADING =
+  /^(?:strictly\s+)?(?:not\s+allowed|not\s+permitted|not\s+accepted|prohibited|forbidden|restricted|banned|disallowed|unacceptable)(?:\s+(?:promotion|promotional|marketing|methods?|traffic|sources?|types?|channels?))*$/;
+
+/**
  * The partner text as lines: lower case, one apostrophe, "cashback" for "cash
  * back" and "cash-back", no list marker. A whitespace-only line is a blank line
  * (null), which ends a heading's reach. A line that is only markup is not blank.
@@ -234,6 +242,19 @@ function isMethodItem(item: string): boolean {
   return true;
 }
 
+/** A bare deny heading with a line after it, or `<deny heading>: <method items>`. */
+function startsDenySection(
+  line: string,
+  next: string | null | undefined,
+): boolean {
+  const colon = line.indexOf(':');
+  if (colon === -1) return DENY_HEADING.test(line) && typeof next === 'string';
+  return (
+    DENY_HEADING.test(line.slice(0, colon).trim()) &&
+    isMethodList(line.slice(colon + 1))
+  );
+}
+
 /**
  * True only when every line that names cashback has the one known shape: (a) a
  * list line under an allow heading, or (b) `<allow heading>: <items>` on one
@@ -245,8 +266,11 @@ function isMethodItem(item: string): boolean {
  *
  * #4419: strikethrough markup on the raw text refuses the whole text. A list
  * still open under an allow heading also refuses a negation that ends it ("All
- * of the above are prohibited"). That is partial by design: a negation after a
- * blank line, or one with no blocklist word, is not seen.
+ * of the above are prohibited"). A deny heading ("Not allowed", "Prohibited
+ * promotion methods: Email") starts a new section: it ends the list without
+ * refusing it, as the colon form ("Prohibited promotion methods:") already
+ * does. That is partial by design: a negation after a blank line or a deny
+ * heading, or one with no blocklist word, is not seen.
  */
 function cleanCashbackAllowed(description: unknown): boolean {
   if (
@@ -258,7 +282,9 @@ function cleanCashbackAllowed(description: unknown): boolean {
   let heading: string | null = null;
   let listOpen = false;
   let named = false;
-  for (const line of readableLines(description)) {
+  const lines = readableLines(description);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     if (line === null) {
       heading = null;
       listOpen = false;
@@ -278,8 +304,27 @@ function cleanCashbackAllowed(description: unknown): boolean {
       continue;
     }
     if (!CASHBACK_MENTION.test(line)) {
+      const colon = line.indexOf(':');
+      if (colon !== -1) {
+        const head = line.slice(0, colon).trim();
+        if (
+          isAllowHeading(head) &&
+          COLON_ALLOW_HEADING.test(head) &&
+          isMethodList(line.slice(colon + 1))
+        ) {
+          heading = null;
+          listOpen = true;
+          continue;
+        }
+      }
       if (!isMethodList(line)) {
-        if (listOpen && CASHBACK_BLOCKING_WORD.test(line)) return false;
+        if (
+          listOpen &&
+          CASHBACK_BLOCKING_WORD.test(line) &&
+          !startsDenySection(line, lines[index + 1])
+        ) {
+          return false;
+        }
         heading = null;
         listOpen = false;
       }
