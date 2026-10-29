@@ -216,7 +216,8 @@ const lastPatchBody = () =>
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
 const REQUIRED = "Enter a Max cap above 0, or switch Max cap Off.";
-const DOT_COPY = "Use a dot for decimals.";
+const DOT_COPY =
+  "Use a dot for decimals and no thousands separator, for example 7.5 or 1000.";
 
 const edit = () =>
   userEvent.click(cashback().getByRole("button", { name: "Edit" }));
@@ -347,6 +348,8 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
     expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
     await save();
 
+    // After a refused Save the message shows twice: the hint and the error.
+    expect(cashback().getAllByText(DOT_COPY)[0]).toBeInTheDocument();
     expect(mocks.patch).not.toHaveBeenCalled();
   });
 

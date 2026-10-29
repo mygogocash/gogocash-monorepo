@@ -697,6 +697,11 @@ describe('API route inventory', () => {
     //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
     //   `viewer`, country-scoped like list-check-admin, access-logged as
     //   member.activity_viewed. Read only; stores nothing new.
+    // 2026-10-29 (#4069 S1c): GET /admin/members/{userId}/billing on the same
+    //   controller (+1 path, +1 total, +1 role_gated). `viewer`, the same
+    //   member lookup and country scope as the activity read, access-logged
+    //   as member.billing_viewed, not MCP-allowlisted. Read only: the
+    //   member's GoGoPass billing ledger rows and trial use.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -799,16 +804,18 @@ describe('API route inventory', () => {
       //   MCP-allowlisted.
       // +1 path / +1 total / +1 authenticated 2026-10-29 (#4417):
       //   POST /auth/reauth/add-sign-in, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#4069 S1c): GET
+      //   /admin/members/{userId}/billing, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-29 (#3108 slice 3):
       //   GET /admin/money-operations/unclaimed, `viewer`, HQ-only, read only.
       //   The held untagged Involve orders with no member, and the missing-order
       //   claims that name their order numbers. Reads at most one page.
-      total: 654,
+      total: 655,
       controllers: 110,
-      paths: 565,
+      paths: 566,
       public: 97,
       authenticated: 147,
-      role_gated: 397,
+      role_gated: 398,
       partner_scoped: 1,
       internal: 12,
     });
@@ -981,6 +988,18 @@ describe('API route inventory', () => {
   it('classifies the admin member activity route', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/members/{userId}/activity'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4069: one member's GoGoPass billing history. Read only, the `viewer`
+  // floor of the activity read on the same page.
+  it('classifies the admin member billing route (#4069)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/billing'),
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],

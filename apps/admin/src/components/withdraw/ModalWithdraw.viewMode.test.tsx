@@ -13,7 +13,14 @@
  * What each version shows differs by outcome, because the EVIDENCE differs:
  * an approval is proven by a payment slip, a rejection by its reason.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -416,6 +423,73 @@ describe("withdraw modal > transfer returned", () => {
     expect(screen.getByText(/Bank evidence of the return/i)).toBeTruthy();
     expect(returnButton()).toBeNull();
     expect(saveButton()).toBeNull();
+  });
+});
+
+/*
+ * #3106 owner call 3: a USDC payout is worked at six decimals, and the operator
+ * pastes the copied figure into the wallet, so the copy must match the line.
+ */
+describe("withdraw modal > a six-decimal token payout (#3106 owner call 3)", () => {
+  it("shows the transfer at six decimals and copies that exact amount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_final: 0.335,
+        })}
+      />,
+    );
+
+    const transferBlock = screen.getByText("Amount to transfer")
+      .parentElement as HTMLElement;
+    expect(within(transferBlock).getByText("10.2205 USDC")).toBeInTheDocument();
+
+    fireEvent.click(within(transferBlock).getByTitle("Copy transfer amount"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("10.2205"));
+  });
+
+  it("states a couponed token fee at six decimals: base, coupon discount, then the fee (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_base: 0.5555,
+          withdraw_fee_discount: 0.2205,
+          withdraw_fee_final: 0.335,
+          coupon_code: "SAVE",
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.5555 − 0.2205 coupon → 0.335");
+  });
+
+  it("states a percentage-only token fee at six decimals when no fee is stored (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          percent_fee: 5,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.527775 USDC");
   });
 });
 

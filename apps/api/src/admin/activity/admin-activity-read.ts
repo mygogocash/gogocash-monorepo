@@ -27,6 +27,8 @@ export const ADMIN_READ_ACTIONS = [
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.
   'member.activity_viewed',
+  // #4069: one member's GoGoPass billing history on the member page.
+  'member.billing_viewed',
   // #3960: who exported Platform activity as CSV, and how many rows.
   'activity.exported',
 ] as const;

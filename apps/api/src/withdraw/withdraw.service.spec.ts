@@ -659,6 +659,57 @@ describe('WithdrawService', () => {
     expect(mocks.gogopassIndexReadiness.assertReady).not.toHaveBeenCalled();
   });
 
+  it('previewWithdrawFee > given a 33.334% coupon on a 30 THB fee > then the quote charges the fee cut, 19.99 (#3106 owner call 1)', async () => {
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+      queryResult({
+        _id: new Types.ObjectId(),
+        applies_to: ['bank_transfer'],
+        code: 'CUT33334',
+        currency: 'THB',
+        disabled: false,
+        discount_mode: 'percent',
+        discount_value: 33.334,
+        end_at: new Date(Date.now() + 86_400_000),
+        name: 'Cut test',
+        quantity_used: 0,
+        start_at: new Date(Date.now() - 86_400_000),
+        unlimited_quantity: true,
+        usage_per_user: 5,
+      }),
+    );
+    mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+      queryResult(0),
+    );
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        {
+          amount: 500,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon_code: 'cut33334',
+        },
+        VALID_USER_ID,
+      ),
+    ).resolves.toMatchObject({
+      base_fee: 30,
+      discount: 10.01,
+      final_fee: 19.99,
+      you_will_receive: 480.01,
+    });
+  });
+
   describe('lookupWithdrawFeeCoupon', () => {
     const couponId = new Types.ObjectId();
     const now = Date.now();
@@ -9523,7 +9574,7 @@ describe('WithdrawService notification dispatch', () => {
       expect(amounts).toEqual(['24.95', '0.30', '97.87']);
     });
 
-    it('assertWithinBalance (create / bank transfer) > given a request above a balance past 2 decimals > then the error prints the balance cut', async () => {
+    it('assertWithinBalance (create / bank transfer) > given a request above a balance past 2 decimals > then THB prints cut and a token lane prints its six-decimal maximum (#3106 owner call 3)', async () => {
       jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
         netAmount: 10.559,
         netAmountTHB: 24.958,
@@ -9547,7 +9598,7 @@ describe('WithdrawService notification dispatch', () => {
         message: 'Requested amount exceeds available balance (24.95 THB)',
       });
       expect(messageOf(usd)).toEqual({
-        message: 'Requested amount exceeds available balance (10.55 USD)',
+        message: 'Requested amount exceeds available balance (10.559 USD)',
       });
     });
 
@@ -9579,7 +9630,7 @@ describe('WithdrawService notification dispatch', () => {
       });
     });
 
-    it('createManualWithdrawRequest > given a request above a USD balance past 2 decimals > then the error prints the balance cut', async () => {
+    it('createManualWithdrawRequest > given a request above a USD balance past 2 decimals > then the error prints the six-decimal maximum (#3106 owner call 3)', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         email: 'member@gogocash.co',
@@ -9597,7 +9648,7 @@ describe('WithdrawService notification dispatch', () => {
         .catch((caught: unknown) => caught);
 
       expect(messageOf(error)).toEqual({
-        message: 'Requested amount exceeds available balance (10.55 USD)',
+        message: 'Requested amount exceeds available balance (10.559 USD)',
       });
     });
   });

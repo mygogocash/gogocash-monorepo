@@ -219,6 +219,8 @@ function toWithdrawal(
     createdAt: row.createdAt,
     amountNet: typeof row.amount_net === "number" ? row.amount_net : null,
     amountTotal: typeof row.amount_total === "number" ? row.amount_total : null,
+    // #3106 owner call 3: the member overview prints a token row at six decimals.
+    currency: row.currency ?? null,
     wallet: withdrawWalletLabel(row.mycashback_id),
     destination: row.bank_name?.trim() || row.method?.trim() || "",
     // #3473: WithdrawList does not declare rejection_code, but the API sends it.

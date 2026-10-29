@@ -1,6 +1,7 @@
 import {
   type CountryRecord,
   type WithdrawFeeRateLike,
+  cutMoneyToMicro,
   cutMoneyToMinor,
   resolveWithdrawFeeRule,
 } from '@gogocash/contracts';
@@ -138,6 +139,21 @@ function toWithdrawMinorUnits(value: number, currency: string): number {
 }
 
 /**
+ * An amount in whole minor units of the withdraw currency, cut toward zero,
+ * never rounded (#3106 owner call 1): whole satang for THB, whole
+ * micro-units for every six-decimal lane (the shared `cutMoneyToMinor` and
+ * `cutMoneyToMicro`, each with its float guard).
+ */
+function cutWithdrawAmountToMinorUnits(
+  value: number,
+  currency: string,
+): number {
+  return currency.toUpperCase() === 'THB'
+    ? cutMoneyToMinor(value)
+    : cutMoneyToMicro(value);
+}
+
+/**
  * The available balance in whole minor units (#3106, founder approval
  * 2026-10-21). Every screen shows a THB balance cut, so the gate cuts it too:
  * 10.555 THB allows at most 10.55, never 10.56 (the shared `cutMoneyToMinor`).
@@ -146,9 +162,9 @@ function toWithdrawMinorUnits(value: number, currency: string): number {
  * for micro-units at large balances. The app mirror (`withdrawFeePreview.ts`)
  * must stay identical.
  *
- * Only the balance is cut. The requested amount is already refused or
- * normalised at the currency's precision by every caller, and the fee keeps
- * `normalizeWithdrawAmount`.
+ * Only the balance is cut here. The requested amount is already refused or
+ * normalised at the currency's precision by every caller, and a coupon's fee
+ * is cut in `applyWithdrawFeeCouponDiscount`.
  */
 function cutWithdrawBalanceToMinorUnits(
   value: number,
@@ -195,6 +211,33 @@ export function isWithdrawAmountAboveAvailableBalance(input: {
   return (
     toWithdrawMinorUnits(input.amount, input.currency) >
     cutWithdrawBalanceToMinorUnits(input.availableBalance, input.currency)
+  );
+}
+
+const SIX_DECIMAL_TEXT = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+  useGrouping: false,
+});
+
+/**
+ * The most a member can withdraw from `availableBalance`, as text for a
+ * refusal (#3106 owner call 3): exactly what the gate above allows. THB is
+ * whole satang, cut (24.958 prints 24.95). The six-decimal token lanes keep
+ * their six-decimal comparison and print up to 6 decimals, so a balance of
+ * 10.559 prints 10.559, not 10.55. A balance that is not a finite number
+ * prints 0.00.
+ */
+export function formatWithdrawableBalance(
+  availableBalance: number,
+  currency: string,
+): string {
+  if (!Number.isFinite(availableBalance)) return '0.00';
+  const minor = cutWithdrawBalanceToMinorUnits(availableBalance, currency);
+  if (currency.toUpperCase() === 'THB') return (minor / 100).toFixed(2);
+  // Intl prints -0 as "-0.00".
+  return SIX_DECIMAL_TEXT.format(
+    minor === 0 ? 0 : minor / withdrawCurrencyScale(currency),
   );
 }
 
@@ -256,17 +299,25 @@ export function applyWithdrawFeeCouponDiscount(input: {
     }
   }
 
-  // Money is normalised at the CURRENCY's own scale, never a flat 2dp (#1888).
-  // USD here is the stablecoin lane: six decimals, so a 33%-of-0.5 discount is
-  // 0.165 and not 0.17.
-  discount = normalizeWithdrawAmount(
-    Math.min(discount, input.baseFee),
+  // Money is worked at the CURRENCY's own scale, never a flat 2dp (#1888):
+  // whole satang for THB, whole micro-units for the six-decimal USD lane, so
+  // a 33%-of-0.5 discount is 0.165 and not 0.17. #3106 owner call 1: the fee
+  // the member pays is cut at that scale, never rounded, and the discount is
+  // what the coupon took off the base fee. So discount + final fee is always
+  // the base fee cut to the lane's scale, and a member never pays more than
+  // the exact couponed fee: 33.32% off a 20 THB fee leaves 13.336, the member
+  // pays 13.33 and the discount reads 6.67.
+  const scale = withdrawCurrencyScale(input.currency);
+  const baseFeeMinor = cutWithdrawAmountToMinorUnits(
+    input.baseFee,
     input.currency,
   );
-  const finalFee = normalizeWithdrawAmount(
-    Math.max(0, input.baseFee - discount),
+  const finalFeeMinor = cutWithdrawAmountToMinorUnits(
+    input.baseFee - Math.min(discount, input.baseFee),
     input.currency,
   );
+  const finalFee = finalFeeMinor / scale;
+  discount = (baseFeeMinor - finalFeeMinor) / scale;
 
   return {
     ok: true,

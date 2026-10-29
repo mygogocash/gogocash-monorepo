@@ -301,6 +301,7 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
 
 @Module({
   imports: [
@@ -452,6 +453,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     PartnerListsModule,
     // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
     TrackingTestOrdersModule,
+    // #4069: the member page's GoGoPass billing read (MemberActivityService).
+    GoGoPassBillingLedgerDataModule,
   ],
   controllers: [
     AdminController,

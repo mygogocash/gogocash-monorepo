@@ -1,5 +1,5 @@
 import { formatPercentAmount } from "@/lib/commissionFee";
-import { formatMoney } from "@/lib/currencyFormat";
+import { formatMaxCap } from "@/lib/offerMaxCap";
 import type { OfferTermsHistoryEntry } from "@/types/api";
 
 /**
@@ -7,13 +7,6 @@ import type { OfferTermsHistoryEntry } from "@/types/api";
  * to 2 decimals, never rounded (owner rule, 2 Oct 2026), through the admin's
  * cutting formatters, not the redesign's rounding `formatMoney`.
  */
-
-/** #2837: a Max cap above 0 is On; 0, below 0 or none is Off. */
-function maxCapText(value: number | null, currency: string): string {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? formatMoney(value, currency, { decimals: 2 })
-    : "Off";
-}
 
 /** #3129: a member rate is set only above 0; 0, below 0 or none reads Not set. */
 function memberRateText(value: number | null): string {
@@ -34,8 +27,8 @@ export function offerTermsChangeLines(
   currency: string,
 ): string[] {
   const lines: string[] = [];
-  const capBefore = maxCapText(entry.before.max_cap, currency);
-  const capAfter = maxCapText(entry.after.max_cap, currency);
+  const capBefore = formatMaxCap(entry.before.max_cap, currency);
+  const capAfter = formatMaxCap(entry.after.max_cap, currency);
   if (capBefore !== capAfter) {
     lines.push(`Max cap: ${capBefore} → ${capAfter}`);
   }

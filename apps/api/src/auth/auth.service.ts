@@ -253,7 +253,7 @@ function linkedLoginTooRecent(
 }
 
 type StepUpMethod =
-  'email_code' | 'password' | 'facebook' | 'phone_code' | 'telegram';
+  'email_code' | 'password' | 'facebook' | 'phone_code' | 'telegram' | 'line';
 
 /**
  * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
@@ -317,6 +317,22 @@ function mainTelegramId(user: unknown): string {
 }
 
 /**
+ * #3670 slice 2b: the account's main LINE login, or '' when LINE is not its
+ * main login. A LINE sign-up stores `id_line` and `id_firebase =
+ * line_<id_line>` (signInLine); a LINE login linked from Profile only sets
+ * `id_line`, so it never matches, and neither does a LINE account linked
+ * after the original was unlinked. While ADD_SIGN_IN_STEP_UP_ENABLED=1, LINE
+ * sign-in never attaches LINE to another account by its email (#4417).
+ */
+function mainLineId(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const lineId = loginText(row.id_line);
+  return lineId !== '' && loginText(row.id_firebase) === `line_${lineId}`
+    ? lineId
+    : '';
+}
+
+/**
  * #3670 (D19) and #4417: the ways this member can prove it is them before a
  * sign-in method is added: a code to their verified email (a Google member's
  * Gmail too), their own password, a fresh Facebook sign-in through the
@@ -325,7 +341,9 @@ function mainTelegramId(user: unknown): string {
  * from Profile never counts, and a retired password login never counts
  * (#4400). #3670 slice 2a: a fresh Telegram confirmation through the
  * account's main Telegram login ({@link mainTelegramId}) counts too, for
- * every purpose, while a step-up switch is on. LINE is slice 2b. A member with
+ * every purpose, while a step-up switch is on; #3670 slice 2b: so does a
+ * fresh LINE sign-in through its main LINE login ({@link mainLineId}). A
+ * member with
  * none of these is told to contact support (SUPPORT_REQUIRED, the D19
  * fallback). An email or password login the session attached
  * (`email_linked_at`) counts only once it is 7 days old.
@@ -373,6 +391,11 @@ function stepUpMethods(
   // phone, and only while a step-up switch is on (reSignInProofsEnabled).
   if (reSignInProofsEnabled() && mainTelegramId(user) !== '') {
     methods.push('telegram');
+  }
+  // #3670 slice 2b: a fresh LINE sign-in (an ID token) through the account's
+  // main LINE login, on the same terms as Telegram above.
+  if (reSignInProofsEnabled() && mainLineId(user) !== '') {
+    methods.push('line');
   }
   return methods;
 }
@@ -520,6 +543,73 @@ function assertEmailChangeMethod(
 
 /** axios has no default timeout; a hung LINE endpoint must fail retryably. */
 const LINE_API_TIMEOUT_MS = 10_000;
+
+/** #3670 slice 2b: LINE Login v2.1's ID token check (signature, issuer, audience, expiry). */
+const LINE_VERIFY_ID_TOKEN_URL = 'https://api.line.me/oauth2/v2.1/verify';
+
+/** #3670 slice 2b: how old a LINE ID token may be by its `iat`, as for a Firebase re-sign-in. */
+const LINE_ID_TOKEN_MAX_AGE_SECONDS = PHONE_ADD_SIGN_IN_MAX_AGE_MS / 1000;
+
+/** #3670 slice 2b: how far ahead a LINE ID token's `iat` may be (clock skew). */
+const LINE_ID_TOKEN_FUTURE_SKEW_SECONDS = 60;
+
+/** #3670 slice 2b: one base64url segment in its canonical form (it re-encodes to itself). */
+function isCanonicalBase64UrlSegment(segment: string): boolean {
+  return (
+    /^[A-Za-z0-9_-]+$/.test(segment) &&
+    Buffer.from(segment, 'base64url').toString('base64url') === segment
+  );
+}
+
+/**
+ * #3670 slice 2b: a JWT in its one canonical form: exactly three base64url
+ * segments, each re-encoding to itself. A lenient decoder accepts other
+ * strings for the same token (padding, non-canonical trailing bits); they are
+ * refused before LINE is asked, on top of the claims-based burn key.
+ */
+function isCanonicalJwt(token: string): boolean {
+  const segments = token.split('.');
+  return segments.length === 3 && segments.every(isCanonicalBase64UrlSegment);
+}
+
+/**
+ * #3670 slice 2b: the `aud` claim of a canonical JWT, read WITHOUT checking
+ * its signature, or '' when it cannot be read. It only picks which
+ * allowlisted LINE channel the LINE verify endpoint checks the token against;
+ * LINE then refuses a token whose real audience differs.
+ */
+function unverifiedJwtAudience(token: string): string {
+  const parts = token.split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const payload = JSON.parse(
+      Buffer.from(parts[1], 'base64url').toString('utf8'),
+    ) as { aud?: unknown } | null;
+    return typeof payload?.aud === 'string' ? payload.aud : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * #3670 slice 2b: the single-use key of a LINE ID token, built from the claims
+ * LINE verified and never from the raw string (#4582), so every accepted
+ * encoding of one token maps to one key. Two logins in the same second with no
+ * nonce share a key; the second is refused as already used, a safe failure.
+ */
+function lineIdTokenBurnKey(claims: {
+  aud: string;
+  sub: string;
+  iat: number;
+  nonce?: string;
+}): string {
+  return JSON.stringify([
+    claims.aud,
+    claims.sub,
+    claims.iat,
+    claims.nonce ?? null,
+  ]);
+}
 
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
@@ -1356,12 +1446,14 @@ export class AuthService {
    * Fails closed: if the store cannot be reached we cannot prove single use, so
    * the login is refused rather than allowed unprotected.
    *
-   * @param scope        Namespace keeping Widget and Mini App hashes distinct.
-   * @param signature    The verified Telegram `hash` (never stored as-is).
+   * @param scope        Namespace keeping Widget, Mini App and (#3670 slice 2b)
+   *                     LINE ID-token digests distinct.
+   * @param signature    The verified Telegram `hash`, or the verified-claims key
+   *                     of a LINE ID token (never stored as-is).
    * @param expiresAtSec Epoch seconds at which this payload stops being fresh.
    */
   private async consumeTelegramSignature(
-    scope: 'widget' | 'miniapp',
+    scope: 'widget' | 'miniapp' | 'line_id_token',
     signature: string,
     expiresAtSec: number,
   ): Promise<void> {
@@ -1879,6 +1971,7 @@ export class AuthService {
       tempToken?: string;
       firebaseIdToken?: string;
       telegram?: TelegramReauthDto;
+      lineIdToken?: string;
     },
     now = new Date(),
   ) {
@@ -1894,7 +1987,9 @@ export class AuthService {
    * /auth/email/verify-otp's token for a code to the account's verified
    * email, which is how a Google member proves it. `telegram` (#3670 slice
    * 2a) is a Login Widget result from a fresh confirmation with the account's
-   * main Telegram login ({@link proveWithTelegram}). Exactly one of them.
+   * main Telegram login ({@link proveWithTelegram}). `lineIdToken` (#3670
+   * slice 2b) is the ID token of a fresh LINE login with the account's main
+   * LINE login ({@link proveWithLine}). Exactly one of them.
    *
    * Returns a single-use, 10-minute proof for `purpose` only: only the add
    * route of that purpose spends it ({@link spendAddSignInProof}). Nothing is
@@ -1908,6 +2003,7 @@ export class AuthService {
       tempToken?: string;
       firebaseIdToken?: string;
       telegram?: TelegramReauthDto;
+      lineIdToken?: string;
     },
     now = new Date(),
   ) {
@@ -1924,6 +2020,8 @@ export class AuthService {
         : '';
     const tempToken =
       typeof input.tempToken === 'string' ? input.tempToken.trim() : '';
+    const lineIdToken =
+      typeof input.lineIdToken === 'string' ? input.lineIdToken.trim() : '';
     // #3670 slice 2a: a Telegram Login Widget result is a third way in.
     const telegram =
       input.telegram &&
@@ -1935,14 +2033,19 @@ export class AuthService {
     if (idToken) given += 1;
     if (tempToken) given += 1;
     if (telegram) given += 1;
+    if (lineIdToken) given += 1;
     if (given !== 1) {
       throw new BadRequestException({
         code: 'PROOF_METHOD_REQUIRED',
         message: 'Confirm it is you with one sign-in method, then try again.',
       });
     }
-    // #3670 slice 2a: Telegram proofs count only while a step-up switch is on.
-    if (telegram && !reSignInProofsEnabled()) throw proofMethodNotAvailable();
+    // #3670 slice 2: Telegram and LINE proofs count only while a step-up
+    // switch is on. Refused here, before the account is read and before any
+    // call to LINE.
+    if ((telegram || lineIdToken) && !reSignInProofsEnabled()) {
+      throw proofMethodNotAvailable();
+    }
 
     const user = await this.requireLinkableUser(input.userId);
     const methods = stepUpMethods(user, purpose, now.getTime());
@@ -1956,6 +2059,17 @@ export class AuthService {
         purpose,
         methods,
         telegram,
+        revokedAt,
+        now,
+      );
+    }
+
+    if (lineIdToken) {
+      return this.proveWithLine(
+        user,
+        purpose,
+        methods,
+        lineIdToken,
         revokedAt,
         now,
       );
@@ -2119,6 +2233,61 @@ export class AuthService {
       throw error;
     }
     return this.issueAddSignInProof(user, purpose, 'telegram', now);
+  }
+
+  /**
+   * #3670 slice 2b: a LINE ID token earns the step-1 proof when LINE verifies
+   * it for one of GoGoCash's own LINE channels ({@link verifyLineIdToken}),
+   * its `iat` (when LINE minted it; a token refresh never renews it) is at
+   * most LINE_ID_TOKEN_MAX_AGE_SECONDS (five minutes) old and at most a
+   * minute ahead, it was minted after the last sign out everywhere, and its
+   * `sub` is the account's main LINE login ({@link mainLineId}). The installed
+   * LINE SDKs cannot carry a server nonce, so the signed `iat` is the
+   * freshness proof. The token is burned under `line_id_token` with a key
+   * built from the claims LINE verified ({@link lineIdTokenBurnKey}), so every
+   * accepted encoding of one token proves once. A LINE access token is never
+   * accepted. Every refusal comes before the burn; the token is never logged.
+   */
+  private async proveWithLine(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    lineIdToken: string,
+    revokedAt: unknown,
+    now: Date,
+  ) {
+    const lineId = mainLineId(user);
+    if (lineId === '') throw reSignInMismatch();
+    if (!methods.includes('line')) throw proofMethodNotAvailable();
+    const claims = await this.verifyLineIdToken(lineIdToken);
+    const ageSeconds = Math.floor(now.getTime() / 1000) - claims.iat;
+    if (
+      ageSeconds > LINE_ID_TOKEN_MAX_AGE_SECONDS ||
+      ageSeconds < -LINE_ID_TOKEN_FUTURE_SKEW_SECONDS ||
+      firebaseLoginPredatesRevocation(claims.iat, revokedAt)
+    ) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) LINE proof refused: not fresh`,
+      );
+      throw freshReSignInRequired();
+    }
+    if (claims.sub !== lineId) throw reSignInMismatch();
+    try {
+      await this.consumeTelegramSignature(
+        'line_id_token',
+        lineIdTokenBurnKey(claims),
+        claims.iat + LINE_ID_TOKEN_MAX_AGE_SECONDS,
+      );
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) LINE proof refused: token already used`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    return this.issueAddSignInProof(user, purpose, 'line', now);
   }
 
   /** Issue the step-1 proof for adding a sign-in method (#3670, #4417); never logs it. */
@@ -4376,6 +4545,88 @@ export class AuthService {
         'LINE sign-in is temporarily unavailable. Please try again later.',
       );
     }
+  }
+
+  /**
+   * #3670 slice 2b: verify a LINE ID token with LINE (POST
+   * https://api.line.me/oauth2/v2.1/verify), which checks its signature,
+   * issuer, audience and expiry, and return the claims LINE verified. Only a
+   * canonical JWT is sent, and only for one of GoGoCash's own LINE channels:
+   * the token's `aud`, read unverified, picks the allowlisted channel LINE
+   * checks it against, and LINE refuses a token whose real audience differs.
+   * Anything else (a LINE access token, a re-encoded token, another channel)
+   * is refused without a call. The token is never logged.
+   */
+  private async verifyLineIdToken(
+    idToken: string,
+  ): Promise<{ aud: string; sub: string; iat: number; nonce?: string }> {
+    const allowed = resolveLineChannelAllowlist({
+      LINE_CHANNEL_ID: this.config.get<string>('env.LINE_CHANNEL_ID'),
+      LINE_NATIVE_CHANNEL_ID: this.config.get<string>(
+        'env.LINE_NATIVE_CHANNEL_ID',
+      ),
+    });
+    if (allowed.length === 0) {
+      this.logger.error('No LINE channel is configured; refusing a LINE proof');
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    if (!isCanonicalJwt(idToken)) {
+      throw freshReSignInRequired();
+    }
+    const audience = unverifiedJwtAudience(idToken);
+    if (!isAllowedLineChannel(audience, allowed)) {
+      throw freshReSignInRequired();
+    }
+    let data: unknown;
+    try {
+      const response = await axios.post(
+        LINE_VERIFY_ID_TOKEN_URL,
+        new URLSearchParams({
+          id_token: idToken,
+          client_id: audience,
+        }).toString(),
+        {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          timeout: LINE_API_TIMEOUT_MS,
+        },
+      );
+      data = response.data;
+    } catch (error: unknown) {
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      if (status === 400 || status === 401) throw freshReSignInRequired();
+      this.logger.warn(
+        `LINE ID token check failed: ${status ?? 'no response'}`,
+      );
+      throw new BadGatewayException(
+        'LINE sign-in is temporarily unavailable. Please try again later.',
+      );
+    }
+    const claims = (data ?? {}) as {
+      aud?: unknown;
+      sub?: unknown;
+      iat?: unknown;
+      nonce?: unknown;
+    };
+    if (
+      claims.aud !== audience ||
+      typeof claims.sub !== 'string' ||
+      claims.sub.trim() === '' ||
+      typeof claims.iat !== 'number' ||
+      !Number.isSafeInteger(claims.iat)
+    ) {
+      throw freshReSignInRequired();
+    }
+    return {
+      aud: audience,
+      sub: claims.sub.trim(),
+      iat: claims.iat,
+      ...(typeof claims.nonce === 'string' && claims.nonce !== ''
+        ? { nonce: claims.nonce }
+        : {}),
+    };
   }
 
   /**

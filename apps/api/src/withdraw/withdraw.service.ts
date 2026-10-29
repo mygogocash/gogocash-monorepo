@@ -118,6 +118,7 @@ import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
   applyWithdrawFeeCouponDiscount,
+  formatWithdrawableBalance,
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawAmount,
@@ -3828,8 +3829,8 @@ export class WithdrawService {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-        `Requested amount exceeds available balance (${cutMoney2(available).toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
+        // #3106: the text prints the most the gate allows, at the lane's precision.
+        `Requested amount exceeds available balance (${formatWithdrawableBalance(available, normalizedCurrency ?? 'USD')} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
@@ -4782,8 +4783,8 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-              `Requested amount exceeds available balance (${cutMoney2(availableUsd).toFixed(2)} USD)`,
+              // #3106: the text prints the most the gate allows, at six decimals.
+              `Requested amount exceeds available balance (${formatWithdrawableBalance(availableUsd, currency)} USD)`,
             );
           }
 

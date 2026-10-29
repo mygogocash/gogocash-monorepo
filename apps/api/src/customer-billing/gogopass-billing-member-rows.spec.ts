@@ -3,6 +3,7 @@ import { GoGoPassAccountLifecycleService } from 'src/user/gogopass-account-lifec
 import {
   GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES,
   gogopassBillingMemberRowsFilter,
+  gogopassBillingMemberReadFilter,
 } from './gogopass-billing-ledger.contract';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 
@@ -149,6 +150,25 @@ describe('gogopassBillingMemberRowsFilter (#4069)', () => {
       ).toStrictEqual({ $or: [{ user_id: userId }] });
     },
   );
+});
+
+describe('gogopassBillingMemberReadFilter (#4069)', () => {
+  const userId = new Types.ObjectId();
+
+  it('given a member > then their rows, minus any row linked to another account', () => {
+    expect(gogopassBillingMemberReadFilter(userId, ` ${X_ID} `)).toStrictEqual({
+      $and: [
+        { $or: [{ user_id: userId }, { app_user_id: X_ID }] },
+        { user_id: { $in: [null, userId] } },
+      ],
+    });
+    expect(gogopassBillingMemberReadFilter(userId, undefined)).toStrictEqual({
+      $and: [
+        { $or: [{ user_id: userId }] },
+        { user_id: { $in: [null, userId] } },
+      ],
+    });
+  });
 });
 
 describe('GoGoPass billing rows of one member (#4069)', () => {

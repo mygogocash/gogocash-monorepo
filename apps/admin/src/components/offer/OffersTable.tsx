@@ -22,6 +22,7 @@ import {
   resolveAdminOfferLogoPath,
 } from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
+import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
@@ -964,9 +965,10 @@ export default function OffersTable({
                               {/* Max cap + Currency */}
                               <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
                                 <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                  {offer.max_cap != null
-                                    ? offer.max_cap.toLocaleString()
-                                    : "—"}
+                                  {formatMaxCap(
+                                    offer.max_cap,
+                                    maxCapCurrency(offer.currency),
+                                  )}
                                 </div>
                                 <div className="text-xs text-gray-500 dark:text-gray-400">
                                   {offer.currency || "—"}

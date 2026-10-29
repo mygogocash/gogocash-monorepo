@@ -749,8 +749,9 @@ describe('with both switches off, every Telegram body answers PROOF_METHOD_NOT_A
     delete process.env[PHONE_ADD_STEP_UP_ENABLED_ENV];
   });
 
-  // MEMBER_TG_EMAIL keeps email_code with both switches off, so the payload is
-  // checked. A Telegram-only member gets SUPPORT_REQUIRED before any payload check.
+  // The switch-off gate in proveForSignInAdd runs before the account is read
+  // and before the payload is checked, so every case below, a Telegram-only
+  // member included, answers PROOF_METHOD_NOT_AVAILABLE.
   it.each([
     [
       'a payload with a bad signature',

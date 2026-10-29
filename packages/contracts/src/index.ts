@@ -767,7 +767,12 @@ export type {
   BangkokDayKeyFormat,
   BangkokDayKeyOptions,
 } from "./bangkok-day.ts";
-export { cutMoney2, cutMoneyToMinor, sumMoneyLines } from "./money-cut.ts";
+export {
+  cutMoney2,
+  cutMoneyToMicro,
+  cutMoneyToMinor,
+  sumMoneyLines,
+} from "./money-cut.ts";
 export {
   ADMIN_V2_ACTIVITY_ACTOR_TYPES,
   ADMIN_V2_ACTIVITY_DEFAULT_LIMIT,

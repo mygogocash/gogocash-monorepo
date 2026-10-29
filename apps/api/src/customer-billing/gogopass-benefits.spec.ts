@@ -104,6 +104,17 @@ describe('GoGoPass benefit policy', () => {
     ).toEqual({ eligible: true, discount: 20, finalFee: 0, slot: 1 });
   });
 
+  it('resolveGoGoPassWithdrawWaiver > given a legacy fee past 2 decimals > then the base and the fee left are cut, never rounded (#3106 owner call 1)', () => {
+    expect(
+      resolveGoGoPassWithdrawWaiver({
+        active: true,
+        baseFee: 35.559,
+        currency: 'THB',
+        occupiedSlots: [],
+      }),
+    ).toEqual({ eligible: true, discount: 20, finalFee: 15.55, slot: 1 });
+  });
+
   it('anchors annual-member allowances to monthly purchase anniversaries', () => {
     expect(
       resolveGoGoPassBenefitMonth(

@@ -48,6 +48,7 @@ import {
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
 import { formatCutAmount } from "@/lib/currencyFormat";
+import { formatWithdrawTransferCopyAmount } from "./withdrawAmountBreakdown";
 import { sumMoneyLines } from "@gogocash/contracts";
 import {
   withdrawStatusLabel,
@@ -673,9 +674,18 @@ const WithdrawDetail = () => {
         headerName: "Requested Amount",
         width: 130,
         renderCell: (params) => {
+          // #3106 owner call 3: a bare amount, cut, never grouped. THB stays at
+          // satang; a token row keeps six decimals. A non-number keeps the
+          // formatCutAmount fallback it had before.
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },
@@ -687,7 +697,13 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },

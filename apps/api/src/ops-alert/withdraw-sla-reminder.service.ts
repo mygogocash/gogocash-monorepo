@@ -31,8 +31,9 @@ function toDate(value: unknown): Date | null {
 /**
  * The amount operators paste into the bank app (#3106, founder approval
  * 2026-10-21): the API's one wire-amount formula, so each leg is cut to 2
- * decimals (never rounded) and the fee keeps its 2dp arithmetic, exactly like
- * the admin amount cell. `mcb` is already a sum of cut companion legs.
+ * decimals (never rounded) and the fee keeps its 2dp arithmetic. For THB rows
+ * this is exactly the admin amount cell. A token row is cut at 2 decimals here
+ * too, not six (#3106 follow-up). `mcb` is already a sum of cut companion legs.
  */
 function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
   return bankTransferPayoutAmount(ggc, mcb, fee);

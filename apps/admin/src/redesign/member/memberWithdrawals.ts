@@ -1,14 +1,14 @@
-import {
-  cutMoney2,
-  parseBilingualAccountName,
-  sumMoneyLines,
-} from "@gogocash/contracts";
+import { parseBilingualAccountName, sumMoneyLines } from "@gogocash/contracts";
 
+import {
+  addWithdrawAmounts,
+  formatWithdrawAmount,
+} from "@/components/withdraw/withdrawAmountBreakdown";
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
 import type { DataWithdrawsList } from "@/types/api";
 import type { WithdrawList, WithdrawMethod } from "@/types/withdraw";
 
-import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import type { StatusTone } from "../ui/statusTones";
 import {
   canonicalStatus,
@@ -26,8 +26,14 @@ import {
  * A request opens the Withdraw page's own review panel.
  */
 
-const money = (amount: number, currency = "THB") =>
-  formatMoney(cutMoney2(amount).toFixed(2), currency || "THB");
+/**
+ * A baht figure is cut to satang and a token figure keeps its six decimals,
+ * both cut, never rounded (#3106 owner call 3).
+ */
+const money = (amount: number, currency = "THB") => {
+  const code = currency || "THB";
+  return `${formatWithdrawAmount(amount, code)} ${code}`;
+};
 
 const requests = (count: number) =>
   `${count} ${count === 1 ? "request" : "requests"}`;
@@ -64,11 +70,15 @@ function pairLegs(rows: readonly WithdrawList[]) {
       return {
         source,
         mcb,
-        asked: sumMoneyLines([
-          finite(source.amount_total),
-          finite(mcb?.amount_total),
-        ]),
-        received: sumMoneyLines([net(source), mcb ? net(mcb) : 0]),
+        // Both legs share the request's currency, so a token pair adds at six decimals.
+        asked: addWithdrawAmounts(
+          [finite(source.amount_total), finite(mcb?.amount_total)],
+          source.currency,
+        ),
+        received: addWithdrawAmounts(
+          [net(source), mcb ? net(mcb) : 0],
+          source.currency,
+        ),
       };
     });
 }

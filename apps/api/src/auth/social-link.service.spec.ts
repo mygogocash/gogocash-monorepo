@@ -1002,8 +1002,15 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
   it('tells a member with no proof that counts to contact support', async () => {
     const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
     const { service, userService } = makeService({ reauthProofs });
-    // LINE only: no email, no phone, no password.
-    userService.findOne.mockResolvedValue(makeUser());
+    // MiniPay only: no email, phone or password, and no LINE or Telegram
+    // main login (#3670 slice 2b gave LINE-only members a proof).
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        id_firebase: `minipay:0x${'a'.repeat(40)}`,
+        provider: 'minipay',
+        id_line: '',
+      }),
+    );
 
     expect(
       await refusalCode(
@@ -1013,6 +1020,24 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
         }),
       ),
     ).toBe('SUPPORT_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('asks a LINE-only member for a proof instead of sending them to support (#3670 slice 2b)', async () => {
+    const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+    const { service, userService } = makeService({ reauthProofs });
+    // LINE only, created with LINE: its LINE login can now prove it is them.
+    userService.findOne.mockResolvedValue(makeUser());
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
     expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
   });
 
