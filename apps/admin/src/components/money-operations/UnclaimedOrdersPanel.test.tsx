@@ -154,7 +154,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** #3108 slice 3 — Conversion management › Unclaimed: read, then Attach member through a reviewed preview. */
+/** #3108 slice 3. Conversion management › Unclaimed: read, then Attach member through a reviewed preview. */
 describe("UnclaimedOrdersPanel", () => {
   afterEach(() => {
     cleanup();

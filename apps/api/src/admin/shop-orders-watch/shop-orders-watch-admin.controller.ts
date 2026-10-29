@@ -23,7 +23,7 @@ export const SHOP_ORDERS_WATCH_HQ_ONLY =
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * #3133 F2 — Conversion management → Shop orders watch.
+ * #3133 F2: Conversion management → Shop orders watch.
  *
  * Read-only: the saved daily runs of the shop orders watch (status, counts and
  * the judged shops, with shop names and counts only). `viewer`, like untagged

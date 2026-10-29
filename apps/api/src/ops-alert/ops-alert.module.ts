@@ -129,7 +129,7 @@ import {
       // #3133 C1 — the append-only partner order-notice log. Its indexes are
       // migration-owned (`migrate:partner-order-notice-indexes`).
       { name: PartnerOrderNotice.name, schema: PartnerOrderNoticeSchema },
-      // #3133 F2 — one saved record per shop orders watch day. Its only index
+      // #3133 F2: one saved record per shop orders watch day. Its only index
       // is `_id` (`autoIndex` is off), so there is no migration.
       { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
     ]),

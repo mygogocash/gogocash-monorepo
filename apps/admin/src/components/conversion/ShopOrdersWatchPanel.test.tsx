@@ -105,7 +105,7 @@ const TAP_INDEX_MISSING =
   "Tap records could not be read: the tap index is missing (run migrate:tracking-tap-indexes).";
 
 /**
- * #3133 F2 — Conversion management → Shop orders watch. Read only: the saved
+ * #3133 F2: Conversion management → Shop orders watch. Read only: the saved
  * daily runs, the newest by default, each run's judged shops, for head office.
  */
 describe("ShopOrdersWatchPanel", () => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * #3133 F2 — Conversion management has a Shop orders watch tab, gated like the
+ * #3133 F2: Conversion management has a Shop orders watch tab, gated like the
  * other conversion pages (conversion:view). The tab is the only entry point:
  * the sidebar is unchanged.
  */

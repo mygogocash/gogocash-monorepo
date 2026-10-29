@@ -13,7 +13,7 @@ import {
 const DAY_FORMAT_MESSAGE = 'Choose a day as yyyy-mm-dd.';
 
 /**
- * #3133 F2 — Conversion management → Shop orders watch. Read-only: the saved
+ * #3133 F2: Conversion management → Shop orders watch. Read-only: the saved
  * daily runs, for head office only, like untagged orders (#3130). A country,
  * region or unassigned admin is refused before anything is read.
  */
