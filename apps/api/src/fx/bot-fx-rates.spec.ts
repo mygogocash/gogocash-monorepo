@@ -24,7 +24,6 @@ const NAMES: Record<string, string> = {
   USD: 'USA : DOLLAR (USD)',
   MYR: 'MALAYSIA : RINGGIT (MYR)',
   SGD: 'SINGAPORE : DOLLAR (SGD)',
-  VND: 'VIET NAM : DONG(VND)',
 };
 
 type BotRowSpec = readonly [
@@ -277,6 +276,28 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       USD: Number('0.771428571428571428'),
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('cuts a cross whose next digit would round it up, such as IDR at 1.7 per 1,000', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          [
+            '2026-10-02',
+            'IDR',
+            '1.7000000',
+            'INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)',
+          ],
+        ]),
+      ),
+    );
+
+    // 0.0017 / 35 = 0.00004857142857142857...: cut at 18 digits, never rounded up to ...429.
+    await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 0.0017, USD: Number('0.000048571428571428') },
+    });
   });
 
   it('leaves currencies it does not price to exchangerate-api.com without asking BOT', async () => {
