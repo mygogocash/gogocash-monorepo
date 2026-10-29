@@ -11,7 +11,10 @@
 import { cutMoney2 } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
-import { formatWithdrawAmount } from "@/components/withdraw/withdrawAmountBreakdown";
+import {
+  formatWithdrawAmount,
+  hasSixDecimals,
+} from "@/components/withdraw/withdrawAmountBreakdown";
 import {
   ggcWithdrawableDisplay,
   mcbWalletDisplay,
@@ -868,6 +871,11 @@ function activityAmount(event: MemberActivityEvent): string | null {
     return null;
   }
   if (event.currency === "POINTS") return `${event.amount} points`;
+  // A token event keeps its six decimals, cut, as its withdrawal row does
+  // (#3106 owner call 3). Baht and any other currency stay at satang.
+  if (hasSixDecimals(event.currency)) {
+    return withdrawalMoney(event.amount, event.currency);
+  }
   return memberMoneyCode(event.amount, event.currency);
 }
 

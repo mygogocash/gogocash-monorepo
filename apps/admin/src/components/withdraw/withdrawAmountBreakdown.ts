@@ -62,7 +62,7 @@ const SIX_DECIMAL_COPY = new Intl.NumberFormat("en-US", {
  * rows are worked, shown and copied at six decimals, cut, never rounded.
  * Every other currency (THB, and a row with none) stays at 2 decimals.
  */
-function hasSixDecimals(currency: string | null | undefined): boolean {
+export function hasSixDecimals(currency: string | null | undefined): boolean {
   const code = (currency ?? "").trim().toUpperCase();
   return code === "USD" || normalizeManualWithdrawCurrency(code) !== null;
 }

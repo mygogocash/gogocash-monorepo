@@ -314,6 +314,44 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     expect(activity.note).toBeNull();
   });
 
+  it("activity > a token event keeps its six decimals, cut; a baht event stays at satang (#3106 owner call 3)", () => {
+    const events = [
+      event({
+        type: "withdrawal_requested",
+        id: "usdc",
+        title: "Withdrawal requested",
+        amount: 10.2205,
+        currency: "USDC",
+        occurred_at: new Date(2026, 9, 14, 9, 12).toISOString(),
+      }),
+      event({
+        type: "wallet_credit",
+        id: "usd",
+        title: "Wallet credit",
+        amount: 0.123456,
+        currency: "USD",
+        occurred_at: new Date(2026, 9, 13, 9, 12).toISOString(),
+      }),
+      event({
+        type: "withdrawal_requested",
+        id: "thb",
+        title: "Withdrawal requested",
+        amount: 1980.5555,
+        currency: "THB",
+        occurred_at: new Date(2026, 9, 12, 9, 12).toISOString(),
+      }),
+    ];
+    const activity = buildMemberHub(
+      source({ activity: { state: "ready", events } }),
+    ).cards.find((card) => card.kind === "activity");
+    if (activity?.kind !== "activity") throw new Error("missing activity");
+    expect(activity.items.map((item) => item.title)).toEqual([
+      "Withdrawal requested · 10.2205 USDC",
+      "Wallet credit · 0.123456 USD",
+      "Withdrawal requested · 1,980.55 THB",
+    ]);
+  });
+
   it("activity > says plainly when there is none, or when it could not load", () => {
     const note = (patch: Partial<MemberSource>) => {
       const card = buildMemberHub(source(patch)).cards.find(
