@@ -17,7 +17,7 @@ export type GoGoPassBillingLedgerWriteOutcome =
 const READINESS_CACHE_MS = 5 * 60 * 1_000;
 
 /** #4069: the billing ledger records nothing unless this is exactly `1`. */
-function isGoGoPassBillingLedgerEnabled(
+export function isGoGoPassBillingLedgerEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   return env.GOGOPASS_BILLING_LEDGER_ENABLED === '1';

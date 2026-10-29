@@ -132,10 +132,14 @@ export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequired
  * member link, or when it carries the account's own RevenueCat id: the writer
  * leaves the link off while the account is pending deletion, so a member who
  * cancels the deletion keeps those rows through the second clause. The
- * erasure unlinks exactly these rows (GoGoPassAccountLifecycleService), and
- * every member read must select with this filter too, so no read can show a
- * row that the erasure would leave behind. A missing or blank id adds no
- * clause: a query for a missing id would select every row that has none.
+ * erasure unlinks exactly these rows (GoGoPassAccountLifecycleService).
+ * A member read needs two more rules, because a cancel that lands while the
+ * purge is erasing the account lets a webhook link a row after the unlink,
+ * and this filter alone would still select that row by its member link: it
+ * returns nothing for an account with anonymized_at set, and it drops any
+ * row whose member link names another account. gogopassBillingMemberReadFilter
+ * and GoGoPassBillingMemberDataService apply them. A missing or blank id adds
+ * no clause: a query for a missing id would select every row that has none.
  */
 export function gogopassBillingMemberRowsFilter(
   userId: Types.ObjectId,
@@ -146,4 +150,29 @@ export function gogopassBillingMemberRowsFilter(
   return appUserId
     ? { $or: [{ user_id: userId }, { app_user_id: appUserId }] }
     : { $or: [{ user_id: userId }] };
+}
+
+/**
+ * #4069: what a member read selects: the member's rows
+ * (gogopassBillingMemberRowsFilter) minus any row whose member link names
+ * another account. `$in: [null, userId]` keeps a row with no link (null
+ * matches a missing field) and a row linked to this member. The caller must
+ * also return nothing for an anonymized account
+ * (GoGoPassBillingMemberDataService).
+ */
+export function gogopassBillingMemberReadFilter(
+  userId: Types.ObjectId,
+  revenueCatAppUserId?: unknown,
+): {
+  $and: [
+    ReturnType<typeof gogopassBillingMemberRowsFilter>,
+    { user_id: { $in: Array<Types.ObjectId | null> } },
+  ];
+} {
+  return {
+    $and: [
+      gogopassBillingMemberRowsFilter(userId, revenueCatAppUserId),
+      { user_id: { $in: [null, userId] } },
+    ],
+  };
 }

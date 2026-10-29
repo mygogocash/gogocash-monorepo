@@ -310,6 +310,46 @@ describe('GoGoPassBillingLedgerService', () => {
     expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
   });
 
+  it.each<[string, Row[]]>([
+    [
+      'one account pending deletion and one other account',
+      [
+        {
+          _id: new Types.ObjectId(),
+          revenuecat_app_user_id: 'rc-1',
+          deletion_requested_at: new Date('2026-10-28T00:00:00.000Z'),
+        },
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-2' },
+      ],
+    ],
+    [
+      'two active accounts',
+      [
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-1' },
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-2' },
+      ],
+    ],
+  ])(
+    'given the event matches %s and its own id is neither > then the row keeps the event id and gets no member link',
+    async (_label, users) => {
+      const { service, create } = setup(users);
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-two', 'RENEWAL', {
+            app_user_id: '$RCAnonymousID:abc',
+            aliases: ['$RCAnonymousID:abc', 'rc-1', 'rc-2'],
+          }),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      expect(create).toHaveBeenCalledTimes(1);
+      const row = create.mock.calls[0][0] as Row;
+      expect(row.app_user_id).toBe('$RCAnonymousID:abc');
+      expect(row).not.toHaveProperty('user_id');
+    },
+  );
+
   it.each<[string, Row]>([
     ['aliases', { aliases: ['$RCAnonymousID:abc', 'rc-1'] }],
     ['original_app_user_id', { original_app_user_id: 'rc-1' }],

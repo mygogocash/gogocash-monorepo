@@ -35,6 +35,7 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { GoGoPassBillingMemberDataService } from 'src/customer-billing/gogopass-billing-member-data.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
@@ -146,6 +147,8 @@ export type PdpaDataBundle = {
   campaignUpdatesReadState: Record<string, unknown> | null;
   /** Shop Now taps (#2873): when, which shop and partner, and why one failed. */
   trackingTaps: Record<string, unknown>[];
+  /** GoGoPass billing events (#4069): what was charged or refunded, when. */
+  goGoPassBilling: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -198,6 +201,8 @@ export class PdpaGatherService {
     private readonly dailyCheckinData?: DailyCheckinMemberDataService,
     @Optional()
     private readonly trackingTapData?: TrackingTapMemberDataService,
+    @Optional()
+    private readonly goGoPassBillingData?: GoGoPassBillingMemberDataService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -246,6 +251,7 @@ export class PdpaGatherService {
       campaignInboxBundle,
       dailyCheckinBundle,
       trackingTapBundle,
+      goGoPassBillingBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -300,6 +306,8 @@ export class PdpaGatherService {
         Promise.resolve({ dailyCheckins: [] }),
       this.trackingTapData?.gatherForUser(userId) ??
         Promise.resolve({ trackingTaps: [] }),
+      this.goGoPassBillingData?.gatherForUser(userId) ??
+        Promise.resolve({ goGoPassBilling: [] }),
     ]);
 
     return {
@@ -367,6 +375,9 @@ export class PdpaGatherService {
       campaignUpdatesReadState: campaignInboxBundle.campaignUpdatesReadState,
       // Already allowlisted by the owning module: no row id or member id.
       trackingTaps: trackingTapBundle.trackingTaps,
+      // Allowlisted by the owning module, which also applies the member read
+      // rules: nothing for an erased account, no row linked to another member.
+      goGoPassBilling: goGoPassBillingBundle.goGoPassBilling,
     };
   }
 

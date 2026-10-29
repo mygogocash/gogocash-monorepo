@@ -9,11 +9,13 @@ import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
+import { MemberBillingQueryDto } from './dto/member-billing-query.dto';
 import { MemberActivityService } from './member-activity.service';
 
 /**
  * #3477 — one member's activity timeline for the admin member page: money in
  * and out, rewards, points and invited friends, newest first. Read-only.
+ * #4069: the same member's GoGoPass billing history and trial use.
  *
  * Country scope comes from the admin's own assignment, and the scope service
  * is required so a wiring mistake fails closed. Every read is written to the
@@ -46,6 +48,30 @@ export class MemberActivityController {
       entity_id: userId,
       summary: 'Viewed member activity timeline',
       search: query.search,
+      result: { data: [], pagination: result.meta },
+    });
+    return result;
+  }
+
+  /**
+   * #4069: the member's GoGoPass billing history, newest first, and their
+   * trial use, from the billing ledger. The same member lookup, country
+   * scope and access log as the timeline. Not readable through the admin MCP.
+   */
+  @Get(':userId/billing')
+  @Roles('viewer')
+  async billing(
+    @Param('userId') userId: string,
+    @Query() query: MemberBillingQueryDto,
+    @Req() req: Request,
+  ) {
+    const access = await this.adminScope.resolveFromRequest(req);
+    const result = await this.memberActivity.billing(userId, query, access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'member.billing_viewed',
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed member GoGoPass billing history',
       result: { data: [], pagination: result.meta },
     });
     return result;

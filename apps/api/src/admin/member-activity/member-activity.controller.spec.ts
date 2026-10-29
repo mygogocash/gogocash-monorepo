@@ -10,6 +10,7 @@ import { ROLES_KEY } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
+import { MemberBillingQueryDto } from './dto/member-billing-query.dto';
 import { MemberActivityController } from './member-activity.controller';
 
 const memberId = '665f0c0ffee0000000000001';
@@ -32,7 +33,16 @@ function setup(opts: { auditFails?: boolean } = {}) {
     ],
     meta: { total: 42, page: 1, limit: 20, totalPages: 3 },
   };
-  const memberActivity = { list: jest.fn().mockResolvedValue(page) };
+  const billingPage = {
+    data: [],
+    meta: { total: 7, page: 1, limit: 50, totalPages: 1 },
+    trial: { status: 'used', first_event_at: '2026-09-01T00:00:00.000Z' },
+    recording: true,
+  };
+  const memberActivity = {
+    list: jest.fn().mockResolvedValue(page),
+    billing: jest.fn().mockResolvedValue(billingPage),
+  };
   const activity = {
     appendRead: opts.auditFails
       ? jest.fn().mockRejectedValue(new Error('audit down'))
@@ -58,6 +68,7 @@ function setup(opts: { auditFails?: boolean } = {}) {
     adminScope,
     req,
     countryAccess,
+    billingPage,
   };
 }
 
@@ -172,6 +183,99 @@ describe('MemberActivityController (#3477)', () => {
           page: 2,
           limit: 100,
         }),
+      );
+    });
+  });
+});
+
+describe('MemberActivityController billing (#4069)', () => {
+  it('reads the billing page inside the country scope of the admin', async () => {
+    const {
+      controller,
+      memberActivity,
+      adminScope,
+      req,
+      countryAccess,
+      billingPage,
+    } = setup();
+
+    const body = await controller.billing(
+      memberId,
+      { page: 1, limit: 50 },
+      req as never,
+    );
+
+    expect(body).toBe(billingPage);
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(memberActivity.billing).toHaveBeenCalledWith(
+      memberId,
+      { page: 1, limit: 50 },
+      countryAccess,
+    );
+  });
+
+  it('writes one member.billing_viewed read row for this member', async () => {
+    const { controller, activity, req } = setup();
+
+    await controller.billing(memberId, { page: 1, limit: 50 }, req as never);
+
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
+    expect(activity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_id: 'admin-1',
+        action: 'member.billing_viewed',
+        entity_type: 'user',
+        entity_id: memberId,
+        metadata: expect.objectContaining({
+          result_count: 7,
+          page: 1,
+          limit: 50,
+        }),
+      }),
+    );
+    // The real sink refuses an unregistered read action, so it must be listed.
+    expect(isAdminReadAction('member.billing_viewed')).toBe(true);
+  });
+
+  it('fails the billing read when the access log cannot be written', async () => {
+    const { controller, req } = setup({ auditFails: true });
+
+    await expect(
+      controller.billing(memberId, {}, req as never),
+    ).rejects.toThrow('audit down');
+  });
+
+  it('is admin-only at the viewer floor and not readable through the admin MCP', () => {
+    const handler = MemberActivityController.prototype.billing;
+    expect(Reflect.getMetadata('__guards__', MemberActivityController)).toEqual(
+      [AuthAdminGuard, RolesGuard],
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+  });
+
+  describe('query validation (global pipe)', () => {
+    const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+    const validate = (value: unknown) =>
+      pipe.transform(value, {
+        type: 'query',
+        metatype: MemberBillingQueryDto,
+      });
+
+    it.each([
+      ['a page size over 100', { limit: '101' }],
+      ['a page size of 0', { limit: '0' }],
+      ['a page of 0', { page: '0' }],
+      ['a page past 1000', { page: '1001' }],
+      ['an unknown key', { type: 'renewal' }],
+    ])('refuses %s before it reaches the service', async (_label, value) => {
+      await expect(validate(value)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('accepts a page and a page size', async () => {
+      await expect(validate({ page: '2', limit: '100' })).resolves.toEqual(
+        expect.objectContaining({ page: 2, limit: 100 }),
       );
     });
   });
