@@ -1,0 +1,447 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { StepUpMethod } from "@mobile/auth/addSignInProof";
+import type { MobileSession } from "@mobile/auth/session";
+import { subscribeLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
+import {
+  type AddSignInStepUpFlowDeps,
+  createAddSignInStepUpFlow,
+} from "@mobile/screens/guide/profileInfo/addSignInStepUpFlow";
+
+/*
+ * #4417 step 1: the flow behind the "Confirm it's you" sheet. The server
+ * answers through a fake fetch keyed by path; Firebase and the device session
+ * are fakes.
+ */
+
+type Reply = { status: number; body: unknown };
+type Call = {
+  authorization: string | null;
+  body: Record<string, unknown>;
+  path: string;
+};
+
+const SESSION: MobileSession = { _id: "member-1", access_token: "backend-jwt" };
+const PROOF: Reply = {
+  body: { purpose: "social_link", reauth_proof: "proof-1" },
+  status: 201,
+};
+const LINK_FAILED = "We couldn't finish that just now. Please try again.";
+
+function fakeApi(routes: Record<string, Array<Reply | "down">>) {
+  const calls: Call[] = [];
+  const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = new URL(url).pathname;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      authorization: headers.Authorization ?? null,
+      body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      path,
+    });
+    const reply = routes[path]?.shift();
+    if (!reply) throw new Error(`unexpected request to ${path}`);
+    if (reply === "down") throw new TypeError("network down");
+    return {
+      json: async () => reply.body,
+      ok: reply.status >= 200 && reply.status < 300,
+      status: reply.status,
+    } as unknown as Response;
+  });
+  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+}
+
+function makeFlow(options: {
+  routes: Record<string, Array<Reply | "down">>;
+  purpose?: AddSignInStepUpFlowDeps["purpose"];
+  session?: MobileSession;
+  supported?: (method: StepUpMethod) => boolean;
+  overrides?: Partial<AddSignInStepUpFlowDeps>;
+}) {
+  const api = fakeApi(options.routes);
+  const session = options.session ?? SESSION;
+  const confirmation = { confirm: vi.fn() };
+  const deps: AddSignInStepUpFlowDeps = {
+    accountDataSource: "backend",
+    apiUrl: "https://api.test",
+    confirmSms: vi.fn(async () => ({ idToken: "phone-token" })),
+    email: "Somchai@Example.com",
+    fetchImpl: api.fetchImpl,
+    getStore: async () => ({ getSession: async () => session }),
+    isMethodSupported: options.supported ?? (() => true),
+    owner: { accessToken: "backend-jwt", accountId: "member-1" },
+    phone: "0812346789",
+    purpose: options.purpose ?? "social_link",
+    sendSms: vi.fn(async () => confirmation),
+    signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
+    signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
+    ...options.overrides,
+  };
+  return { api, confirmation, deps, flow: createAddSignInStepUpFlow(deps) };
+}
+
+const methodsReply = (methods: string[]): Reply => ({
+  body: { step_up_methods: methods },
+  status: 200,
+});
+
+describe("step 1 flow: which ways to offer (#4417)", () => {
+  it("lists the ways the server counts and this device runs, in display order", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/social-links": [
+          methodsReply(["email_code", "password", "facebook"]),
+        ],
+      },
+      supported: (method) => method !== "facebook",
+    });
+    await expect(flow.loadMethods()).resolves.toEqual({
+      kind: "methods",
+      methods: ["password", "email_code"],
+    });
+    expect(api.calls[0]).toMatchObject({
+      authorization: "Bearer backend-jwt",
+      path: "/auth/social-links",
+    });
+  });
+
+  it("a first phone never offers the phone code; with only that listed, support", async () => {
+    const both = makeFlow({
+      purpose: "phone_add",
+      routes: {
+        "/auth/social-links": [methodsReply(["phone_code", "email_code"])],
+      },
+    });
+    await expect(both.flow.loadMethods()).resolves.toEqual({
+      kind: "methods",
+      methods: ["email_code"],
+    });
+    const only = makeFlow({
+      purpose: "phone_add",
+      routes: { "/auth/social-links": [methodsReply(["phone_code"])] },
+    });
+    await expect(only.flow.loadMethods()).resolves.toEqual({ kind: "support" });
+  });
+
+  it("no way counts > support; ways count but none runs here > notHere", async () => {
+    const none = makeFlow({
+      routes: { "/auth/social-links": [methodsReply([])] },
+    });
+    await expect(none.flow.loadMethods()).resolves.toEqual({ kind: "support" });
+    const elsewhere = makeFlow({
+      routes: { "/auth/social-links": [methodsReply(["facebook"])] },
+      supported: () => false,
+    });
+    await expect(elsewhere.flow.loadMethods()).resolves.toEqual({
+      kind: "notHere",
+    });
+  });
+
+  it("the read fails > failed, with words", async () => {
+    const { flow } = makeFlow({
+      routes: { "/auth/social-links": [{ body: {}, status: 500 }] },
+    });
+    await expect(flow.loadMethods()).resolves.toEqual({
+      kind: "failed",
+      message: LINK_FAILED,
+    });
+  });
+});
+
+describe("step 1 flow: the password (#4417)", () => {
+  it("signs in with the account's email now and trades that sign-in for the proof", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(deps.signInWithEmail).toHaveBeenCalledWith(
+      "somchai@example.com",
+      "secret12",
+    );
+    expect(api.calls).toEqual([
+      {
+        authorization: "Bearer backend-jwt",
+        body: { idToken: "pw-token", purpose: "social_link" },
+        path: "/auth/reauth/add-sign-in",
+      },
+    ]);
+  });
+
+  it("a wrong password > Incorrect password, and nothing reaches the server", async () => {
+    const { api, flow } = makeFlow({
+      overrides: {
+        signInWithEmail: vi.fn(async () => {
+          throw Object.assign(new Error("bad"), {
+            code: "auth/wrong-password",
+          });
+        }),
+      },
+      routes: {},
+    });
+    await expect(flow.confirmWithPassword("nope")).resolves.toEqual({
+      message: "Incorrect password",
+      ok: false,
+      wrongPassword: true,
+    });
+    expect(api.calls).toEqual([]);
+  });
+
+  it.each([
+    [
+      "FRESH_SIGN_IN_REQUIRED",
+      {
+        message: "That sign-in has expired. Please confirm it's you again.",
+        ok: false,
+      },
+    ],
+    [
+      "SIGN_IN_MISMATCH",
+      {
+        message:
+          "That sign-in belongs to a different account. Use the one you sign in to GoGoCash with.",
+        ok: false,
+      },
+    ],
+    [
+      "PROOF_METHOD_NOT_AVAILABLE",
+      {
+        message:
+          "This way can't confirm it's you right now. Choose another way.",
+        ok: false,
+        otherWay: true,
+      },
+    ],
+    [
+      "SUPPORT_REQUIRED",
+      {
+        message:
+          "For your safety, our support team will confirm it's you before you add a new way to sign in.",
+        ok: false,
+        support: true,
+      },
+    ],
+  ])(
+    "the server answers %s > its words and what to do next",
+    async (code, expected) => {
+      const { flow } = makeFlow({
+        routes: {
+          "/auth/reauth/add-sign-in": [
+            { body: { code, message: "words" }, status: 400 },
+          ],
+        },
+      });
+      await expect(flow.confirmWithPassword("secret12")).resolves.toEqual(
+        expected,
+      );
+    },
+  );
+
+  it("a stale Terms version > the Terms gate checks again", async () => {
+    const recheck = vi.fn();
+    const stop = subscribeLegalAcceptanceRecheck(recheck);
+    const { flow } = makeFlow({
+      routes: {
+        "/auth/reauth/add-sign-in": [
+          { body: { code: "TERMS_REACCEPTANCE_REQUIRED" }, status: 428 },
+        ],
+      },
+    });
+    await expect(flow.confirmWithPassword("secret12")).resolves.toMatchObject({
+      message:
+        "Review and accept the updated Terms of Service first, then try again.",
+      ok: false,
+    });
+    expect(recheck).toHaveBeenCalledTimes(1);
+    stop();
+  });
+});
+
+describe("step 1 flow: a code to the email (#4417)", () => {
+  it("sends the code, then trades its token for the proof", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/request-otp": [{ body: {}, status: 201 }],
+        "/auth/email/verify-otp": [
+          { body: { temp_token: "tmp-1" }, status: 201 },
+        ],
+        "/auth/reauth/add-sign-in": [PROOF],
+      },
+    });
+    await expect(flow.sendEmailCode()).resolves.toEqual({ ok: true });
+    await expect(flow.confirmWithEmailCode("123456")).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(api.calls.map((call) => [call.path, call.body])).toEqual([
+      ["/auth/email/request-otp", { email: "somchai@example.com" }],
+      [
+        "/auth/email/verify-otp",
+        { email: "somchai@example.com", otp: "123456" },
+      ],
+      [
+        "/auth/reauth/add-sign-in",
+        { purpose: "social_link", temp_token: "tmp-1" },
+      ],
+    ]);
+  });
+
+  it("a code sent moments ago > the wait, not a failure", async () => {
+    const { flow } = makeFlow({
+      routes: {
+        "/auth/email/request-otp": [
+          {
+            body: { message: "Please wait 42 seconds before asking again." },
+            status: 400,
+          },
+        ],
+      },
+    });
+    await expect(flow.sendEmailCode()).resolves.toMatchObject({
+      ok: false,
+      retryAfterSeconds: 42,
+    });
+  });
+
+  it("FRESH_EMAIL_CODE_REQUIRED > the kept token is dropped, so the next try verifies a code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { body: { temp_token: "tmp-1" }, status: 201 },
+          { body: { temp_token: "tmp-2" }, status: 201 },
+        ],
+        "/auth/reauth/add-sign-in": [
+          { body: { code: "FRESH_EMAIL_CODE_REQUIRED" }, status: 400 },
+          PROOF,
+        ],
+      },
+    });
+    await expect(flow.confirmWithEmailCode("123456")).resolves.toMatchObject({
+      message: "That code has expired. Send a new code to your current email.",
+      ok: false,
+    });
+    await expect(flow.confirmWithEmailCode("654321")).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+  });
+});
+
+describe("step 1 flow: Facebook and the phone (#4417)", () => {
+  it("Facebook > a sign-in made now, traded for the proof", async () => {
+    const { api, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.confirmWithFacebook()).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(api.calls[0]?.body).toEqual({
+      idToken: "fb-token",
+      purpose: "social_link",
+    });
+  });
+
+  it("Facebook closed by the member > cancelled, nothing said, nothing sent", async () => {
+    const { api, flow } = makeFlow({
+      overrides: {
+        signInWithFacebook: vi.fn(async () => {
+          throw Object.assign(new Error("closed"), {
+            code: "auth/popup-closed-by-user",
+          });
+        }),
+      },
+      routes: {},
+    });
+    await expect(flow.confirmWithFacebook()).resolves.toEqual({
+      cancelled: true,
+      message: "",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("the phone > a code to the account's number, a fresh sign-in, the proof", async () => {
+    const { api, confirmation, deps, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.sendPhoneCode()).resolves.toEqual({ ok: true });
+    expect(deps.sendSms).toHaveBeenCalledWith("+66812346789");
+    await expect(flow.confirmWithPhoneCode("654321")).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(deps.confirmSms).toHaveBeenCalledWith(confirmation, "654321", {
+      freshSignIn: true,
+    });
+    expect(api.calls[0]?.body).toEqual({
+      idToken: "phone-token",
+      purpose: "social_link",
+    });
+  });
+
+  it("the phone proof request fails on the network > the sign-in is kept, so the retry needs no new code", async () => {
+    const { deps, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": ["down", PROOF] },
+    });
+    await flow.sendPhoneCode();
+    await expect(flow.confirmWithPhoneCode("654321")).resolves.toEqual({
+      message: LINK_FAILED,
+      ok: false,
+    });
+    await expect(flow.confirmWithPhoneCode("654321")).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(deps.confirmSms).toHaveBeenCalledTimes(1);
+  });
+
+  it("an expired phone code > the code words", async () => {
+    const { flow } = makeFlow({
+      overrides: {
+        confirmSms: vi.fn(async () => {
+          throw Object.assign(new Error("expired"), {
+            code: "auth/code-expired",
+          });
+        }),
+      },
+      routes: {},
+    });
+    await flow.sendPhoneCode();
+    await expect(flow.confirmWithPhoneCode("000000")).resolves.toEqual({
+      message:
+        "That code is invalid or expired. Check the code or request a new one.",
+      ok: false,
+    });
+  });
+});
+
+describe("step 1 flow: the account it started for (#4417)", () => {
+  it("a stored session for another account > nothing reaches Firebase or the server", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: {},
+      session: { _id: "member-2", access_token: "other-jwt" },
+    });
+    const expired = {
+      message: "Your session expired. Sign in again, then link your account.",
+      ok: false,
+    };
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual(
+      expired,
+    );
+    await expect(flow.confirmWithFacebook()).resolves.toEqual(expired);
+    await expect(flow.sendPhoneCode()).resolves.toEqual(expired);
+    await expect(flow.loadMethods()).resolves.toEqual({
+      kind: "failed",
+      message: expired.message,
+    });
+    expect(deps.signInWithEmail).not.toHaveBeenCalled();
+    expect(deps.signInWithFacebook).not.toHaveBeenCalled();
+    expect(deps.sendSms).not.toHaveBeenCalled();
+    expect(api.calls).toEqual([]);
+  });
+});

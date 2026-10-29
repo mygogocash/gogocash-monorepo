@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
+import type { RequestStepUpProof } from "@mobile/auth/addSignInProof";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -29,6 +30,7 @@ import {
   SocialLinkInAppBrowserError,
 } from "@mobile/account/socialLinkInAppBrowser";
 import {
+  SocialLinkStepUpClosedError,
   toSocialLinkOutcome,
   type SocialLinkOutcome,
 } from "@mobile/account/socialLinkOutcome";
@@ -115,9 +117,17 @@ async function assertBackendSessionOwner(
   }
 }
 
+/** #4417: at most this many "confirm it's you" rounds for one link. */
+const MAX_STEP_UP_ROUNDS = 2;
+
 async function acquireCredentialAndLink(
   provider: SocialLinkProvider,
-  args: { apiUrl: string; expectedIdentity: MobileSessionIdentity },
+  args: {
+    apiUrl: string;
+    expectedIdentity: MobileSessionIdentity;
+    /** #4417: the page's sheet; absent, a step-up refusal keeps its words. */
+    requestProof?: RequestStepUpProof;
+  },
 ): Promise<SocialLinkState> {
   if (provider === "google" || provider === "facebook") {
     let idToken: string;
@@ -146,17 +156,43 @@ async function acquireCredentialAndLink(
         await import("@mobile/auth/nativeFacebookAuth");
       ({ idToken } = await signInWithNativeFacebook());
     }
-    const context = await requireBackendSession(args.expectedIdentity);
-    const next = await linkFirebaseSocialAccount({
-      apiUrl: args.apiUrl,
-      backendAccessToken: context.backendAccessToken,
-      idToken,
-    });
-    await assertBackendSessionOwner(
-      context.sessionStore,
-      args.expectedIdentity,
-    );
-    return next;
+    // #4417: while a server switch is on, the link may ask "confirm it's you"
+    // first. Step 1 runs in the page's sheet, then the same token goes again
+    // with the proof. The proof lives only in this call.
+    let reauthProof: string | undefined;
+    for (let round = 0; ; round += 1) {
+      const context = await requireBackendSession(args.expectedIdentity);
+      try {
+        const next = await linkFirebaseSocialAccount({
+          apiUrl: args.apiUrl,
+          backendAccessToken: context.backendAccessToken,
+          idToken,
+          ...(reauthProof ? { reauthProof } : {}),
+        });
+        await assertBackendSessionOwner(
+          context.sessionStore,
+          args.expectedIdentity,
+        );
+        return next;
+      } catch (error) {
+        if (
+          !(error instanceof SocialLinkError) ||
+          (error.code !== "STEP_UP_REQUIRED" &&
+            error.code !== "SUPPORT_REQUIRED") ||
+          round >= MAX_STEP_UP_ROUNDS ||
+          !args.requestProof
+        ) {
+          throw error;
+        }
+        const proof = await args.requestProof({
+          again: reauthProof !== undefined,
+          purpose: "social_link",
+          support: error.code === "SUPPORT_REQUIRED",
+        });
+        if (!proof) throw new SocialLinkStepUpClosedError();
+        reauthProof = proof;
+      }
+    }
   }
 
   if (provider === "telegram") {
@@ -219,7 +255,12 @@ async function acquireCredentialAndLink(
   }
 }
 
-export function useSocialLinks(): SocialLinkController {
+export function useSocialLinks(
+  options: { requestProof?: RequestStepUpProof } = {},
+): SocialLinkController {
+  // #4417: the page's "Confirm it's you" sheet; the latest one is used.
+  const requestProofRef = useRef(options.requestProof);
+  requestProofRef.current = options.requestProof;
   const env = getMobileEnv();
   const backendSupported = env.accountDataSource === "backend";
   const sessionSnapshot = useMobileSessionSnapshot();
@@ -356,9 +397,17 @@ export function useSocialLinks(): SocialLinkController {
           code: "UNSUPPORTED_PLATFORM",
         } as const);
       }
-      return run(provider, (args) => acquireCredentialAndLink(provider, args), {
-        status: "linked",
-      });
+      return run(
+        provider,
+        (args) =>
+          acquireCredentialAndLink(provider, {
+            ...args,
+            requestProof: requestProofRef.current,
+          }),
+        {
+          status: "linked",
+        },
+      );
     },
     [isProviderSupported, run],
   );

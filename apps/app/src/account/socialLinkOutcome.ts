@@ -34,6 +34,14 @@ export type SocialLinkOutcome =
   | { status: "redirecting" }
   | { status: "unlinked" };
 
+/** #4417: the member closed "Confirm it's you": nothing was linked and nothing needs saying. */
+export class SocialLinkStepUpClosedError extends Error {
+  constructor() {
+    super("Social link step 1 closed");
+    this.name = "SocialLinkStepUpClosedError";
+  }
+}
+
 /** Providers signal a dismissed popup/SDK picker with one of these auth codes. */
 const PROVIDER_CANCELLED_CODES = new Set([
   "auth/popup-closed-by-user",
@@ -46,6 +54,9 @@ function readErrorCode(error: unknown): string {
 }
 
 export function toSocialLinkOutcome(error: unknown): SocialLinkOutcome {
+  if (error instanceof SocialLinkStepUpClosedError) {
+    return { status: "cancelled" };
+  }
   // Ordered before the cancellation check on purpose: the redirect error carries
   // the same `auth/popup-closed-by-user` code (so sign-in callers stop spinning),
   // but a redirect is in-progress work, not an abandoned attempt.
@@ -107,6 +118,10 @@ export const socialLinkFailureCopy: Record<SocialLinkFailureCode, string> = {
     "This sign-in method is temporarily unavailable. Please try again.",
   SESSION_REAUTH_REQUIRED:
     "Your session expired. Sign in again, then link your account.",
+  STEP_UP_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a new way to sign in.",
   UNSUPPORTED_PLATFORM:
     "Account linking is available on the GoGoCash website for now. Open your profile there to link this account.",
 };

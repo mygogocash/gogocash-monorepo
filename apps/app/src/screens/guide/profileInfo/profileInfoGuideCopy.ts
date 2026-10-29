@@ -97,4 +97,11 @@ export const PROFILE_INFO_GUIDE_COPY = {
   hidePassword: "Hide password",
   tryAgain: "Something went wrong. Please try again.",
   ok: "OK",
+  stepUpTitle: "Confirm it's you",
+  stepUpUsePassword: "Use your password",
+  stepUpFacebook: "Confirm with Facebook",
+  stepUpAgain: "Your last confirmation has expired. Confirm it's you again.",
+  stepUpOtherWay: "Use another way",
+  stepUpLoading: "Loading…",
+  stepUpTryAgain: "Try again",
 } as const;

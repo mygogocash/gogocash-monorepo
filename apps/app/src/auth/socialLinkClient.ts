@@ -1,4 +1,5 @@
 import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
+import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
 
 /**
  * Client for the authenticated social-link endpoints (`/auth/link/*`).
@@ -30,7 +31,11 @@ export type SocialLinkErrorCode =
   | "PRIMARY_METHOD"
   | "PROVIDER_MISMATCH"
   | "PROVIDER_UNAVAILABLE"
-  | "SESSION_REAUTH_REQUIRED";
+  | "SESSION_REAUTH_REQUIRED"
+  /** #4417: the server asks "confirm it's you" before this link. */
+  | "STEP_UP_REQUIRED"
+  /** #4417: no proof counts for this member; support confirms it is them. */
+  | "SUPPORT_REQUIRED";
 
 export class SocialLinkError extends Error {
   constructor(
@@ -83,6 +88,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function toSocialLinkError(status: number, payload: unknown): SocialLinkError {
   const code =
     isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
+
+  // #4417: the link asks for step 1 or for support (only while a server switch is on).
+  const stepUp = readAddRouteStepUp(status, payload);
+  if (stepUp) return new SocialLinkError(stepUp, status);
 
   switch (code) {
     case "SOCIAL_LINK_IDENTITY_TAKEN":
@@ -205,12 +214,17 @@ export async function fetchSocialLinkState(
 /** Google / Facebook — the credential is a Firebase ID token from the popup. */
 export async function linkFirebaseSocialAccount({
   idToken,
+  reauthProof,
   ...args
-}: BaseArgs & { idToken: string }): Promise<SocialLinkState> {
+}: BaseArgs & {
+  idToken: string;
+  /** #4417: the `social_link` proof, sent only after the server asked for it. */
+  reauthProof?: string;
+}): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: { idToken },
+      body: reauthProof ? { idToken, reauth_proof: reauthProof } : { idToken },
       method: "POST",
       path: "/auth/link/social",
     }),

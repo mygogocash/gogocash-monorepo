@@ -1,4 +1,7 @@
+import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
+
 export type EmailLinkErrorCode =
+  | "ADD_SIGN_IN_PROOF_REQUIRED"
   | "AUTH_SERVICE_UNAVAILABLE"
   | "CURRENT_EMAIL_MISMATCH"
   | "CURRENT_EMAIL_PROOF_REQUIRED"
@@ -15,7 +18,9 @@ export type EmailLinkErrorCode =
   | "NEW_EMAIL_CODE_REQUIRED"
   | "NEW_EMAIL_PASSWORD_REQUIRED"
   | "NO_CURRENT_EMAIL"
+  | "PROOF_METHOD_NOT_AVAILABLE"
   | "SESSION_REAUTH_REQUIRED"
+  | "SUPPORT_REQUIRED"
   | "TERMS_REACCEPTANCE_REQUIRED";
 
 const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
@@ -43,6 +48,12 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
     "Verify this email with a new code before creating the password.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session is required to link this email.",
+  ADD_SIGN_IN_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  PROOF_METHOD_NOT_AVAILABLE:
+    "This way can't confirm it's you right now. Choose another way.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a new way to sign in.",
   TERMS_REACCEPTANCE_REQUIRED:
     "Review and accept the updated Terms of Service first, then try again.",
 };
@@ -180,9 +191,12 @@ export async function linkEmailPassword(input: {
   backendAccessToken: string;
   firebaseIdToken: string;
   tempToken: string;
+  /** #4417: the `email_password_link` proof, sent only after the server asked for it. */
+  reauthProof?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ email?: string }> {
   const storedToken = input.backendAccessToken.trim();
+  const reauthProof = input.reauthProof?.trim() ?? "";
   if (!storedToken) {
     throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
   }
@@ -191,6 +205,7 @@ export async function linkEmailPassword(input: {
     {
       body: JSON.stringify({
         idToken: input.firebaseIdToken,
+        ...(reauthProof ? { reauth_proof: reauthProof } : {}),
         temp_token: input.tempToken,
       }),
       headers: {
@@ -203,6 +218,14 @@ export async function linkEmailPassword(input: {
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    // #4417: the link asks for step 1 or for support (only while a server switch is on).
+    const stepUp = readAddRouteStepUp(response.status, payload);
+    if (stepUp === "STEP_UP_REQUIRED") {
+      throw new EmailLinkError("ADD_SIGN_IN_PROOF_REQUIRED", response.status);
+    }
+    if (stepUp === "SUPPORT_REQUIRED") {
+      throw new EmailLinkError("SUPPORT_REQUIRED", response.status);
+    }
     const message = getResponseMessage(payload);
     if (response.status === 409 || message.includes("already linked")) {
       throw new EmailLinkError("EMAIL_ALREADY_LINKED", response.status);
@@ -270,6 +293,12 @@ export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
     "This account has no verified email yet. Add an email from Profile instead.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session expired. Sign in again, then change your email.",
+  ADD_SIGN_IN_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  PROOF_METHOD_NOT_AVAILABLE:
+    "This way can't confirm it's you right now. Choose another way.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you change your email.",
   TERMS_REACCEPTANCE_REQUIRED:
     "Review and accept the updated Terms of Service first, then try again.",
 };
@@ -286,6 +315,8 @@ const EMAIL_CHANGE_SERVER_CODES: ReadonlySet<string> =
     "NEW_EMAIL_CODE_REQUIRED",
     "NEW_EMAIL_PASSWORD_REQUIRED",
     "NO_CURRENT_EMAIL",
+    "PROOF_METHOD_NOT_AVAILABLE",
+    "SUPPORT_REQUIRED",
   ]);
 
 function getResponseCode(payload: unknown): string {

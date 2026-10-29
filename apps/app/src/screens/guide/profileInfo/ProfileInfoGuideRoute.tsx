@@ -36,6 +36,7 @@ import { useProfileInfoEmailChange } from "./useProfileInfoEmailChange";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
 import { useProfileInfoPhoneChange } from "./useProfileInfoPhoneChange";
 import { useProfileInfoSave } from "./useProfileInfoSave";
+import { useAddSignInStepUp } from "./useAddSignInStepUp";
 
 /** Today's four ways in, by their own brand names (Apple and X stay dormant, as today). */
 const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider: SocialLinkProvider }> = [
@@ -48,7 +49,8 @@ const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider
 function useSignInRows() {
   const tc = useCopy();
   const toast = useToast();
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks();
+  const stepUp = useAddSignInStepUp();
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof });
   const rows: ProfileInfoSignInRow[] = SIGN_IN.map((entry) => ({
     ...entry,
     busy: busyProvider === entry.provider,
@@ -76,7 +78,7 @@ function useSignInRows() {
       playHaptic("saveFailed");
     }
   };
-  return { rows, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
+  return { rows, sheet: stepUp.sheet, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
 }
 
 /** Today's postcode list loads on first use; the page asks for it and gets it once. */
@@ -168,6 +170,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           userId={userId}
         />
       </KeyboardAwareScreen>
+      {signIn.sheet}
     </View>
   );
 }

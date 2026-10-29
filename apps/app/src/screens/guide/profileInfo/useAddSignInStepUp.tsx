@@ -1,0 +1,171 @@
+import {
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Platform } from "react-native";
+
+import {
+  resolveProfileEmail,
+  resolveProfilePhone,
+} from "@mobile/account/profileIdentity";
+import { isRestrictedInAppBrowser } from "@mobile/account/socialLinkInAppBrowser";
+import {
+  type RequestStepUpProof,
+  resolveStepUpMethodSupport,
+  type StepUpProofRequest,
+} from "@mobile/auth/addSignInProof";
+import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSession,
+} from "@mobile/auth/session";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { getMobileEnv } from "@mobile/config/env";
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
+
+import { createAddSignInStepUpFlow } from "./addSignInStepUpFlow";
+import {
+  type AddSignInStepUpActions,
+  AddSignInStepUpSheet,
+} from "./AddSignInStepUpSheet";
+import { toAccountPhoneE164 } from "./phoneChangeFlow";
+
+// Firebase loads on use, as the change-email and change-phone sheets do.
+const loadEmailPasswordAuth = () => import("@mobile/auth/emailPasswordAuth");
+const loadFirebasePhoneAuth = () => import("@mobile/auth/firebasePhoneAuth");
+let webFacebookAuth: Promise<
+  typeof import("@mobile/auth/firebaseSocialLinkAuth")
+> | null = null;
+/** Warmed when the sheet opens, so the Facebook pop-up opens within the tap. */
+const loadWebFacebookAuth = () =>
+  (webFacebookAuth ??= import("@mobile/auth/firebaseSocialLinkAuth"));
+
+const lower = (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
+
+/** The sheet's actions for the account signed in now and this add route. */
+function stepUpActionsFor(
+  session: MobileSession | null,
+  request: StepUpProofRequest,
+): AddSignInStepUpActions {
+  const env = getMobileEnv();
+  const email = lower(resolveProfileEmail(session));
+  const phone = resolveProfilePhone(session).trim();
+  const identity = resolveMobileSessionIdentity(session);
+  return {
+    email,
+    phone,
+    start: (sendSms) =>
+      createAddSignInStepUpFlow({
+        accountDataSource: env.accountDataSource,
+        apiUrl: env.apiUrl,
+        confirmSms: async (confirmation, code, options) =>
+          (await loadFirebasePhoneAuth()).confirmPhoneOtp(
+            confirmation,
+            code,
+            options,
+          ),
+        email,
+        getStore: () => getSharedSessionStore(),
+        isMethodSupported: (method) =>
+          resolveStepUpMethodSupport(method, {
+            hasEmail: email !== "",
+            hasPhone: toAccountPhoneE164(phone) !== "",
+            nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
+            platform: Platform.OS,
+            purpose: request.purpose,
+            restrictedInAppBrowser:
+              Platform.OS === "web" &&
+              typeof navigator !== "undefined" &&
+              isRestrictedInAppBrowser(navigator.userAgent),
+          }),
+        owner: {
+          accessToken: identity?.accessToken ?? "",
+          accountId: identity?.accountId ?? null,
+        },
+        phone,
+        purpose: request.purpose,
+        sendSms,
+        signInWithEmail: async (address, password) =>
+          (await loadEmailPasswordAuth()).signInWithEmail(address, password),
+        signInWithFacebook: async () => {
+          if (Platform.OS === "web") {
+            return {
+              idToken: await (
+                await loadWebFacebookAuth()
+              ).requestFirebaseSocialLinkToken("facebook"),
+            };
+          }
+          return (
+            await import("@mobile/auth/nativeFacebookAuth")
+          ).signInWithNativeFacebook();
+        },
+      }),
+  };
+}
+
+/**
+ * #4417 and #3670: one "Confirm it's you" sheet per page. `requestProof`
+ * opens it for one add and resolves with the proof, or null when the member
+ * closes it. Render `sheet` once on the page. The proof is never kept in state.
+ */
+export function useAddSignInStepUp(): {
+  requestProof: RequestStepUpProof;
+  sheet: ReactElement;
+} {
+  const session = useMobileSessionSnapshot();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const [open, setOpen] = useState<{
+    key: number;
+    request: StepUpProofRequest;
+  } | null>(null);
+  const resolveRef = useRef<((proof: string | null) => void) | null>(null);
+
+  // A sheet still open when the page goes answers "closed": no add waits forever.
+  useEffect(
+    () => () => {
+      resolveRef.current?.(null);
+      resolveRef.current = null;
+    },
+    [],
+  );
+
+  const requestProof = useCallback<RequestStepUpProof>((request) => {
+    // A second request closes the first.
+    resolveRef.current?.(null);
+    if (Platform.OS === "web") void loadWebFacebookAuth();
+    return new Promise<string | null>((resolve) => {
+      resolveRef.current = resolve;
+      setOpen((current) => ({ key: (current?.key ?? 0) + 1, request }));
+    });
+  }, []);
+
+  const settle = useCallback((proof: string | null) => {
+    const resolve = resolveRef.current;
+    resolveRef.current = null;
+    setOpen(null);
+    resolve?.(proof);
+  }, []);
+
+  // Each host draws this element on every render, so the presence stays mounted
+  // and the sheet slides out on close, as ProfileInfoGuide's sheets do.
+  const sheet = (
+    <GuideSheetPresence>
+      {open ? (
+        <AddSignInStepUpSheet
+          actions={stepUpActionsFor(sessionRef.current, open.request)}
+          key={open.key}
+          onClose={() => settle(null)}
+          onProven={(proof) => settle(proof)}
+          request={open.request}
+        />
+      ) : null}
+    </GuideSheetPresence>
+  );
+  return { requestProof, sheet };
+}

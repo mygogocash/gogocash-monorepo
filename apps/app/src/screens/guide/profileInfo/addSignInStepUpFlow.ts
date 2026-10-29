@@ -1,0 +1,364 @@
+import {
+  type AddSignInPurpose,
+  fetchStepUpMethods,
+  proveForSignInAdd,
+  STEP_UP_ERROR_COPY,
+  StepUpError,
+  type StepUpMethod,
+} from "@mobile/auth/addSignInProof";
+import {
+  isOtpCodeError,
+  sendErrorCopy,
+  toSendErrorKind,
+} from "@mobile/auth/authSendErrorKind";
+import {
+  emailAuthErrorCopy,
+  toEmailAuthErrorKind,
+} from "@mobile/auth/emailAuthErrorKind";
+import {
+  EMAIL_CHANGE_ERROR_COPY,
+  EmailLinkError,
+  requestEmailOtp,
+  verifyEmailOtp,
+} from "@mobile/auth/emailLink";
+import type {
+  ConfirmPhoneOtpOptions,
+  PhoneOtpConfirmation,
+} from "@mobile/auth/firebasePhoneAuth";
+import { PHONE_CHANGE_ERROR_COPY } from "@mobile/auth/phoneLink";
+import type { AccountDataSource } from "@mobile/auth/routeGuard";
+import {
+  mobileSessionMatchesIdentity,
+  type MobileSessionIdentity,
+  type MobileSessionStore,
+} from "@mobile/auth/session";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import {
+  socialLinkFailureCopy,
+  toSocialLinkOutcome,
+} from "@mobile/account/socialLinkOutcome";
+import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
+
+import { type SendSms, toAccountPhoneE164 } from "./phoneChangeFlow";
+import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
+
+/**
+ * #4417 and #3670 step 1, "confirm it's you", for one add route. It runs only
+ * after the server refused the add asking for it. One flow per opening of the
+ * sheet: the email code token and the phone sign-in live in this flow's memory
+ * only, and the proof is handed back once and kept nowhere. Nothing here logs,
+ * stores or puts in a URL a proof, a token, a code, a password, an address or
+ * a number. Before every request the flow re-reads the stored session and
+ * stops if it is not the account it started for. Every sign-in is made now.
+ */
+
+export type StepUpMethods =
+  | { kind: "methods"; methods: StepUpMethod[] }
+  /** No way counts for this member: support confirms it is them. */
+  | { kind: "support" }
+  /** Ways count, but none runs on this device. */
+  | { kind: "notHere" }
+  | { kind: "failed"; message: string };
+
+export type StepUpOutcome =
+  | { ok: true; proof?: string }
+  | {
+      ok: false;
+      /** English catalogue copy; the sheet shows it through tc(). "" says nothing. */
+      message: string;
+      /** The member closed the provider's window. */
+      cancelled?: boolean;
+      /** No way counts: the sheet shows the support path. */
+      support?: boolean;
+      /** This way does not count now: back to the list, read again. */
+      otherWay?: boolean;
+      wrongPassword?: boolean;
+      /** A code went out moments ago; another may be sent after this many seconds. */
+      retryAfterSeconds?: number;
+    };
+
+type StepUpFailure = Extract<StepUpOutcome, { ok: false }>;
+
+export type AddSignInStepUpFlow = {
+  loadMethods(): Promise<StepUpMethods>;
+  confirmWithPassword(password: string): Promise<StepUpOutcome>;
+  sendEmailCode(): Promise<StepUpOutcome>;
+  confirmWithEmailCode(code: string): Promise<StepUpOutcome>;
+  confirmWithFacebook(): Promise<StepUpOutcome>;
+  sendPhoneCode(): Promise<StepUpOutcome>;
+  confirmWithPhoneCode(code: string): Promise<StepUpOutcome>;
+};
+
+export type AddSignInStepUpFlowDeps = {
+  accountDataSource: AccountDataSource;
+  apiUrl: string;
+  purpose: AddSignInPurpose;
+  /** The account's email on this device ("" when none). */
+  email: string;
+  /** The account's phone on this device ("" when none). */
+  phone: string;
+  /** The account the flow started for. */
+  owner: MobileSessionIdentity;
+  getStore(): Promise<Pick<MobileSessionStore, "getSession"> | null>;
+  isMethodSupported(method: StepUpMethod): boolean;
+  /** A Firebase password sign-in made now. */
+  signInWithEmail(
+    email: string,
+    password: string,
+  ): Promise<{ idToken: string }>;
+  /** A Facebook sign-in made now: the pop-up on the web, the SDK on a phone. */
+  signInWithFacebook(): Promise<{ idToken: string }>;
+  sendSms: SendSms;
+  /** Signs in to Firebase with the code just sent and returns that sign-in's ID token. */
+  confirmSms(
+    confirmation: PhoneOtpConfirmation,
+    code: string,
+    options: ConfirmPhoneOtpOptions,
+  ): Promise<{ idToken: string }>;
+  fetchImpl?: typeof fetch;
+};
+
+const OK: StepUpOutcome = { ok: true };
+/** Every phone code signs in now (#2816), as in the change-phone flow. */
+const FRESH: ConfirmPhoneOtpOptions = { freshSignIn: true };
+/** These say "this way does not count now": the member picks another. */
+const OTHER_WAY_CODES: ReadonlySet<string> = new Set([
+  "NO_CURRENT_EMAIL",
+  "PROOF_METHOD_NOT_AVAILABLE",
+  "USE_EMAIL_CODE",
+]);
+/** Email-code refusals whose change-email words fit here too. */
+const EMAIL_CODE_CODES: ReadonlySet<string> = new Set([
+  "EMAIL_OTP_COOLDOWN",
+  "EMAIL_OTP_EXPIRED",
+  "EMAIL_OTP_INVALID",
+  "EMAIL_VERIFICATION_REQUIRED",
+]);
+
+/** A step-1 refusal by its code, an email-code refusal by its code, else try again. */
+function failure(error: unknown): StepUpFailure {
+  if (error instanceof StepUpError) {
+    if (error.code === "TERMS_REACCEPTANCE_REQUIRED") {
+      requestLegalAcceptanceRecheck();
+    }
+    return {
+      message: STEP_UP_ERROR_COPY[error.code],
+      ok: false,
+      ...(error.code === "SUPPORT_REQUIRED" ? { support: true } : {}),
+      ...(OTHER_WAY_CODES.has(error.code) ? { otherWay: true } : {}),
+    };
+  }
+  if (error instanceof EmailLinkError) {
+    return {
+      message: EMAIL_CODE_CODES.has(error.code)
+        ? EMAIL_CHANGE_ERROR_COPY[error.code]
+        : STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE,
+      ok: false,
+      ...(error.retryAfterSeconds === undefined
+        ? {}
+        : { retryAfterSeconds: error.retryAfterSeconds }),
+    };
+  }
+  return { message: STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE, ok: false };
+}
+
+/** Only a failure the server did not decide, or a lost session, keeps the phone sign-in. */
+function keepsPhoneSignIn(error: unknown): boolean {
+  return (
+    !(error instanceof StepUpError) ||
+    error.code === "AUTH_SERVICE_UNAVAILABLE" ||
+    error.code === "SESSION_REAUTH_REQUIRED"
+  );
+}
+
+export function createAddSignInStepUpFlow(
+  deps: AddSignInStepUpFlowDeps,
+): AddSignInStepUpFlow {
+  const email = deps.email.trim().toLowerCase();
+  const accountPhone = toAccountPhoneE164(deps.phone);
+  const api = { apiUrl: deps.apiUrl, fetchImpl: deps.fetchImpl };
+  let emailTempToken = "";
+  let confirmation: PhoneOtpConfirmation | null = null;
+  let phoneIdToken = "";
+
+  /** The stored session's token, only while it is still the account this flow started for. */
+  async function liveSession(): Promise<string> {
+    const store = await deps.getStore();
+    const session = store ? await store.getSession() : null;
+    if (
+      !store ||
+      !session ||
+      !mobileSessionMatchesIdentity(session, deps.owner) ||
+      !hasUsableMobileSessionToken(session, deps.accountDataSource)
+    ) {
+      throw new StepUpError("SESSION_REAUTH_REQUIRED");
+    }
+    return String(session.access_token);
+  }
+
+  /** Trade one fresh credential for the proof of this flow's add route. */
+  async function prove(
+    credential: { idToken: string } | { tempToken: string },
+  ): Promise<string> {
+    const backendAccessToken = await liveSession();
+    return (
+      await proveForSignInAdd({
+        ...api,
+        backendAccessToken,
+        purpose: deps.purpose,
+        ...credential,
+      })
+    ).reauthProof;
+  }
+
+  return {
+    async loadMethods() {
+      try {
+        const backendAccessToken = await liveSession();
+        const listed = (
+          await fetchStepUpMethods({ ...api, backendAccessToken })
+        ).filter(
+          // A first phone never proves with a phone (the API does not list it there either).
+          (method) => deps.purpose !== "phone_add" || method !== "phone_code",
+        );
+        if (listed.length === 0) return { kind: "support" };
+        const here = listed.filter((method) => deps.isMethodSupported(method));
+        return here.length === 0
+          ? { kind: "notHere" }
+          : { kind: "methods", methods: here };
+      } catch (error) {
+        return { kind: "failed", message: failure(error).message };
+      }
+    },
+
+    async confirmWithPassword(password) {
+      try {
+        await liveSession();
+        const { idToken } = await deps.signInWithEmail(email, password);
+        return { ok: true, proof: await prove({ idToken }) };
+      } catch (error) {
+        if (error instanceof StepUpError || error instanceof EmailLinkError) {
+          return failure(error);
+        }
+        const kind = toEmailAuthErrorKind(error);
+        if (kind === "invalid-credentials") {
+          return {
+            message: COPY.wrongPassword,
+            ok: false,
+            wrongPassword: true,
+          };
+        }
+        if (kind === "rate-limit") {
+          return { message: emailAuthErrorCopy["rate-limit"], ok: false };
+        }
+        return failure(error);
+      }
+    },
+
+    async sendEmailCode() {
+      try {
+        await liveSession();
+        await requestEmailOtp({ ...api, email });
+        // A new code means a new token: the kept one belongs to the code before.
+        emailTempToken = "";
+        return OK;
+      } catch (error) {
+        const outcome = failure(error);
+        // A cooldown means a code is already on its way.
+        if (outcome.retryAfterSeconds !== undefined) emailTempToken = "";
+        return outcome;
+      }
+    },
+
+    async confirmWithEmailCode(code) {
+      try {
+        await liveSession();
+        // The code is spent once it verifies and its token lasts five minutes:
+        // a proof refused after that is tried again with the same token.
+        if (!emailTempToken) {
+          emailTempToken = (await verifyEmailOtp({ ...api, email, otp: code }))
+            .tempToken;
+        }
+        const proof = await prove({ tempToken: emailTempToken });
+        emailTempToken = "";
+        return { ok: true, proof };
+      } catch (error) {
+        // The server no longer takes this token: the next try needs a new code.
+        if (
+          error instanceof StepUpError &&
+          error.code === "FRESH_EMAIL_CODE_REQUIRED"
+        ) {
+          emailTempToken = "";
+        }
+        return failure(error);
+      }
+    },
+
+    async confirmWithFacebook() {
+      try {
+        await liveSession();
+        const { idToken } = await deps.signInWithFacebook();
+        return { ok: true, proof: await prove({ idToken }) };
+      } catch (error) {
+        if (error instanceof StepUpError) return failure(error);
+        const outcome = toSocialLinkOutcome(error);
+        if (outcome.status === "cancelled") {
+          return { cancelled: true, message: "", ok: false };
+        }
+        if (outcome.status === "failed" && outcome.code !== "LINK_FAILED") {
+          return { message: socialLinkFailureCopy[outcome.code], ok: false };
+        }
+        return failure(error);
+      }
+    },
+
+    async sendPhoneCode() {
+      if (!accountPhone) {
+        return {
+          message: STEP_UP_ERROR_COPY.PROOF_METHOD_NOT_AVAILABLE,
+          ok: false,
+          otherWay: true,
+        };
+      }
+      try {
+        await liveSession();
+        confirmation = await deps.sendSms(accountPhone);
+        phoneIdToken = "";
+        return OK;
+      } catch (error) {
+        if (error instanceof StepUpError) return failure(error);
+        return { message: sendErrorCopy[toSendErrorKind(error)], ok: false };
+      }
+    },
+
+    async confirmWithPhoneCode(code) {
+      try {
+        await liveSession();
+        if (!phoneIdToken) {
+          if (!confirmation) {
+            return {
+              message: PHONE_CHANGE_ERROR_COPY.PHONE_VERIFICATION_REQUIRED,
+              ok: false,
+            };
+          }
+          phoneIdToken = (await deps.confirmSms(confirmation, code, FRESH))
+            .idToken;
+          confirmation = null;
+        }
+        const proof = await prove({ idToken: phoneIdToken });
+        phoneIdToken = "";
+        return { ok: true, proof };
+      } catch (error) {
+        if (!keepsPhoneSignIn(error)) phoneIdToken = "";
+        if (error instanceof StepUpError) return failure(error);
+        if (isOtpCodeError(error)) {
+          return {
+            message: PHONE_CHANGE_ERROR_COPY.PHONE_VERIFICATION_REQUIRED,
+            ok: false,
+          };
+        }
+        return failure(error);
+      }
+    },
+  };
+}
