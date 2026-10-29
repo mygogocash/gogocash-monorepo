@@ -6077,6 +6077,7 @@ describe('AuthService', () => {
       jwtService.verify.mockReturnValue({
         userId: USER_ID,
         firebaseId: 'pw-old',
+        passwordLoginId: 'pw-stale',
         typ: 'refresh',
       });
 
@@ -6104,6 +6105,7 @@ describe('AuthService', () => {
       jwtService.verify.mockReturnValue({
         userId: USER_ID,
         firebaseId: 'pw-old',
+        passwordLoginId: 'pw-stale',
         typ: 'refresh',
       });
 

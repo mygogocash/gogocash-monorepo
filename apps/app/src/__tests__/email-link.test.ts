@@ -164,7 +164,7 @@ describe("emailLink change email (#3664)", () => {
     });
   });
 
-  it.each([429, 503])(
+  it.each([429, 500, 503])(
     "verifyEmailOtp > given %i > then the service is unavailable, never an expired code",
     async (status) => {
       const fetchImpl = vi.fn().mockResolvedValue({

@@ -120,13 +120,14 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => activeSession,
 }));
 
+const sessionLogins = vi.hoisted(() => ({ ids: ["firebase-user-a"] }));
 vi.mock("@mobile/auth/session", async () => {
   const actual = await vi.importActual<typeof import("@mobile/auth/session")>(
     "@mobile/auth/session",
   );
   return {
     ...actual,
-    resolveMobileSessionFirebaseIds: () => ["firebase-user-a"],
+    resolveMobileSessionFirebaseIds: () => sessionLogins.ids,
   };
 });
 
@@ -1442,5 +1443,48 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
 
     expect(await screen.findByText(/Passwords do not match/)).toBeTruthy();
     expect(changeEmailPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("CustomerAccountSettingsScreen change-password, the token's password login (#3664 review)", () => {
+  beforeEach(() => {
+    hasEmailPasswordCredential.mockReset().mockReturnValue(true);
+    changeEmailPassword.mockReset().mockResolvedValue(undefined);
+    sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
+    activeSession.provider = "password";
+    activeSession.has_email_password = true;
+  });
+
+  afterEach(() => {
+    sessionLogins.ids = ["firebase-user-a"];
+    activeSession.provider = undefined;
+    activeSession.has_email_password = undefined;
+    vi.unstubAllEnvs();
+  });
+
+  it("given the device's Firebase password user is the token's passwordLoginId, not its firebaseId > then the card shows and no reset link is offered", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    sessionLogins.ids = ["firebase-user-old", "firebase-user-a"];
+    renderScreen();
+
+    expect(await screen.findByPlaceholderText("New password")).toBeTruthy();
+    await waitFor(() =>
+      expect(hasEmailPasswordCredential.mock.calls.length).toBeGreaterThanOrEqual(2),
+    );
+    await act(async () => {});
+    expect(
+      screen.queryByRole("button", { name: "Send a password reset email" }),
+    ).toBeNull();
+  });
+
+  it("given the device's Firebase password user is neither login > then no card, and the reset link is offered", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    sessionLogins.ids = ["firebase-user-old"];
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: "Send a password reset email" }),
+    ).toBeTruthy();
+    expect(screen.queryByPlaceholderText("New password")).toBeNull();
   });
 });

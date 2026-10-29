@@ -1253,3 +1253,115 @@ describe("change email flow: two error lines (#3664)", () => {
     });
   });
 });
+
+describe("change email flow: the refresh re-checks the account (#3664 review)", () => {
+  it("the device account changes on the refused proof > no profile read, and the other account's session is untouched", async () => {
+    const { api, flow, state, store } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+      onRequest: (path, live) => {
+        if (path === "/auth/reauth/email") live.session = OTHER;
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: "confirm",
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+      ok: false,
+    });
+    expect(api.calls.map((call) => call.path)).not.toContain("/user/profile");
+    expect(state.session).toEqual(OTHER);
+    expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+  });
+
+  it("the device account changes while the profile is read > the write is refused, and the other account's session is untouched", async () => {
+    const { flow, state, store } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+      onRequest: (path, live) => {
+        if (path === "/user/profile") live.session = OTHER;
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: "confirm",
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+      ok: false,
+    });
+    expect(state.session).toEqual(OTHER);
+    expect(store.updateSessionIfAccessTokenMatches).toHaveBeenCalledWith(
+      "backend-jwt",
+      { email: "admin.set@example.com" },
+    );
+  });
+
+  it("after a refresh > the kept code token is gone: the next code proof checks a code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+          { status: 200, body: { temp_token: "current-temp-2" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+          { status: 201, body: { reauth_proof: "proof-2" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toMatchObject({
+      refreshed: true,
+    });
+    await flow.confirmWithCode("654321");
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+  });
+
+  it("after a refresh on the change > the new address's code token is gone too: the next finish checks its code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/reauth/password": [
+          { status: 201, body: { reauth_proof: "proof-1" } },
+          { status: 201, body: { reauth_proof: "proof-2" } },
+        ],
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "new-temp-1" } },
+          { status: 200, body: { temp_token: "new-temp-2" } },
+        ],
+        "/auth/email/change": [
+          { status: 400, body: { code: "NO_CURRENT_EMAIL" } },
+          { status: 201, body: { user: { email: "new@example.com" } } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toMatchObject({
+      refreshed: true,
+    });
+    await flow.confirmWithPassword("secret12");
+    await expect(flow.finish("222222", "")).resolves.toEqual({ ok: true });
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+  });
+});
