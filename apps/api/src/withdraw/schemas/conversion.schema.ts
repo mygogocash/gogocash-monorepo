@@ -160,6 +160,19 @@ export class Conversion {
   @Prop({ required: false })
   adv_sub5: string;
 
+  /**
+   * #3132: every order-number key this partner row names, upper case, from the
+   * key builder the compensation hold and claim-attach share
+   * (`orderNumberKeysOf`, admin/rewards/compensation-order.ts). The admin
+   * universal search finds an order by number through it. Ours: set by the
+   * ingest on every write (an empty list when the row names no order) and on
+   * older rows by `backfill:conversion-order-number-keys`; no feed may set it.
+   * Absent means not keyed yet. `default: undefined`, so Mongoose stamps no
+   * `[]` on a row it did not key.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  order_number_keys?: string[];
+
   // Status & time
   @Prop({ required: true, index: true })
   conversion_status: string; // approved | pending | rejected | paid
@@ -668,3 +681,18 @@ ConversionSchema.index(REWARD_CONVERSION_IDEMPOTENCY_INDEX.key, {
   partialFilterExpression:
     REWARD_CONVERSION_IDEMPOTENCY_INDEX.partialFilterExpression,
 });
+
+/** #3132: the field and index the admin search reads order numbers through. */
+export const CONVERSION_ORDER_NUMBER_KEYS_FIELD = 'order_number_keys' as const;
+export const CONVERSION_ORDER_NUMBER_KEYS_INDEX =
+  'conversion_order_number_keys_v1';
+/**
+ * INERT like every declaration in this file (`autoIndex: false`). Created only
+ * by `npm run migrate:conversion-order-number-keys-index` (dry run by
+ * default). Until it exists, the search's hinted read fails closed: it scans
+ * nothing and says the order key is unavailable.
+ */
+ConversionSchema.index(
+  { order_number_keys: 1 },
+  { name: CONVERSION_ORDER_NUMBER_KEYS_INDEX },
+);

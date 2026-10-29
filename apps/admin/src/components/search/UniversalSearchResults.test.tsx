@@ -80,7 +80,94 @@ describe("UniversalSearchResults (#3132)", () => {
       `/withdraw/${payoutId}`,
     );
     expect(
-      screen.getByText(/Order numbers are matched on missing-order claims/),
+      screen.getByText(
+        /Order numbers are matched on partner records and on missing-order claims/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says order numbers match on claims only while the order index is not ready", async () => {
+    searchMock.mockResolvedValue({
+      query: "LZD-555",
+      searched_as: ["order_number"],
+      chains: [
+        {
+          member: {
+            _id: memberId,
+            username: "shopper",
+            email: "s***@example.com",
+            mobile: "***5678",
+            market: "TH",
+          },
+          member_missing: false,
+          matched_by: ["order_number"],
+          conversions: [],
+          claims: [{ _id: claimId, order_id: "LZD-555", status: "pending" }],
+          taps: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
+      order_key_unavailable: true,
+    });
+
+    render(<UniversalSearchResults query=" LZD-555 " />);
+
+    expect(
+      await screen.findByText(
+        /Order numbers are matched on missing-order claims/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/matched on partner records/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("labels a chain matched by an order key on a partner record", async () => {
+    searchMock.mockResolvedValue({
+      query: "LZD-555",
+      searched_as: ["order_number"],
+      chains: [
+        {
+          member: {
+            _id: memberId,
+            username: "shopper",
+            email: "s***@example.com",
+            mobile: "***5678",
+            market: "TH",
+          },
+          member_missing: false,
+          matched_by: ["order_key"],
+          conversions: [
+            {
+              conversion_id: "763322654",
+              offer_name: "Lazada TH",
+              status: "approved",
+              order_number: "LZD-555",
+            },
+          ],
+          claims: [],
+          taps: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+      truncated: false,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      compensations_unavailable: false,
+      compensations_hidden: false,
+    });
+
+    render(<UniversalSearchResults query=" LZD-555 " />);
+
+    expect(
+      await screen.findByText("Matched by order number on a partner record"),
     ).toBeInTheDocument();
   });
 

@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
+  Conversion,
+} from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
@@ -123,6 +126,7 @@ import {
   orderCompensationKeysFilter,
   orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -461,6 +465,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
+  // #3132: the order-number keys are ours, computed by `stampOrderNumberKeys`
+  // from the row's own order fields. A feed that could set them could make an
+  // order findable under a number it does not name.
+  'order_number_keys',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -1412,6 +1420,27 @@ export class ConversionIngestService {
   }
 
   /**
+   * #3132: sets `order_number_keys` on a write to the keys the stored row will
+   * name once the write lands (`orderNumberKeysAfterWrite`): the stored row's
+   * order fields, read as the hold reads them, overlaid by the write's own
+   * values. `stored` is the write-time read the hold uses, passed in, so this
+   * makes no read. An empty list is set too, so a row that carries the field has
+   * been keyed. Every insert and update the ingest makes through
+   * `storeConversion` passes here. The quarantine release and the claim attach
+   * write a copy of the stored row, so they keep its keys and add none; the
+   * backfill keys a row stored before this change.
+   */
+  private stampOrderNumberKeys(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+  ): void {
+    row[CONVERSION_ORDER_NUMBER_KEYS_FIELD] = orderNumberKeysAfterWrite(
+      stored as Record<string, unknown> | null,
+      row,
+    );
+  }
+
+  /**
    * #3114: the member's compensation for any of the order keys, or null. One
    * `$in` read on the `user_id` index, scoped to one member. Null without the
    * model, a member or a key: no keys means no read.
@@ -1456,22 +1485,27 @@ export class ConversionIngestService {
    * #3114: hold a partner row for an order its member was compensated for, in
    * every lane (storeConversion is the one write gate). A rejection passes. A row
    * that already pays is never moved: money is never taken back, and an operator
-   * write skips the lifecycle's forward-only rule, so the stored status is read
-   * here. A held row stays held: a write that does not name the compensated order
-   * keeps the hold the stored row already carries. The keys looked up are the
-   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
-   * rejection that already landed cannot let a later write release the hold,
-   * whichever order-like value that write carries. Logs carry no member id and no
-   * amounts.
+   * write skips the lifecycle's forward-only rule, so the stored status comes
+   * from `stored`. A held row stays held: a write that does not name the
+   * compensated order keeps the hold the stored row already carries. The keys
+   * looked up are the union of the write's own keys and the stored row's keys
+   * (#3114 round 3), so a rejection that already landed cannot let a later write
+   * release the hold, whichever order-like value that write carries. Logs carry
+   * no member id and no amounts.
+   *
+   * #3132: `stored` is the write-time read of the stored row that storeConversion
+   * makes once per write, shared with the order-number keys. The hold makes no
+   * read of its own. It is null when the write names no conversion id or the row
+   * is not stored yet.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
+    stored: StoredTrustState | null,
   ): Promise<Record<string, unknown>> {
     if (isRejectedConversionStatus(row.conversion_status)) return row;
     const source = (
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
-    const stored = await this.findPostbackPredecessor(row, source);
     const orderKeys = [
       ...new Set([
         ...orderNumberKeysOf(row),
@@ -2472,10 +2506,23 @@ export class ConversionIngestService {
       }
       return null;
     }
+    // #3114, #3132: one write-time read of the stored row, shared by the
+    // compensation hold and the order-number keys, so a write still reads the
+    // stored row twice: the decision read and this one (#3108).
+    const writeSource = (
+      typeof pricing.priced.source === 'string' && pricing.priced.source
+        ? pricing.priced.source
+        : 'involve'
+    ) as NetworkSource;
+    const storedAtWrite = await this.findPostbackPredecessor(
+      pricing.priced,
+      writeSource,
+    );
     // #3114: a partner row for an order the member was compensated for is held
     // here, before any write, so the lifecycle and the direct write see it.
     const priced = (await this.holdCompensatedOrder(
       pricing.priced,
+      storedAtWrite,
     )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
@@ -2490,6 +2537,9 @@ export class ConversionIngestService {
           : 'involve',
       );
     }
+    // #3132: the order-number keys the admin search reads, from the row as it
+    // will be stored: its stored order fields overlaid by this write.
+    this.stampOrderNumberKeys(priced as Record<string, unknown>, storedAtWrite);
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would

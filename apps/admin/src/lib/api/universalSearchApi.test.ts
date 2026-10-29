@@ -222,6 +222,43 @@ describe("universalSearch (#3132)", () => {
 
     expect(result.chains[0].compensations).toEqual([]);
   });
+
+  it("maps the order-key flag, and leaves it out when the API does not send it", async () => {
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [],
+        order_key_unavailable: true,
+      },
+    });
+    const flagged = await universalSearch("LZD-1");
+    expect(flagged.order_key_unavailable).toBe(true);
+
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: { query: "LZD-1", searched_as: ["order_number"], chains: [] },
+    });
+    const plain = await universalSearch("LZD-1");
+    expect(plain).not.toHaveProperty("order_key_unavailable");
+  });
+
+  it("keeps a chain matched by an order key on a partner record", async () => {
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [
+          {
+            member_missing: true,
+            matched_by: ["order_key", "not_a_kind"],
+            conversions: [],
+          },
+        ],
+      },
+    });
+    const result = await universalSearch("LZD-1");
+    expect(result.chains[0].matched_by).toEqual(["order_key"]);
+  });
 });
 
 describe("isLinkedSearchQuery (#3132)", () => {

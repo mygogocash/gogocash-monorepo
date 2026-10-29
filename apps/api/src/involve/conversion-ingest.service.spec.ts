@@ -579,6 +579,114 @@ describe('ConversionIngestService', () => {
     }
   });
 
+  describe('order number keys (#3132)', () => {
+    const base = {
+      offer_id: 1,
+      merchant_id: 77,
+      offer_name: 'Lazada TH',
+      conversion_status: 'pending',
+      aff_sub1: `user_id:${HEX24}`,
+    };
+
+    it('stores the order-number keys the row names', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 130,
+        adv_sub2: ' lzd-555 ',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-555']);
+    });
+
+    it('a feed cannot set them: they are computed from the row', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 131,
+        order_number_keys: ['FORGED-1'],
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('keeps the keys of the stored order fields when a write does not carry them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 132,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-777',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({ ...base, conversion_id: 132 });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-777']);
+    });
+
+    it('a rejected write keeps the keys of the stored order fields, which the hold never reads (#3132)', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 135,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-888',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 135,
+        conversion_status: 'rejected',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.conversion_status).toBe('rejected');
+      expect(persisted.order_number_keys).toEqual(['LZD-888']);
+    });
+
+    it('stores an empty list for a quest reward, which names no order', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 133,
+        adv_sub2: 'QUEST-123',
+        quest_synthetic_reward: true,
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('hands the keys to the lifecycle write too', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const withLifecycle = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await withLifecycle.upsertConversion({
+        ...base,
+        conversion_id: 134,
+        adv_sub2: 'LZD-558',
+      });
+
+      expect(lifecycle.ingest.mock.calls[0][0].order_number_keys).toEqual([
+        'LZD-558',
+      ]);
+    });
+  });
+
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
