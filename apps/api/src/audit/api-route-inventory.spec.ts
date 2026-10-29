@@ -816,12 +816,16 @@ describe('API route inventory', () => {
       //   claims that name their order numbers. Reads at most one page.
       // +1 path / +1 total / +1 authenticated 2026-10-29 (#3670 slice 2c):
       //   POST /auth/reauth/minipay-nonce, described above.
-      total: 656,
-      controllers: 110,
-      paths: 567,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-29 (#3133
+      //   F2): ShopOrdersWatchAdminController, GET
+      //   /admin/shop-orders-watch/runs (`viewer`, HQ only). The saved daily
+      //   shop orders watch runs. Read only.
+      total: 657,
+      controllers: 111,
+      paths: 568,
       public: 97,
       authenticated: 148,
-      role_gated: 398,
+      role_gated: 399,
       partner_scoped: 1,
       internal: 12,
     });
@@ -841,6 +845,17 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in
+  // the controller (the inventory counts the role, not the scope).
+  it('classifies the shop orders watch runs as a viewer read', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/shop-orders-watch/runs'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
   });
 
   // Security decision 05 (2026-10-25): the four pre-auth admin routes stay

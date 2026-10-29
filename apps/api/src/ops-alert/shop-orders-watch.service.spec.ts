@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
 
 import { OPS_ALERT_EVENT_CATALOG } from './ops-alert-event.catalog';
+import { shopOrdersWatchWindows } from './shop-orders-watch';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
 
 /** Thursday 29 Oct 2026, 07:30 Bangkok. */
@@ -64,14 +65,17 @@ function harness(opts: HarnessOptions = {}) {
   };
   const dispatch =
     opts.dispatch ?? jest.fn().mockResolvedValue({ status: 'sent' });
+  const runs = { save: jest.fn().mockResolvedValue(undefined) };
   const service = new ShopOrdersWatchService(
     conversionModel as never,
     offerModel as never,
     { dispatch } as never,
+    runs as never,
   );
   return {
     service,
     dispatch,
+    runs,
     tapsCollection,
     offerModel,
     conversionModel,
@@ -744,5 +748,87 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     expect(warn).toHaveBeenCalledWith(
       'shop_orders_watch taps read failed reason=missing_index code=2 name=MongoServerError',
     );
+  });
+
+  it('given a dry run > then one run record is saved for the day, flagged first, then the near miss, then the rest', async () => {
+    process.env[SWITCH] = 'dry-run';
+    const { service, runs, dispatch } = harness({
+      tapBuckets: [1001, 1002, 1003].map((id) =>
+        tapBucket('involve', id, 2000, 1000),
+      ),
+      orderBuckets: [
+        orderBucket('involve', 1001, 1660, 630),
+        orderBucket('involve', 1002, 1660, 700),
+        orderBucket('involve', 1003, 1660, 820),
+      ],
+    });
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'dry_run',
+      judged: 3,
+      flagged: 1,
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(runs.save).toHaveBeenCalledTimes(1);
+    const record = runs.save.mock.calls[0][0];
+    expect(record).toMatchObject({
+      ranAt: NOW,
+      mode: 'dry-run',
+      status: 'dry_run',
+      programmes: 3,
+    });
+    expect(record.windows).toEqual(shopOrdersWatchWindows(NOW));
+    expect(
+      record.rows.map((row: { verdict: string; offer_id: number }) => [
+        row.verdict,
+        row.offer_id,
+      ]),
+    ).toEqual([
+      ['flagged', 1001],
+      ['near_miss', 1002],
+      ['ok', 1003],
+    ]);
+  });
+
+  it('given apply mode > then the run is saved as sent, with the same rows', async () => {
+    process.env[SWITCH] = '1';
+    const { service, runs, dispatch } = harness(SHOPEE_FALL);
+    await service.run(NOW);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(runs.save).toHaveBeenCalledTimes(1);
+    expect(runs.save.mock.calls[0][0]).toMatchObject({
+      mode: 'apply',
+      status: 'sent',
+      programmes: 1,
+    });
+  });
+
+  it('given the tap index is missing > then the run is saved as taps_unreadable with the reason, and no rows', async () => {
+    process.env[SWITCH] = '1';
+    const refused = Object.assign(
+      new Error('hint provided does not correspond to an existing index'),
+      { name: 'MongoServerError', code: 2 },
+    );
+    const { service, runs, dispatch } = harness({
+      ...SHOPEE_FALL,
+      olderTapFails: refused,
+    });
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await service.run(NOW);
+    expect(runs.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'taps_unreadable',
+        tapReadReason: 'missing_index',
+        programmes: 0,
+        rows: [],
+      }),
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given the switch is off > then no run is saved', async () => {
+    delete process.env[SWITCH];
+    const { service, runs } = harness(SHOPEE_FALL);
+    await service.run(NOW);
+    expect(runs.save).not.toHaveBeenCalled();
   });
 });
