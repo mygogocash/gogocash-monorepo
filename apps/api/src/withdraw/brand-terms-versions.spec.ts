@@ -203,8 +203,17 @@ describe('brand terms versions (#3106)', () => {
       '{ name: BrandTermsVersion.name, schema: BrandTermsVersionSchema }';
     expect(read('admin', 'admin.module.ts')).toContain(registration);
     expect(read('involve', 'involve.module.ts')).toContain(registration);
+    expect(read('brand', 'brand.module.ts')).toContain(registration);
+    expect(read('brand', 'brand.service.ts')).toContain(
+      '@InjectModel(BrandTermsVersion.name)',
+    );
     expect(read('involve', 'conversion-ingest.service.ts')).toContain(
       'termsVersionModel: (this.brandTermsVersionModel ?? null)',
+    );
+    // The stamp reads BRAND_TERMS_HISTORY_FROM from the environment at each
+    // stamp: the ingest must not pass it, or the switch would silently do nothing.
+    expect(read('involve', 'conversion-ingest.service.ts')).not.toMatch(
+      /historyFrom\s*:/,
     );
   });
 });

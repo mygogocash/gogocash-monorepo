@@ -132,6 +132,46 @@ export function brandTermsVersionRecord(args: {
   };
 }
 
+/**
+ * The version one brand save appends, from the stored brand document before
+ * and after the write. Null when the save moved neither the Max cap nor the
+ * member rate, or when the document before is missing. The admin save and the
+ * brand integration save both build their record here, so the two keep the
+ * same join key (`source ?? 'involve'`, `offer_id`).
+ */
+export function offerTermsVersionRecord(args: {
+  before:
+    | (OfferTermsSource & {
+        _id?: unknown;
+        source?: unknown;
+        offer_id?: unknown;
+      })
+    | null
+    | undefined;
+  after: OfferTermsSource | null | undefined;
+  effectiveFrom: Date;
+  actor?: { id: string; label: string; role?: string };
+}): Record<string, unknown> | null {
+  const { before } = args;
+  if (!before) return null;
+  const change = offerTermsChange(before, args.after);
+  if (!change) return null;
+  return brandTermsVersionRecord({
+    scope: 'offer',
+    change,
+    effectiveFrom: args.effectiveFrom,
+    actor: args.actor,
+    offer: {
+      ref: before._id,
+      source: String(before.source ?? 'involve'),
+      offerId:
+        typeof before.offer_id === 'number' && Number.isFinite(before.offer_id)
+          ? before.offer_id
+          : null,
+    },
+  });
+}
+
 /** Same reading as PAID_ONLY_WITHDRAW_FROM (common/confirmed-conversion.ts). */
 const ISO_INSTANT_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;

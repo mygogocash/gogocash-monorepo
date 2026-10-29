@@ -690,6 +690,148 @@ describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#
     expect(rows[0].terms_max_cap).toBe(80);
     expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
   });
+
+  it('a global Max cap changed after the purchase does not apply', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer({ max_cap: 0 })],
+      { system: 30, max_cap: 500 },
+      [
+        feeVersion(
+          EDITED_AFTER_PURCHASE,
+          { fee_percent: 30, global_max_cap: 1000 },
+          { fee_percent: 30, global_max_cap: 500 },
+        ),
+      ],
+    );
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({
+      terms_fee_percent: 30,
+      terms_max_cap: 1000,
+    });
+  });
+
+  it("a save of another network's brand with the same offer id is ignored", async () => {
+    const rows = [
+      newPurchase({
+        source: 'accesstrade',
+        provider_account: 'default',
+        provider_conversion_id: '99',
+      }),
+    ];
+    const d = historyDeps(
+      rows,
+      [partnerOffer({ source: 'accesstrade', max_cap: 10 })],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 0, member_rate: 2.94 },
+          { max_cap: 10, member_rate: 2.94 },
+          { offer_source: 'accesstrade' },
+        ),
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 20, member_rate: 2.94 },
+          { max_cap: 30, member_rate: 2.94 },
+          { offer_source: 'involve' },
+        ),
+      ],
+    );
+    expect(
+      await stampPurchaseTermsSnapshot(
+        d,
+        { conversion_id: 99, source: 'accesstrade' },
+        { firstStoredFrom: INGEST_STARTED },
+      ),
+    ).toBe('stamped');
+    // The AccessTrade brand was Off at the purchase: the global limit applies.
+    expect(rows[0]).toMatchObject({ terms_max_cap: 1000 });
+    expect(d.termsVersionModel.findOne.mock.calls[1][0]).toMatchObject({
+      scope: 'offer',
+      offer_source: 'accesstrade',
+      offer_id: 42,
+    });
+  });
+
+  it('a brand whose offer is no longer live stays offer_missing, even with a save in its history', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('offer_missing');
+    expect(rows[0]).not.toHaveProperty('terms_fee_percent');
+  });
+});
+
+describe('stampPurchaseTermsSnapshot: BRAND_TERMS_HISTORY_FROM from the environment (#3106)', () => {
+  let previous: string | undefined;
+  beforeEach(() => {
+    previous = process.env.BRAND_TERMS_HISTORY_FROM;
+  });
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.BRAND_TERMS_HISTORY_FROM;
+    } else {
+      process.env.BRAND_TERMS_HISTORY_FROM = previous;
+    }
+  });
+
+  /**
+   * The ingest passes no `historyFrom`, so production reads the environment at
+   * each stamp. These build the deps without the key to exercise that path.
+   */
+  function envDeps(rows: Doc[], offers: Doc[], versions: Doc[]) {
+    const { historyFrom: _historyFrom, ...deps } = historyDeps(
+      rows,
+      offers,
+      FEE,
+      versions,
+    );
+    return deps;
+  }
+  const versionedOffer = [
+    offerVersion(
+      EDITED_AFTER_PURCHASE,
+      { max_cap: 0, member_rate: 2.94 },
+      { max_cap: 10, member_rate: 2.94 },
+    ),
+  ];
+
+  it('stamps the terms in force at the purchase when the variable is set', async () => {
+    process.env.BRAND_TERMS_HISTORY_FROM = '2026-10-01T00:00:00.000Z';
+    const rows = [newPurchase()];
+    const d = envDeps(rows, [partnerOffer({ max_cap: 10 })], versionedOffer);
+    expect(
+      await stampPurchaseTermsSnapshot(
+        d,
+        { conversion_id: 99, source: 'involve' },
+        { firstStoredFrom: INGEST_STARTED },
+      ),
+    ).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 1000 });
+    expect(d.termsVersionModel.findOne).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the terms in force at ingest when the variable is unset', async () => {
+    delete process.env.BRAND_TERMS_HISTORY_FROM;
+    const rows = [newPurchase()];
+    const d = envDeps(rows, [partnerOffer({ max_cap: 10 })], versionedOffer);
+    expect(
+      await stampPurchaseTermsSnapshot(
+        d,
+        { conversion_id: 99, source: 'involve' },
+        { firstStoredFrom: INGEST_STARTED },
+      ),
+    ).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_max_cap: 10 });
+    expect(d.termsVersionModel.findOne).not.toHaveBeenCalled();
+  });
 });
 
 describe('resolvePurchaseTerms / buildPurchaseTermsSnapshot (#3106)', () => {

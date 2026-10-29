@@ -5929,6 +5929,47 @@ describe('AdminService', () => {
       expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
     });
 
+    it('updateOffer > given an AccessTrade brand whose Max cap is switched on > then the version is keyed to AccessTrade, not Involve (#3106)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_source: 'accesstrade',
+            offer_id: 42,
+          }),
+        ],
+      ]);
+    });
+
     it('updateOffer > given the terms version cannot be written outside a transaction > then the brand save still succeeds', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
@@ -5991,6 +6032,7 @@ describe('AdminService', () => {
       await service.updateOffer(offerId, { commission_store: 5 });
 
       expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
       expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
         [
           expect.objectContaining({
@@ -5998,6 +6040,80 @@ describe('AdminService', () => {
             before: { max_cap: 50, member_rate: 2.94 },
             after: { max_cap: 50, member_rate: 5 },
             actor_id: null,
+          }),
+        ],
+        { session },
+      );
+    });
+
+    it("updateOffer > through the integrity write > given the version cannot be written in the save's session > then the save fails with it (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 5,
+        }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+
+      await expect(
+        service.updateOffer(offerId, { commission_store: 5 }),
+      ).rejects.toThrow('version write failed');
+    });
+
+    it("updateOffer > through the integrity write > given a Max-cap-only save from a signed-in admin > then the version names that admin and is written in the save's session (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            actor_id: 'admin-7',
+            after: { max_cap: 10, member_rate: 2.94 },
           }),
         ],
         { session },

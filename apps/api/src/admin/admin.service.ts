@@ -106,7 +106,7 @@ import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.sche
 import {
   brandTermsVersionRecord,
   feeStructureTermsChange,
-  offerTermsChange,
+  offerTermsVersionRecord,
 } from 'src/withdraw/brand-terms-versions';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -2938,27 +2938,14 @@ export class AdminService {
     actor?: AdminActor,
     session?: import('mongoose').ClientSession,
   ): Promise<void> {
-    if (!this.brandTermsVersionModel || !before) return;
-    const change = offerTermsChange(
+    if (!this.brandTermsVersionModel) return;
+    const record = offerTermsVersionRecord({
       before,
-      after as { max_cap?: unknown; commission_store?: unknown } | null,
-    );
-    if (!change) return;
-    const record = brandTermsVersionRecord({
-      scope: 'offer',
-      change,
+      after: after as { max_cap?: unknown; commission_store?: unknown } | null,
       effectiveFrom: new Date(),
       actor,
-      offer: {
-        ref: before._id,
-        source: String(before.source ?? 'involve'),
-        offerId:
-          typeof before.offer_id === 'number' &&
-          Number.isFinite(before.offer_id)
-            ? before.offer_id
-            : null,
-      },
     });
+    if (!record) return;
     if (session) {
       await this.brandTermsVersionModel.create([record], { session });
       return;
