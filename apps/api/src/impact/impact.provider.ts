@@ -17,6 +17,7 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { ImpactService } from './impact.service';
 import {
+  IMPACT_REFRESH_STORED_FILTER,
   impactCatalogueRefreshMode,
   type ImpactRefreshUpdate,
   planImpactCatalogueRefresh,
@@ -146,7 +147,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     }
     // An admin-set manual row keeps the terms its admin entered.
     const stored = (await this.offerModel
-      .find({ source: 'impact', sync_mode: { $ne: 'manual' } })
+      .find(IMPACT_REFRESH_STORED_FILTER)
       .select('offer_id commissions')
       .limit(IMPACT_REFRESH_MAX_STORED + 1)
       .lean()
