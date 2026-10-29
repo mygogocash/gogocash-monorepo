@@ -336,6 +336,93 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     ]);
   });
 
+  it('warns cashback_lock_failed, naming the stage and the error, when the lock write throws', async () => {
+    const base = conversionModel.updateOne.getMockImplementation()!;
+    conversionModel.updateOne.mockImplementation(
+      async (filter: Record<string, unknown>, update: unknown) => {
+        if ('locked_cashback' in filter) throw new Error('lock write down');
+        return base(filter, update);
+      },
+    );
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 40 }),
+    );
+
+    expect(
+      warn.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual([
+      'cashback_lock_failed conversion_id=555 stage=after_write reason=Error',
+    ]);
+  });
+
+  it('warns cashback_not_locked at both stages when an Off cap has no readable global limit', async () => {
+    fee = { system: 30 };
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved', payout: 2000 }),
+      terms_fee_percent: 30,
+      terms_max_cap: 0,
+      createdAt: PURCHASED,
+    };
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 2000 }),
+    );
+
+    expect(stored).not.toHaveProperty('locked_cashback');
+    expect(
+      warn.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual([
+      'cashback_not_locked conversion_id=555 stage=before_write reason=fee_limit_unreadable',
+      'cashback_not_locked conversion_id=555 stage=after_write reason=fee_limit_unreadable',
+    ]);
+  });
+
+  it('warns cashback_not_locked before the write when the stored payout cannot be read', async () => {
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved' }),
+      payout: '40',
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 30 }),
+    );
+
+    expect(
+      warn.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual([
+      'cashback_not_locked conversion_id=555 stage=before_write reason=payout_unreadable',
+    ]);
+    expect(stored).toMatchObject({
+      payout: 30,
+      locked_cashback: 21,
+      locked_payout: 30,
+    });
+  });
+
   it('in the lifecycle branch, locks the order the write made Confirmed, as the last step', async () => {
     const lifecycle = {
       ingest: jest.fn(async (payload: Record<string, unknown>) => {
