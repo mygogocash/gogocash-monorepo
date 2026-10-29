@@ -1,3 +1,8 @@
+import { Logger } from '@nestjs/common';
+
+import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
+
+import { OPS_ALERT_EVENT_CATALOG } from './ops-alert-event.catalog';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
 
 /** Thursday 29 Oct 2026, 07:30 Bangkok. */
@@ -28,20 +33,29 @@ function harness(opts: HarnessOptions = {}) {
         : jest.fn().mockResolvedValue(opts.tapBuckets ?? []),
     }),
   };
+  // Mongoose chains: each builder returns the same query, so a test can read its options.
+  const ordersQuery = {
+    option: jest.fn(),
+    exec: opts.ordersFail
+      ? jest.fn().mockRejectedValue(opts.ordersFail)
+      : jest.fn().mockResolvedValue(opts.orderBuckets ?? []),
+  };
+  ordersQuery.option.mockReturnValue(ordersQuery);
+  const offersQuery = {
+    select: jest.fn(),
+    lean: jest.fn(),
+    maxTimeMS: jest.fn(),
+    exec: jest.fn().mockResolvedValue(opts.offers ?? []),
+  };
+  offersQuery.select.mockReturnValue(offersQuery);
+  offersQuery.lean.mockReturnValue(offersQuery);
+  offersQuery.maxTimeMS.mockReturnValue(offersQuery);
   const offerModel = {
     db: { collection: jest.fn().mockReturnValue(tapsCollection) },
-    find: jest.fn().mockReturnValue({
-      select: () => ({
-        lean: () => ({ exec: () => Promise.resolve(opts.offers ?? []) }),
-      }),
-    }),
+    find: jest.fn().mockReturnValue(offersQuery),
   };
   const conversionModel = {
-    aggregate: jest.fn().mockReturnValue({
-      exec: opts.ordersFail
-        ? jest.fn().mockRejectedValue(opts.ordersFail)
-        : jest.fn().mockResolvedValue(opts.orderBuckets ?? []),
-    }),
+    aggregate: jest.fn().mockReturnValue(ordersQuery),
   };
   const dispatch =
     opts.dispatch ?? jest.fn().mockResolvedValue({ status: 'sent' });
@@ -50,7 +64,15 @@ function harness(opts: HarnessOptions = {}) {
     offerModel as never,
     { dispatch } as never,
   );
-  return { service, dispatch, tapsCollection, offerModel, conversionModel };
+  return {
+    service,
+    dispatch,
+    tapsCollection,
+    offerModel,
+    conversionModel,
+    ordersQuery,
+    offersQuery,
+  };
 }
 
 const tapBucket = (
@@ -99,6 +121,7 @@ const SHOPEE_FALL = {
 describe('ShopOrdersWatchService (#3133 F2)', () => {
   const OLD_SWITCH = process.env[SWITCH];
   afterEach(() => {
+    jest.restoreAllMocks();
     if (OLD_SWITCH === undefined) delete process.env[SWITCH];
     else process.env[SWITCH] = OLD_SWITCH;
   });
@@ -224,17 +247,23 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     process.env[SWITCH] = '1';
     const refused = Object.assign(
       new Error('hint provided does not correspond to an existing index'),
-      { name: 'MongoServerError' },
+      { name: 'MongoServerError', code: 2 },
     );
     const { service, conversionModel, dispatch } = harness({
       ...SHOPEE_FALL,
       tapsFail: refused,
     });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
     await expect(service.run(NOW)).resolves.toEqual({
       status: 'taps_unreadable',
       judged: 0,
       flagged: 0,
     });
+    expect(warn).toHaveBeenCalledWith(
+      'shop_orders_watch taps read failed reason=missing_index code=2 name=MongoServerError',
+    );
     expect(conversionModel.aggregate).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -253,12 +282,15 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('given more drops than the table holds > then it lists 30 and counts the rest', async () => {
+  it('given more drops than the table holds > then it lists the 30 largest falls and counts them all', async () => {
     process.env[SWITCH] = '1';
+    // Recent orders 600 to 630: the fewer left, the larger the fall.
     const ids = Array.from({ length: 31 }, (_, i) => 3000 + i);
     const { service, dispatch } = harness({
       tapBuckets: ids.map((id) => tapBucket('involve', id, 2000, 1000)),
-      orderBuckets: ids.map((id) => orderBucket('involve', id, 1660, 630)),
+      orderBuckets: ids.map((id, i) =>
+        orderBucket('involve', id, 1660, 600 + i),
+      ),
     });
     await expect(service.run(NOW)).resolves.toMatchObject({
       status: 'sent',
@@ -266,9 +298,12 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     });
     const input = dispatch.mock.calls[0][0];
     expect(input.table).toHaveLength(30);
+    expect(input.table.map((row: string[]) => row[3])).toEqual(
+      Array.from({ length: 30 }, (_, i) => String(600 + i)),
+    );
     expect(input.vars).toEqual({
       week: '20-10-2026 to 26-10-2026',
-      count: '30',
+      count: '31',
       overflowCount: '1',
     });
     expect(input.batchSize).toBe(31);
@@ -304,5 +339,192 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
       flagged: 0,
     });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a dry run with one flagged shop and one near miss > then both are logged with their counts, and nothing is sent', async () => {
+    process.env[SWITCH] = 'dry-run';
+    const { service, dispatch } = harness({
+      tapBuckets: [
+        tapBucket('involve', 1001, 2000, 1000),
+        tapBucket('involve', 1002, 2000, 1000),
+      ],
+      orderBuckets: [
+        orderBucket('involve', 1001, 1660, 630),
+        orderBucket('involve', 1002, 1660, 700),
+      ],
+      offers: [
+        {
+          offer_id: 1001,
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          offer_name_display: 'Shopee',
+        },
+        {
+          offer_id: 1002,
+          source: 'involve',
+          offer_name: 'Lazada TH - CPS',
+          offer_name_display: 'Lazada',
+        },
+      ],
+    });
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'dry_run',
+      judged: 2,
+      flagged: 1,
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(
+      'shop_orders_watch_flagged source=involve offer_id=1001 shop="Shopee" recent_taps=1000 recent_orders=630 expected=830.00 drop=0.24 z=5.67',
+    );
+    expect(log).toHaveBeenCalledWith(
+      'shop_orders_watch_near_miss source=involve offer_id=1002 shop="Lazada" recent_taps=1000 recent_orders=700 expected=830.00 drop=0.16 z=3.68',
+    );
+  });
+
+  it('given programmes but none judged (too few taps) > then nothing_judged with a warning, not noop', async () => {
+    process.env[SWITCH] = '1';
+    const { service, dispatch } = harness({
+      tapBuckets: [
+        tapBucket('involve', 1001, 50, 20),
+        tapBucket('involve', 1002, 60, 25),
+      ],
+      orderBuckets: [
+        orderBucket('involve', 1001, 30, 10),
+        orderBucket('involve', 1002, 30, 12),
+      ],
+    });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'nothing_judged',
+      judged: 0,
+      flagged: 0,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'shop_orders_watch mode=apply status=nothing_judged programmes=2',
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given the tap read runs out of time > then taps_unreadable, with the timeout reason logged', async () => {
+    process.env[SWITCH] = '1';
+    const expired = Object.assign(new Error('operation exceeded time limit'), {
+      name: 'MongoServerError',
+      code: 50,
+    });
+    const { service, conversionModel, dispatch } = harness({
+      ...SHOPEE_FALL,
+      tapsFail: expired,
+    });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'taps_unreadable',
+      judged: 0,
+      flagged: 0,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'shop_orders_watch taps read failed reason=timeout code=50 name=MongoServerError',
+    );
+    expect(conversionModel.aggregate).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('bounds the orders read and the shop-name lookup in time, as the tap reads are', async () => {
+    process.env[SWITCH] = '1';
+    const { service, ordersQuery, offersQuery } = harness(SHOPEE_FALL);
+    await service.run(NOW);
+    expect(ordersQuery.option).toHaveBeenCalledWith({ maxTimeMS: 60000 });
+    expect(offersQuery.maxTimeMS).toHaveBeenCalledWith(60000);
+  });
+
+  it('given 45 drops and a table of 30 > then the subject counts all 45', async () => {
+    process.env[SWITCH] = '1';
+    const ids = Array.from({ length: 45 }, (_, i) => 3000 + i);
+    const { service, dispatch } = harness({
+      tapBuckets: ids.map((id) => tapBucket('involve', id, 2000, 1000)),
+      orderBuckets: ids.map((id) => orderBucket('involve', id, 1660, 630)),
+    });
+    await expect(service.run(NOW)).resolves.toMatchObject({
+      status: 'sent',
+      flagged: 45,
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.table).toHaveLength(30);
+    expect(input.batchSize).toBe(45);
+    expect(input.vars).toEqual({
+      week: '20-10-2026 to 26-10-2026',
+      count: '45',
+      overflowCount: '15',
+    });
+    expect(
+      OPS_ALERT_EVENT_CATALOG['ops.tracking.shop_orders_drop'].subject(
+        input.vars,
+      ),
+    ).toBe('45 shop(s) got far fewer orders per tap');
+  });
+
+  it('PIN: the tap read and the order read split the 14 days before from the last 7 at the same moment', async () => {
+    process.env[SWITCH] = '1';
+    const { service, tapsCollection, conversionModel } = harness(SHOPEE_FALL);
+    await service.run(NOW);
+    const baselineStart = new Date(BASELINE_START);
+    const recentStart = new Date(RECENT_START);
+    const recentEnd = new Date(RECENT_END);
+    expect(tapsCollection.aggregate.mock.calls[0][0]).toEqual([
+      {
+        $match: {
+          result: 'success',
+          occurred_at: { $gte: baselineStart, $lt: recentEnd },
+          offer_id: { $type: 'number' },
+        },
+      },
+      {
+        $group: {
+          _id: { source: '$partner', offer_id: '$offer_id' },
+          baseline: {
+            $sum: { $cond: [{ $lt: ['$occurred_at', recentStart] }, 1, 0] },
+          },
+          recent: {
+            $sum: { $cond: [{ $gte: ['$occurred_at', recentStart] }, 1, 0] },
+          },
+        },
+      },
+    ]);
+    expect(conversionModel.aggregate.mock.calls[0][0]).toEqual([
+      {
+        $match: {
+          ...notASyntheticPayoutFilter,
+          datetime_conversion: { $gte: baselineStart, $lt: recentEnd },
+          offer_id: { $type: 'number' },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            source: '$source',
+            offer_id: '$offer_id',
+            catalog_offer_source: '$catalog_offer_source',
+            catalog_offer_id: '$catalog_offer_id',
+          },
+          baseline: {
+            $sum: {
+              $cond: [{ $lt: ['$datetime_conversion', recentStart] }, 1, 0],
+            },
+          },
+          recent: {
+            $sum: {
+              $cond: [{ $gte: ['$datetime_conversion', recentStart] }, 1, 0],
+            },
+          },
+          offer_name: { $max: '$offer_name' },
+        },
+      },
+    ]);
   });
 });

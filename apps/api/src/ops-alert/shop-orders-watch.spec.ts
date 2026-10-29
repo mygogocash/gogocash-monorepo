@@ -98,6 +98,48 @@ describe('shop orders watch (#3133 F2)', () => {
     ).toBe('drop');
   });
 
+  it('flags a judged shop whose orders stopped, even when its score stays under 3', () => {
+    // 11 expected, 0 actual: z is about 2.71, under 3, but no order came in.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 22,
+          recentTaps: 50,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('drop');
+  });
+
+  it('keeps the normal rule for a judged shop that still gets a few orders', () => {
+    // 11 expected, 6 actual: z is about 1.23, so not flagged.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 22,
+          recentTaps: 50,
+          recentOrders: 6,
+        }),
+      ).kind,
+    ).toBe('ok');
+  });
+
+  it('PIN: half the orders gone at a score of 2.89 is not flagged (the cut-off is 3)', () => {
+    // 50 expected, 25 actual: 50% fewer, but z is about 2.89.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 200,
+          baselineOrders: 100,
+          recentTaps: 100,
+          recentOrders: 25,
+        }),
+      ).kind,
+    ).toBe('ok');
+  });
+
   it('given more orders than expected > then it is ok', () => {
     expect(shopOrdersVerdict(counts({ recentOrders: 900 })).kind).toBe('ok');
   });

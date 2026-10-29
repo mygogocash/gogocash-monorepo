@@ -1754,7 +1754,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     rows: (vars) => [
       ...optionalRow('Last 7 days (Bangkok)', vars.week),
-      ...optionalRow('Shops listed', vars.count),
+      ...optionalRow('Shops flagged', vars.count),
     ],
     tableHeader: [
       'Partner',

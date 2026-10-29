@@ -2797,7 +2797,7 @@ describe('#3112 catalogue visibility alerts', () => {
       expect(rendered.subject).toBe('2 shop(s) got far fewer orders per tap');
       expect(rendered.rows).toEqual([
         { label: 'Last 7 days (Bangkok)', value: '20-10-2026 to 26-10-2026' },
-        { label: 'Shops listed', value: '2' },
+        { label: 'Shops flagged', value: '2' },
       ]);
       expect(rendered.closingLines).toContain(
         'Showing the 30 largest drops. 3 more are not listed.',

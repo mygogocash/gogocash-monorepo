@@ -43,6 +43,9 @@ const MIN_EXPECTED_ORDERS = 10;
 const MIN_DROP_SHARE = 0.2;
 /** ...when that is also at least 3 standard deviations below. */
 const MIN_Z = 3;
+/** Logged for the tuning call, never flagged: at least 2 standard deviations below, or a tenth of the expected orders missing. */
+const NEAR_MISS_Z = 2;
+const NEAR_MISS_DROP_SHARE = 0.1;
 
 /** Shops listed in the email, largest fall first. */
 export const SHOP_ORDERS_WATCH_MAX_TABLE_ROWS = 30;
@@ -158,6 +161,8 @@ export type ShopOrdersVerdict =
       readonly kind: 'ok' | 'drop';
       readonly expected: number;
       readonly z: number;
+      /** The share of the expected orders that did not arrive: 1 when none did. */
+      readonly dropShare: number;
     };
 
 /** Pure: whether one programme's orders per tap fell, by the rule above. */
@@ -180,7 +185,26 @@ export function shopOrdersVerdict(
     expected + (expected * expected) / counts.baselineOrders,
   );
   const z = (expected - counts.recentOrders) / spread;
+  // A judged shop expects at least MIN_EXPECTED_ORDERS here. A small shop whose
+  // orders stop can still score under MIN_Z, so zero orders is flagged outright.
   const drop =
-    counts.recentOrders <= expected * (1 - MIN_DROP_SHARE) && z >= MIN_Z;
-  return { kind: drop ? 'drop' : 'ok', expected, z };
+    counts.recentOrders === 0 ||
+    (counts.recentOrders <= expected * (1 - MIN_DROP_SHARE) && z >= MIN_Z);
+  return {
+    kind: drop ? 'drop' : 'ok',
+    expected,
+    z,
+    dropShare: 1 - counts.recentOrders / expected,
+  };
+}
+
+/**
+ * Judged, not flagged, and close enough to log for the tuning call: a score of
+ * at least NEAR_MISS_Z, or at least a tenth of the expected orders missing.
+ */
+export function shopOrdersNearMiss(verdict: ShopOrdersVerdict): boolean {
+  return (
+    verdict.kind === 'ok' &&
+    (verdict.z >= NEAR_MISS_Z || verdict.dropShare >= NEAR_MISS_DROP_SHARE)
+  );
 }

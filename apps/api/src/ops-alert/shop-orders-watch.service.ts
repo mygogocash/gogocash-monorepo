@@ -13,6 +13,7 @@ import { OpsAlertService } from './ops-alert.service';
 import {
   SHOP_ORDERS_WATCH_MAX_TABLE_ROWS,
   mergeProgrammeWindows,
+  shopOrdersNearMiss,
   shopOrdersVerdict,
   shopOrdersWatchMode,
   shopOrdersWatchPeriod,
@@ -26,8 +27,11 @@ import {
   conversionsPerTapPercent,
 } from './taps-vs-conversions-weekly';
 
-/** Bounds each tap read; the orders read is bounded by its window, as the weekly report's is. */
+/** Bounds each read (taps, orders, shop names), so a slow one fails the run instead of holding it. */
 const TAP_READ_MAX_MS = 60_000;
+/** Server error codes this watch classifies a failed tap read by: BadValue (2) as a missing index, MaxTimeMSExpired (50) as a timeout. */
+const MONGO_BAD_VALUE = 2;
+const MONGO_MAX_TIME_MS_EXPIRED = 50;
 
 interface WindowBucket {
   _id?: {
@@ -53,6 +57,7 @@ export type ShopOrdersWatchStatus =
   | 'not_enough_history'
   | 'taps_unreadable'
   | 'noop'
+  | 'nothing_judged'
   | 'dry_run'
   | 'sent'
   | 'skipped'
@@ -64,9 +69,11 @@ export interface ShopOrdersWatchResult {
   readonly flagged: number;
 }
 
-type FlaggedProgramme = ProgrammeWatchCounts & {
+/** A judged shop: flagged, or logged as a near miss. */
+type JudgedProgramme = ProgrammeWatchCounts & {
   readonly expected: number;
   readonly z: number;
+  readonly dropShare: number;
 };
 
 /** A Mongo `$sum`, as a non-negative number. */
@@ -77,6 +84,25 @@ function countOf(value: unknown): number {
 
 function trimmedText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/** One log line for a shop the watch flagged or came close to: its programme, counts and scores. */
+function watchedShopLine(event: string, row: JudgedProgramme): string {
+  return `${event} source=${row.source} offer_id=${row.offer_id} shop=${JSON.stringify(row.shop)} recent_taps=${row.recentTaps} recent_orders=${row.recentOrders} expected=${row.expected.toFixed(2)} drop=${row.dropShare.toFixed(2)} z=${row.z.toFixed(2)}`;
+}
+
+/** The server error code of a thrown error, when it carries one. */
+function errorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? error.code
+    : undefined;
+}
+
+/** Why a tap read failed, from its server code (its message is never logged). */
+function tapReadReason(code: unknown): 'missing_index' | 'timeout' | 'other' {
+  if (code === MONGO_BAD_VALUE) return 'missing_index';
+  if (code === MONGO_MAX_TIME_MS_EXPIRED) return 'timeout';
+  return 'other';
 }
 
 /**
@@ -122,37 +148,47 @@ export class ShopOrdersWatchService {
       const names = await this.offerNames(programmes);
 
       let judged = 0;
-      const flagged: FlaggedProgramme[] = [];
+      const flagged: JudgedProgramme[] = [];
+      const nearMisses: JudgedProgramme[] = [];
       for (const programme of programmes) {
         const verdict = shopOrdersVerdict(programme);
         if (verdict.kind === 'too_few') continue;
         judged += 1;
-        if (verdict.kind !== 'drop') continue;
-        flagged.push({
+        const row: JudgedProgramme = {
           ...programme,
           shop:
             names.get(`${programme.source}:${programme.offer_id}`) ??
             programme.shop,
           expected: verdict.expected,
           z: verdict.z,
-        });
+          dropShare: verdict.dropShare,
+        };
+        if (verdict.kind === 'drop') flagged.push(row);
+        else if (shopOrdersNearMiss(verdict)) nearMisses.push(row);
       }
       flagged.sort((a, b) => b.z - a.z || a.shop.localeCompare(b.shop));
       this.logger.log(
         `shop_orders_watch mode=${mode} programmes=${programmes.length} judged=${judged} flagged=${flagged.length}`,
       );
+      if (programmes.length > 0 && judged === 0) {
+        this.logger.warn(
+          `shop_orders_watch mode=${mode} status=nothing_judged programmes=${programmes.length}`,
+        );
+        return { status: 'nothing_judged', judged: 0, flagged: 0 };
+      }
+      // Both modes log every flagged shop and near miss: counts and names only.
+      for (const row of flagged) {
+        this.logger.log(watchedShopLine('shop_orders_watch_flagged', row));
+      }
+      for (const row of nearMisses) {
+        this.logger.log(watchedShopLine('shop_orders_watch_near_miss', row));
+      }
       if (flagged.length === 0) return { status: 'noop', judged, flagged: 0 };
-
-      const listed = flagged.slice(0, SHOP_ORDERS_WATCH_MAX_TABLE_ROWS);
       if (mode === 'dry-run') {
-        for (const row of listed) {
-          this.logger.log(
-            `shop_orders_watch_flagged source=${row.source} offer_id=${row.offer_id} shop=${JSON.stringify(row.shop)} recent_taps=${row.recentTaps} recent_orders=${row.recentOrders} expected=${Math.round(row.expected)}`,
-          );
-        }
         return { status: 'dry_run', judged, flagged: flagged.length };
       }
 
+      const listed = flagged.slice(0, SHOP_ORDERS_WATCH_MAX_TABLE_ROWS);
       const result = await this.opsAlerts.dispatch({
         event: 'ops.tracking.shop_orders_drop',
         // One email per Bangkok day: a second tick or a manual re-run is a
@@ -161,7 +197,8 @@ export class ShopOrdersWatchService {
         batchSize: flagged.length,
         vars: {
           week: shopOrdersWatchPeriod(windows),
-          count: String(listed.length),
+          // Every flagged shop, listed or not: the subject counts them all.
+          count: String(flagged.length),
           ...(flagged.length > listed.length
             ? { overflowCount: String(flagged.length - listed.length) }
             : {}),
@@ -263,10 +300,10 @@ export class ShopOrdersWatchService {
         recent: countOf(bucket.recent),
       }));
     } catch (error) {
+      const code = errorCode(error);
+      const name = error instanceof Error ? error.name : 'unknown';
       this.logger.warn(
-        `shop_orders_watch taps read failed (${
-          error instanceof Error ? error.name : 'unknown'
-        })`,
+        `shop_orders_watch taps read failed reason=${tapReadReason(code)} code=${String(code ?? 'none')} name=${name}`,
       );
       return 'taps_unreadable';
     }
@@ -318,6 +355,7 @@ export class ShopOrdersWatchService {
           },
         },
       ])
+      .option({ maxTimeMS: TAP_READ_MAX_MS })
       .exec()) as WindowBucket[];
     const rows: ProgrammeWindowSide[] = [];
     for (const bucket of buckets) {
@@ -350,6 +388,7 @@ export class ShopOrdersWatchService {
       .find({ offer_id: { $in: ids } })
       .select('offer_id source offer_name offer_name_display')
       .lean()
+      .maxTimeMS(TAP_READ_MAX_MS)
       .exec()) as unknown as OfferName[];
     for (const offer of offers) {
       const name =
