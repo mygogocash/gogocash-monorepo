@@ -14,7 +14,11 @@ import {
  * every build surface: every EAS build profile, both web Dockerfiles and every
  * docker-bake app-web target. "0" is the rollback, and the client resolver
  * stays the fallback for any server error. An OTA reads the EAS environment,
- * not eas.json, so the OTA value is a release step this file cannot pin.
+ * not eas.json. scripts/validate-production-mobile-ota-env.mjs pins the EAS
+ * production value to "1" (EXPECTED_VALUES), so a production OTA is refused
+ * until it is set. A rollback sets that pin and the EAS production value to
+ * "0" together. This file cannot read the EAS environment, so it does not check
+ * that value.
  */
 
 const FLAG = "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER";

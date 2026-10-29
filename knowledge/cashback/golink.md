@@ -124,12 +124,19 @@ The app only asks the server when `EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1`.
 The flag is fail-closed. Since founder decision D32 (29 Oct 2026) it is `"1"`
 in every eas.json build profile, both web Dockerfiles and docker-bake. An OTA
 does not read eas.json: it reads the EAS `production` environment, so the value
-must be `"1"` there too. Rollback: set it to `"0"` where the build reads it
-(the EAS environment for an OTA, eas.json for a store build, docker-bake.hcl
-for a Depot-built app-web image, the app-web Railway variable when Railway
-builds `Dockerfile.web.railway`). With the flag on, the app still falls back
-to the client resolver
-on any error: a non-2xx response, a missing decision, or a malformed decision.
+must be `"1"` there too. `scripts/validate-production-mobile-ota-env.mjs` pins
+that value in `EXPECTED_VALUES`, so a production OTA is refused until the EAS
+`production` value is `"1"`. Before the next OTA, set `"1"` in the EAS
+`production` and `preview` environments. Rollback: set it to `"0"` where the
+build reads it. For an OTA, change the EAS `production` value and the
+`EXPECTED_VALUES` pin to `"0"` in the same change. The preflight refuses an
+EAS-only `"0"`, and the pin reaches production only through a promote, because
+`scripts/ota-update-production.sh` publishes only when HEAD equals `main`,
+`preview` and `production`. A store build reverts through eas.json, a Depot-built
+app-web image through docker-bake.hcl, and a Railway-built web image through the
+app-web Railway variable (`Dockerfile.web.railway`). With the flag on, the app
+still falls back to the client resolver on any error: a non-2xx response, a
+missing decision, or a malformed decision.
 Two client-side rules still apply on top of the server's answer. With
 `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` off, an Xtra outcome is downgraded to
 `product_not_covered`. A server `invalid_url` settles as `unmatched` and is

@@ -24,6 +24,14 @@ const EXPECTED_VALUES = Object.freeze({
   // but OTA publishes read this environment instead, so an omission here
   // silently un-ships the feature on every update. Pinned so it cannot.
   EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+  // The GoGoLink server resolver is launched (founder decision D32, #2587) and
+  // fails CLOSED: only the literal "1" turns it on. eas.json and the web
+  // Dockerfiles pin "1", but OTA publishes read this environment, so an
+  // omission or a stale "0" would switch the server resolver off for installed
+  // apps. Pinned so it cannot. A rollback changes this pin and the EAS
+  // production value to "0" together, and the change must be promoted before
+  // the OTA runs.
+  EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1",
   EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
   EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line,facebook",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
