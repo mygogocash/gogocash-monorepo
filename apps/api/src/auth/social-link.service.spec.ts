@@ -638,6 +638,41 @@ describe('AuthService social linking', () => {
         service.linkTelegramIdentity({ telegram: payload, userId: USER_ID }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
+
+    // Same canonical-hash rule as sign-in. A variant of a genuine signature is
+    // refused as a bad signature (401), never as a RangeError (500), and claims
+    // nothing.
+    it.each([
+      ['upper-cased', (hash: string) => hash.toUpperCase()],
+      ["with 'zz' appended", (hash: string) => `${hash}zz`],
+      ["with '0' appended", (hash: string) => `${hash}0`],
+      ['64 non-hex characters', () => 'z'.repeat(64)],
+    ] as Array<[string, (hash: string) => string]>)(
+      'linkTelegramIdentity > given a hash %s > then it refuses with 401 and claims nothing',
+      async (_label, mutate) => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
+        const user = makeUser({
+          id_firebase: 'real-uid',
+          provider: 'password',
+          id_line: '',
+        });
+        const { service, userService } = makeService();
+        userService.findOne.mockResolvedValue(user);
+        userService.claimSocialIdentity.mockResolvedValue({
+          ...user,
+          id_telegram: '77',
+        });
+        const genuine = signedTelegramAuthDto('bot-secret');
+
+        await expect(
+          service.linkTelegramIdentity({
+            telegram: { ...genuine, hash: mutate(genuine.hash) },
+            userId: USER_ID,
+          }),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('unlinkSocialIdentity', () => {

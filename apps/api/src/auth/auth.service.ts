@@ -69,7 +69,7 @@ import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
-import { verifyTelegramInitData } from './telegram-initdata';
+import { isTelegramHash, verifyTelegramInitData } from './telegram-initdata';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import {
   evaluateMiniPayUnlink,
@@ -1559,6 +1559,10 @@ export class AuthService {
       reauth_proof: _reauthProof,
       ...payload
     } = data;
+    // Strict form only: a non-canonical hash is refused before it is decoded.
+    if (!isTelegramHash(hash)) {
+      return false;
+    }
     const telegramLoginBotToken = this.getTelegramLoginBotToken();
     if (!telegramLoginBotToken) {
       return false;

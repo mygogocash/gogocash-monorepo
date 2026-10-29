@@ -3424,6 +3424,74 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    it('signInTelegram > given a payload already redeemed, then its upper-cased hash > then the second redemption is refused', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      // Same HMAC and same signed bytes, a different string. Its upper-cased
+      // form decoded to the same 32 bytes and burned under a new key.
+      await expect(
+        service.signInTelegram({
+          ...payload,
+          hash: payload.hash.toUpperCase(),
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    // A genuine payload has one canonical hash string. These variants used to
+    // pass the HMAC compare, and a 64-character non-hex hash threw a RangeError.
+    // Each must be refused as a bad signature, before any account lookup.
+    it.each([
+      ['upper-cased', (hash: string) => hash.toUpperCase()],
+      ["with 'zz' appended", (hash: string) => `${hash}zz`],
+      ["with '0' appended", (hash: string) => `${hash}0`],
+      ['64 non-hex characters', () => 'z'.repeat(64)],
+    ] as Array<[string, (hash: string) => string]>)(
+      'signInTelegram > given a hash %s > then it is refused as an invalid signature',
+      async (_label, mutate) => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+            countBy: jest.fn().mockResolvedValue(1),
+          },
+        });
+        const genuine = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: Math.floor(Date.now() / 1000),
+        });
+        const attempt = service.signInTelegram({
+          ...genuine,
+          hash: mutate(genuine.hash),
+        });
+
+        await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+        await expect(attempt).rejects.toThrow('Invalid Telegram signature');
+        expect(userService.findOne).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      },
+    );
+
     it('signInTelegram > given a fresh signature after an earlier login > then it still succeeds', async () => {
       // The burn must key on the payload, not the user: a genuine second login
       // (new auth_date → new hash) has to keep working.
@@ -4031,6 +4099,41 @@ describe('AuthService', () => {
 
       await expect(
         service.signInTelegramMiniApp(initData),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('signInTelegramMiniApp > given the same initData replayed with zz appended to its hash > then the padded replay is refused', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const initData = freshMiniAppInitData();
+      const genuineHash = new URLSearchParams(initData).get('hash') ?? '';
+      const padded = new URLSearchParams(initData);
+      padded.set('hash', `${genuineHash}zz`);
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      // The padded hash decodes to the genuine 32 bytes, so it passed the
+      // compare and burned under a new key.
+      await expect(
+        service.signInTelegramMiniApp(padded.toString()),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
       expect(userService.update).toHaveBeenCalledTimes(1);
