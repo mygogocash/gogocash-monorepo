@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common/constants';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { JobService } from './job.service';
+import {
+  awaitingPartnerPaymentMongoMatch,
+  openNotPendingConversionMongoMatch,
+} from './involve-reconciliation-cohorts';
 
 describe('JobService conversion source writes', () => {
   it('routes provider-paid rows through ConversionIngestService without a bulk status mutation', async () => {
@@ -361,7 +365,14 @@ describe('JobService conversion source writes', () => {
         confirmedCohortsError?: Error;
         rejectedCohorts?: string[];
         claimCohorts?: string[];
-        stored?: Record<number, string | { status: string; updatedAt: Date }>;
+        stored?: Record<
+          number,
+          string | { status: string; updatedAt?: Date; fields?: Row }
+        >;
+        /** #3107: the until-paid lookups (months with an open or a waiting row). */
+        openCohorts?: string[];
+        awaitingPaymentCohorts?: string[];
+        awaitingPaymentCohortsError?: Error;
         pages?: Record<string, Page[]>;
         failingCohorts?: string[];
         /** Page numbers, per month, whose partner read rejects (#4157 part-way failure). */
@@ -407,8 +418,22 @@ describe('JobService conversion source writes', () => {
       const conversionModel = {
         // The month lookups differ only in the statuses they match.
         aggregate: jest.fn(
-          (pipeline: Array<{ $match?: { conversion_status?: unknown } }>) => {
-            const status = pipeline[0]?.$match?.conversion_status;
+          (pipeline: Array<{ $match?: Record<string, unknown> }>) => {
+            const match = pipeline[0]?.$match ?? {};
+            // #3107: the until-paid lookups, told apart by their filters.
+            if ('partner_paid_at' in match) {
+              return {
+                exec: setup.awaitingPaymentCohortsError
+                  ? jest
+                      .fn()
+                      .mockRejectedValue(setup.awaitingPaymentCohortsError)
+                  : months(setup.awaitingPaymentCohorts),
+              };
+            }
+            if ('$or' in match) {
+              return { exec: months(setup.openCohorts) };
+            }
+            const status = match.conversion_status;
             const statuses =
               typeof status === 'string'
                 ? [status]
@@ -445,6 +470,7 @@ describe('JobService conversion source writes', () => {
                           conversion_id: id,
                           conversion_status: entry.status,
                           updatedAt: entry.updatedAt,
+                          ...(entry.fields ?? {}),
                         };
                   }),
             }),
@@ -485,6 +511,9 @@ describe('JobService conversion source writes', () => {
 
     beforeEach(() => {
       delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      // #3107: every test above the until-paid block pins today's run, with
+      // the until-paid re-read braked; that block turns it back on.
+      process.env.INVOLVE_REREAD_UNTIL_PAID_ENABLED = 'false';
       jest.useFakeTimers({
         now: NOW,
         doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
@@ -493,6 +522,7 @@ describe('JobService conversion source writes', () => {
 
     afterEach(() => {
       jest.useRealTimers();
+      delete process.env.INVOLVE_REREAD_UNTIL_PAID_ENABLED;
     });
 
     it('re-reads Pending months older than the 4-month window and moves their Pending rows forward', async () => {
@@ -1415,6 +1445,299 @@ describe('JobService conversion source writes', () => {
 
       expect(h.fetchedCohorts()).toEqual(RECENT);
       expect(result.selectedCohorts).toEqual(RECENT);
+    });
+
+    describe('until-paid re-read (#3107)', () => {
+      beforeEach(() => {
+        delete process.env.INVOLVE_REREAD_UNTIL_PAID_ENABLED;
+      });
+
+      const APPROVED = new Date('2026-07-15T00:00:00.000Z');
+      const waiting = (purchased: string) => ({
+        status: 'approved',
+        updatedAt: APPROVED,
+        fields: {
+          source: 'involve',
+          datetime_conversion: new Date(purchased),
+          partner_approved_at: APPROVED,
+        },
+      });
+      const nightly = { monthsBack: 4, includeAllPending: true };
+
+      it("re-reads an older month that holds only an approved order still waiting for Involve's payment, and passes that order on", async () => {
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'paid' }] },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.selectedCohorts).toEqual(['2026-05', ...RECENT]);
+        expect(h.ingestedIds()).toEqual([501]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 1, skippedFinal: 0 });
+      });
+
+      it('leaves a paid, and an unstamped pre-October, approved order in an older month alone', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-05'],
+          stored: {
+            601: {
+              status: 'approved',
+              fields: {
+                source: 'involve',
+                datetime_conversion: new Date('2026-05-03T00:00:00.000Z'),
+                partner_approved_at: APPROVED,
+                partner_paid_at: APPROVED,
+              },
+            },
+            602: {
+              status: 'approved',
+              fields: {
+                source: 'involve',
+                datetime_conversion: new Date('2026-05-10T00:00:00.000Z'),
+              },
+            },
+            603: 'pending',
+          },
+          pages: {
+            '2026-05': [
+              {
+                rows: [
+                  { conversion_id: 601, conversion_status: 'paid' },
+                  { conversion_id: 602, conversion_status: 'paid' },
+                  { conversion_id: 603, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(h.ingestedIds()).toEqual([603]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 1, skippedFinal: 2 });
+      });
+
+      it('never moves a waiting approved order back to pending', async () => {
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'pending' }] },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 0, skippedBackwards: 1, skippedFinal: 0 });
+      });
+
+      it('reads an older month whose only open orders are processing or a hold the pull releases', async () => {
+        const h = harness({
+          openCohorts: ['2026-03'],
+          stored: { 701: 'processing', 702: 'quarantined' },
+          pages: {
+            '2026-03': [
+              {
+                rows: [
+                  { conversion_id: 701, conversion_status: 'approved' },
+                  { conversion_id: 702, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.selectedCohorts).toEqual(['2026-03', ...RECENT]);
+        expect(h.ingestedIds()).toEqual([701, 702]);
+      });
+
+      it("with INVOLVE_REREAD_UNTIL_PAID_ENABLED=false the run is today's", async () => {
+        process.env.INVOLVE_REREAD_UNTIL_PAID_ENABLED = 'false';
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          openCohorts: ['2026-03'],
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'paid' }] },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.selectedCohorts).toEqual(RECENT);
+        expect(h.ingestedIds()).toEqual([]);
+        const keys = h.conversionModel.aggregate.mock.calls.flatMap((call) =>
+          Object.keys(call[0][0]?.$match ?? {}),
+        );
+        expect(keys).not.toContain('partner_paid_at');
+        expect(keys).not.toContain('$or');
+      });
+
+      it('an explicit month list never runs the until-paid lookups or re-reads waiting orders', async () => {
+        const h = harness({
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'paid' }] },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          cohorts: ['2026-05'],
+          includeAllPending: true,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ skippedFinal: 1 });
+        expect(h.conversionModel.aggregate).not.toHaveBeenCalled();
+      });
+
+      it('the until-paid months share the older-month limit and its rotation', async () => {
+        const older = [
+          '2025-11',
+          '2025-12',
+          '2026-01',
+          '2026-02',
+          '2026-03',
+          '2026-04',
+          '2026-05',
+          '2026-06',
+        ];
+        const h = harness({ awaitingPaymentCohorts: older });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.deferredCohorts).toHaveLength(2);
+        expect(result.selectedCohorts).toHaveLength(10);
+        expect(
+          [
+            ...(result.selectedCohorts ?? []),
+            ...(result.deferredCohorts ?? []),
+          ].sort(),
+        ).toEqual([...older, ...RECENT].sort());
+      });
+
+      it('a failed awaiting-payment lookup is a failed discovery, and the rest of the run goes on', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-05'],
+          awaitingPaymentCohortsError: new Error('mongo down'),
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.discoveryFailed).toBe(true);
+        expect(result.selectedCohorts).toEqual(['2026-05', ...RECENT]);
+      });
+
+      it('asks the database with the shared until-paid filters', async () => {
+        const h = harness({});
+
+        await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        const matches = h.conversionModel.aggregate.mock.calls.map(
+          (call) => call[0][0]?.$match,
+        );
+        expect(matches).toContainEqual(awaitingPartnerPaymentMongoMatch());
+        expect(matches).toContainEqual(openNotPendingConversionMongoMatch());
+      });
+
+      it('with the status rule on, the status months and the until-paid months are read together', async () => {
+        const h = harness({
+          confirmedCohorts: ['2026-04'],
+          awaitingPaymentCohorts: ['2026-02'],
+          openCohorts: ['2026-01'],
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          ...nightly,
+          includeByStatus: true,
+        });
+
+        expect(result.selectedCohorts).toEqual([
+          '2026-01',
+          '2026-02',
+          '2026-04',
+          ...RECENT,
+        ]);
+      });
+
+      it("reads the paid and approval fields with each page's stored rows", async () => {
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'paid' }] },
+            ],
+          },
+        });
+
+        await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(
+          (h.conversionModel.find.mock.calls[0] as unknown[])[1],
+        ).toMatchObject({
+          conversion_id: 1,
+          conversion_status: 1,
+          updatedAt: 1,
+          source: 1,
+          datetime_conversion: 1,
+          partner_approved_at: 1,
+          partner_paid_at: 1,
+          partner_status: 1,
+        });
+      });
+
+      it("with nothing waiting, the run selects and passes on what today's run does", async () => {
+        const h = harness({
+          pendingCohorts: ['2026-01', '2026-05'],
+          stored: { 101: 'pending' },
+          pages: {
+            '2026-01': [
+              { rows: [{ conversion_id: 101, conversion_status: 'approved' }] },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(result.selectedCohorts).toEqual([
+          '2026-01',
+          '2026-05',
+          ...RECENT,
+        ]);
+        expect(h.ingestedIds()).toEqual([101]);
+      });
     });
 
     describe('status-based re-read (#3110)', () => {

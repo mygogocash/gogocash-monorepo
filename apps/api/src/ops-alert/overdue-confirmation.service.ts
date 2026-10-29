@@ -9,6 +9,10 @@ import {
 } from 'src/offer/tracking-period.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  INVOLVE_PAYMENT_OVERDUE_DAYS,
+  partnerPaymentOverdueMongoMatch,
+} from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { OpsAlertService } from './ops-alert.service';
 import {
@@ -56,6 +60,13 @@ interface OverdueRow {
   readonly days: number;
 }
 
+interface PaymentOverdueRow {
+  conversion_id?: unknown;
+  offer_id?: unknown;
+  offer_name?: unknown;
+  partner_approved_at?: unknown;
+}
+
 export type OverdueConfirmationStatus =
   'disabled' | 'noop' | 'sent' | 'skipped' | 'failed';
 
@@ -81,6 +92,8 @@ export function promisedConfirmDays(offer: TrackingPeriodFields): number {
  * partner, conversion id and dates only, never a member.
  *
  * OPT-IN via `OVERDUE_CONFIRMATION_ALERT_ENABLED=1`.
+ *
+ * #3107: `sweepPaymentOverdue` sends a second list, approved Involve orders Involve has not paid; same opt-in.
  */
 @Injectable()
 export class OverdueConfirmationService {
@@ -187,6 +200,94 @@ export class OverdueConfirmationService {
     } catch (error) {
       this.logger.error(
         'Overdue confirmation digest failed.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return { listed: 0, status: 'failed' };
+    }
+  }
+
+  /**
+   * #3107: a daily list of approved Involve orders that Involve has not marked
+   * paid more than INVOLVE_PAYMENT_OVERDUE_DAYS after their stamped approval.
+   * Same opt-in, one email per Bangkok day, and READ ONLY, like the Pending
+   * list above. The filter decides who is overdue, so the database sorts by
+   * approval time and caps the rows; the count is exact. Shop, conversion id
+   * and dates only, never a member.
+   */
+  async sweepPaymentOverdue(
+    now: Date = new Date(),
+  ): Promise<{ listed: number; status: OverdueConfirmationStatus }> {
+    if (!isOverdueConfirmationAlertEnabled()) {
+      return { listed: 0, status: 'disabled' };
+    }
+
+    try {
+      const approvedBy = new Date(
+        now.getTime() - INVOLVE_PAYMENT_OVERDUE_DAYS * DAY_MS,
+      );
+      const count = await this.conversionModel.countDocuments(
+        partnerPaymentOverdueMongoMatch(approvedBy) as never,
+      );
+      if (count === 0) return { listed: 0, status: 'noop' };
+
+      const rows = (await this.conversionModel
+        .find(partnerPaymentOverdueMongoMatch(approvedBy) as never)
+        .select({
+          conversion_id: 1,
+          offer_id: 1,
+          offer_name: 1,
+          partner_approved_at: 1,
+        })
+        .sort({ partner_approved_at: 1 })
+        .limit(MAX_TABLE_ROWS)
+        .lean()) as unknown as PaymentOverdueRow[];
+
+      const table = rows.map((row) => {
+        const approvedAt =
+          row.partner_approved_at instanceof Date
+            ? row.partner_approved_at
+            : null;
+        const offerId = Number(row.offer_id);
+        return [
+          String(row.offer_name ?? '').trim() ||
+            (Number.isSafeInteger(offerId) && offerId > 0
+              ? `Offer #${offerId}`
+              : '—'),
+          String(row.conversion_id ?? '').trim() || '—',
+          approvedAt ? bangkokDayKey(approvedAt) : '—',
+          approvedAt
+            ? `${Math.floor((now.getTime() - approvedAt.getTime()) / DAY_MS)} days`
+            : '—',
+        ];
+      });
+
+      const result = await this.opsAlerts.dispatch({
+        event: 'ops.conversion.payment_overdue',
+        // One list per Bangkok day, however many ticks or workers run.
+        occurrenceId: `payment-overdue:${bangkokDayKey(now)}`,
+        batchSize: count,
+        vars: {
+          count: String(count),
+          days: String(INVOLVE_PAYMENT_OVERDUE_DAYS),
+          occurredAt: now.toISOString(),
+          ...(count > rows.length
+            ? { overflowCount: String(count - rows.length) }
+            : {}),
+        },
+        table,
+      });
+
+      const status: OverdueConfirmationStatus =
+        result.status === 'sent'
+          ? 'sent'
+          : result.status === 'skipped_duplicate' ||
+              result.status === 'skipped_not_configured'
+            ? 'skipped'
+            : 'failed';
+      return { listed: count, status };
+    } catch (error) {
+      this.logger.error(
+        'Payment overdue digest failed.',
         error instanceof Error ? error.stack : String(error),
       );
       return { listed: 0, status: 'failed' };

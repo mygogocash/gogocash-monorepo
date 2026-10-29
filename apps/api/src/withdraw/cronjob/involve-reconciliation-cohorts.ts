@@ -24,12 +24,27 @@
  * #4157: a row we have never stored is imported only from
  * `INVOLVE_NEVER_STORED_FLOOR_COHORT` on. Rows we hold are re-read in every
  * month as above.
+ *
+ * #3107: an approved Involve order is re-read until Involve marks it paid (only
+ * the pull records `paid` since D36), and an older month also stays in the
+ * re-read while it holds an open row that is not exactly `pending` but that the
+ * pull can settle. See `isAwaitingPartnerPayment` and
+ * `openNotPendingConversionMongoMatch`; the nightly run applies them unless
+ * `INVOLVE_REREAD_UNTIL_PAID_ENABLED=false`.
  */
 
 import {
   isFinalConversionStatus,
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
+import {
+  isPartnerPaidConversion,
+  isPartnerPaidSource,
+} from 'src/common/partner-paid';
+import {
+  POSTBACK_TRUST_QUARANTINE_REASONS,
+  QUARANTINE_STATUS,
+} from 'src/involve/postback-attribution';
 
 export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
 
@@ -81,6 +96,24 @@ export const REJECTED_CONVERSION_STATUSES = [
 
 /** Missing-order claims still waiting for the partner's answer (#3115). */
 export const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
+
+/**
+ * #3107: Involve TH pays GGC about 45 days after it approves an order. An
+ * approved order still unpaid this many days after its stamped approval goes
+ * on the daily payment-overdue list: 30 days more than the terms, so one
+ * monthly payment run and the nightly re-read that records it never alert.
+ */
+export const INVOLVE_PAYMENT_OVERDUE_DAYS = 75;
+
+/**
+ * #3107: purchases from this instant on (1 October 2026 UTC, a month start in
+ * the calendar the months use) are re-read until paid even without an approval
+ * stamp. #4458 began stamping approvals in October 2026; an approved order
+ * bought earlier without a stamp was approved before the stamp existed, and is
+ * left to the windows above, so this rule never re-reads, and so never
+ * re-prices, an order settled long ago.
+ */
+const AWAITING_PAYMENT_PURCHASE_FLOOR_MS = Date.UTC(2026, 9, 1);
 
 const COHORT_RE = /^(\d{4})-(\d{2})$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -169,6 +202,10 @@ export type StatusBasedCohortSources = {
   readonly rejectedRecentCohorts: readonly string[];
   /** Purchase months of open missing-order claims. */
   readonly openClaimCohorts: readonly string[];
+  /** #3107: months with an open row that is not exactly Pending. */
+  readonly openCohorts?: readonly string[];
+  /** #3107: months with an approved row still waiting for Involve's payment. */
+  readonly awaitingPaymentCohorts?: readonly string[];
 };
 
 /**
@@ -186,6 +223,8 @@ export function selectStatusBasedReconciliationCohorts(
         ...sources.confirmedRecentCohorts,
         ...sources.rejectedRecentCohorts,
         ...sources.openClaimCohorts,
+        ...(sources.openCohorts ?? []),
+        ...(sources.awaitingPaymentCohorts ?? []),
       ].filter(isInvolveCohort),
     ),
   ].sort();
@@ -283,6 +322,105 @@ export function pickOlderPendingCohorts(
   return {
     selected: sorted.filter((cohort) => chosen.has(cohort)),
     deferred: sorted.filter((cohort) => !chosen.has(cohort)),
+  };
+}
+
+/** A real Date, the only stored value a Mongo `$type: 'date'` matches. */
+function storedDate(value: unknown): Date | null {
+  return value instanceof Date && Number.isFinite(value.getTime())
+    ? value
+    : null;
+}
+
+/**
+ * #3107: an approved Involve order (or one with no source) that Involve has not
+ * yet marked paid, which the nightly re-read keeps reading until it is paid or
+ * rejected. Exact `approved` only (a legacy `paid` row is paid), a real partner
+ * id (our own payout rows have negative ids), a real purchase date, and either
+ * an approval stamp or a purchase from 1 October 2026 on. Twin of
+ * {@link awaitingPartnerPaymentMongoMatch}; the spec checks they agree.
+ */
+export function isAwaitingPartnerPayment(
+  row: Record<string, unknown>,
+): boolean {
+  if (row.conversion_status !== 'approved') return false;
+  if (!isPartnerPaidSource(row.source)) return false;
+  if (typeof row.conversion_id !== 'number' || !(row.conversion_id > 0)) {
+    return false;
+  }
+  if (isPartnerPaidConversion(row)) return false;
+  const purchasedAt = storedDate(row.datetime_conversion);
+  if (!purchasedAt) return false;
+  if (storedDate(row.partner_approved_at)) return true;
+  return purchasedAt.getTime() >= AWAITING_PAYMENT_PURCHASE_FLOOR_MS;
+}
+
+/**
+ * The Mongo twin of {@link isAwaitingPartnerPayment}, for the month lookup. One
+ * clause per branch. Built fresh on every call, because Mongoose mutates
+ * filters. `partner_paid_at: null` matches a missing or null field.
+ */
+export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
+  return {
+    conversion_status: 'approved',
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    partner_paid_at: null,
+    partner_status: { $ne: 'paid' },
+    datetime_conversion: { $type: 'date' },
+    $or: [
+      { partner_approved_at: { $type: 'date' } },
+      {
+        datetime_conversion: {
+          $gte: new Date(AWAITING_PAYMENT_PURCHASE_FLOOR_MS),
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * #3107: the daily payment-overdue list. Approved Involve orders not yet marked
+ * paid whose stamped approval is at or before `approvedBy`. An order without a
+ * stamp has no approval time to judge and is not listed (the re-read still
+ * reads it). Built fresh on every call.
+ */
+export function partnerPaymentOverdueMongoMatch(
+  approvedBy: Date,
+): Record<string, unknown> {
+  return {
+    conversion_status: 'approved',
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    partner_paid_at: null,
+    partner_status: { $ne: 'paid' },
+    partner_approved_at: {
+      $type: 'date',
+      $lte: new Date(approvedBy.getTime()),
+    },
+  };
+}
+
+/**
+ * #3107 (#4483 review): open Involve rows that are not exactly `pending` but
+ * that the pull can still settle, so their month stays in the re-read: legacy
+ * `processing`, a blank or missing status, and a hold only the pull or an admin
+ * releases (`predates_mint`, `unconfirmed_first_approval`). Since D36 a postback
+ * approval waits for the pull on such a row. Other holds wait for a person and
+ * are not included. Built fresh on every call.
+ */
+export function openNotPendingConversionMongoMatch(): Record<string, unknown> {
+  return {
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    datetime_conversion: { $type: 'date' },
+    $or: [
+      { conversion_status: { $in: ['processing', '', null] } },
+      {
+        conversion_status: QUARANTINE_STATUS,
+        flag_reason: { $in: [...POSTBACK_TRUST_QUARANTINE_REASONS] },
+      },
+    ],
   };
 }
 

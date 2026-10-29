@@ -1616,6 +1616,42 @@ describe('ops.conversion.overdue_confirmation', () => {
   });
 });
 
+describe('ops.conversion.payment_overdue (#3107)', () => {
+  it('given unpaid approved orders > then it lists them and says what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.payment_overdue',
+      { count: '2', days: '75', occurredAt: '2026-10-07T00:00:00.000Z' },
+      [['Shopee TH - CPS', '9001', '2026-07-01', '98 days']],
+    );
+
+    expect(rendered.subject).toBe(
+      "2 approved Involve order(s) are still waiting for Involve's payment",
+    );
+    expect(rendered.tableHeader).toEqual([
+      'Shop',
+      'Conversion ID',
+      'Approved day',
+      'Waiting',
+    ]);
+    expect(rendered.text).toContain(
+      '1. Shopee TH - CPS — 9001 — 2026-07-01 — 98 days',
+    );
+    expect(rendered.text).toContain('more than 75 days ago');
+    expect(rendered.text).toContain('Do not change the order by hand.');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given a trimmed list > then it says how many are not listed', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.payment_overdue', {
+      count: '57',
+      overflowCount: '7',
+    });
+    expect(rendered.text).toContain(
+      'Showing the oldest 50. 7 more are not listed.',
+    );
+  });
+});
+
 /**
  * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
  * what to do. Counts and shop names only, never a member (PDPA).

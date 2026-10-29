@@ -4,6 +4,7 @@ import {
 } from './overdue-confirmation.service';
 import { OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV } from './partner-order-notice';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import { partnerPaymentOverdueMongoMatch } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-10-07T00:00:00.000Z');
@@ -329,6 +330,147 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
 
     await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
       listed: 1,
+      status: 'skipped',
+    });
+  });
+});
+
+describe('OverdueConfirmationService payment overdue (#3107)', () => {
+  const prior = process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+
+  beforeEach(() => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+  });
+
+  afterEach(() => {
+    if (prior === undefined) {
+      delete process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+    } else {
+      process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = prior;
+    }
+  });
+
+  function paymentHarness(rows: unknown[], count: number = rows.length) {
+    const chain: Record<string, jest.Mock> = {};
+    chain.select = jest.fn(() => chain);
+    chain.sort = jest.fn(() => chain);
+    chain.limit = jest.fn(() => chain);
+    chain.lean = jest.fn(async () => rows);
+    const conversionModel = {
+      countDocuments: jest.fn().mockResolvedValue(count),
+      find: jest.fn().mockReturnValue(chain),
+    };
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+    const service = new OverdueConfirmationService(
+      conversionModel as never,
+      {} as never,
+      { dispatch } as never,
+    );
+    return { service, conversionModel, chain, dispatch };
+  }
+
+  const PAYMENT_ROWS = [
+    {
+      conversion_id: 9001,
+      offer_id: 77,
+      offer_name: 'Shopee TH - CPS',
+      partner_approved_at: daysAgo(98),
+    },
+    {
+      conversion_id: 9002,
+      offer_id: 78,
+      offer_name: '',
+      partner_approved_at: daysAgo(80),
+    },
+  ];
+
+  it('P1 sends nothing unless OVERDUE_CONFIRMATION_ALERT_ENABLED=1', async () => {
+    delete process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV];
+    const { service, conversionModel } = paymentHarness([]);
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'disabled',
+    });
+    expect(conversionModel.countDocuments).not.toHaveBeenCalled();
+  });
+
+  it('P2 sends nothing when no order is overdue', async () => {
+    const { service, conversionModel, dispatch } = paymentHarness([], 0);
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'noop',
+    });
+    expect(conversionModel.find).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('P3 lists approved Involve orders unpaid 75 days after approval, one email a Bangkok day', async () => {
+    const { service, dispatch } = paymentHarness(PAYMENT_ROWS);
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 2,
+      status: 'sent',
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      event: 'ops.conversion.payment_overdue',
+      occurrenceId: 'payment-overdue:2026-10-07',
+      batchSize: 2,
+      vars: {
+        count: '2',
+        days: '75',
+        occurredAt: NOW.toISOString(),
+      },
+      table: [
+        ['Shopee TH - CPS', '9001', '2026-07-01', '98 days'],
+        ['Offer #78', '9002', '2026-07-19', '80 days'],
+      ],
+    });
+  });
+
+  it('P4 judges the stamped approval time 75 days back, oldest first, at most 50 rows', async () => {
+    const { service, conversionModel, chain } = paymentHarness(PAYMENT_ROWS);
+    await service.sweepPaymentOverdue(NOW);
+    const approvedBy = daysAgo(75);
+    expect(conversionModel.countDocuments).toHaveBeenCalledWith(
+      partnerPaymentOverdueMongoMatch(approvedBy),
+    );
+    expect(conversionModel.find).toHaveBeenCalledWith(
+      partnerPaymentOverdueMongoMatch(approvedBy),
+    );
+    expect(chain.sort).toHaveBeenCalledWith({ partner_approved_at: 1 });
+    expect(chain.limit).toHaveBeenCalledWith(50);
+  });
+
+  it('P5 says how many are not listed', async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      conversion_id: 1000 + i,
+      offer_name: 'Shop',
+      partner_approved_at: daysAgo(90),
+    }));
+    const { service, dispatch } = paymentHarness(rows, 57);
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 57,
+      status: 'sent',
+    });
+    const sent = dispatch.mock.calls[0][0];
+    expect(sent.vars.overflowCount).toBe('7');
+    expect(sent.batchSize).toBe(57);
+  });
+
+  it('P6 a database error is a failed run and never throws', async () => {
+    const { service, conversionModel } = paymentHarness([]);
+    conversionModel.countDocuments.mockRejectedValue(new Error('down'));
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 0,
+      status: 'failed',
+    });
+  });
+
+  it('P7 an email already sent today counts as skipped', async () => {
+    const { service, dispatch } = paymentHarness(PAYMENT_ROWS);
+    dispatch.mockResolvedValue({ status: 'skipped_duplicate' });
+    await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+      listed: 2,
       status: 'skipped',
     });
   });

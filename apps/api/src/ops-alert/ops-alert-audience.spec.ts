@@ -111,6 +111,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.involve_notice_silence',
       'ops.conversion.save_failed',
       'ops.conversion.overdue_confirmation',
+      // #3107: approved orders Involve has not paid, for the conversion operators.
+      'ops.conversion.payment_overdue',
       // #3110: a partner's orders not coming back, for the conversion operators.
       'ops.conversion.partner_reread_unhealthy',
       // #3130 — untagged orders over the weekly level: the same conversion

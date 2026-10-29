@@ -93,6 +93,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.conversion.involve_notice_silence': ['superadmin', 'approver'],
   'ops.conversion.save_failed': ['superadmin', 'approver'],
   'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
+  // #3107: approved orders Involve has not paid; the same conversion operators.
+  'ops.conversion.payment_overdue': ['superadmin', 'approver'],
   // #3110: a partner's orders not coming back; the same conversion operators.
   'ops.conversion.partner_reread_unhealthy': ['superadmin', 'approver'],
   // #3130 — untagged orders over the weekly level: the same conversion

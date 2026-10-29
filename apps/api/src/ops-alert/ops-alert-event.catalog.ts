@@ -40,6 +40,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
+  'ops.conversion.payment_overdue',
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
@@ -99,6 +100,8 @@ export interface OpsAlertVars {
    */
   readonly partial?: string;
   readonly count?: string;
+  /** #3107: the approval age, in whole days, that the payment-overdue list judges by. */
+  readonly days?: string;
   /**
    * #3484 S2b: the referral bonuses waiting more than 45 days, grouped by the
    * network of the friend's purchase, e.g. "Involve Asia: 4, No matching friend
@@ -1434,6 +1437,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'Check each order on the partner dashboard. If the partner already approved or rejected it, re-read it in Conversion Management. If the partner still has it open, leave it Pending.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3107: a daily list of approved Involve orders that Involve has not marked
+   * paid more than `days` days after their stamped approval (Involve TH pays
+   * about 45 days after approval). Sent with the overdue-confirmation list,
+   * OPT-IN via `OVERDUE_CONFIRMATION_ALERT_ENABLED=1`. Shop, conversion id and
+   * dates only, never a member.
+   */
+  'ops.conversion.payment_overdue': {
+    key: 'ops.conversion.payment_overdue',
+    label: 'Approved orders Involve has not paid (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} approved Involve order(s) are still waiting for Involve's payment`
+        : "Approved Involve orders are still waiting for Involve's payment";
+    },
+    lines: (vars) => {
+      const days = vars.days?.trim();
+      return [
+        `Involve approved these orders${days ? ` more than ${days} days ago` : ''} and has not marked them paid yet. Involve usually pays about 45 days after it approves an order. Once paid-only withdrawals are on, the member cannot withdraw this cashback until Involve pays.`,
+        ...(vars.overflowCount?.trim()
+          ? [
+              `Showing the oldest 50. ${vars.overflowCount.trim()} more are not listed.`,
+            ]
+          : []),
+      ];
+    },
+    tableHeader: ['Shop', 'Conversion ID', 'Approved day', 'Waiting'],
+    closingLines: () => [
+      'Check each order on the Involve dashboard. If Involve shows it paid, the nightly re-read records that by the next morning. If it is still unpaid, ask Involve when it will pay. Do not change the order by hand.',
     ],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
