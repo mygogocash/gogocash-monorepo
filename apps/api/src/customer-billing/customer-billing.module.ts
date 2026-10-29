@@ -15,6 +15,7 @@ import { CustomerEntitlementService } from './customer-entitlement.service';
 import { CustomerBillingController } from './customer-billing.controller';
 import { createCustomerBillingOptions } from './customer-billing.options';
 import { CustomerBillingService } from './customer-billing.service';
+import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import {
   CUSTOMER_BILLING_OPTIONS,
   CUSTOMER_BILLING_PROVIDER,
@@ -26,6 +27,10 @@ import {
   RevenueCatWebhookInbox,
   RevenueCatWebhookInboxSchema,
 } from './schemas/revenuecat-webhook-inbox.schema';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from './schemas/gogopass-billing-ledger.schema';
 import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
@@ -54,6 +59,10 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
         name: RevenueCatWebhookInbox.name,
         schema: RevenueCatWebhookInboxSchema,
       },
+      {
+        name: GoGoPassBillingEvent.name,
+        schema: GoGoPassBillingEventSchema,
+      },
     ]),
   ],
   controllers: [CustomerBillingController, RevenueCatWebhookController],
@@ -61,6 +70,7 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
     CustomerBillingService,
     CustomerEntitlementService,
     RevenueCatWebhookService,
+    GoGoPassBillingLedgerService,
     RevenueCatEntitlementRefreshService,
     RateLimitGuard,
     JwtService,

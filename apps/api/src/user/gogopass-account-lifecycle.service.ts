@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 
 /**
@@ -12,6 +13,9 @@ import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-
  * detachment via `PdpaConsentService`, payout methods via `WithdrawMethodModel`, and
  * export files via `PdpaExportRetentionService`) is orchestrated directly by
  * `UserService.purgeDueAccountDeletions`.
+ *
+ * GoGoPass billing ledger rows (#4069) keep their billing facts and lose the
+ * member link.
  */
 @Injectable()
 export class GoGoPassAccountLifecycleService {
@@ -20,6 +24,8 @@ export class GoGoPassAccountLifecycleService {
     private readonly membershipModel: Model<Membership>,
     @InjectModel(GoGoPassEnrollmentPermit.name)
     private readonly permitModel: Model<GoGoPassEnrollmentPermit>,
+    @InjectModel(GoGoPassBillingEvent.name)
+    private readonly billingLedgerModel: Model<GoGoPassBillingEvent>,
   ) {}
 
   async prepareAnonymization(userId: Types.ObjectId, now: Date): Promise<void> {
@@ -85,6 +91,11 @@ export class GoGoPassAccountLifecycleService {
           user_id: '',
         },
       },
+    );
+    // #4069: billing rows stay as records; the member link goes.
+    await this.billingLedgerModel.updateMany(
+      { user_id: userId },
+      { $unset: { app_user_id: '', user_id: '' } },
     );
   }
 }

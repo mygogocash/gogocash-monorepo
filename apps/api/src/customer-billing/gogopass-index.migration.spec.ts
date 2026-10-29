@@ -2,7 +2,10 @@ import {
   GOGOPASS_REQUIRED_INDEXES,
   type GoGoPassRequiredIndex,
 } from './gogopass-index.contract';
-import { migrateGoGoPassIndexes } from './gogopass-index.migration';
+import {
+  migrateGoGoPassBillingLedgerIndexes,
+  migrateGoGoPassIndexes,
+} from './gogopass-index.migration';
 
 type IndexRow = {
   key: Record<string, number>;
@@ -199,5 +202,91 @@ describe('GoGoPass index migration', () => {
       { event_id: 1 },
       expect.objectContaining({ name: 'uniq_revenuecat_webhook_event_id' }),
     );
+  });
+});
+
+function ledgerFixture() {
+  const createIndex = jest.fn(
+    async (
+      collection: string,
+      key: Record<string, number>,
+      options: Record<string, unknown>,
+    ) => options.name,
+  );
+  const database = {
+    collection: jest.fn((collection: string) => ({
+      aggregate: jest.fn(() => ({ toArray: jest.fn().mockResolvedValue([]) })),
+      createIndex: jest.fn(
+        (key: Record<string, number>, options: Record<string, unknown>) =>
+          createIndex(collection, key, options),
+      ),
+      countDocuments: jest.fn().mockResolvedValue(0),
+      indexes: jest.fn().mockRejectedValue({ code: 26 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    })),
+  };
+  return { createIndex, database };
+}
+
+describe('GoGoPass billing ledger indexes (#4069)', () => {
+  it('dry-runs the four ledger indexes as missing without writing', async () => {
+    const { createIndex, database } = ledgerFixture();
+
+    const report = await migrateGoGoPassBillingLedgerIndexes(
+      database as never,
+      { apply: false },
+    );
+
+    expect(createIndex).not.toHaveBeenCalled();
+    expect(report.ready).toBe(false);
+    expect(report.indexes).toHaveLength(4);
+    expect(
+      report.indexes.every(
+        (row) => row.action === 'missing' && row.ready === false,
+      ),
+    ).toBe(true);
+  });
+
+  it('applies the exact ledger definitions once the duplicate audit passes', async () => {
+    const { createIndex, database } = ledgerFixture();
+
+    const report = await migrateGoGoPassBillingLedgerIndexes(
+      database as never,
+      { apply: true },
+    );
+
+    expect(createIndex).toHaveBeenCalledTimes(4);
+    expect(createIndex).toHaveBeenNthCalledWith(
+      1,
+      'gogopass_billing_events',
+      { event_id: 1 },
+      { name: 'uniq_gogopass_billing_event_id', unique: true },
+    );
+    expect(createIndex).toHaveBeenNthCalledWith(
+      2,
+      'gogopass_billing_events',
+      { store: 1, store_transaction_id: 1, event_type: 1 },
+      { name: 'uniq_gogopass_billing_store_transaction_event', unique: true },
+    );
+    expect(createIndex).toHaveBeenNthCalledWith(
+      3,
+      'gogopass_billing_events',
+      { user_id: 1, event_type: 1, observed_at: 1 },
+      {
+        name: 'gogopass_billing_user_events',
+        partialFilterExpression: { user_id: { $type: 'objectId' } },
+      },
+    );
+    expect(createIndex).toHaveBeenNthCalledWith(
+      4,
+      'gogopass_billing_events',
+      { app_user_id: 1 },
+      {
+        name: 'gogopass_billing_app_user',
+        partialFilterExpression: { app_user_id: { $type: 'string' } },
+      },
+    );
+    expect(report.indexes.every((row) => row.action === 'created')).toBe(true);
+    expect(report.ready).toBe(true);
   });
 });

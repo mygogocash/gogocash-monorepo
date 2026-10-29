@@ -5,6 +5,7 @@ import {
   Membership,
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
+import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
@@ -16,6 +17,9 @@ describe('GoGoPassAccountLifecycleService', () => {
     const permitModel = {
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
+    const billingLedgerModel = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
     const module = await Test.createTestingModule({
       providers: [
         GoGoPassAccountLifecycleService,
@@ -23,6 +27,10 @@ describe('GoGoPassAccountLifecycleService', () => {
         {
           provide: getModelToken(GoGoPassEnrollmentPermit.name),
           useValue: permitModel,
+        },
+        {
+          provide: getModelToken(GoGoPassBillingEvent.name),
+          useValue: billingLedgerModel,
         },
       ],
     }).compile();
@@ -95,6 +103,44 @@ describe('GoGoPassAccountLifecycleService', () => {
           reservation_attempt_id: '',
         }),
       },
+    );
+  });
+
+  it('then the member link comes off their billing ledger rows', async () => {
+    const membershipModel = {
+      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    const permitModel = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    const billingLedgerModel = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        GoGoPassAccountLifecycleService,
+        { provide: getModelToken(Membership.name), useValue: membershipModel },
+        {
+          provide: getModelToken(GoGoPassEnrollmentPermit.name),
+          useValue: permitModel,
+        },
+        {
+          provide: getModelToken(GoGoPassBillingEvent.name),
+          useValue: billingLedgerModel,
+        },
+      ],
+    }).compile();
+    const service = module.get(GoGoPassAccountLifecycleService);
+    const userId = new Types.ObjectId();
+
+    await service.prepareAnonymization(
+      userId,
+      new Date('2026-08-10T00:00:00.000Z'),
+    );
+
+    expect(billingLedgerModel.updateMany).toHaveBeenCalledWith(
+      { user_id: userId },
+      { $unset: { app_user_id: '', user_id: '' } },
     );
   });
 

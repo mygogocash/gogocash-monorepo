@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import {
   ConflictException,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -56,6 +57,7 @@ function makeService(
     event_id: 'event-1',
     status: 'processing',
   },
+  billingLedger?: { recordWebhookEvent: jest.Mock },
 ) {
   const inboxModel = {
     create: jest.fn().mockResolvedValue({ event_id: 'event-1' }),
@@ -77,8 +79,13 @@ function makeService(
       entitlements as never,
       options,
       indexReadiness as never,
+      billingLedger as never,
     ),
   };
+}
+
+function ledgerDouble(outcome: string) {
+  return { recordWebhookEvent: jest.fn().mockResolvedValue(outcome) };
 }
 
 describe('RevenueCatWebhookService', () => {
@@ -238,5 +245,170 @@ describe('RevenueCatWebhookService', () => {
         signature: signature(),
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('billing ledger (#4069)', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function handleValid(service: RevenueCatWebhookService) {
+    return service.handle({
+      authorization: options.webhookAuthorization,
+      now,
+      payload,
+      rawBody,
+      signature: signature(),
+    });
+  }
+
+  it('given the ledger records the event > then it runs after the claim and the inbox is processed', async () => {
+    const billingLedger = ledgerDouble('recorded');
+    const { entitlements, inboxModel, service } = makeService(
+      null,
+      undefined,
+      billingLedger,
+    );
+
+    await expect(handleValid(service)).resolves.toEqual({
+      duplicate: false,
+      received: true,
+      status: 'processed',
+    });
+    expect(billingLedger.recordWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(billingLedger.recordWebhookEvent).toHaveBeenCalledWith(payload, now);
+    expect(
+      billingLedger.recordWebhookEvent.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(inboxModel.findOneAndUpdate.mock.invocationCallOrder[0]);
+    expect(entitlements.syncByAppUserIds).toHaveBeenCalledTimes(1);
+    expect(inboxModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ event_id: 'event-1' }),
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'processed' }),
+      }),
+    );
+  });
+
+  it.each(['disabled', 'ignored', 'duplicate'])(
+    'given the ledger answers %s > then the same as recorded',
+    async (outcome) => {
+      const billingLedger = ledgerDouble(outcome);
+      const { entitlements, inboxModel, service } = makeService(
+        null,
+        undefined,
+        billingLedger,
+      );
+
+      await expect(handleValid(service)).resolves.toEqual({
+        duplicate: false,
+        received: true,
+        status: 'processed',
+      });
+      expect(billingLedger.recordWebhookEvent).toHaveBeenCalledWith(
+        payload,
+        now,
+      );
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalledTimes(1);
+      expect(inboxModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ event_id: 'event-1' }),
+        expect.objectContaining({
+          $set: expect.objectContaining({ status: 'processed' }),
+        }),
+      );
+    },
+  );
+
+  it.each(['failed', 'not_ready'])(
+    'given the ledger answers %s > then the entitlement still syncs, the inbox is failed with LedgerWriteFailed, and it answers 503',
+    async (outcome) => {
+      const billingLedger = ledgerDouble(outcome);
+      const { entitlements, inboxModel, service } = makeService(
+        null,
+        undefined,
+        billingLedger,
+      );
+
+      await expect(handleValid(service)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalledTimes(1);
+      expect(inboxModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ event_id: 'event-1' }),
+        expect.objectContaining({
+          $set: { failure_code: 'LedgerWriteFailed', status: 'failed' },
+        }),
+      );
+    },
+  );
+
+  it('given the ledger throws > then the same as failed', async () => {
+    const billingLedger = {
+      recordWebhookEvent: jest
+        .fn()
+        .mockRejectedValue(new TypeError('ledger boom')),
+    };
+    const { entitlements, inboxModel, service } = makeService(
+      null,
+      undefined,
+      billingLedger,
+    );
+
+    await expect(handleValid(service)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(entitlements.syncByAppUserIds).toHaveBeenCalledTimes(1);
+    expect(inboxModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ event_id: 'event-1' }),
+      expect.objectContaining({
+        $set: { failure_code: 'LedgerWriteFailed', status: 'failed' },
+      }),
+    );
+  });
+
+  it('given a forged Authorization header > then the ledger is never called', async () => {
+    const billingLedger = ledgerDouble('recorded');
+    const { inboxModel, service } = makeService(null, undefined, billingLedger);
+
+    await expect(
+      service.handle({
+        authorization: 'Bearer forged',
+        now,
+        payload,
+        rawBody,
+        signature: signature(),
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(billingLedger.recordWebhookEvent).not.toHaveBeenCalled();
+    expect(inboxModel.create).not.toHaveBeenCalled();
+  });
+
+  it("given the entitlement sync throws > then the inbox gets that error's code, not LedgerWriteFailed", async () => {
+    const billingLedger = ledgerDouble('recorded');
+    const { entitlements, inboxModel, service } = makeService(
+      null,
+      undefined,
+      billingLedger,
+    );
+    const syncError = new TypeError('sync boom');
+    entitlements.syncByAppUserIds.mockRejectedValue(syncError);
+
+    await expect(handleValid(service)).rejects.toBe(syncError);
+    expect(inboxModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ event_id: 'event-1' }),
+      expect.objectContaining({
+        $set: { failure_code: 'TypeError', status: 'failed' },
+      }),
+    );
+    expect(inboxModel.updateOne).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $set: expect.objectContaining({ failure_code: 'LedgerWriteFailed' }),
+      }),
+    );
   });
 });
