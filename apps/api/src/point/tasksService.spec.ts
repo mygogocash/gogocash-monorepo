@@ -1706,3 +1706,268 @@ describe('Point TasksService purchase payout repair', () => {
     });
   });
 });
+
+/*
+ * #3484: the admin "Payouts: On hold" toggle (`referral_bonus_paused`) holds the
+ * nightly settle step too, because promoting a pending bonus is the moment it is
+ * paid. Every service here is built with its FULL argument list: the programme
+ * service is the tenth argument and @Optional(), and the fixtures above stop
+ * before it, so a test built like them could never see the hold.
+ */
+describe('the referral bonus settle step obeys the payouts hold (#3484)', () => {
+  const originalSettle = process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+  const originalCron = process.env.CRON_ENABLED;
+  const originalRepair = process.env.PURCHASE_PAYOUT_REPAIR;
+  const FRIEND_KEY = 'legacy:purchase:conversion:involve:default:701';
+  const BONUS_KEY = `referral:bonus:v1:source:${FRIEND_KEY}`;
+  const HOLD_UNREADABLE =
+    'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.';
+  // A bonus minted pending after the partner-paid cut-over.
+  const pendingBonus = {
+    _id: 'bonus-701',
+    offer_name: 'referral_bonus_conversion',
+    conversion_status: 'pending',
+    referral_bonus_payout_key: BONUS_KEY,
+    referral_bonus_source_conversion_id: 701,
+    user_id: '507f1f77bcf86cd799439022',
+    payout: 15,
+    currency: 'THB',
+    datetime_conversion: new Date('2026-10-28T03:00:00.000Z'),
+  };
+  // Its friend's order: approved and paid by Involve, so tonight's settle step
+  // would promote the bonus.
+  const paidFriendOrder = {
+    _id: 'friend-701',
+    conversion_id: 701,
+    legacy_point_payout_key: FRIEND_KEY,
+    source: 'involve',
+    conversion_status: 'approved',
+    partner_status: 'paid',
+    partner_paid_at: new Date('2026-10-28T05:00:00.000Z'),
+  };
+
+  let conversionModel: {
+    find: jest.Mock;
+    findOne: jest.Mock;
+    updateOne: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  let referralPayoutModel: { find: jest.Mock; updateOne: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+    delete process.env.CRON_ENABLED;
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    conversionModel = {
+      // The settle step's two reads answer with the bonus and its friend's
+      // order. Every other read of the nightly pass finds nothing to do.
+      find: jest.fn().mockImplementation((filter: any) => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter?.offer_name === 'referral_bonus_conversion' &&
+              filter?.conversion_status === 'pending'
+              ? [pendingBonus]
+              : filter?.conversion_id?.$in
+                ? [paidFriendOrder]
+                : [],
+          ),
+      })),
+      findOne: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
+    referralPayoutModel = {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
+  });
+
+  afterEach(() => {
+    if (originalSettle === undefined)
+      delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+    else process.env.REFERRAL_BONUS_SETTLE_ENABLED = originalSettle;
+    if (originalCron === undefined) delete process.env.CRON_ENABLED;
+    else process.env.CRON_ENABLED = originalCron;
+    if (originalRepair === undefined) delete process.env.PURCHASE_PAYOUT_REPAIR;
+    else process.env.PURCHASE_PAYOUT_REPAIR = originalRepair;
+  });
+
+  /** The service with every constructor argument; the programme is the tenth. */
+  function serviceWith(referralProgramme: unknown): TasksService {
+    return new TasksService(
+      {
+        addPointsToUser: jest.fn().mockResolvedValue({}),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      } as never,
+      conversionModel as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      referralPayoutModel as never,
+      notifications as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      referralProgramme as never,
+      noCappedShops() as never,
+    );
+  }
+
+  function programmeWith(rewardSettings: jest.Mock) {
+    return {
+      ensureStartLine: jest.fn().mockResolvedValue(null),
+      ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+      rewardSettings,
+    };
+  }
+
+  const settingsWith = (paused: boolean) =>
+    jest.fn().mockResolvedValue({
+      ...REFERRAL_REWARD_DEFAULTS,
+      referral_bonus_paused: paused,
+    });
+
+  /** Writes to the bonus row: a promotion or a void is a compare-and-set on it. */
+  const bonusWrites = () =>
+    conversionModel.updateOne.mock.calls.filter(
+      ([filter]: any[]) => filter?._id === 'bonus-701',
+    );
+  /** The settle step's reads: its slot repair and its pending page. */
+  const settleReads = () =>
+    conversionModel.find.mock.calls.filter(
+      ([filter]: any[]) => filter?.offer_name === 'referral_bonus_conversion',
+    );
+  const creditNotices = () =>
+    notifications.dispatch.mock.calls.filter(
+      ([input]: any[]) => input?.event === 'referral.bonus_credited',
+    );
+  /** The lines one logger spy received about the settle step. */
+  const settleLines = (spy: jest.SpyInstance) =>
+    spy.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.startsWith('Referral bonus settle'));
+
+  // T1
+  it('given payouts on hold and the switch at 1 > then the settle step reads nothing, writes nothing, sends no notice and logs one line', async () => {
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+    const rewardSettings = settingsWith(true);
+
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).resolves.toBeUndefined();
+
+    expect(bonusWrites()).toEqual([]);
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    expect(creditNotices()).toEqual([]);
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([
+      'Referral bonus settle (apply) skipped: payouts are on hold.',
+    ]);
+    expect(settleLines(logged)).toEqual([]);
+    expect(rewardSettings).toHaveBeenCalledTimes(1);
+  });
+
+  // T2
+  it('given payouts on hold and the switch at dry-run > then the dry run is skipped with the same one line', async () => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = 'dry-run';
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+
+    await serviceWith(programmeWith(settingsWith(true))).handleCron();
+
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([
+      'Referral bonus settle (dry-run) skipped: payouts are on hold.',
+    ]);
+    expect(settleLines(logged)).toEqual([]);
+  });
+
+  // T3
+  it('given the payouts hold cannot be read > then the settle step is skipped, only the error kind is logged, and the run fails after everything else ran', async () => {
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    const rewardSettings = jest
+      .fn()
+      .mockRejectedValue(
+        new TypeError('programme read failed for 507f1f77bcf86cd799439022'),
+      );
+
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).rejects.toThrow(HOLD_UNREADABLE);
+
+    expect(bonusWrites()).toEqual([]);
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(errored)).toEqual([
+      'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+    // The error's text can carry member data, so it never reaches the log.
+    expect(JSON.stringify(errored.mock.calls)).not.toContain(
+      '507f1f77bcf86cd799439022',
+    );
+  });
+
+  // T4 (PIN: passes on main)
+  it('given payouts running > then the partner-paid bonus is promoted and announced as before', async () => {
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+
+    await serviceWith(programmeWith(settingsWith(false))).handleCron();
+
+    expect(bonusWrites()).toEqual([
+      [
+        { _id: 'bonus-701', conversion_status: 'pending' },
+        {
+          $set: {
+            conversion_status: 'approved',
+            referral_bonus_settled_at: expect.any(Date),
+          },
+        },
+      ],
+    ]);
+    expect(creditNotices()).toHaveLength(1);
+    expect(settleLines(logged)).toEqual([
+      'Referral bonus settle (apply): scanned=1 promoted=1 voided=0 waiting=0 unmatched=0 lost=0 repaired=0 failed=0 capped=false would_promote=0 would_void=0',
+    ]);
+  });
+
+  // T5 (PIN: passes on main)
+  it('given the settle switch off > then the hold is never read and the settle step logs nothing', async () => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '0';
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+    const rewardSettings = settingsWith(true);
+
+    await serviceWith(programmeWith(rewardSettings)).handleCron();
+
+    expect(rewardSettings).not.toHaveBeenCalled();
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([]);
+    expect(settleLines(logged)).toEqual([]);
+  });
+
+  // T6 (PIN: passes on main)
+  it('given a composition without the programme service > then the hold reads as running, as the mint reads it', async () => {
+    silenceLogger('log');
+    silenceLogger('warn');
+
+    await serviceWith(undefined).handleCron();
+
+    expect(bonusWrites()).toHaveLength(1);
+  });
+});
