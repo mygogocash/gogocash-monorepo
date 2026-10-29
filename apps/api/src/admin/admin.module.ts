@@ -104,6 +104,7 @@ import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
+import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -444,6 +445,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3112 accept this list: the short-list guard's state and the super
     // admin accept of a refused partner list, /admin/partner-lists/*.
     PartnerListsModule,
+    // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
+    TrackingTestOrdersModule,
   ],
   controllers: [
     AdminController,

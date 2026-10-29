@@ -783,12 +783,17 @@ describe('API route inventory', () => {
       //   behind ImpactPostbackTokenGuard (fail-closed IMPACT_POSTBACK_SECRET)
       //   and RateLimitGuard, like the other partner postbacks. Closed (503)
       //   unless ENABLE_IMPACT_CONVERSION_INGESTION=true and the Impact gate.
-      total: 648,
-      controllers: 109,
-      paths: 560,
+      // +1 controller / +2 paths / +3 total / +3 role_gated 2026-10-29 (#3133
+      //   B4): TrackingTestOrdersAdminController, the admin test-order log.
+      //   GET /admin/tracking-test-orders (`viewer`), POST (`support`) and
+      //   PATCH /admin/tracking-test-orders/{id}/result (`support`). HQ only,
+      //   no member data, every write in the activity log.
+      total: 651,
+      controllers: 110,
+      paths: 562,
       public: 97,
       authenticated: 146,
-      role_gated: 392,
+      role_gated: 395,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1678,6 +1683,21 @@ describe('API route inventory', () => {
         roles: [],
       });
     }
+    expect(
+      findRoute(inventory, 'GET', '/admin/tracking-test-orders'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/tracking-test-orders'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/tracking-test-orders/{id}/result'),
+    ).toMatchObject({ classification: 'role-gated', roles: ['support'] });
   });
 
   it('fails closed on unknown or conflicting guard constructors', () => {
