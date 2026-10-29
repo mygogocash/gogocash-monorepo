@@ -5468,8 +5468,9 @@ describe('AuthService', () => {
     });
 
     // Lockout guard: a MiniPay-registered user with no other sign-in method
-    // MUST NOT be able to strip their wallet — the wallet IS their credential.
-    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_LAST_METHOD', async () => {
+    // MUST NOT be able to strip their wallet. #4617: it is refused as the main
+    // login, like every MiniPay-primary account.
+    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_PRIMARY_METHOD', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
@@ -5493,7 +5494,7 @@ describe('AuthService', () => {
         service.unlinkMiniPayIdentity(USER_ID),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          code: 'PARTNER_UNLINK_LAST_METHOD',
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
       });
       // Guard runs BEFORE we touch state — no release, no address clear.
@@ -5501,20 +5502,20 @@ describe('AuthService', () => {
       expect(userService.update).not.toHaveBeenCalled();
     });
 
-    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it releases the registry and clears the address column', async () => {
+    // #4617: MiniPay sign-in finds this account by its id_firebase, which
+    // unlink never changes, so "unlinked" would be false. Refused, untouched.
+    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it refuses with PARTNER_UNLINK_PRIMARY_METHOD and touches nothing', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
         address: ADDRESS.toLowerCase(),
-        // A linked google identity survives the unlink, so the lockout guard
-        // does not trip.
         id_google: 'g-uid',
       } as any);
       const release = jest.fn().mockResolvedValue(undefined);
       const { service, userService } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(user),
-          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+          update: jest.fn(),
         },
         userIdentityService: {
           findByProviderExternal: jest
@@ -5524,19 +5525,15 @@ describe('AuthService', () => {
         },
       });
 
-      const result = await service.unlinkMiniPayIdentity(USER_ID);
-
-      expect(result).toMatchObject({ unlinked: true, linked: false });
-      expect(release).toHaveBeenCalledWith(
-        expect.objectContaining({
-          provider: 'minipay',
-          external_user_id: ADDRESS.toLowerCase(),
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
-      );
-      expect(userService.update).toHaveBeenCalledWith(
-        user._id,
-        expect.objectContaining({ address: '' }),
-      );
+      });
+      expect(release).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
     });
 
     it('unlinkMiniPayIdentity > given a firebase-primary account with a linked wallet > then unlink succeeds', async () => {

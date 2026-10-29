@@ -261,8 +261,9 @@ describe('social-link-policy', () => {
     });
 
     // Lockout rule: minipay-registered user with no other sign-in method
-    // MUST NOT be able to unlink their wallet — the wallet IS the credential.
-    it('given minipay is the only sign-in method > then last-method', () => {
+    // MUST NOT be able to unlink their wallet. #4617: refused as the main
+    // login, like every MiniPay-primary account.
+    it('given minipay is the only sign-in method > then primary-method', () => {
       expect(
         evaluateMiniPayUnlink(
           {
@@ -272,10 +273,12 @@ describe('social-link-policy', () => {
           },
           true,
         ),
-      ).toEqual({ allowed: false, reason: 'last-method' });
+      ).toEqual({ allowed: false, reason: 'primary-method' });
     });
 
-    it('given minipay primary with a linked google > then allowed', () => {
+    // #4617: MiniPay sign-in finds the account by id_firebase, which unlink
+    // never changes, so another sign-in method does not make it unlinkable.
+    it('given minipay primary with a linked google > then primary-method', () => {
       expect(
         evaluateMiniPayUnlink(
           {
@@ -286,7 +289,22 @@ describe('social-link-policy', () => {
           },
           true,
         ),
-      ).toEqual({ allowed: true, reason: null });
+      ).toEqual({ allowed: false, reason: 'primary-method' });
+    });
+
+    // #4617: a blank address column (a phone sign-in blanks it, and so did an
+    // older unlink) does not decide how the account signs in.
+    it('given minipay primary with no wallet on the column or the registry > then primary-method, not not-linked', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'minipay',
+            verified_phone_e164: '+66811111111',
+          },
+          false,
+        ),
+      ).toEqual({ allowed: false, reason: 'primary-method' });
     });
 
     it('given a firebase-primary account with a linked wallet > then allowed', () => {
