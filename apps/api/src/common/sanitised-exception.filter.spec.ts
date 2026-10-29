@@ -136,9 +136,21 @@ const PINNED_AUTH_FLOW_ERROR_CODES = [
 const PINNED_FEATURE_ERROR_CODES = [
   'MINT_IDENTITY_INVALID',
   'OFFER_NOT_ACTIVE',
+  'OFFER_NOT_AVAILABLE',
+  'OFFER_MANUAL_NO_PROVIDER',
+  'AFFILIATE_DESTINATION_UNVERIFIED',
+  'INVOLVE_MINT_QUOTA_RATIONED',
+  'GOTOTRACK_DISABLED',
+  'IDEMPOTENCY_KEY_ALREADY_SETTLED',
+  'BANK_LINK_UNAVAILABLE',
+  'IN_FLIGHT',
   'POLICY_CATEGORY_REVISION_CONFLICT',
   'QUEST_REFERRAL_CAP_REQUIRED',
   'QUEST_REFERRAL_TASK_DUPLICATE',
+  'QUEST_TASK_CONFIG_FROZEN',
+  'QUEST_CONFIG_REVISION_CONFLICT',
+  'QUEST_TASK_V2_UNAVAILABLE',
+  'ADMIN_ACTOR_PRECONDITION_FAILED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -153,6 +165,22 @@ function listApiSourceFiles(dir: string): string[] {
     }
   }
   return out;
+}
+
+/**
+ * Names declared as `const NAME = 'VALUE'` in the API source, keyed by VALUE, so
+ * a code sent as `code: NAME` counts as thrown (#4558).
+ */
+function apiCodeConstantNames(): Map<string, string[]> {
+  const namesByValue = new Map<string, string[]>();
+  for (const filePath of listApiSourceFiles(API_SRC)) {
+    const text = readFileSync(filePath, 'utf8');
+    for (const match of text.matchAll(/\bconst\s+(\w+)\s*=\s*'(\w+)'/g)) {
+      const names = namesByValue.get(match[2]) ?? [];
+      namesByValue.set(match[2], [...names, match[1]]);
+    }
+  }
+  return namesByValue;
 }
 
 describe('SanitisedExceptionFilter', () => {
@@ -725,6 +753,21 @@ describe('SanitisedExceptionFilter', () => {
     },
   );
 
+  it('given a feature refusal with extra fields > then the body keeps only the envelope keys (#4558)', () => {
+    const { body } = invoke(
+      new ConflictException({
+        code: 'POLICY_CATEGORY_REVISION_CONFLICT',
+        message: 'Refused.',
+        reference_counts: { unique_offers: 1 },
+        id: 'must-not-leak',
+      }),
+    );
+    expect(body.code).toBe('POLICY_CATEGORY_REVISION_CONFLICT');
+    expect(Object.keys(body).sort()).toEqual(
+      ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+    );
+  });
+
   it('given the feature code list > then it equals the pinned literal, so a deleted code fails (#4558)', () => {
     expect([...FEATURE_ERROR_CODES].sort()).toEqual(
       [...PINNED_FEATURE_ERROR_CODES].sort(),
@@ -732,11 +775,16 @@ describe('SanitisedExceptionFilter', () => {
   });
 
   it('given the feature code list > then the API source throws each code (#4558)', () => {
+    const constantNames = apiCodeConstantNames();
     const thrown = new Set<string>();
     for (const filePath of listApiSourceFiles(API_SRC)) {
       const text = readFileSync(filePath, 'utf8');
       for (const code of FEATURE_ERROR_CODES) {
-        if (new RegExp(`\\bcode:\\s*'${code}'`).test(text)) thrown.add(code);
+        const names = constantNames.get(code) ?? [];
+        const sent = [`'${code}'`, ...names].join('|');
+        if (new RegExp(`\\bcode:\\s*(?:${sent})(?!\\w)`).test(text)) {
+          thrown.add(code);
+        }
       }
     }
     const unthrown = FEATURE_ERROR_CODES.filter((code) => !thrown.has(code));
