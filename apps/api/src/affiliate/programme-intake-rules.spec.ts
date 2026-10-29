@@ -2,6 +2,7 @@ import type { ManagedAffiliateSyncUpdate } from './affiliate-commercial-sync';
 import {
   accesstradeProgrammeIntake,
   involveProgrammeIntake,
+  involveTermsAllowCashback,
   withIntakeAnswer,
 } from './programme-intake-rules';
 
@@ -346,5 +347,61 @@ describe('programme intake rules (#3884)', () => {
       ).toBe(update);
       expect(withIntakeAnswer(update, { insert: false })).toBe(update);
     });
+  });
+});
+
+/**
+ * #3884 slice 2: the clean Yes an auto-live check reads on the partner's current
+ * terms. It must agree with the intake's own answer for every text.
+ */
+describe('involveTermsAllowCashback (#3884 slice 2)', () => {
+  it('is true for the clean shapes the intake brings in as a Yes', () => {
+    expect(involveTermsAllowCashback(ALLOWED)).toBe(true);
+    expect(
+      involveTermsAllowCashback(
+        'Allowed promotion methods:\n- Cashback\n- Coupons',
+      ),
+    ).toBe(true);
+  });
+
+  it('is false for every text that is not a clean Yes', () => {
+    for (const description of [
+      PROHIBITED,
+      UNREADABLE,
+      'Allowed promotion methods:\n- <s>Cashback</s>\n- Coupons',
+      'Allowed: Cashback, Coupons\nAll of the above are subject to approval',
+      'Allowed Promotion Methods: Cashback, Social Media\nProhibited Promotion Methods: Loyalty',
+      'Allowed Promotion Methods: Cashback, Social Media\nProhibited Promotion Methods: Incentivised traffic',
+      '',
+      undefined,
+      null,
+      42,
+      {},
+    ]) {
+      expect(involveTermsAllowCashback(description)).toBe(false);
+    }
+  });
+
+  it('agrees with the intake answer for every text', () => {
+    for (const description of [
+      ALLOWED,
+      'Allowed promotion methods:\n- Cashback\n- Coupons',
+      PROHIBITED,
+      UNREADABLE,
+      'Allowed promotion methods:\n- <s>Cashback</s>\n- Coupons',
+      'Allowed: Cashback, Coupons\nAll of the above are subject to approval',
+      'Allowed Promotion Methods: Cashback, Social Media\nProhibited Promotion Methods: Loyalty',
+      'Allowed Promotion Methods: Cashback, Social Media\nProhibited Promotion Methods: Incentivised traffic',
+      '',
+      undefined,
+      null,
+      42,
+      {},
+    ]) {
+      const intake = involveProgrammeIntake({ description }, ON);
+      expect(involveTermsAllowCashback(description)).toBe(
+        intake.insert === true && intake.cashbackAllowed === true,
+      );
+    }
   });
 });

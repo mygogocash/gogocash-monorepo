@@ -68,6 +68,8 @@ programme is brought in unanswered. A stored programme is refreshed as before
 either way; its status, switch and answer never change. See
 [kill-switches](../delivery/kill-switches.md).
 
+`PROGRAMME_AUTO_LIVE_ENABLED=dry-run` runs after each Involve sync and only logs which waiting programmes would go live by themselves; it writes nothing yet. Its row in the [kill-switches](../delivery/kill-switches.md) runbook says what it checks.
+
 ## Env names only
 
 | Network | Names (never values) |

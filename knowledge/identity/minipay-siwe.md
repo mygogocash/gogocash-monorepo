@@ -93,12 +93,17 @@ idempotent when the caller already owns the wallet.
 The unlink route runs `evaluateMiniPayUnlink` from `social-link-policy.ts`
 before touching state. Two refusal codes matter:
 
-- `PARTNER_UNLINK_NOT_LINKED` — no wallet on the profile.
-- `PARTNER_UNLINK_LAST_METHOD` — the account signs in as
- `id_firebase = "minipay:<addr>"` and no other credential (real Firebase,
- verified phone, linked google/facebook/line/telegram) survives the unlink.
- Clearing the wallet would leave the account with no way back in, and this
- is a money account.
+- `PARTNER_UNLINK_PRIMARY_METHOD` (409): the account signs in as
+ `id_firebase = "minipay:<addr>"`, its main login. MiniPay sign-in finds the
+ account by that value and unlinking never changes it, so the wallet would
+ keep signing in after an "unlink" (#4617). It is refused even when another
+ sign-in method exists, and whatever `User.address` and `user_identities`
+ say. A member who needs it removed asks support.
+- `PARTNER_UNLINK_NOT_LINKED` (400): any other account with no wallet on the
+ profile.
+
+Neither code is in `AUTH_FLOW_ERROR_CODES`, so a client gets the status and
+the message only. No app screen calls the link or unlink route yet.
 
 Partner providers (`minipay`, and any future partner-linked identity) are
 deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the

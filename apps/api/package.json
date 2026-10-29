@@ -21,6 +21,7 @@
     "audit:programme-rules": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-programme-rules.ts",
     "audit:mixed-object-id-strings": "node -r ./scripts/register-swc-runtime.cjs scripts/count-mixed-object-id-strings.ts",
     "audit:sign-in-field-non-strings": "node -r ./scripts/register-swc-runtime.cjs scripts/count-sign-in-field-non-strings.ts",
+    "audit:impact-refresh-admin-rows": "node -r ./scripts/register-swc-runtime.cjs scripts/count-impact-refresh-admin-rows.ts",
     "check:post-release-partner-syncs": "node -r ./scripts/register-swc-runtime.cjs scripts/check-post-release-partner-syncs.ts",
     "audit:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-involve-pending-cohorts.ts",
     "reconcile:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-involve-pending-cohorts.ts",

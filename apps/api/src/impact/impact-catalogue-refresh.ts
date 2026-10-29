@@ -46,6 +46,16 @@ export function impactCatalogueRefreshMode(
   return 'off';
 }
 
+/**
+ * The stored programmes a refresh reads and may rewrite: Impact rows not set
+ * to manual sync. The read-only count of hand-attached rows
+ * (impact-refresh-admin-rows.ts) uses the same filter, so the two cannot drift.
+ */
+export const IMPACT_REFRESH_STORED_FILTER = {
+  source: 'impact',
+  sync_mode: { $ne: 'manual' },
+} as const;
+
 export type ImpactTermsSkip =
   | 'campaign_terms'
   | 'terms_conditional'

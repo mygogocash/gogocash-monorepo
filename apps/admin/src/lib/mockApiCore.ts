@@ -87,6 +87,7 @@ import {
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { deriveQuestStatus } from "@/lib/questStatus";
@@ -7070,6 +7071,10 @@ export async function handleMockApiRequest(
   // #3133 B4: the test-order log (Conversion Management, Test orders tab).
   const testOrdersHit = tryMockTrackingTestOrdersRequest(input);
   if (testOrdersHit) return testOrdersHit;
+
+  // #3133 F2: the saved shop orders watch runs (Conversion Management, Shop orders watch tab).
+  const shopOrdersWatchHit = tryMockShopOrdersWatchRequest(input);
+  if (shopOrdersWatchHit) return shopOrdersWatchHit;
 
   switch (m) {
     case "GET":

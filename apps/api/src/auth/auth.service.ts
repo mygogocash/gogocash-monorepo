@@ -3693,9 +3693,11 @@ export class AuthService {
   /**
    * Detach the MiniPay wallet from the authenticated account.
    *
-   * Refuses if MiniPay is the only remaining way in — this is a money
-   * account, so a self-inflicted lockout is not an inconvenience, it is a
-   * support ticket. See {@link evaluateMiniPayUnlink}.
+   * Refuses when the wallet is the account's main login (`id_firebase =
+   * minipay:<address>`, #4617): MiniPay sign-in finds the account by that
+   * value and this method never changes it, so the wallet would keep
+   * signing in after an "unlink". The member asks support instead. See
+   * {@link evaluateMiniPayUnlink}.
    *
    * On accept, releases the `user_identities` row (partial unique index
    * frees the pair for future re-grant) and clears the `User.address`
@@ -3727,9 +3729,9 @@ export class AuthService {
         });
       }
       throw new ConflictException({
-        code: 'PARTNER_UNLINK_LAST_METHOD',
+        code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         message:
-          'MiniPay is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.',
+          'MiniPay is how this account signs in, so this wallet cannot be unlinked. Contact support if you need it removed.',
       });
     }
 
@@ -3749,8 +3751,8 @@ export class AuthService {
 
     // Clear the column so column-authoritative readers stop resolving this
     // wallet on the released account. This is safe because MiniPay-primary
-    // accounts are refused above by the last-method rule; only accounts
-    // with a real Firebase/social credential reach this line.
+    // accounts are refused above (#4617): only a wallet linked from Profile
+    // reaches this line, and MiniPay sign-in never finds an account by it.
     const updated = (await this.userService.update(user._id, {
       address: '',
     })) as UserDocument | null;
