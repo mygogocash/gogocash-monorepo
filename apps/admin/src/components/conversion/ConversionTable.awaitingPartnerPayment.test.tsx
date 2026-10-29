@@ -132,12 +132,34 @@ describe("ConversionTable > waiting for partner payment (#3107 follow-up 6)", ()
     expect(screen.getAllByText(LABEL)).toHaveLength(2);
   });
 
-  it("given a marked row on a phone > then the card Status reads the waiting label", async () => {
+  it("given a marked row on a phone > then the card shows the waiting label once", async () => {
     setViewport(390);
     mocks.getConversion.mockResolvedValue(page([WAITING_ROW]));
     render(<ConversionTable />);
 
     expect(await screen.findAllByText(LABEL)).toHaveLength(1);
+  });
+
+  it("given a marked row on a phone > then the card header keeps the short status and the full label sits outside it", async () => {
+    setViewport(390);
+    mocks.getConversion.mockResolvedValue(page([WAITING_ROW]));
+    render(<ConversionTable />);
+
+    const title = await screen.findByRole("heading", {
+      level: 3,
+      name: /Lazada/,
+    });
+    const header = title.parentElement as HTMLElement;
+    const card = title.closest("article") as HTMLElement;
+    expect({
+      statusSlot: title.nextElementSibling?.textContent ?? null,
+      labelInHeader: header.textContent?.includes(LABEL) ?? null,
+      labelInCard: within(card).queryAllByText(LABEL).length,
+    }).toEqual({
+      statusSlot: "Approved",
+      labelInHeader: false,
+      labelInCard: 1,
+    });
   });
 
   it("given an approved row with no mark > then its Status still reads Approved and nothing reads the waiting label", async () => {

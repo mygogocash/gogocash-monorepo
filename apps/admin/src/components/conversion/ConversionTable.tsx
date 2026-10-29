@@ -813,8 +813,16 @@ export default function ConversionTable() {
                     title={`${conversionDisplayName(list)} (${list.conversion_id})`}
                     status={
                       <span className="text-sm text-gray-800 dark:text-gray-200">
-                        {conversionRowStatusLabel(list)}
+                        {conversionStatusLabel(list.conversion_status)}
                       </span>
+                    }
+                    // #3107: on a phone the full label is too wide for the
+                    // card's shrink-0 status slot. The slot keeps the stored
+                    // status and the label wraps in the subtitle instead.
+                    subtitle={
+                      isAwaitingPartnerPayment(list)
+                        ? AWAITING_PARTNER_PAYMENT_LABEL
+                        : undefined
                     }
                     facts={[
                       {
