@@ -1048,4 +1048,37 @@ describe('ProgrammeRulesService.assertAutoLiveAllowed (#3884 slice 2)', () => {
       'db down',
     );
   });
+
+  it('writes nothing: no rules record, offer row, activity row or alert', async () => {
+    const row = offer();
+    const { service, records, offerModel, opsAlerts, adminActivity } = setup([
+      row,
+    ]);
+    records.rows.push(
+      termsRow('Allowed Promotion Methods: Cashback, Social Media', ALLOWING),
+    );
+
+    await service.assertAutoLiveAllowed(String(row._id));
+
+    for (const write of [
+      'create',
+      'updateOne',
+      'updateMany',
+      'findOneAndUpdate',
+      'deleteOne',
+      'deleteMany',
+    ] as const) {
+      expect(records[write]).not.toHaveBeenCalled();
+    }
+    for (const write of [
+      'updateOne',
+      'updateMany',
+      'findByIdAndUpdate',
+      'findOneAndUpdate',
+    ] as const) {
+      expect(offerModel[write]).not.toHaveBeenCalled();
+    }
+    expect(adminActivity.append).not.toHaveBeenCalled();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
 });

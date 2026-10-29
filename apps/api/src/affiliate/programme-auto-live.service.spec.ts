@@ -1,6 +1,9 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { BrandService } from 'src/brand/brand.service';
+
 import {
   ProgrammeAutoLiveService,
   programmeAutoLiveMode,
@@ -198,6 +201,7 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       candidates: 0,
       wouldGoLive: [],
       viaPartnerTerms: [],
+      approvalUnchecked: [],
       kept: [],
     });
 
@@ -221,6 +225,7 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       candidates: 1,
       wouldGoLive: [5116],
       viaPartnerTerms: [5116],
+      approvalUnchecked: [5116],
       kept: [],
     });
 
@@ -228,12 +233,23 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       row._id,
     );
     expect(s.adminActivity.listEntityHistory).toHaveBeenCalledWith({
-      entity_type: 'offer',
+      entity_type: 'affiliate_integration',
       entity_id: String(row._id),
       actions: ['brand.integration.attached', 'brand.integration.updated'],
       limit: 1,
     });
     expectNoWrites(s);
+  });
+
+  it('does not list a would-go-live row as approval-unchecked when the feed carries Approved and Active', async () => {
+    const s = setup({ rows: [waitingRow(5116)] });
+
+    const report = await s.service.goLiveApprovedInvolve([
+      feedRow(5116, { application_status: 'Approved', offer_status: 'Active' }),
+    ]);
+
+    expect(report.wouldGoLive).toEqual([5116]);
+    expect(report.approvalUnchecked).toEqual([]);
   });
 
   it('reads only the waiting Involve rows for the feed ids, in _id order', async () => {
@@ -464,11 +480,11 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
     expect(s.logSpy).toHaveBeenCalledTimes(2);
     expect(s.logSpy).toHaveBeenNthCalledWith(
       1,
-      'Programme auto-live (involve, dry-run): candidates=3 would_go_live=1 via_partner_terms=1 kept=2 (no_brand=1 MEMBER_RATE_MISSING=1)',
+      'Programme auto-live (involve, dry-run): candidates=3 would_go_live=1 via_partner_terms=1 approval_unchecked=1 kept=2 (no_brand=1 MEMBER_RATE_MISSING=1)',
     );
     expect(s.logSpy).toHaveBeenNthCalledWith(
       2,
-      'Programme auto-live (involve, dry-run) offer ids: would_go_live=[5116] no_brand=[5117] MEMBER_RATE_MISSING=[5118]',
+      'Programme auto-live (involve, dry-run) offer ids: would_go_live=[5116] via_partner_terms=[5116] no_brand=[5117] MEMBER_RATE_MISSING=[5118]',
     );
     expect(s.errorSpy).not.toHaveBeenCalled();
   });
@@ -484,5 +500,86 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       'Programme auto-live failed: db down',
     );
     expect(s.logSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('person_decided on the audit rows a person writes (#3884 slice 2, review r1)', () => {
+  /** Mongo-style matching for the filters listEntityHistory sends. */
+  function matches(row: Row, filter: Row): boolean {
+    return Object.entries(filter).every(([key, want]) => {
+      const have = row[key];
+      if (want && typeof want === 'object' && !Array.isArray(want)) {
+        const op = want as Row;
+        if ('$in' in op) return (op.$in as unknown[]).includes(have);
+        if ('$ne' in op) return have !== op.$ne;
+      }
+      return have === want;
+    });
+  }
+
+  /** An activity collection: create keeps the row, and the reads filter what was kept. */
+  function activityCollection() {
+    const rows: Row[] = [];
+    const cursor = (result: Row[]) => {
+      const chain = {
+        sort: () => chain,
+        skip: () => chain,
+        limit: () => chain,
+        lean: () => chain,
+        exec: async () => result,
+      };
+      return chain;
+    };
+    return {
+      create: jest.fn(async (doc: Row) => {
+        rows.push(doc);
+        return doc;
+      }),
+      find: jest.fn((filter: Row) =>
+        cursor(rows.filter((row) => matches(row, filter))),
+      ),
+      countDocuments: jest.fn((filter: Row) => ({
+        exec: async () => rows.filter((row) => matches(row, filter)).length,
+      })),
+    };
+  }
+
+  it('keeps a row a person took down on the brand page, read through the real audit trail', async () => {
+    const activity = activityCollection();
+    const adminActivity = new AdminActivityService(activity as never);
+    const row = waitingRow(5116);
+    // The audit row the real BrandService writes for the integration PATCH (brand.service.ts:2467-2476).
+    const integrationActivity = (
+      BrandService.prototype as unknown as {
+        integrationActivity: (...args: unknown[]) => Row;
+      }
+    ).integrationActivity;
+    await adminActivity.append(
+      integrationActivity.call(
+        undefined,
+        { id: 'admin-1', label: 'Admin One' },
+        'brand.integration.updated',
+        row._id,
+        BRAND_ID,
+        'Updated affiliate integration commercial state',
+        { fields: ['disabled', 'status'] },
+      ) as never,
+    );
+    expect(activity.create).toHaveBeenCalledTimes(1);
+
+    const service = new ProgrammeAutoLiveService(
+      { find: jest.fn(() => queryOf([row])) } as never,
+      { find: jest.fn(() => queryOf([brandRow()])) } as never,
+      {
+        assertAutoLiveAllowed: jest.fn(() => settle({ viaPartnerTerms: true })),
+      } as never,
+      adminActivity,
+    );
+    jest.spyOn(service['logger'], 'log').mockImplementation(() => undefined);
+
+    const report = await service.goLiveApprovedInvolve([feedRow(5116)]);
+
+    expect(report.kept).toEqual([{ offerId: 5116, why: 'person_decided' }]);
+    expect(report.wouldGoLive).toEqual([]);
   });
 });

@@ -42,6 +42,8 @@ const PERSON_DECISION_ACTIONS = [
   'brand.integration.attached',
   'brand.integration.updated',
 ];
+/** The entity type BrandService.integrationActivity files them under (brand.service.ts:572). */
+const PERSON_DECISION_ENTITY_TYPE = 'affiliate_integration';
 const CANDIDATE_FIELDS =
   '_id source offer_id brand_id cashback_allowed partner_availability tracking_link commission_store product_type';
 const BRAND_LOGO_FIELDS =
@@ -53,6 +55,8 @@ export type ProgrammeAutoLiveReport = {
   wouldGoLive: number[];
   /** wouldGoLive ids that passed the rules gate on partner terms alone. */
   viaPartnerTerms: number[];
+  /** wouldGoLive ids whose feed row did not carry both partner statuses, so the approval check could not confirm them. */
+  approvalUnchecked: number[];
   kept: { offerId: number; why: string }[];
 };
 
@@ -110,6 +114,7 @@ export class ProgrammeAutoLiveService {
       candidates: 0,
       wouldGoLive: [],
       viaPartnerTerms: [],
+      approvalUnchecked: [],
       kept: [],
     };
     if (report.mode === 'off') return report;
@@ -147,6 +152,7 @@ export class ProgrammeAutoLiveService {
       } else {
         report.wouldGoLive.push(offerId);
         if (gate.viaPartnerTerms) report.viaPartnerTerms.push(offerId);
+        if (!gate.statusCarried) report.approvalUnchecked.push(offerId);
       }
     }
   }
@@ -156,8 +162,16 @@ export class ProgrammeAutoLiveService {
     row: Candidate,
     feedRow: Record<string, unknown> | undefined,
     brands: ReadonlyMap<string, BrandLogoRow>,
-  ): Promise<{ why: string | null; viaPartnerTerms: boolean }> {
-    const keep = (why: string) => ({ why, viaPartnerTerms: false });
+  ): Promise<{
+    why: string | null;
+    viaPartnerTerms: boolean;
+    statusCarried: boolean;
+  }> {
+    const keep = (why: string) => ({
+      why,
+      viaPartnerTerms: false,
+      statusCarried: false,
+    });
     if (
       !feedRow ||
       !statusIs(feedRow.application_status, 'approved') ||
@@ -165,6 +179,10 @@ export class ProgrammeAutoLiveService {
     ) {
       return keep('partner_not_approved');
     }
+    // Involve's list rows carry no status today (see loadOfferIndex), so statusIs passes them without a check.
+    const statusCarried =
+      typeof feedRow.application_status === 'string' &&
+      typeof feedRow.offer_status === 'string';
     if (row.cashback_allowed !== true) return keep('cashback_not_yes');
     if (!involveTermsAllowCashback(feedRow.description)) {
       return keep('terms_not_clean');
@@ -185,7 +203,7 @@ export class ProgrammeAutoLiveService {
     }
     try {
       const history = await this.adminActivity.listEntityHistory({
-        entity_type: 'offer',
+        entity_type: PERSON_DECISION_ENTITY_TYPE,
         entity_id: String(row._id),
         actions: PERSON_DECISION_ACTIONS,
         limit: 1,
@@ -197,7 +215,7 @@ export class ProgrammeAutoLiveService {
     try {
       const { viaPartnerTerms } =
         await this.programmeRules.assertAutoLiveAllowed(row._id);
-      return { why: null, viaPartnerTerms };
+      return { why: null, viaPartnerTerms, statusCarried };
     } catch (error) {
       return keep(conflictCode(error) ?? 'PROGRAMME_RULES_UNREADABLE');
     }
@@ -235,14 +253,14 @@ export class ProgrammeAutoLiveService {
       .map(([why, ids]) => `${why}=${ids.length}`)
       .join(' ');
     this.logger.log(
-      `Programme auto-live (involve, ${report.mode}): candidates=${report.candidates} would_go_live=${report.wouldGoLive.length} via_partner_terms=${report.viaPartnerTerms.length} kept=${report.kept.length}${counts ? ` (${counts})` : ''}`,
+      `Programme auto-live (involve, ${report.mode}): candidates=${report.candidates} would_go_live=${report.wouldGoLive.length} via_partner_terms=${report.viaPartnerTerms.length} approval_unchecked=${report.approvalUnchecked.length} kept=${report.kept.length}${counts ? ` (${counts})` : ''}`,
     );
     if (report.wouldGoLive.length === 0 && report.kept.length === 0) return;
     const keptIds = [...reasons]
       .map(([why, ids]) => ` ${why}=${idList(ids)}`)
       .join('');
     this.logger.log(
-      `Programme auto-live (involve, ${report.mode}) offer ids: would_go_live=${idList(report.wouldGoLive)}${keptIds}`,
+      `Programme auto-live (involve, ${report.mode}) offer ids: would_go_live=${idList(report.wouldGoLive)} via_partner_terms=${idList(report.viaPartnerTerms)}${keptIds}`,
     );
   }
 }
