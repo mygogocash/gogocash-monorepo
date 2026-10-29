@@ -345,6 +345,29 @@ export class Conversion {
   @Prop({ type: Boolean, required: false })
   ingest_fx_pending?: boolean;
 
+  /**
+   * #3097 — which table priced `ingest_fx_rate`, written in the same write as
+   * a fresh rate and never on a re-pull at the pinned rate (see
+   * `involve/conversion-currency-normalization.ts`). The provider string is
+   * the one `fx_rate_snapshots.source` stores: the Bank of Thailand daily
+   * average or exchangerate-api.com. Null when the pricing call did not say.
+   * Absent on every row priced before this field; never back-filled.
+   */
+  @Prop({ type: String, required: false })
+  ingest_fx_source?: string | null;
+
+  /** #3097 — the Bank of Thailand day (YYYY-MM-DD) whose rate priced the row; null for any other provider. */
+  @Prop({ type: String, required: false })
+  ingest_fx_bot_day?: string | null;
+
+  /**
+   * #3097 — true when a last-good table priced the row because the live
+   * fetch failed or was backing off (process memory past its ten-minute
+   * window, or the stored snapshot); false for a live fetch.
+   */
+  @Prop({ type: Boolean, required: false })
+  ingest_fx_last_good?: boolean | null;
+
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })
   raw: Record<string, any>;

@@ -26,7 +26,7 @@ import {
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSDWithSource } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
@@ -3096,7 +3096,7 @@ export class ConversionIngestService {
           .exec()) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
-      convertToUSD,
+      convertToUSDWithSource,
       existing,
     );
     if (normalization.outcome === 'deferred') {

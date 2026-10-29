@@ -35,7 +35,11 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { canFetchForCountrySet } from "@/lib/rbac";
-import { formatIngestFxRate, hasIngestFxPin } from "@/lib/conversionIngestFx";
+import {
+  formatIngestFxRate,
+  formatIngestFxSource,
+  hasIngestFxPin,
+} from "@/lib/conversionIngestFx";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
@@ -467,6 +471,16 @@ export default function ConversionTable() {
                               {formatIngestFxRate(
                                 viewConversion.ingest_fx_rate,
                               )}
+                            </span>
+                          </div>
+                        ) : null}
+                        {formatIngestFxSource(viewConversion) ? (
+                          <div className="flex justify-between gap-4">
+                            <span className="text-gray-600 dark:text-gray-400">
+                              Rate source
+                            </span>
+                            <span className="font-medium">
+                              {formatIngestFxSource(viewConversion)}
                             </span>
                           </div>
                         ) : null}

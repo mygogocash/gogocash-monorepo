@@ -4636,6 +4636,28 @@ describe('AdminService', () => {
       });
     });
 
+    it('getConversionAll > given the list projection > then it includes which rate priced an ingest FX row (#3097)', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+      await service.getConversionAll();
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, unknown>
+      >;
+      const projectStage = pipeline.find(
+        (stage): stage is { $project: Record<string, unknown> } =>
+          typeof stage.$project === 'object' && stage.$project !== null,
+      );
+      expect({
+        source: projectStage?.$project.ingest_fx_source,
+        botDay: projectStage?.$project.ingest_fx_bot_day,
+        lastGood: projectStage?.$project.ingest_fx_last_good,
+      }).toEqual({ source: 1, botDay: 1, lastGood: 1 });
+    });
+
     // #1890 — scope the conversion ledger to one launch market. Same
     // denormalisation as withdrawals: `market` is stamped on the row at ingest
     // so the $match stays a single indexed field test.

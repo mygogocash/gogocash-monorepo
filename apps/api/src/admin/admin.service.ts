@@ -2511,6 +2511,11 @@ export class AdminService {
             original_bonus_payout: 1,
             ingest_fx_rate: 1,
             ingest_fx_at: 1,
+            // #3097 — which rate priced the row: the provider, the Bank of
+            // Thailand day and whether a stored last-good rate answered.
+            ingest_fx_source: 1,
+            ingest_fx_bot_day: 1,
+            ingest_fx_last_good: 1,
             add_point: 1,
             payoutNew: 1,
             catalog_policy_resolved: 1,
