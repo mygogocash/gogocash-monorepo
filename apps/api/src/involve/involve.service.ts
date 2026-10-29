@@ -3432,14 +3432,25 @@ export class InvolveService implements OnModuleInit {
     // #3118: never move a card onto a programme the partner forbids cashback
     // on. Returning null makes the caller answer with the partner's own
     // refusal, exactly as when no replacement is found.
-    if (
-      await involveProgrammeForbidsCashback(
+    // #4414: a failed read of that flag returns null too. The partner has
+    // already refused this mint for certain, so null keeps that refusal
+    // definite: the caller fences it and the member gets the partner's own
+    // answer. A read error that escaped would look like an uncertain partner
+    // failure instead, leaving the reservation provider_started and the
+    // member a 502. A flag that was not read never relinks or mints.
+    let replacementForbidsCashback: boolean;
+    try {
+      replacementForbidsCashback = await involveProgrammeForbidsCashback(
         this.offerModel,
         built.provider_offer_id,
-      )
-    ) {
-      return null;
+      );
+    } catch {
+      this.logger.warn(
+        'Involve relink skipped: the replacement programme cashback flag could not be read, so the partner refusal stands.',
+      );
+      replacementForbidsCashback = true;
     }
+    if (replacementForbidsCashback) return null;
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
