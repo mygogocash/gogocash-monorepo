@@ -147,6 +147,16 @@ the registry row is missing. Writes stay dual either way — `User.address`
 and `User.id_firebase` are still populated by the sign-in and link paths, so
 the fallback works throughout the rollout.
 
+An account found either way is refused before anything is written to it
+when it is disabled or erased (`disabled` or `anonymized_at`, #4644), with
+the same 401 as before. Account erasure deletes every `user_identities` row
+of the member, active and released, before it anonymizes the account, so an
+erased member's wallet finds no account and can register again. Before
+turning the canary on, run the #4644 read-only count: a row that an erasure
+made before that fix left active still sends its wallet to the erased
+account, including a member who registered again with that wallet while the
+canary was off.
+
 **Fast revert:** unset the variable (or set it to anything other than
 `'true'`) and restart the API service. Because writes stayed dual, the
 columns are still coherent and no reconciliation is required. This is the

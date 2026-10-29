@@ -9,6 +9,7 @@ import { UserService } from './user.service';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
@@ -883,6 +884,132 @@ describe('UserService account deletion', () => {
       expect(deleteManyReferralVisits).not.toHaveBeenCalled();
       expect(updateOne).toHaveBeenCalledTimes(1);
       expect(purged).toBe(1);
+    });
+  });
+
+  describe('purgeDueAccountDeletions > sign-in identities (#4644)', () => {
+    let identityRows: Record<string, unknown>[];
+    let deleteManyIdentities: jest.Mock;
+
+    /** Mongo equality: an ObjectId never equals its hex string, or the reverse. */
+    const sameValue = (stored: unknown, wanted: unknown) =>
+      wanted instanceof Types.ObjectId
+        ? stored instanceof Types.ObjectId && stored.equals(wanted)
+        : stored === wanted;
+    const matchesIdentityFilter = (
+      row: Record<string, unknown>,
+      filter: Record<string, unknown>,
+    ) =>
+      Object.entries(filter).every(([key, condition]) =>
+        condition !== null &&
+        typeof condition === 'object' &&
+        !(condition instanceof Types.ObjectId) &&
+        '$in' in condition
+          ? (condition as { $in: unknown[] }).$in.some((value) =>
+              sameValue(row[key], value),
+            )
+          : sameValue(row[key], condition),
+      );
+
+    beforeEach(async () => {
+      identityRows = [];
+      deleteManyIdentities = jest.fn(
+        async (filter: Record<string, unknown>) => {
+          const before = identityRows.length;
+          identityRows = identityRows.filter(
+            (row) => !matchesIdentityFilter(row, filter),
+          );
+          return { deletedCount: before - identityRows.length };
+        },
+      );
+      service = await compileService([
+        {
+          provide: UserIdentityService,
+          // The real service over a fake model, so its filter is what runs.
+          useValue: new UserIdentityService({
+            deleteMany: deleteManyIdentities,
+          } as never),
+        },
+      ]);
+    });
+
+    it('given a member with active, released and hex-keyed rows > then every row of theirs is deleted before the anonymizing write, other members keep theirs, and a rerun deletes nothing more', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: `minipay:0x${'a'.repeat(40)}`,
+        address: `0x${'a'.repeat(40)}`,
+      };
+      const someoneElses = {
+        user_id: new Types.ObjectId(),
+        provider: 'minipay',
+        external_user_id: `0x${'c'.repeat(40)}`,
+        released: false,
+      };
+      identityRows = [
+        // The wallet the member signed up with: still active, so with the
+        // read canary on it signed in to the erased account.
+        {
+          user_id: new Types.ObjectId(dueUser._id.toHexString()),
+          provider: 'minipay',
+          external_user_id: `0x${'a'.repeat(40)}`,
+          released: false,
+        },
+        // A wallet the member unlinked earlier: released, but it still names
+        // the wallet next to the account.
+        {
+          user_id: new Types.ObjectId(dueUser._id.toHexString()),
+          provider: 'minipay',
+          external_user_id: `0x${'b'.repeat(40)}`,
+          released: true,
+        },
+        // user_id is a Mixed path (#2867): a row stored with the hex id.
+        {
+          user_id: dueUser._id.toHexString(),
+          provider: 'line',
+          external_user_id: 'U-line-erased',
+          released: false,
+        },
+        someoneElses,
+      ];
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      // On main the erasure never touched user_identities.
+      expect(identityRows).toEqual([someoneElses]);
+      expect(deleteManyIdentities.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+
+      await expect(deleteManyIdentities.mock.results[1].value).resolves.toEqual(
+        { deletedCount: 0 },
+      );
+      expect(identityRows).toEqual([someoneElses]);
+      expect(second).toBe(1);
+    });
+
+    it('given the sign-in identity purge fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-identities-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyIdentities.mockRejectedValue(new Error('mongo unreachable'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
     });
   });
 

@@ -4343,6 +4343,15 @@ export class AuthService {
     let user: UserDocument;
     let isNewUser: boolean;
     if (existing) {
+      // #4644: refuse a disabled or erased account BEFORE anything is written
+      // to it. With the read canary on, an erased member's wallet found the
+      // anonymized account through a user_identities row erasure left active,
+      // and this update wrote the wallet back into it before the disabled
+      // check below refused the session. Erasure sets both fields in one
+      // write; either one alone refuses.
+      if (existing.disabled || existing.anonymized_at) {
+        throw new UnauthorizedException('Your account has been disabled');
+      }
       const updated = (await this.userService.update(existing._id, {
         address: address.toLowerCase(),
         provider: 'minipay',

@@ -118,6 +118,7 @@ import {
 import { User } from './schemas/user.schema';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
@@ -447,6 +448,13 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralProgramme.name)
     private readonly referralProgrammeModel?: Model<ReferralProgramme>,
+    /**
+     * #4644: the member's sign-in identities (`user_identities`), erased with
+     * the account. Optional like the rest; the module graph always supplies
+     * it (UserModule provides UserIdentityService).
+     */
+    @Optional()
+    private readonly userIdentities?: UserIdentityService,
   ) {}
 
   /**
@@ -2857,6 +2865,28 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Converted referral visit purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #4644: the member's sign-in identities (`user_identities`): the
+      // wallet, LINE, Telegram, Google and Facebook ids the write below
+      // removes from the account. An active row kept the pair claimed, so
+      // with the read canary on a MiniPay sign-in by that wallet found this
+      // erased account and the wallet could never register again. Deleted,
+      // not released (UserIdentityService.purgeForUser says why). Before the
+      // anonymizing write, with the same retry rule as every step above.
+      try {
+        const wiped = await this.userIdentities?.purgeForUser(user._id);
+        if ((wiped?.identities ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.identities} sign-in identity record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in identity purge failed for user ${userIdHex}, retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;
