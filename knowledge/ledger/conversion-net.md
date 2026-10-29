@@ -116,9 +116,10 @@ Behind `CASHBACK_LOCK_ENABLED` (only the literal `1` turns it on; see
   (`lockedCashbackOf`). `payout` keeps the partner's latest amount for the
   later partner-change line; D3-B keeps approved to rejected and back as today.
 - Not locked, so worked out exactly as before: Pending orders, payouts
-  GoGoCash minted, rows waiting for an exchange rate, and orders without saved
-  terms. An order Confirmed before the switch was turned on is locked at the
-  amount it already shows, at its first partner read after that.
+  GoGoCash minted, a stored payout of 0, rows waiting for an exchange rate,
+  and orders without saved terms. An order Confirmed before the switch was
+  turned on is locked at the amount it already shows, at its first partner
+  read after that.
 - Switch off: nothing new is locked and saved locks are not read.
 
 ## Postbacks cannot set the purchase time on trust (SEC-9)

@@ -423,6 +423,38 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     });
   });
 
+  it('leaves a stored payout of 0 unlocked, so the next real partner amount is the one locked', async () => {
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved' }),
+      payout: 0,
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 30 }),
+    );
+
+    expect(
+      warn.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual([
+      'cashback_not_locked conversion_id=555 stage=before_write reason=payout_zero',
+    ]);
+    expect(stored).toMatchObject({
+      payout: 30,
+      locked_cashback: 21,
+      locked_payout: 30,
+    });
+  });
+
   it('in the lifecycle branch, locks the order the write made Confirmed, as the last step', async () => {
     const lifecycle = {
       ingest: jest.fn(async (payload: Record<string, unknown>) => {

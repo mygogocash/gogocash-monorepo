@@ -33,8 +33,8 @@ import {
  * `locked_cashback` being absent and on the payout and status it read.
  *
  * Not locked, so worked out exactly as before: Pending orders, payouts
- * GoGoCash minted, rows waiting for an exchange rate, and orders without saved
- * terms (stored before #3803 and not stamped since).
+ * GoGoCash minted, a stored payout of 0, rows waiting for an exchange rate,
+ * and orders without saved terms (stored before #3803 and not stamped since).
  */
 export const CASHBACK_LOCK_FIELDS = [
   'locked_cashback',
@@ -79,6 +79,7 @@ export type CashbackLockOutcome =
   | 'not_confirmed'
   | 'no_terms'
   | 'payout_unreadable'
+  | 'payout_zero'
   | 'fee_limit_unreadable'
   | 'raced'
   | 'locked';
@@ -134,6 +135,10 @@ export async function lockConfirmedCashback(
   if (typeof payout !== 'number' || !Number.isFinite(payout) || payout < 0) {
     return 'payout_unreadable';
   }
+  // The mappers store 0 when the partner sends no amount, so a stored 0 may
+  // not be the partner's amount. It is not locked: the order keeps following
+  // the partner until a real amount is Confirmed (#3106).
+  if (payout === 0) return 'payout_zero';
   // #2837 / D1: a saved cap that is Off pays the live global limit. Lock it
   // only when that limit is readable, never the fail-closed 0.
   let feeMaxCap = Number.POSITIVE_INFINITY;

@@ -2773,6 +2773,7 @@ export class ConversionIngestService {
       } else if (
         outcome === 'raced' ||
         outcome === 'payout_unreadable' ||
+        outcome === 'payout_zero' ||
         outcome === 'fee_limit_unreadable'
       ) {
         this.logger.warn(

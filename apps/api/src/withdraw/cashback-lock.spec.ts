@@ -219,6 +219,15 @@ describe('lockConfirmedCashback (#3106)', () => {
     }
   });
 
+  it('refuses a payout of 0, which the mappers store when a partner sends no amount', async () => {
+    const model = store(confirmed({ payout: 0 }));
+
+    const outcome = await lock(model);
+
+    expect([0, outcome]).toEqual([0, 'payout_zero']);
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
   it('locks an Off cap at the global limit it reads, and reads the Fee Structure once', async () => {
     const model = store(confirmed({ payout: 2000, terms_max_cap: 0 }));
     const fees = feeReader({ system: 30, max_cap: 1000 });
