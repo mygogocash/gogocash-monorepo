@@ -96,18 +96,24 @@ its purchase time, and money is cut to 2 decimals, never rounded
 - Owner calls (#3106, answered on the ticket):
   - **Withdrawal-fee coupons:** the fee the member pays is cut at the
     currency's scale (whole satang for THB, whole micro-units for the USD
-    lane) and the discount is the base fee minus that fee
+    lane) and the discount is the base fee, cut to that scale, minus that fee
     (`applyWithdrawFeeCouponDiscount`): 33.32% off a 20 THB fee, the member
     pays 13.33 and the discount reads 6.67. The GoGoPass waiver cuts too.
-  - **Goal progress is the one written exception:** a quest's spend goal
-    counts each order's THB value to the nearest whole satang
-    (`contributionFromConversion`), because it is not money paid, charged or
-    owed; a 999.999 THB order counts 1,000.00.
+  - **Written exceptions to cut, never round:** goal progress keeps the
+    nearest whole satang (`contributionFromConversion`), because it is not
+    money paid, charged or owed; a quest's spend goal counts each order's THB
+    value that way, so a 999.999 THB order counts 1,000.00. The token-lane
+    balance gate also still rounds to the nearest micro-unit
+    (`toWithdrawMinorUnits`, kept by #3858), so a 10.5555555 USDC balance is
+    allowed and printed as 10.555556, half a micro-unit above the balance.
   - **Token lanes keep six decimals:** USD, USDT, USDC and cUSD balances are
     compared at six decimals, the refusal text prints that maximum
     (`formatWithdrawableBalance`), and admin works, shows and copies token
-    rows at six decimals, cut (`withdrawAmountBreakdown.ts`). The shared
-    six-decimal cut is `cutMoneyToMicro` in `@gogocash/contracts`.
+    rows at six decimals, cut (`withdrawAmountBreakdown.ts`), on the Withdraw
+    board, the modal, the member Withdrawals list and the member overview.
+    Token totals are not covered yet: the Withdraw page's Total Withdrawn tile
+    (every currency, under a THB label) and its per-status tiles (2 decimals).
+    The shared six-decimal cut is `cutMoneyToMicro` in `@gogocash/contracts`.
 
 ## Lock at Confirmed (#3106)
 

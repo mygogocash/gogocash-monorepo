@@ -109,10 +109,11 @@ function finiteOrZero(value: unknown): number {
 
 /**
  * #3106 (founder approval 2026-10-21): the operator pastes `total` into the
- * bank app, so each leg is cut to 2 decimals (never rounded) and the transfer
- * is added up in whole satang, matching the amounts shown everywhere else.
- * The API's `getWithdrawSummary`, `bankTransferPayoutAmount` and the SLA
- * reminder compute the same amount.
+ * bank app, so each THB leg is cut to 2 decimals (never rounded) and the
+ * transfer is added up in whole satang, matching the amounts shown everywhere
+ * else. For THB rows the API's `getWithdrawSummary`, `bankTransferPayoutAmount`
+ * and the SLA reminder compute the same amount. A six-decimal row (owner call
+ * 3) is not computed that way there yet (#3106 follow-up).
  */
 export function resolveWithdrawAmountBreakdown(
   row: WithdrawAmountBreakdownInput,

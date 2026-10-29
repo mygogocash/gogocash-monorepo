@@ -450,6 +450,64 @@ describe("member hub", () => {
     expect(withdrawals.rows[0]?.value).toBe("1,980.00 THB");
   });
 
+  it("withdrawals and attention > a token request prints its legs at six decimals, cut, and a baht one at satang (#3106 owner call 3)", () => {
+    const hub = buildMemberHub(
+      source({
+        withdrawals: [
+          {
+            id: "w-usdc",
+            status: "pending",
+            createdAt: new Date(2026, 9, 14, 9, 12),
+            amountNet: 10.2205,
+            amountTotal: 10.5555,
+            currency: "USDC",
+            wallet: "GGC",
+            destination: "MiniPay",
+          },
+          {
+            id: "w-thb",
+            status: "approved",
+            createdAt: new Date(2026, 8, 2, 18, 44),
+            amountNet: 1980,
+            amountTotal: 2000,
+            currency: "THB",
+            wallet: "GGC",
+            destination: "Kasikorn Bank",
+          },
+        ],
+      }),
+    );
+    const attention = hub.cards.find((card) => card.kind === "attention");
+    if (attention?.kind !== "attention") throw new Error("missing attention");
+    expect(attention.items[0]?.amount).toBe("10.2205 USDC to send");
+    expect(attention.items[0]?.sub).toMatch(/^Asked 10\.5555 USDC on /);
+    const withdrawals = hub.cards.find((card) => card.kind === "withdrawals");
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.value)).toEqual([
+      "10.2205 USDC",
+      "1,980.00 THB",
+    ]);
+    expect(withdrawals.rows.map((row) => row.sub)).toEqual([
+      "GGC · MiniPay · asked 10.5555 USDC",
+      "GGC · Kasikorn Bank · asked 2,000.00 THB",
+    ]);
+  });
+
+  it("withdrawals > a row with no currency prints in baht to the satang, as before", () => {
+    const withdrawals = buildMemberHub(source()).cards.find(
+      (card) => card.kind === "withdrawals",
+    );
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.value)).toEqual([
+      "1,980.00 THB",
+      "500.00 THB",
+    ]);
+    expect(withdrawals.rows.map((row) => row.sub)).toEqual([
+      "GGC · Kasikorn Bank · asked 2,000.00 THB",
+      "MCB · SCB · asked 500.00 THB",
+    ]);
+  });
+
   it("leaves out score history and does not draw a QR", () => {
     const profile = buildMemberProfile(source());
     expect(JSON.stringify(profile)).not.toContain("score history");

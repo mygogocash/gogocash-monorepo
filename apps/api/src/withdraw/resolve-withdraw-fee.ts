@@ -304,9 +304,9 @@ export function applyWithdrawFeeCouponDiscount(input: {
   // a 33%-of-0.5 discount is 0.165 and not 0.17. #3106 owner call 1: the fee
   // the member pays is cut at that scale, never rounded, and the discount is
   // what the coupon took off the base fee. So discount + final fee is always
-  // the base fee, and a member never pays more than the exact couponed fee:
-  // 33.32% off a 20 THB fee leaves 13.336, the member pays 13.33 and the
-  // discount reads 6.67.
+  // the base fee cut to the lane's scale, and a member never pays more than
+  // the exact couponed fee: 33.32% off a 20 THB fee leaves 13.336, the member
+  // pays 13.33 and the discount reads 6.67.
   const scale = withdrawCurrencyScale(input.currency);
   const baseFeeMinor = cutWithdrawAmountToMinorUnits(
     input.baseFee,
