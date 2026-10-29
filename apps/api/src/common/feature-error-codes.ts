@@ -23,10 +23,9 @@ export const FEATURE_ERROR_CODES = [
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).
   'QUEST_REFERRAL_CAP_REQUIRED',
   'QUEST_REFERRAL_TASK_DUPLICATE',
-  // Quest task config and task-v2 (apps/admin/src/components/quest/QuestTable.tsx).
+  // Quest task config (QuestTable.tsx save mapper).
   'QUEST_TASK_CONFIG_FROZEN',
   'QUEST_CONFIG_REVISION_CONFLICT',
-  'QUEST_TASK_V2_UNAVAILABLE',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
 ] as const;

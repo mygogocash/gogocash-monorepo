@@ -4823,6 +4823,47 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
+    it('createBankTransfer > given a settled command replayed under its key > then refuses with the settled code (#4558)', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(),
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 500,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+          status: 'completed',
+        }),
+      );
+
+      const refusal: unknown = await mocks.service
+        .createBankTransfer(
+          {
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 500,
+            bank_name: 'KBANK',
+            currency: 'THB',
+          } as never,
+          VALID_USER_ID,
+          'idem-bank-settled',
+        )
+        .catch((caught: unknown) => caught);
+
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect(refusal).toMatchObject({
+        status: 409,
+        response: { code: 'IDEMPOTENCY_KEY_ALREADY_SETTLED' },
+      });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it('createBankTransfer > given a legacy client without a command header > then assigns an isolated compatibility key', async () => {
       const userId = new Types.ObjectId(VALID_USER_ID);
       mocks.userModel.findOne.mockResolvedValue({ _id: userId });

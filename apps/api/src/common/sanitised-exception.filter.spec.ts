@@ -129,7 +129,7 @@ const PINNED_AUTH_FLOW_ERROR_CODES = [
 ] as const;
 
 /**
- * #4558: the click-out, policy and quest-referral codes, pinned as a literal:
+ * #4558: the app-authored feature codes a client branches on, pinned as a literal:
  * adding or dropping one in feature-error-codes.ts fails until this list
  * changes in the same commit.
  */
@@ -149,7 +149,6 @@ const PINNED_FEATURE_ERROR_CODES = [
   'QUEST_REFERRAL_TASK_DUPLICATE',
   'QUEST_TASK_CONFIG_FROZEN',
   'QUEST_CONFIG_REVISION_CONFLICT',
-  'QUEST_TASK_V2_UNAVAILABLE',
   'ADMIN_ACTOR_PRECONDITION_FAILED',
 ] as const;
 
@@ -742,7 +741,7 @@ describe('SanitisedExceptionFilter', () => {
     expect([...thrown]).toEqual([]);
   });
 
-  // #4558: click-out, policy and quest-referral codes (feature-error-codes.ts).
+  // #4558: app-authored feature codes a client branches on (feature-error-codes.ts).
   it.each(FEATURE_ERROR_CODES)(
     'given the feature code %s > then reaches the client as code',
     (code) => {

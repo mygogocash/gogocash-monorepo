@@ -71,8 +71,9 @@ function referralTask(overrides: Partial<TaskDraft> = {}): TaskDraft {
   };
 }
 
-function apiError(code: string, message = "server message") {
-  return { response: { data: { code, message } } };
+/** The shape the shared axios client rejects with: the AxiosResponse itself (lib/axios/client.ts). */
+function apiError(code: string, status: number, message = "server message") {
+  return { status, data: { code, message } };
 }
 
 describe("quest task config — the referral cap is back (#2819)", () => {
@@ -210,7 +211,7 @@ describe("quest task config — the referral cap is back (#2819)", () => {
 
   describe("API refusals read as admin copy", () => {
     it("sends a frozen-quest save to revisions only when revisions are on (#2886)", () => {
-      const frozen = apiError("QUEST_TASK_CONFIG_FROZEN");
+      const frozen = apiError("QUEST_TASK_CONFIG_FROZEN", 409);
       expect(questTaskSaveErrorMessage(frozen, true)).toMatch(
         /future quest revision/i,
       );
@@ -219,9 +220,49 @@ describe("quest task config — the referral cap is back (#2819)", () => {
       expect(off).not.toMatch(/revision/i);
     });
 
+    it("reads a frozen save from the real rejection, not the raw API message", () => {
+      const message = questTaskSaveErrorMessage(
+        {
+          status: 409,
+          data: {
+            code: "QUEST_TASK_CONFIG_FROZEN",
+            message: "Create a new revision with a future window.",
+          },
+        },
+        true,
+      );
+      expect(message).toMatch(/Only customer wording and notes can be edited/);
+      expect(message).not.toMatch(/future window/);
+    });
+
+    it("reads a revision conflict from the real rejection, not the raw API message", () => {
+      const message = questTaskSaveErrorMessage({
+        status: 409,
+        data: {
+          code: "QUEST_CONFIG_REVISION_CONFLICT",
+          message: "Quest config revision is stale.",
+        },
+      });
+      expect(message).toMatch(/changed in another session/i);
+      expect(message).not.toMatch(/is stale/);
+    });
+
+    it("still reads an AxiosError-shaped rejection under response.data", () => {
+      expect(
+        questTaskSaveErrorMessage({
+          response: {
+            data: {
+              code: "QUEST_REFERRAL_TASK_DUPLICATE",
+              message: "server message",
+            },
+          },
+        }),
+      ).toMatch(/only one friend referral task/i);
+    });
+
     it("maps QUEST_REFERRAL_CAP_REQUIRED to the field the admin must set", () => {
       const message = questTaskSaveErrorMessage(
-        apiError("QUEST_REFERRAL_CAP_REQUIRED"),
+        apiError("QUEST_REFERRAL_CAP_REQUIRED", 400),
       );
       expect(message).toMatch(/Max referrals per user/);
       expect(message).not.toContain("max_referrals_per_user");
@@ -229,7 +270,9 @@ describe("quest task config — the referral cap is back (#2819)", () => {
 
     it("maps QUEST_REFERRAL_TASK_DUPLICATE to one referral task per quest", () => {
       expect(
-        questTaskSaveErrorMessage(apiError("QUEST_REFERRAL_TASK_DUPLICATE")),
+        questTaskSaveErrorMessage(
+          apiError("QUEST_REFERRAL_TASK_DUPLICATE", 400),
+        ),
       ).toMatch(/only one friend referral task/i);
     });
 
