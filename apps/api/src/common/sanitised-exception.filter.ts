@@ -26,6 +26,7 @@ import {
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
 } from '../programme-rules/programme-rules.policy';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
+import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -142,6 +143,8 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
   // `tracked_status` that alone rides with it. Nothing else passes.
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // #4542: the auth flow codes the app branches on.
+  ...AUTH_FLOW_ERROR_CODES,
   // Programme delete refused because it has orders, taps or claims (#3112):
   // the admin offers "Switch off" on this code. Only the code passes; the
   // message names what the programme has.

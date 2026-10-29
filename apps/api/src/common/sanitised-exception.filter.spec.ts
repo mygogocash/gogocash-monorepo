@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 import {
   ArgumentsHost,
   BadRequestException,
@@ -18,6 +21,7 @@ import {
 } from '@gogocash/contracts';
 
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
+import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
 import {
   assertCashbackAllowedAnswered,
@@ -51,6 +55,28 @@ function invoke(exception: unknown, url = '/policy/category/abc/retire') {
 
   new SanitisedExceptionFilter().catch(exception, host);
   return { status: status.mock.calls[0][0], body: json.mock.calls[0][0] };
+}
+
+const API_SRC = resolve(__dirname, '..');
+
+/** Auth-flow codes with no API throw site yet (their throw lands with #4438). */
+const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([
+  // #2816: the API throws PHONE_SIGN_IN_STALE only in the held PR #4438.
+  'PHONE_SIGN_IN_STALE',
+]);
+
+/** Non-spec TypeScript files under apps/api/src, found recursively. */
+function listApiSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const fullPath = join(dir, entry);
+    if (statSync(fullPath).isDirectory()) {
+      out.push(...listApiSourceFiles(fullPath));
+    } else if (entry.endsWith('.ts') && !/\.(spec|test)\.ts$/.test(entry)) {
+      out.push(fullPath);
+    }
+  }
+  return out;
 }
 
 describe('SanitisedExceptionFilter', () => {
@@ -522,6 +548,42 @@ describe('SanitisedExceptionFilter', () => {
       );
       expect(body.code).toBe(code);
     }
+  });
+
+  // #4542: the auth flow codes the app reads (auth-flow-error-codes.ts).
+  it.each(AUTH_FLOW_ERROR_CODES)(
+    'given the auth-flow code %s > then reaches the client as code',
+    (code) => {
+      const { body } = invoke(
+        new BadRequestException({ code, message: 'Refused.' }),
+      );
+      expect(body.code).toBe(code);
+    },
+  );
+
+  // Internal reasons stay out of the allowlist and never reach the client.
+  it.each(['PROOF_INVALID', 'PROOF_SUBJECT_MISMATCH'])(
+    'given the internal reason %s > then stays stripped',
+    (reason) => {
+      const { body } = invoke(
+        new BadRequestException({ code: reason, message: 'Refused.' }),
+      );
+      expect(body).not.toHaveProperty('code');
+    },
+  );
+
+  it('given the auth-flow code list > then the API source throws each code but the allowance', () => {
+    const thrown = new Set<string>();
+    for (const filePath of listApiSourceFiles(API_SRC)) {
+      const text = readFileSync(filePath, 'utf8');
+      for (const code of AUTH_FLOW_ERROR_CODES) {
+        if (new RegExp(`\\bcode:\\s*'${code}'`).test(text)) thrown.add(code);
+      }
+    }
+    const unthrown = AUTH_FLOW_ERROR_CODES.filter(
+      (code) => !thrown.has(code) && !NO_THROW_SITE_YET.has(code),
+    );
+    expect(unthrown).toEqual([]);
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(
