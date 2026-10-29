@@ -35,7 +35,7 @@ function makeService(market: string | null) {
             : { _id: USER_ID, email: 'old@example.com', market },
         ),
     }),
-    findByIdAndUpdate: jest.fn(),
+    findOneAndUpdate: jest.fn(),
     findOne: jest.fn(),
   };
   const service = new UserContactOtpService(
@@ -87,6 +87,6 @@ describe('UserContactOtpService leftover write geo', () => {
         EMPTY_ACCESS,
       ),
     ).rejects.toThrow(ForbiddenException);
-    expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
