@@ -205,7 +205,7 @@ describe('GoGoPass index migration', () => {
   });
 });
 
-function ledgerFixture() {
+function ledgerFixture(existing?: Array<Record<string, unknown>>) {
   const createIndex = jest.fn(
     async (
       collection: string,
@@ -221,7 +221,9 @@ function ledgerFixture() {
           createIndex(collection, key, options),
       ),
       countDocuments: jest.fn().mockResolvedValue(0),
-      indexes: jest.fn().mockRejectedValue({ code: 26 }),
+      indexes: existing
+        ? jest.fn().mockResolvedValue(existing)
+        : jest.fn().mockRejectedValue({ code: 26 }),
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
     })),
   };
@@ -266,7 +268,15 @@ describe('GoGoPass billing ledger indexes (#4069)', () => {
       2,
       'gogopass_billing_events',
       { store: 1, store_transaction_id: 1, event_type: 1 },
-      { name: 'uniq_gogopass_billing_store_transaction_event', unique: true },
+      {
+        name: 'uniq_gogopass_billing_store_transaction_event',
+        unique: true,
+        partialFilterExpression: {
+          event_type: {
+            $in: ['initial', 'renewal', 'refund', 'refund_reversed'],
+          },
+        },
+      },
     );
     expect(createIndex).toHaveBeenNthCalledWith(
       3,
@@ -288,5 +298,72 @@ describe('GoGoPass billing ledger indexes (#4069)', () => {
     );
     expect(report.indexes.every((row) => row.action === 'created')).toBe(true);
     expect(report.ready).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown> | undefined]>([
+    ['has no money filter', undefined],
+    ['has a different filter', { event_type: { $in: ['renewal'] } }],
+  ])(
+    'treats a same-name store transaction index that %s as a conflict, not ready',
+    async (_label, partialFilterExpression) => {
+      const { createIndex, database } = ledgerFixture([
+        { key: { _id: 1 }, name: '_id_' },
+        {
+          key: { store: 1, store_transaction_id: 1, event_type: 1 },
+          name: 'uniq_gogopass_billing_store_transaction_event',
+          unique: true,
+          ...(partialFilterExpression ? { partialFilterExpression } : {}),
+        },
+      ]);
+
+      const report = await migrateGoGoPassBillingLedgerIndexes(
+        database as never,
+        { apply: true },
+      );
+
+      expect(
+        report.indexes.find(
+          (row) => row.name === 'uniq_gogopass_billing_store_transaction_event',
+        ),
+      ).toMatchObject({ action: 'conflict', ready: false });
+      expect(createIndex).not.toHaveBeenCalledWith(
+        'gogopass_billing_events',
+        { store: 1, store_transaction_id: 1, event_type: 1 },
+        expect.anything(),
+      );
+      expect(report.ready).toBe(false);
+    },
+  );
+
+  it('accepts an existing store transaction index with the exact money filter as ready', async () => {
+    const { createIndex, database } = ledgerFixture([
+      { key: { _id: 1 }, name: '_id_' },
+      {
+        key: { store: 1, store_transaction_id: 1, event_type: 1 },
+        name: 'uniq_gogopass_billing_store_transaction_event',
+        unique: true,
+        partialFilterExpression: {
+          event_type: {
+            $in: ['initial', 'renewal', 'refund', 'refund_reversed'],
+          },
+        },
+      },
+    ]);
+
+    const report = await migrateGoGoPassBillingLedgerIndexes(
+      database as never,
+      { apply: true },
+    );
+
+    expect(
+      report.indexes.find(
+        (row) => row.name === 'uniq_gogopass_billing_store_transaction_event',
+      ),
+    ).toMatchObject({ action: 'ready', ready: true });
+    expect(createIndex).not.toHaveBeenCalledWith(
+      'gogopass_billing_events',
+      { store: 1, store_transaction_id: 1, event_type: 1 },
+      expect.anything(),
+    );
   });
 });

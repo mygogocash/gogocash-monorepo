@@ -411,4 +411,45 @@ describe('billing ledger (#4069)', () => {
       }),
     );
   });
+
+  it.each(['failed', 'not_ready'])(
+    'given the ledger answers %s > then the inbox is never marked processed, so RevenueCat retries into the ledger',
+    async (outcome) => {
+      const billingLedger = ledgerDouble(outcome);
+      const { inboxModel, service } = makeService(
+        null,
+        undefined,
+        billingLedger,
+      );
+
+      await expect(handleValid(service)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(inboxModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(inboxModel.updateOne).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $set: expect.objectContaining({ status: 'processed' }),
+        }),
+      );
+    },
+  );
+
+  it('given the ledger records the event > then the inbox is updated exactly once, to processed', async () => {
+    const billingLedger = ledgerDouble('recorded');
+    const { inboxModel, service } = makeService(null, undefined, billingLedger);
+
+    await expect(handleValid(service)).resolves.toEqual({
+      duplicate: false,
+      received: true,
+      status: 'processed',
+    });
+    expect(inboxModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(inboxModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ event_id: 'event-1' }),
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'processed' }),
+      }),
+    );
+  });
 });

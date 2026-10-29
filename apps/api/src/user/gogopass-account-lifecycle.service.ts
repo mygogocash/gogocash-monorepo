@@ -15,7 +15,7 @@ import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-
  * `UserService.purgeDueAccountDeletions`.
  *
  * GoGoPass billing ledger rows (#4069) keep their billing facts and lose the
- * member link.
+ * member link and the former RevenueCat id.
  */
 @Injectable()
 export class GoGoPassAccountLifecycleService {
@@ -28,7 +28,16 @@ export class GoGoPassAccountLifecycleService {
     private readonly billingLedgerModel: Model<GoGoPassBillingEvent>,
   ) {}
 
-  async prepareAnonymization(userId: Types.ObjectId, now: Date): Promise<void> {
+  /**
+   * `revenueCatAppUserId` is the member's RevenueCat id as it stands before
+   * the user's own id is cleared. Ledger rows that carry it are unlinked even
+   * when no member link was ever written for them.
+   */
+  async prepareAnonymization(
+    userId: Types.ObjectId,
+    now: Date,
+    revenueCatAppUserId?: string,
+  ): Promise<void> {
     await this.membershipModel.updateOne(
       { source: 'revenuecat', user_id: userId },
       {
@@ -92,9 +101,12 @@ export class GoGoPassAccountLifecycleService {
         },
       },
     );
-    // #4069: billing rows stay as records; the member link goes.
+    // #4069: billing rows stay as records; the member link and the RevenueCat
+    // id they carry go, whether or not a member link was ever written for them.
     await this.billingLedgerModel.updateMany(
-      { user_id: userId },
+      revenueCatAppUserId
+        ? { $or: [{ user_id: userId }, { app_user_id: revenueCatAppUserId }] }
+        : { $or: [{ user_id: userId }] },
       { $unset: { app_user_id: '', user_id: '' } },
     );
   }

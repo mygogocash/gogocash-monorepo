@@ -1,30 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassBillingEventSchema } from './schemas/gogopass-billing-ledger.schema';
 
-const READY = [
-  {
-    name: 'uniq_gogopass_billing_event_id',
-    key: { event_id: 1 },
-    unique: true,
-  },
-  {
-    name: 'uniq_gogopass_billing_store_transaction_event',
-    key: { store: 1, store_transaction_id: 1, event_type: 1 },
-    unique: true,
-  },
-  {
-    name: 'gogopass_billing_user_events',
-    key: { user_id: 1, event_type: 1, observed_at: 1 },
-    partialFilterExpression: { user_id: { $type: 'objectId' } },
-  },
-  {
-    name: 'gogopass_billing_app_user',
-    key: { app_user_id: 1 },
-    partialFilterExpression: { app_user_id: { $type: 'string' } },
-  },
-];
+type Row = Record<string, unknown>;
 
 const RENEWAL = {
   event: {
@@ -47,20 +27,118 @@ const RENEWAL = {
 const ENABLED = { GOGOPASS_BILLING_LEDGER_ENABLED: '1' };
 const receivedAt = new Date('2026-10-29T10:00:00.000Z');
 
-function setup() {
-  const indexes = jest.fn().mockResolvedValue(READY);
-  const create = jest.fn().mockResolvedValue({});
-  const exec = jest.fn().mockResolvedValue([]);
-  const lean = jest.fn(() => ({ exec }));
-  const limit = jest.fn(() => ({ lean }));
-  const select = jest.fn(() => ({ limit }));
-  const find = jest.fn(() => ({ select }));
+/** An event with the same app user, product and store transaction as RENEWAL. */
+function eventFor(id: string, type: string, extra: Row = {}) {
+  return { event: { ...RENEWAL.event, id, type, ...extra } };
+}
+
+/** What the database reports once the migration has built every ledger index. */
+function builtIndexes() {
+  return GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES.map((index) => ({
+    name: index.name,
+    key: index.key,
+    ...(index.unique ? { unique: true } : {}),
+    ...(index.partialFilterExpression
+      ? { partialFilterExpression: index.partialFilterExpression }
+      : {}),
+  }));
+}
+
+/** The query shapes this service sends: equality, null (missing or null) and $in. */
+function matchesQuery(row: Row, query: Row): boolean {
+  return Object.entries(query).every(([field, expected]) => {
+    const actual = row[field];
+    if (expected === null) return actual === undefined || actual === null;
+    if (
+      typeof expected === 'object' &&
+      expected !== null &&
+      '$in' in expected
+    ) {
+      return (expected.$in as unknown[]).includes(actual);
+    }
+    return actual === expected;
+  });
+}
+
+/** The partial filters this emulator evaluates: $in on one field. Others fail loudly. */
+function matchesPartialFilter(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([field, condition]) => {
+    if (
+      typeof condition === 'object' &&
+      condition !== null &&
+      '$in' in condition
+    ) {
+      return (condition.$in as unknown[]).includes(row[field]);
+    }
+    throw new Error(
+      `test emulator cannot evaluate ${JSON.stringify(condition)}`,
+    );
+  });
+}
+
+/**
+ * Stands in for the unique indexes the migration builds: the contract's own
+ * definitions, checked against the rows already stored. A clash throws the
+ * E11000 the driver throws, which the writer answers as `duplicate`.
+ */
+function insertWithUniqueIndexes(stored: Row[], row: Row): void {
+  for (const index of GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES) {
+    if (!index.unique) continue;
+    const inScope = (candidate: Row) =>
+      !index.partialFilterExpression ||
+      matchesPartialFilter(candidate, index.partialFilterExpression);
+    if (!inScope(row)) continue;
+    const clash = stored.some(
+      (existing) =>
+        inScope(existing) &&
+        Object.keys(index.key).every((field) => existing[field] === row[field]),
+    );
+    if (clash) {
+      throw Object.assign(new Error('E11000 duplicate key error'), {
+        code: 11000,
+      });
+    }
+  }
+}
+
+type UsersQuery = {
+  select: () => UsersQuery;
+  limit: (count: number) => UsersQuery;
+  lean: () => UsersQuery;
+  exec: () => Promise<Row[]>;
+};
+
+/** A find chain over the in-memory users. It honours limit, as the database does. */
+function usersQuery(users: Row[], filter: Row): UsersQuery {
+  let max = Number.POSITIVE_INFINITY;
+  const chain: UsersQuery = {
+    select: () => chain,
+    limit: (count) => {
+      max = count;
+      return chain;
+    },
+    lean: () => chain,
+    exec: async () =>
+      users.filter((user) => matchesQuery(user, filter)).slice(0, max),
+  };
+  return chain;
+}
+
+function setup(users: Row[] = []) {
+  const stored: Row[] = [];
+  const indexes = jest.fn().mockResolvedValue(builtIndexes());
+  const create = jest.fn(async (row: Row) => {
+    insertWithUniqueIndexes(stored, row);
+    stored.push(row);
+    return row;
+  });
+  const find = jest.fn((filter: Row) => usersQuery(users, filter));
   const ledgerModel = { create, collection: { indexes } };
   const service = new GoGoPassBillingLedgerService(
     ledgerModel as never,
     { find } as never,
   );
-  return { service, indexes, create, find, exec };
+  return { service, indexes, create, find, stored };
 }
 
 describe('GoGoPassBillingLedgerService', () => {
@@ -127,9 +205,10 @@ describe('GoGoPassBillingLedgerService', () => {
   });
 
   it('given exactly one account holds the app user id > then it records the row with the member link', async () => {
-    const { service, create, find, exec } = setup();
     const userId = new Types.ObjectId();
-    exec.mockResolvedValue([{ _id: userId, revenuecat_app_user_id: 'rc-1' }]);
+    const { service, create, find } = setup([
+      { _id: userId, revenuecat_app_user_id: 'rc-1' },
+    ]);
 
     await expect(
       service.recordWebhookEvent(RENEWAL, receivedAt, ENABLED),
@@ -148,11 +227,13 @@ describe('GoGoPassBillingLedgerService', () => {
         app_user_id: 'rc-1',
       }),
     );
-    const row = create.mock.calls[0][0];
+    const row = create.mock.calls[0][0] as { user_id: Types.ObjectId };
     expect(row.user_id).toBeInstanceOf(Types.ObjectId);
     expect(row.user_id.toHexString()).toBe(userId.toHexString());
     expect(find).toHaveBeenCalledWith({
       revenuecat_app_user_id: { $in: ['rc-1'] },
+      anonymized_at: null,
+      deletion_requested_at: null,
     });
   });
 
@@ -162,8 +243,7 @@ describe('GoGoPassBillingLedgerService', () => {
       { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-1' },
     ];
     for (const users of [twoAccounts, []]) {
-      const { service, create, exec } = setup();
-      exec.mockResolvedValue(users);
+      const { service, create } = setup(users);
       await expect(
         service.recordWebhookEvent(RENEWAL, receivedAt, ENABLED),
       ).resolves.toBe('recorded');
@@ -171,6 +251,73 @@ describe('GoGoPassBillingLedgerService', () => {
       expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
     }
   });
+
+  it.each(['deletion_requested_at', 'anonymized_at'])(
+    'given the account has %s set > then the event is recorded without a member link',
+    async (field) => {
+      const { service, create } = setup([
+        {
+          _id: new Types.ObjectId(),
+          revenuecat_app_user_id: 'rc-1',
+          [field]: new Date('2026-10-28T00:00:00.000Z'),
+        },
+      ]);
+      await expect(
+        service.recordWebhookEvent(RENEWAL, receivedAt, ENABLED),
+      ).resolves.toBe('recorded');
+      expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
+    },
+  );
+
+  it.each<[string, Row]>([
+    ['CANCELLATION', { cancel_reason: 'UNSUBSCRIBE' }],
+    ['PRODUCT_CHANGE', { new_product_id: 'gogopass_annual_thb_v2' }],
+  ])(
+    'given two %s events with different event ids and one store transaction > then both are recorded',
+    async (type, extra) => {
+      const { service, stored } = setup();
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-a', type, extra),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-b', type, extra),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      expect(stored.map((row) => row.event_id)).toEqual(['evt-a', 'evt-b']);
+    },
+  );
+
+  it.each<[string, Row]>([
+    ['RENEWAL', {}],
+    ['CANCELLATION', { cancel_reason: 'CUSTOMER_SUPPORT' }],
+  ])(
+    'given two money events of one type with one store transaction > then the second answers duplicate',
+    async (type, extra) => {
+      const { service, stored } = setup();
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-a', type, extra),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-b', type, extra),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('duplicate');
+      expect(stored).toHaveLength(1);
+    },
+  );
 
   it('given a redelivery (duplicate key) > then it returns duplicate', async () => {
     const { service, create } = setup();
@@ -227,5 +374,24 @@ describe('GoGoPassBillingEventSchema', () => {
         unique: true,
       }),
     ]);
+  });
+
+  it('fences the store transaction for money event types only (#4069)', () => {
+    expect(GoGoPassBillingEventSchema.indexes()).toContainEqual([
+      { store: 1, store_transaction_id: 1, event_type: 1 },
+      expect.objectContaining({
+        name: 'uniq_gogopass_billing_store_transaction_event',
+        unique: true,
+        partialFilterExpression: {
+          event_type: {
+            $in: ['initial', 'renewal', 'refund', 'refund_reversed'],
+          },
+        },
+      }),
+    ]);
+  });
+
+  it('leaves index builds to the migration, not to API boot (autoIndex off)', () => {
+    expect(GoGoPassBillingEventSchema.get('autoIndex')).toBe(false);
   });
 });

@@ -116,8 +116,15 @@ export class GoGoPassBillingLedgerService {
     appUserIds: readonly string[],
   ): Promise<{ appUserId: string; userId: Types.ObjectId } | null> {
     if (appUserIds.length === 0) return null;
+    // An account already in deletion takes no new billing rows, the same rule
+    // the entitlement sync applies. The erasure then unlinks its rows by the
+    // RevenueCat id they carry.
     const users = (await this.userModel
-      .find({ revenuecat_app_user_id: { $in: [...appUserIds] } })
+      .find({
+        revenuecat_app_user_id: { $in: [...appUserIds] },
+        anonymized_at: null,
+        deletion_requested_at: null,
+      })
       .select('_id revenuecat_app_user_id')
       .limit(2)
       .lean()

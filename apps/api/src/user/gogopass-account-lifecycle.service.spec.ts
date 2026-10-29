@@ -9,6 +9,35 @@ import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-bill
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
+type LedgerRow = Record<string, unknown>;
+
+/**
+ * Applies the erasure's ledger update to the rows its filter matches: a `$or`
+ * of equality clauses, then an `$unset`. These are the only shapes it sends.
+ */
+function unsetMatchingRows(
+  rows: LedgerRow[],
+  filter: LedgerRow,
+  unset: LedgerRow,
+): { modifiedCount: number } {
+  const clauses: LedgerRow[] = Array.isArray(filter.$or)
+    ? (filter.$or as LedgerRow[])
+    : [filter];
+  let modifiedCount = 0;
+  for (const row of rows) {
+    const matched = clauses.some((clause) =>
+      Object.entries(clause).every(
+        ([field, expected]) =>
+          row[field] !== undefined && String(row[field]) === String(expected),
+      ),
+    );
+    if (!matched) continue;
+    for (const field of Object.keys(unset)) delete row[field];
+    modifiedCount += 1;
+  }
+  return { modifiedCount };
+}
+
 describe('GoGoPassAccountLifecycleService', () => {
   it('terminates local entitlement, releases a reservation, and preserves an activated pilot seat', async () => {
     const membershipModel = {
@@ -139,9 +168,59 @@ describe('GoGoPassAccountLifecycleService', () => {
     );
 
     expect(billingLedgerModel.updateMany).toHaveBeenCalledWith(
-      { user_id: userId },
+      { $or: [{ user_id: userId }] },
       { $unset: { app_user_id: '', user_id: '' } },
     );
+  });
+
+  it('then an unlinked ledger row that carries the RevenueCat id loses it too', async () => {
+    const userId = new Types.ObjectId();
+    const otherUserId = new Types.ObjectId();
+    const rows: LedgerRow[] = [
+      { event_id: 'evt-linked', user_id: userId, app_user_id: 'rc-1' },
+      { event_id: 'evt-unlinked', app_user_id: 'rc-1' },
+      { event_id: 'evt-other', user_id: otherUserId, app_user_id: 'rc-2' },
+    ];
+    const billingLedgerModel = {
+      updateMany: jest.fn(
+        async (filter: { $or: LedgerRow[] }, update: { $unset: LedgerRow }) =>
+          unsetMatchingRows(rows, filter, update.$unset),
+      ),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        GoGoPassAccountLifecycleService,
+        {
+          provide: getModelToken(Membership.name),
+          useValue: {
+            updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+          },
+        },
+        {
+          provide: getModelToken(GoGoPassEnrollmentPermit.name),
+          useValue: {
+            updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+          },
+        },
+        {
+          provide: getModelToken(GoGoPassBillingEvent.name),
+          useValue: billingLedgerModel,
+        },
+      ],
+    }).compile();
+    const service = module.get(GoGoPassAccountLifecycleService);
+
+    await service.prepareAnonymization(
+      userId,
+      new Date('2026-08-10T00:00:00.000Z'),
+      'rc-1',
+    );
+
+    expect(rows).toEqual([
+      { event_id: 'evt-linked' },
+      { event_id: 'evt-unlinked' },
+      { event_id: 'evt-other', user_id: otherUserId, app_user_id: 'rc-2' },
+    ]);
   });
 
   it('persists an explicit benefit-termination cutoff on memberships', () => {

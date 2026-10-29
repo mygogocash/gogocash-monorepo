@@ -80,7 +80,9 @@ export type GoGoPassBillingEventRow = {
  * Indexes the writer requires before any write. Created only by
  * `npm run migrate:gogopass-billing-ledger`; kept out of
  * GOGOPASS_REQUIRED_INDEXES so a missing ledger index never closes the other
- * GoGoPass paths.
+ * GoGoPass paths. The store transaction fence covers money events only: a
+ * repeated cancellation or plan change in one period shares its store
+ * transaction, and its event id index alone keeps it.
  */
 export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequiredIndex[] =
   [
@@ -94,6 +96,9 @@ export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequired
       collection: GOGOPASS_BILLING_LEDGER_COLLECTION,
       key: { store: 1, store_transaction_id: 1, event_type: 1 },
       name: 'uniq_gogopass_billing_store_transaction_event',
+      partialFilterExpression: {
+        event_type: { $in: [...GOGOPASS_BILLING_MONEY_EVENT_TYPES] },
+      },
       unique: true,
     },
     {
