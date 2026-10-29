@@ -4,6 +4,7 @@ import {
   PROGRAMME_RULES_MISSING,
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
   programmeKeyOf,
+  programmeRulesAutoLiveGate,
   programmeRulesAutoReturnGate,
   programmeRulesGoLiveBlock,
   programmeRulesStatus,
@@ -221,6 +222,75 @@ describe('programmeRulesAutoReturnGate (#4108 N1)', () => {
         },
         true,
       ).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
+  });
+});
+
+// #3884 slice 2 (owner rule, 22 Oct 2026): the rules gate for a programme that
+// goes live by itself. A reading the sync recorded as allowed passes with no
+// operator record; the stored copy of the text never does.
+describe('programmeRulesAutoLiveGate (#3884 slice 2)', () => {
+  const SYNC_ALLOWS: PartnerTermsReading = {
+    ...TERMS,
+    cashback: 'allowed',
+    allowed_methods: ['cashback'],
+    prohibited_methods: [],
+  };
+
+  it('passes on the sync-recorded terms alone, and says so', () => {
+    expect(
+      programmeRulesAutoLiveGate({ operator: null, partnerTerms: SYNC_ALLOWS }),
+    ).toEqual({ block: null, viaPartnerTerms: true });
+  });
+
+  it('never passes on the stored copy of the text', () => {
+    expect(
+      programmeRulesAutoLiveGate({
+        operator: null,
+        partnerTerms: { ...SYNC_ALLOWS, from: 'stored_text' },
+      }).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_MISSING });
+  });
+
+  it('keeps the missing record for unknown terms and for no terms', () => {
+    expect(
+      programmeRulesAutoLiveGate({
+        operator: null,
+        partnerTerms: { ...SYNC_ALLOWS, cashback: 'unknown' },
+      }).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_MISSING });
+    expect(
+      programmeRulesAutoLiveGate({ operator: null, partnerTerms: null }).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_MISSING });
+  });
+
+  it('refuses sync-recorded terms that prohibit cashback', () => {
+    expect(
+      programmeRulesAutoLiveGate({ operator: null, partnerTerms: TERMS }).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
+  });
+
+  it('lets an operator record that fits the terms decide, without the partner-terms pass', () => {
+    expect(
+      programmeRulesAutoLiveGate({ operator: OPERATOR, partnerTerms: null }),
+    ).toEqual({ block: null, viaPartnerTerms: false });
+  });
+
+  it('refuses a prohibiting operator record even when the sync terms allow cashback', () => {
+    expect(
+      programmeRulesAutoLiveGate({
+        operator: { ...OPERATOR, cashback: 'prohibited' },
+        partnerTerms: SYNC_ALLOWS,
+      }).block,
+    ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
+  });
+
+  it('refuses an operator record whose terms changed and now prohibit cashback', () => {
+    expect(
+      programmeRulesAutoLiveGate({
+        operator: OPERATOR,
+        partnerTerms: { ...TERMS, terms_hash: 'b'.repeat(64) },
+      }).block,
     ).toMatchObject({ code: PROGRAMME_RULES_PROHIBIT_CASHBACK });
   });
 });

@@ -166,6 +166,56 @@ describe('InvolveAffiliateProvider', () => {
         await expect(withAutoReturn.syncOffers()).rejects.toThrow();
         expect(autoReturn.returnRelistedInvolve).not.toHaveBeenCalled();
       });
+
+      // #3884 slice 2: the auto-live step runs last, after the auto-return.
+      it('runs the auto-live step after the auto-return, with this sync list', async () => {
+        const order: string[] = [];
+        programmeRules.recordPartnerTerms.mockImplementation(async () => {
+          order.push('terms');
+          return { failed: false };
+        });
+        const autoReturn = {
+          returnRelistedInvolve: jest.fn(async () => {
+            order.push('auto-return');
+            return {};
+          }),
+        };
+        const autoLive = {
+          goLiveApprovedInvolve: jest.fn(async () => {
+            order.push('auto-live');
+            return {};
+          }),
+        };
+        const rows = [{ offer_id: 3317 }];
+        involveService.findAll.mockResolvedValue(rows);
+        const withAutoLive = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+          autoLive as never,
+        );
+
+        await expect(withAutoLive.syncOffers()).resolves.toEqual({
+          upserted: 1,
+        });
+
+        expect(autoLive.goLiveApprovedInvolve).toHaveBeenCalledWith(rows);
+        expect(order).toEqual(['terms', 'auto-return', 'auto-live']);
+      });
+
+      it('never runs the auto-live step when the sync fails', async () => {
+        const autoLive = { goLiveApprovedInvolve: jest.fn() };
+        involveService.findAll.mockRejectedValue(new Error('upstream down'));
+        const withAutoLive = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          undefined,
+          autoLive as never,
+        );
+
+        await expect(withAutoLive.syncOffers()).rejects.toThrow();
+        expect(autoLive.goLiveApprovedInvolve).not.toHaveBeenCalled();
+      });
     });
   });
 

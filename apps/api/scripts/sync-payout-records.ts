@@ -29,7 +29,10 @@
  * quarantined) is counted in quarantined and never inserted; a record already
  * written for it moves to quarantined by compare-and-set.
  *
- * Nothing reads `payout_records` until S2c, so this script is its only writer.
+ * Nothing reads `payout_records` until S2c. Two writers: this script and, behind
+ * PAYOUT_RECORD_DUAL_WRITE_ENABLED, the payout write paths (#3114 S2b). This script
+ * reads the records before the source rows, so a status the dual-write moved
+ * meanwhile is never moved back.
  */
 import 'dotenv/config';
 import mongoose from 'mongoose';

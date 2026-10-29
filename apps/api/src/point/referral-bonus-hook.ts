@@ -25,6 +25,10 @@ import {
   type ReferrerCashCredit,
 } from './referral-bonus-writer';
 import { readStoredDate } from './referral-bonus-launch';
+import {
+  payoutRecordsDbOfModel,
+  recordPayoutAfterWrite,
+} from 'src/withdraw/payout-record-dual-write';
 
 /**
  * Look up the referrer for a given referred friend.
@@ -151,6 +155,11 @@ async function creditReferrerCash(
     },
     { upsert: true },
   );
+  // #3114 S2b: the bonus's payout record, found by its payout key; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(conversionModel), {
+    origin: 'conversions',
+    match: { referral_bonus_payout_key: credit.idempotencyKey },
+  });
 }
 
 /**

@@ -108,6 +108,19 @@ describe("payout-details deadline (#3473)", () => {
     expect(payoutCorrectionLastDay(rows)).toBe("2026-11-24");
   });
 
+  it("a deadline that is not a Bangkok midnight is read on the Bangkok calendar, not the UTC date", () => {
+    // 20:00 UTC on 24 Nov is 03:00 on 25 Nov in Bangkok. A deadline at 17:00
+    // UTC reads the same day with or without the +7 hours, so only an hour
+    // like this one shows the offset is applied, and in the right direction.
+    const rows = selectAwaitingPayoutCorrections({
+      withdrawList: [
+        { ...hold, payout_correction_expires_at: "2026-11-24T20:00:00.000Z" },
+      ],
+    });
+
+    expect(payoutCorrectionLastDay(rows)).toBe("2026-11-25");
+  });
+
   it("no usable deadline gives no last day", () => {
     expect(payoutCorrectionLastDay([])).toBeNull();
     expect(

@@ -1,4 +1,8 @@
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import { Logger } from '@nestjs/common';
+import { Types } from 'mongoose';
+import { fakePayoutRecordsDb } from '../test-support/payout-records-fake-db';
+import { recordPayoutSource } from 'src/withdraw/payout-record-dual-write';
 import {
   readFriendOrders,
   referralBonusSettleMode,
@@ -907,5 +911,96 @@ describe('the slot repair bound (#3484 S2b)', () => {
     });
     expect(second.repaired).toBe(0);
     expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+  });
+});
+
+describe('the bonus payout record follows the settle (#3114 S2b)', () => {
+  const ENV = 'PAYOUT_RECORD_DUAL_WRITE_ENABLED';
+  const saved = process.env[ENV];
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    process.env[ENV] = '1';
+    warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+  });
+
+  /** A bonus its mint already recorded pending; the model reaches the fake database. */
+  async function arrangeRecorded(
+    source: Doc,
+    options: { failWrites?: boolean } = {},
+  ) {
+    const bonus = bonusRow(701, {
+      _id: new Types.ObjectId() as never,
+      user_id: new Types.ObjectId() as never,
+    });
+    const arranged = arrange([bonus, source]);
+    const seeded = fakePayoutRecordsDb({
+      conversions: arranged.conversionModel.docs,
+    });
+    await recordPayoutSource(
+      seeded.db as never,
+      { origin: 'conversions', match: { _id: bonus._id as never } },
+      { mode: 'apply', now: NOW },
+    );
+    const live = fakePayoutRecordsDb({
+      conversions: arranged.conversionModel.docs,
+      records: seeded.records,
+      failWrites: options.failWrites,
+    });
+    Object.assign(arranged.conversionModel, { db: { db: live.db } });
+    return { ...arranged, bonus, records: seeded.records };
+  }
+
+  it('given a partner-paid friend order > the promoted bonus record moves from pending to approved', async () => {
+    const { deps, records } = await arrangeRecorded(sourceRow());
+    const report = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+    expect(report.promoted).toBe(1);
+    expect(records[0]).toMatchObject({
+      status: 'approved',
+      last_synced_at: expect.any(Date),
+    });
+  });
+
+  it('given a rejected friend order > the voided bonus record moves from pending to rejected', async () => {
+    const { deps, records } = await arrangeRecorded(
+      sourceRow(701, { conversion_status: 'rejected' }),
+    );
+    const report = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+    expect(report.voided).toBe(1);
+    expect(records[0]).toMatchObject({ status: 'rejected' });
+  });
+
+  it('control: given a settle dry run > the record is untouched', async () => {
+    const { deps, records } = await arrangeRecorded(sourceRow());
+    await settleReferralBonuses(deps, { mode: 'dry-run', now: NOW });
+    expect(records[0]).toMatchObject({ status: 'pending' });
+  });
+
+  it('given a record write that fails > the bonus is still promoted, nothing counts as failed, one warning with ids only', async () => {
+    const { deps, records, bonus } = await arrangeRecorded(sourceRow(), {
+      failWrites: true,
+    });
+    const report = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+    expect(report).toMatchObject({ promoted: 1, failed: 0 });
+    expect(records[0]).toMatchObject({ status: 'pending' });
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      `payout_record_dual_write_failed origin=conversions id=${String(bonus._id)} error=MongoNetworkError`,
+    ]);
   });
 });

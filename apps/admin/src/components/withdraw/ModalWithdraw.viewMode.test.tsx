@@ -584,4 +584,41 @@ describe("withdraw modal > the bank details deadline (#3473)", () => {
     expect(body()).not.toMatch(/Bank details request/);
     expect(body()).not.toMatch(/Last day to update/);
   });
+
+  it.each([
+    // The member fixed their details: Pending again, both dates left on the row.
+    ["a pending request the member fixed", { status: "pending" }],
+    // The bank sent the transfer back: the old dates are still on the row.
+    [
+      "a returned request",
+      {
+        status: "returned",
+        slip_file: "s.png",
+        return_reason: "KBank: account closed.",
+        return_evidence_file: "return.png",
+      },
+    ],
+    // An admin rejected it while it waited: not the expiry job, so not Expired.
+    [
+      "a request an admin rejected",
+      { status: "rejected", rejection_reason: "Duplicate request." },
+    ],
+  ])(
+    "%s, with both dates still on the row, never shows them",
+    (_label, overrides) => {
+      render(
+        <Harness
+          row={rowWith({
+            ...overrides,
+            payout_correction_requested_at: askedAt,
+            payout_correction_expires_at: storedDeadline,
+          })}
+        />,
+      );
+
+      expect(body()).not.toMatch(/Bank details request/);
+      expect(body()).not.toMatch(/Asked the member on/);
+      expect(body()).not.toMatch(/Last day to update/);
+    },
+  );
 });

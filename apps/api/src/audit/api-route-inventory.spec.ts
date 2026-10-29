@@ -628,6 +628,10 @@ describe('API route inventory', () => {
     //   +1 authenticated). Step 1 of adding any sign-in method: the same
     //   proofs as add-phone, each issued for one add route by `purpose`.
     //   Firebase + terms + per-member rate limit.
+    // 2026-10-29 (#3670 slice 2c): POST /auth/reauth/minipay-nonce (+1 path,
+    //   +1 total, +1 authenticated). A single-use SIWE nonce bound to the
+    //   member, its main MiniPay wallet and one add purpose, for the MiniPay
+    //   "prove it's you". Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
     //   `viewer`. The public GET /offer/get-category/list now returns only
@@ -810,12 +814,18 @@ describe('API route inventory', () => {
       //   GET /admin/money-operations/unclaimed, `viewer`, HQ-only, read only.
       //   The held untagged Involve orders with no member, and the missing-order
       //   claims that name their order numbers. Reads at most one page.
-      total: 655,
-      controllers: 110,
-      paths: 566,
+      // +1 path / +1 total / +1 authenticated 2026-10-29 (#3670 slice 2c):
+      //   POST /auth/reauth/minipay-nonce, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-29 (#3133
+      //   F2): ShopOrdersWatchAdminController, GET
+      //   /admin/shop-orders-watch/runs (`viewer`, HQ only). The saved daily
+      //   shop orders watch runs. Read only.
+      total: 657,
+      controllers: 111,
+      paths: 568,
       public: 97,
-      authenticated: 147,
-      role_gated: 398,
+      authenticated: 148,
+      role_gated: 399,
       partner_scoped: 1,
       internal: 12,
     });
@@ -835,6 +845,17 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in
+  // the controller (the inventory counts the role, not the scope).
+  it('classifies the shop orders watch runs as a viewer read', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/shop-orders-watch/runs'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
   });
 
   // Security decision 05 (2026-10-25): the four pre-auth admin routes stay
@@ -1471,6 +1492,7 @@ describe('API route inventory', () => {
       '/auth/reauth/phone',
       '/auth/reauth/add-phone',
       '/auth/reauth/add-sign-in',
+      '/auth/reauth/minipay-nonce',
       '/auth/firebase',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({

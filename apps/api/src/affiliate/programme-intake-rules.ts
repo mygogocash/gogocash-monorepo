@@ -404,3 +404,11 @@ export function withIntakeAnswer(
     },
   };
 }
+
+/** #3884 slice 2: the slice 1 clean Yes, read on the partner's current terms. */
+export function involveTermsAllowCashback(description: unknown): boolean {
+  return (
+    parsePartnerTerms(description).cashback === 'allowed' &&
+    cleanCashbackAllowed(description)
+  );
+}

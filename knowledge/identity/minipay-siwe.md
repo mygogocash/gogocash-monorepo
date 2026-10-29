@@ -93,18 +93,42 @@ idempotent when the caller already owns the wallet.
 The unlink route runs `evaluateMiniPayUnlink` from `social-link-policy.ts`
 before touching state. Two refusal codes matter:
 
-- `PARTNER_UNLINK_NOT_LINKED` — no wallet on the profile.
-- `PARTNER_UNLINK_LAST_METHOD` — the account signs in as
- `id_firebase = "minipay:<addr>"` and no other credential (real Firebase,
- verified phone, linked google/facebook/line/telegram) survives the unlink.
- Clearing the wallet would leave the account with no way back in, and this
- is a money account.
+- `PARTNER_UNLINK_PRIMARY_METHOD` (409): the account signs in as
+ `id_firebase = "minipay:<addr>"`, its main login. MiniPay sign-in finds the
+ account by that value and unlinking never changes it, so the wallet would
+ keep signing in after an "unlink" (#4617). It is refused even when another
+ sign-in method exists, and whatever `User.address` and `user_identities`
+ say. A member who needs it removed asks support.
+- `PARTNER_UNLINK_NOT_LINKED` (400): any other account with no wallet on the
+ profile.
+
+Neither code is in `AUTH_FLOW_ERROR_CODES`, so a client gets the status and
+the message only. No app screen calls the link or unlink route yet.
 
 Partner providers (`minipay`, and any future partner-linked identity) are
 deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the
 `can_sign_in` list for social identities. Partner linking uses its own
 SIWE-verified path so the same generic `POST /auth/link-social` machinery
 cannot be repurposed to bind a wallet without SIWE.
+
+## Prove it's you (#3670 slice 2c)
+
+While `PHONE_ADD_STEP_UP_ENABLED` or `ADD_SIGN_IN_STEP_UP_ENABLED` is on, a
+member whose main login is a MiniPay wallet (`id_firebase =
+"minipay:<addr>"`) can prove it is them before adding a phone or a sign-in
+method with a fresh SIWE signature by that wallet:
+
+1. `POST /auth/reauth/minipay-nonce` (session) stores a nonce in the same
+   `siwenonces` collection, bound to the member, that wallet and one add
+   `purpose`, for five minutes.
+2. The client signs the usual message shape with that nonce.
+3. `POST /auth/reauth/add-phone` or `POST /auth/reauth/add-sign-in` takes
+   `minipay: { message, signature }`, runs the sign-in checks, and spends
+   the nonce.
+
+MiniPay sign-in and linking never consume a nonce that has a `purpose`, and
+the proof never consumes a sign-in nonce. A wallet linked from Profile never
+counts.
 
 ## user_identities read canary
 

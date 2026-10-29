@@ -33,6 +33,7 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
 
@@ -85,6 +86,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     // #3477: one member's money history.
     MemberActivityController,
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop-orders-watch runs, head office only.
+    ShopOrdersWatchAdminController,
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
     PartnerListsController,
@@ -246,6 +249,15 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = UntaggedOrdersAdminController;
     expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a read at `viewer`; the
+  // controller refuses anyone below head office.
+  it('shop orders watch runs are a viewer read', () => {
+    const C = ShopOrdersWatchAdminController;
+    expect(rolesOnMethod(C, 'list')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'list')).toEqual([]);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

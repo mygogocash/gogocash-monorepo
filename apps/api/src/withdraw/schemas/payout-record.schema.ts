@@ -17,9 +17,10 @@ export type PayoutRecordDocument = HydratedDocument<PayoutRecord>;
 /**
  * #3114 D6: one Payout & Point cash or referral bonus payout, with the exact
  * decimal amount of its source row. Money facts are written once; only
- * `status` follows the source. Nothing reads this collection yet (S2c), and
- * the founder-run sync is its only writer. Kept like its source rows: the
- * account erasure job leaves financial records in place.
+ * `status` follows the source. Nothing reads this collection yet (S2c). Two
+ * writers decide through planPayoutRecord: the founder-run sync and, behind
+ * PAYOUT_RECORD_DUAL_WRITE_ENABLED, the payout write paths (#3114 S2b). Kept like
+ * its source rows: the account erasure job leaves financial records in place.
  */
 @Schema({
   collection: PAYOUT_RECORDS_COLLECTION,

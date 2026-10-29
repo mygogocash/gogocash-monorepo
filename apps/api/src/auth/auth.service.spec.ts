@@ -3764,6 +3764,37 @@ describe('AuthService', () => {
       expect(digest).toMatch(/^[0-9a-f]{64}$/);
     });
 
+    it('signInTelegram > given a successful Widget sign-in > then it burns the payload under the widget digest and no other scope', async () => {
+      // The Widget burn is namespaced 'widget:', so the Mini App scope can never
+      // stand in for it. telegram-reauth-proof.spec.ts pins the same digest for
+      // the add-sign-in proof.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter] = telegramAuthReplayModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        signature_digest: createHash('sha256')
+          .update(`widget:${payload.hash}`)
+          .digest('hex'),
+      });
+    });
+
     it('signInTelegram > given a concurrent duplicate-key insert > then this request loses and no session is minted', async () => {
       // The unique index arbitrates the one race an upsert alone cannot: two
       // inserts for a digest neither snapshot contains. The loser must be
@@ -4623,6 +4654,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
       const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
         createdAt: { $gte: Date };
@@ -4666,6 +4698,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS_B.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
     });
 
@@ -5435,8 +5468,9 @@ describe('AuthService', () => {
     });
 
     // Lockout guard: a MiniPay-registered user with no other sign-in method
-    // MUST NOT be able to strip their wallet — the wallet IS their credential.
-    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_LAST_METHOD', async () => {
+    // MUST NOT be able to strip their wallet. #4617: it is refused as the main
+    // login, like every MiniPay-primary account.
+    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_PRIMARY_METHOD', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
@@ -5460,7 +5494,7 @@ describe('AuthService', () => {
         service.unlinkMiniPayIdentity(USER_ID),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          code: 'PARTNER_UNLINK_LAST_METHOD',
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
       });
       // Guard runs BEFORE we touch state — no release, no address clear.
@@ -5468,20 +5502,20 @@ describe('AuthService', () => {
       expect(userService.update).not.toHaveBeenCalled();
     });
 
-    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it releases the registry and clears the address column', async () => {
+    // #4617: MiniPay sign-in finds this account by its id_firebase, which
+    // unlink never changes, so "unlinked" would be false. Refused, untouched.
+    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it refuses with PARTNER_UNLINK_PRIMARY_METHOD and touches nothing', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
         address: ADDRESS.toLowerCase(),
-        // A linked google identity survives the unlink, so the lockout guard
-        // does not trip.
         id_google: 'g-uid',
       } as any);
       const release = jest.fn().mockResolvedValue(undefined);
       const { service, userService } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(user),
-          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+          update: jest.fn(),
         },
         userIdentityService: {
           findByProviderExternal: jest
@@ -5491,19 +5525,15 @@ describe('AuthService', () => {
         },
       });
 
-      const result = await service.unlinkMiniPayIdentity(USER_ID);
-
-      expect(result).toMatchObject({ unlinked: true, linked: false });
-      expect(release).toHaveBeenCalledWith(
-        expect.objectContaining({
-          provider: 'minipay',
-          external_user_id: ADDRESS.toLowerCase(),
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
-      );
-      expect(userService.update).toHaveBeenCalledWith(
-        user._id,
-        expect.objectContaining({ address: '' }),
-      );
+      });
+      expect(release).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
     });
 
     it('unlinkMiniPayIdentity > given a firebase-primary account with a linked wallet > then unlink succeeds', async () => {

@@ -274,4 +274,128 @@ describe("TrackingTestOrdersPanel (#3133 B4)", () => {
 
     expect(await screen.findByText("No test orders yet.")).toBeTruthy();
   });
+
+  it("shows each row's offer id in its own column, or a dash when it has none", async () => {
+    api.listTrackingTestOrders.mockResolvedValue([shopeeRow, lazadaRow]);
+    renderPanel();
+
+    const table = await screen.findByRole("table");
+    const column = within(table)
+      .getAllByRole("columnheader")
+      .findIndex((header) => header.textContent === "Offer id");
+    const cellOf = (shop: string) => {
+      const row = within(table).getByText(shop).closest("tr") as HTMLElement;
+      return within(row).getAllByRole("cell")[column] as HTMLElement;
+    };
+    expect(cellOf("Lazada TH").textContent).toBe("520");
+    expect(cellOf("Shopee TH").textContent).toBe("—");
+  });
+
+  it("links a row to a partner record id typed in its box, and saves it with the result", async () => {
+    api.listTrackingTestOrders.mockResolvedValue([shopeeRow, lazadaRow]);
+    api.updateTrackingTestOrderResult.mockResolvedValue({
+      ...shopeeRow,
+      conversionId: "763322654",
+    });
+    renderPanel();
+
+    const row = (await screen.findByText("Shopee TH")).closest(
+      "tr",
+    ) as HTMLElement;
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "763322654" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    await waitFor(() =>
+      expect(api.updateTrackingTestOrderResult).toHaveBeenCalledWith(
+        shopeeRow.id,
+        { result: "waiting", conversionId: "763322654" },
+      ),
+    );
+  });
+
+  it("clears a row's partner record id when its box is emptied and saved", async () => {
+    api.listTrackingTestOrders.mockResolvedValue([shopeeRow, lazadaRow]);
+    api.updateTrackingTestOrderResult.mockResolvedValue({
+      ...lazadaRow,
+      conversionId: null,
+    });
+    renderPanel();
+
+    const row = (await screen.findByText("Lazada TH")).closest(
+      "tr",
+    ) as HTMLElement;
+    const box = within(row).getByLabelText(
+      "Partner record id",
+    ) as HTMLInputElement;
+    expect(box.value).toBe("763322654");
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    await waitFor(() =>
+      expect(api.updateTrackingTestOrderResult).toHaveBeenCalledWith(
+        lazadaRow.id,
+        { result: "tracked", conversionId: null },
+      ),
+    );
+  });
+
+  it("refuses a partner record id that is not 1 to 16 digits, before any save", async () => {
+    api.listTrackingTestOrders.mockResolvedValue([shopeeRow]);
+    renderPanel();
+
+    const row = (await screen.findByText("Shopee TH")).closest(
+      "tr",
+    ) as HTMLElement;
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "abc" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    expect(toastMock.error).toHaveBeenCalledWith(
+      "The partner record id is 1 to 16 digits.",
+    );
+    expect(api.updateTrackingTestOrderResult).not.toHaveBeenCalled();
+
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "12345678901234567" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    expect(toastMock.error).toHaveBeenCalledTimes(2);
+    expect(toastMock.error).toHaveBeenLastCalledWith(
+      "The partner record id is 1 to 16 digits.",
+    );
+    expect(api.updateTrackingTestOrderResult).not.toHaveBeenCalled();
+
+    api.updateTrackingTestOrderResult.mockResolvedValue({
+      ...shopeeRow,
+      conversionId: "1234567890123456",
+    });
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "1234567890123456" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    await waitFor(() =>
+      expect(api.updateTrackingTestOrderResult).toHaveBeenCalledWith(
+        shopeeRow.id,
+        { result: "waiting", conversionId: "1234567890123456" },
+      ),
+    );
+  });
+
+  it("a viewer sees the offer id but no partner record box", async () => {
+    permissions.apiRole = "viewer";
+    api.listTrackingTestOrders.mockResolvedValue([lazadaRow]);
+    renderPanel();
+
+    const table = await screen.findByRole("table");
+    expect(
+      within(table).getByRole("columnheader", { name: "Offer id" }),
+    ).toBeTruthy();
+    expect(within(table).getByText("520")).toBeTruthy();
+    expect(screen.queryByLabelText("Partner record id")).toBeNull();
+  });
 });

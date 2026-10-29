@@ -134,13 +134,18 @@ export async function recordTrackingTestOrder(
   return row;
 }
 
+/** `conversionId: null` clears the partner record link (#3133). */
 export async function updateTrackingTestOrderResult(
   id: string,
-  input: { result: TrackingTestOrderResult; conversionId?: string },
+  input: { result: TrackingTestOrderResult; conversionId?: string | null },
 ): Promise<TrackingTestOrder> {
   const body: Record<string, unknown> = { result: input.result };
-  const conversionId = input.conversionId?.trim();
-  if (conversionId) body.conversion_id = conversionId;
+  if (input.conversionId === null) {
+    body.conversion_id = null;
+  } else {
+    const conversionId = input.conversionId?.trim();
+    if (conversionId) body.conversion_id = conversionId;
+  }
   const { data } = await client.patch<unknown>(
     `/admin/tracking-test-orders/${encodeURIComponent(id)}/result`,
     body,

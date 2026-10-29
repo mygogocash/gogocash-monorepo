@@ -150,7 +150,12 @@ export class UnclaimedListQueryDto {
 }
 
 const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;
-const ORDER_ID = /^[A-Za-z0-9_.:-]+$/;
+/**
+ * #3108: the characters the order-number key reader keeps (letters, digits and
+ * `._/-`, `looksLikeMerchantOrderId`), plus `:` as before, so every order
+ * number the Unclaimed list shows can be attached.
+ */
+const ORDER_ID = /^[A-Za-z0-9_.:/-]+$/;
 
 /**
  * #3103 — attach the member who filed a missing-order claim to ONE held

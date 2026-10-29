@@ -133,6 +133,46 @@ describe('TrackingTestOrdersAdminController (#3133 B4)', () => {
     );
   });
 
+  it('logs the partner record id a result is set with, and a cleared one as null', async () => {
+    const { controller, testOrders, adminActivity } = makeController();
+    testOrders.updateResult.mockResolvedValueOnce({
+      id: 'r2',
+      platform: 'ios',
+      app_version: '1.0.12 (49)',
+      shop_name: 'Lazada TH',
+      result: 'tracked',
+      conversion_id: '763322654',
+    });
+    await controller.updateResult(
+      '652a3ed1d92d82000b8b5036',
+      { result: 'tracked', conversion_id: '763322654' } as never,
+      request(),
+    );
+    expect(adminActivity.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        metadata: { result: 'tracked', conversion_id: '763322654' },
+      }),
+    );
+
+    testOrders.updateResult.mockResolvedValueOnce({
+      id: 'r2',
+      platform: 'ios',
+      app_version: '1.0.12 (49)',
+      shop_name: 'Lazada TH',
+      result: 'tracked',
+    });
+    await controller.updateResult(
+      '652a3ed1d92d82000b8b5036',
+      { result: 'tracked', conversion_id: null } as never,
+      request(),
+    );
+    expect(adminActivity.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        metadata: { result: 'tracked', conversion_id: null },
+      }),
+    );
+  });
+
   it('refuses a session with no admin identity before writing', async () => {
     const { controller, testOrders, adminActivity } = makeController();
 

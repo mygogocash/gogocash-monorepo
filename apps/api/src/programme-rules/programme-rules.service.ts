@@ -32,8 +32,10 @@ import {
   type ProgrammeRulesChange,
 } from './programme-rules-alert';
 import {
+  PROGRAMME_RULES_MISSING,
   PROGRAMME_RULES_RECHECK_AFTER_DAYS,
   programmeKeyOf,
+  programmeRulesAutoLiveGate,
   programmeRulesAutoReturnGate,
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
@@ -189,6 +191,28 @@ export class ProgrammeRulesService {
     const gate = programmeRulesAutoReturnGate(state, wasLive);
     if (gate.block) throw programmeRulesConflict(gate.block);
     return { unreviewed: gate.toleratedMissing };
+  }
+
+  /**
+   * #3884 slice 2: the go-live gate for a programme that goes live by itself.
+   * Refuses with the same 409 as assertGoLiveAllowed. Unlike that gate, a
+   * programme that does not exist is refused too. Resolves whether the pass
+   * rested on the sync's partner terms alone. A read failure propagates.
+   */
+  async assertAutoLiveAllowed(
+    offerId: unknown,
+  ): Promise<{ viaPartnerTerms: boolean }> {
+    const offer = await this.loadOffer(offerId);
+    if (!offer) {
+      throw programmeRulesConflict({
+        code: PROGRAMME_RULES_MISSING,
+        message: 'Programme not found.',
+      });
+    }
+    const { state } = await this.stateFor(offer);
+    const gate = programmeRulesAutoLiveGate(state);
+    if (gate.block) throw programmeRulesConflict(gate.block);
+    return { viaPartnerTerms: gate.viaPartnerTerms };
   }
 
   // --- admin: one programme ---

@@ -387,14 +387,40 @@ export class TelegramReauthDto {
 }
 
 /**
+ * #3670 slice 2c: an EIP-4361 (SIWE) message and its `personal_sign`
+ * signature, made in MiniPay by the account's main wallet over a nonce from
+ * POST /auth/reauth/minipay-nonce, in the shape MiniPay sign-in uses
+ * (buildMiniPaySiweMessage in apps/app/src/auth/minipaySiwe.ts). No address
+ * field: the server takes the wallet from the account. Used only inside the
+ * "prove it's you" bodies.
+ */
+export class MiniPayReauthDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  message: string;
+
+  @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{130}$/, {
+    message: 'signature must be a 0x-prefixed 130-char hex string',
+  })
+  signature: string;
+}
+
+/**
  * POST /auth/reauth/add-phone body (#3670, step 1 of adding a first phone).
  * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
  * the account's own password or its main Facebook login, `temp_token` from
  * POST /auth/email/verify-otp for a code to the account's verified email (a
  * Google member sends that), `telegram` (#3670 slice 2a): the Login Widget
- * result of a fresh confirmation with the account's main Telegram login, or
+ * result of a fresh confirmation with the account's main Telegram login,
  * `line_id_token` (#3670 slice 2b): the ID token of a fresh LINE login with
- * the account's main LINE login.
+ * the account's main LINE login, or `minipay` (#3670 slice 2c): a SIWE
+ * message and signature by the account's main MiniPay wallet over a nonce
+ * from POST /auth/reauth/minipay-nonce.
  */
 export class ProveForPhoneAddDto {
   @ApiProperty({
@@ -438,6 +464,18 @@ export class ProveForPhoneAddDto {
   @IsOptional()
   @MaxLength(8192)
   line_id_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => MiniPayReauthDto,
+    description:
+      "MiniPay SIWE message and signature by the account's main wallet, over a nonce from POST /auth/reauth/minipay-nonce, made in the last five minutes",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MiniPayReauthDto)
+  minipay?: MiniPayReauthDto;
 }
 
 /**
@@ -448,8 +486,10 @@ export class ProveForPhoneAddDto {
  * `temp_token` (POST /auth/email/verify-otp for a code to the account's
  * verified email; a Google member sends that), `telegram` (#3670 slice 2a:
  * the Login Widget result of a fresh confirmation with the account's main
- * Telegram login) and `line_id_token` (#3670 slice 2b: the ID token of a
- * fresh LINE login with the account's main LINE login).
+ * Telegram login), `line_id_token` (#3670 slice 2b: the ID token of a fresh
+ * LINE login with the account's main LINE login) and `minipay` (#3670 slice
+ * 2c: a SIWE message and signature by the account's main MiniPay wallet over
+ * a nonce from POST /auth/reauth/minipay-nonce).
  */
 export class ProveForSignInAddDto {
   @ApiProperty({
@@ -502,6 +542,34 @@ export class ProveForSignInAddDto {
   @IsOptional()
   @MaxLength(8192)
   line_id_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => MiniPayReauthDto,
+    description:
+      "MiniPay SIWE message and signature by the account's main wallet, over a nonce from POST /auth/reauth/minipay-nonce, made in the last five minutes",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MiniPayReauthDto)
+  minipay?: MiniPayReauthDto;
+}
+
+/**
+ * POST /auth/reauth/minipay-nonce body (#3670 slice 2c): the add route the
+ * MiniPay proof is for. The nonce is bound to the member, the account's main
+ * MiniPay wallet and this purpose.
+ */
+export class MiniPayReauthNonceDto {
+  @ApiProperty({
+    enum: [...ADD_SIGN_IN_PURPOSES],
+    description:
+      'The add route the proof is for: the purpose then sent to POST /auth/reauth/add-sign-in, or phone_add for POST /auth/reauth/add-phone',
+  })
+  @IsString()
+  @IsIn([...ADD_SIGN_IN_PURPOSES])
+  purpose: AddSignInPurpose;
 }
 
 /**

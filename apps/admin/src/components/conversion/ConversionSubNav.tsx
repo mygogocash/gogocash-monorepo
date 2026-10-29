@@ -30,6 +30,7 @@ export default function ConversionSubNav() {
   const isUntaggedPage = pathname === "/conversion/untagged";
   const isRejectionNotesPage = pathname === "/conversion/rejection-notes";
   const isTestOrdersPage = pathname === "/conversion/test-orders";
+  const isShopOrdersWatchPage = pathname === "/conversion/shop-orders-watch";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -41,7 +42,8 @@ export default function ConversionSubNav() {
     !isRefreshPage &&
     !isUntaggedPage &&
     !isRejectionNotesPage &&
-    !isTestOrdersPage;
+    !isTestOrdersPage &&
+    !isShopOrdersWatchPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const transactionsActive = isTransactionsPage;
@@ -145,6 +147,18 @@ export default function ConversionSubNav() {
         }}
       >
         Test orders
+      </Link>
+      {/* #3133 F2: the daily shop orders watch, each saved run. HQ only. */}
+      <Link
+        href="/conversion/shop-orders-watch"
+        role="tab"
+        aria-selected={isShopOrdersWatchPage}
+        className={tabButtonClass(isShopOrdersWatchPage)}
+        ref={(node) => {
+          if (isShopOrdersWatchPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Shop orders watch
       </Link>
       <Link
         href="/transactions"

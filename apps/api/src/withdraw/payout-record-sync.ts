@@ -5,7 +5,9 @@
  * before ingest held its source moves to `quarantined`. Nothing else changes a
  * money fact, nothing is deleted, and `conversions` and `walletadjustments` are
  * never written (their updatedAt is a clock for the #3110 re-read). Pages by
- * _id, 500 rows a page.
+ * _id, 500 rows a page. #3114 S2b: it reads the records before the source rows, so
+ * a status a live writer moves after that read makes the move miss its
+ * compare-and-set; read the other way round, the sync moved it back.
  *
  * The report holds counts and exact sums, with one exception:
  * skippedCountableRows lists the id and skip reason of each skipped payout the
@@ -15,7 +17,6 @@
 import { isRejectedConversionStatus } from 'src/common/conversion-status';
 import {
   DecimalSum,
-  HELD_CONVERSION_STATUS,
   PAYOUT_CONVERSION_FILTER,
   PAYOUT_CONVERSION_PROJECTION,
   PAYOUT_RECORDS_COLLECTION,
@@ -23,8 +24,13 @@ import {
   PAYOUT_WALLET_PROJECTION,
   payoutRecordFromConversion,
   payoutRecordFromWalletAdjustment,
+  payoutRecordInsert,
+  payoutRecordKindMove,
+  payoutRecordStatusMove,
+  planPayoutRecord,
   type PayoutRecordDraft,
   type PayoutRecordOrigin,
+  type PayoutRecordOriginRef,
   type PayoutSkipReason,
 } from './payout-record';
 
@@ -61,7 +67,7 @@ export type SkippedCountableRow = {
 };
 
 /** A status to write: the record's origin, the status it holds now, and the new one. */
-type StatusMove = { origin: Row; from: string; to: string };
+type StatusMove = { origin: PayoutRecordOriginRef; from: string; to: string };
 
 export type PayoutSyncReport = {
   mode: 'dry-run' | 'apply';
@@ -153,18 +159,6 @@ function totals(rows: Iterable<Row | PayoutRecordDraft>): GroupTotals {
   );
 }
 
-/** Money facts only. Kind and status move by their own compare-and-set. */
-function sameMoneyFacts(draft: PayoutRecordDraft, record: Row): boolean {
-  return (
-    String(record.record_type) === draft.record_type &&
-    String(record.currency) === draft.currency &&
-    String(record.user_id) === draft.user_id.toHexString() &&
-    String(record.amount) === draft.amount.toString() &&
-    record.occurred_at instanceof Date &&
-    record.occurred_at.getTime() === draft.occurred_at.getTime()
-  );
-}
-
 async function readRecords(db: PayoutSyncDb): Promise<Map<string, Row>> {
   const records = new Map<string, Row>();
   await eachPage(
@@ -202,6 +196,10 @@ export async function syncPayoutRecords(
     bucket[reason] = (bucket[reason] ?? 0) + 1;
   };
 
+  // #3114 S2b: the records before the source rows. A live writer (the dual-write)
+  // that moves a record after this read makes the move below miss its
+  // compare-and-set; read the other way round, the sync moved it back.
+  const allRecords = await readRecords(db);
   await eachPage(
     db.collection('conversions'),
     PAYOUT_CONVERSION_FILTER,
@@ -268,7 +266,6 @@ export async function syncPayoutRecords(
     },
   );
 
-  const allRecords = await readRecords(db);
   const before = withoutHeld(allRecords, heldKeys);
   const inserts: PayoutRecordDraft[] = [];
   const statusUpdates: StatusMove[] = [];
@@ -276,39 +273,35 @@ export async function syncPayoutRecords(
   let unchanged = 0;
   let conflicts = 0;
   for (const [key, draft] of drafts) {
-    const record = before.get(key);
-    if (!record) inserts.push(draft);
-    else if (!sameMoneyFacts(draft, record)) conflicts += 1;
-    else {
-      const statusMoves = String(record.status) !== draft.status;
-      const kindMoves = String(record.kind) !== draft.kind;
-      if (statusMoves) {
+    const plan = planPayoutRecord({ ok: true, draft }, before.get(key));
+    if (plan.action === 'insert') inserts.push(draft);
+    else if (plan.action === 'conflict') conflicts += 1;
+    else if (plan.action === 'move') {
+      if (plan.status) {
         statusUpdates.push({
           origin: {
             origin_collection: draft.origin_collection,
             origin_id: draft.origin_id,
           },
-          from: String(record.status),
-          to: draft.status,
+          ...plan.status,
         });
       }
-      if (kindMoves) kindUpdates.push({ draft, from: String(record.kind) });
-      if (!statusMoves && !kindMoves) unchanged += 1;
-    }
+      if (plan.kind) kindUpdates.push({ draft, from: plan.kind.from });
+    } else if (plan.action === 'unchanged') unchanged += 1;
   }
   // A record written before ingest held its source moves to quarantined. Until
   // that lands, parity stays off 'equal'; once it has, the record is held and
   // stays out of the sums on both sides.
   for (const key of heldKeys) {
     const record = allRecords.get(key);
-    if (record && String(record.status) !== HELD_CONVERSION_STATUS) {
+    const plan = planPayoutRecord({ ok: false, reason: 'quarantined' }, record);
+    if (record && plan.action === 'move' && plan.status) {
       statusUpdates.push({
         origin: {
           origin_collection: record.origin_collection,
           origin_id: record.origin_id,
         },
-        from: String(record.status),
-        to: HELD_CONVERSION_STATUS,
+        ...plan.status,
       });
     }
   }
@@ -324,38 +317,28 @@ export async function syncPayoutRecords(
       );
     }
     for (const draft of inserts) {
-      const result = await target.updateOne(
-        {
-          origin_collection: draft.origin_collection,
-          origin_id: draft.origin_id,
-        },
-        {
-          $setOnInsert: {
-            ...draft,
-            first_synced_at: options.now,
-            last_synced_at: options.now,
-          },
-        },
-        { upsert: true },
-      );
+      const write = payoutRecordInsert(draft, options.now);
+      const result = await target.updateOne(write.filter, write.update, {
+        upsert: true,
+      });
       written.inserted += result.upsertedCount ?? 0;
     }
     for (const { origin, from, to } of statusUpdates) {
-      const result = await target.updateOne(
-        { ...origin, status: from },
-        { $set: { status: to, last_synced_at: options.now } },
-      );
+      const write = payoutRecordStatusMove(origin, from, to, options.now);
+      const result = await target.updateOne(write.filter, write.update);
       written.statusUpdated += result.modifiedCount ?? 0;
     }
     for (const { draft, from } of kindUpdates) {
-      const result = await target.updateOne(
+      const write = payoutRecordKindMove(
         {
           origin_collection: draft.origin_collection,
           origin_id: draft.origin_id,
-          kind: from,
         },
-        { $set: { kind: draft.kind, last_synced_at: options.now } },
+        from,
+        draft.kind,
+        options.now,
       );
+      const result = await target.updateOne(write.filter, write.update);
       written.kindChanged += result.modifiedCount ?? 0;
     }
   }

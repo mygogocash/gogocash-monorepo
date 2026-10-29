@@ -17,6 +17,7 @@ import { ethers } from 'ethers';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { fakePayoutRecordsDb } from '../test-support/payout-records-fake-db';
 import { WithdrawService } from './withdraw.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
@@ -8129,6 +8130,83 @@ describe('WithdrawService', () => {
           String((call[0] as Record<string, unknown>).quest_payout_key),
       );
       expect(payoutKeys).toContain(legacyRankPayoutKey(questId, winnerId, 1));
+    });
+
+    it('adminAddRewardConversionForQuest > given the payout record switch at 1 > then each prize is recorded by its payout key after its write (#3114 S2b)', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      mocks.questModel.findOne.mockResolvedValue(
+        reconciledRankQuest(questId, [{ rank: 1, reward: 5000 }]),
+      );
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 5000 }]);
+      const rows: Array<Record<string, unknown>> = [];
+      mocks.conversionModel.updateOne.mockImplementation(
+        async (
+          _filter: unknown,
+          update: { $setOnInsert: Record<string, unknown> },
+        ) => {
+          rows.push({ _id: new Types.ObjectId(), ...update.$setOnInsert });
+          return { upsertedCount: 1, matchedCount: 0 };
+        },
+      );
+      const fake = fakePayoutRecordsDb({ conversions: rows });
+      (
+        mocks.service as unknown as { connection: { db?: unknown } }
+      ).connection.db = fake.db;
+      process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
+      try {
+        await mocks.service.adminAddRewardConversionForQuest();
+      } finally {
+        delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+      }
+
+      expect(fake.records).toEqual([
+        expect.objectContaining({
+          record_type: 'payout_point_cash',
+          kind: 'quest_rank_prize',
+          status: 'approved',
+          origin_id: rows[0]._id,
+          origin_key: legacyRankPayoutKey(questId, winnerId, 1),
+        }),
+      ]);
+    });
+
+    it('adminAddRewardConversionForQuest > given a payout record write that fails > then the prize is still paid and the quest completed (#3114 S2b)', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      mocks.questModel.findOne.mockResolvedValue(
+        reconciledRankQuest(questId, [{ rank: 1, reward: 5000 }]),
+      );
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 5000 }]);
+      const rows: Array<Record<string, unknown>> = [];
+      mocks.conversionModel.updateOne.mockImplementation(
+        async (
+          _filter: unknown,
+          update: { $setOnInsert: Record<string, unknown> },
+        ) => {
+          rows.push({ _id: new Types.ObjectId(), ...update.$setOnInsert });
+          return { upsertedCount: 1, matchedCount: 0 };
+        },
+      );
+      const fake = fakePayoutRecordsDb({ conversions: rows, failWrites: true });
+      (
+        mocks.service as unknown as { connection: { db?: unknown } }
+      ).connection.db = fake.db;
+      process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
+      let paid: unknown;
+      try {
+        paid = await mocks.service.adminAddRewardConversionForQuest();
+      } finally {
+        delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+      }
+
+      expect(paid).toBeTruthy();
+      expect(rows).toHaveLength(1);
+      expect(fake.records).toEqual([]);
+      expect(mocks.legacyManifestCollection.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ status: { $in: ['ready', 'completed'] } }),
+        { $set: { status: 'completed', completed_at: expect.any(Date) } },
+      );
     });
 
     it('adminAddRewardConversionForQuest > given quest-level rewards > then it uses them instead of the legacy global reward list', async () => {

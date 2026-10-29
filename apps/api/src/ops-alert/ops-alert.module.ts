@@ -63,10 +63,15 @@ import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
+import { ShopOrdersWatchRunsService } from './shop-orders-watch-runs.service';
 import {
   PartnerOrderNotice,
   PartnerOrderNoticeSchema,
 } from './schemas/partner-order-notice.schema';
+import {
+  ShopOrdersWatchRun,
+  ShopOrdersWatchRunSchema,
+} from './schemas/shop-orders-watch-run.schema';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -124,6 +129,9 @@ import {
       // #3133 C1 — the append-only partner order-notice log. Its indexes are
       // migration-owned (`migrate:partner-order-notice-indexes`).
       { name: PartnerOrderNotice.name, schema: PartnerOrderNoticeSchema },
+      // #3133 F2 — one saved record per shop orders watch day. Its only index
+      // is `_id` (`autoIndex` is off), so there is no migration.
+      { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
     ]),
   ],
   providers: [
@@ -173,6 +181,8 @@ import {
     // collection name like the reports above.
     ShopOrdersWatchService,
     ShopOrdersWatchCron,
+    // #3133 F2: saves each run and reads the saved runs for the admin page.
+    ShopOrdersWatchRunsService,
   ],
   exports: [
     OpsAlertService,
@@ -185,6 +195,8 @@ import {
     PartnerOrderNoticeService,
     // #3130: Conversion management → Untagged orders reads the same counts.
     UntaggedOrdersWeeklyService,
+    // #3133 F2: Conversion management → Shop orders watch reads the saved runs.
+    ShopOrdersWatchRunsService,
   ],
 })
 export class OpsAlertModule {}

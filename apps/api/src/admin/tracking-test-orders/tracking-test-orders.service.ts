@@ -193,12 +193,14 @@ export class TrackingTestOrdersService {
     if (conversionId) set.conversion_id = conversionId;
     const note = trimmed(input.note);
     if (note) set.note = note;
+    const update: Record<string, unknown> = { $set: set };
+    // A null clears the partner record link; an absent key leaves it as it is.
+    if (input.conversion_id === null) update.$unset = { conversion_id: '' };
     const updated = (await this.model
-      .findOneAndUpdate(
-        { _id: new Types.ObjectId(id) },
-        { $set: set },
-        { returnDocument: 'after', runValidators: true },
-      )
+      .findOneAndUpdate({ _id: new Types.ObjectId(id) }, update, {
+        returnDocument: 'after',
+        runValidators: true,
+      })
       .lean()
       .exec()) as unknown as Record<string, unknown> | null;
     if (!updated) {
