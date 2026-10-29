@@ -120,6 +120,7 @@ describe('listOfferTermsHistory (#3106)', () => {
     ['a string that is not a number', 'abc'],
     ['not a finite number', Number.NaN],
     ['missing', undefined],
+    ['null', null],
   ])(
     'listOfferTermsHistory > given an offer whose offer id is %s > then it reads the versions a save records for it, under a null offer id and its own _id',
     async (_label, offerId) => {
