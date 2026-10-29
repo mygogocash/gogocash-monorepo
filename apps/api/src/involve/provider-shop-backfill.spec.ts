@@ -230,6 +230,17 @@ describe('assertProviderShopApplyTarget (#2835)', () => {
     ).toThrow(`Apply requires --confirm-target=${LABEL}.`);
   });
 
+  it('given --apply and a --confirm-target that is only the start of the label, longer than it, or empty > then it throws', () => {
+    for (const confirmed of [LABEL.slice(0, -1), `${LABEL}x`, '']) {
+      expect(() =>
+        assertProviderShopApplyTarget(URI, [
+          '--apply',
+          `--confirm-target=${confirmed}`,
+        ]),
+      ).toThrow(`Apply requires --confirm-target=${LABEL}.`);
+    }
+  });
+
   it('given --apply and a URI that names no database > then it throws, even when the confirmed label is the implicit test database', () => {
     expect(() =>
       assertProviderShopApplyTarget('mongodb://host-a:27017', [
