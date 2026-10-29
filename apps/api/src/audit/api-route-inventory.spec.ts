@@ -778,14 +778,19 @@ describe('API route inventory', () => {
       //   /explore/shops: the brand page is public, it returns no member
       //   data, and it answers { shops: [] } with no read while
       //   SHOP_LINKS_MEMBER_ENABLED is off.
-      total: 646,
-      controllers: 108,
-      paths: 559,
+      // +1 controller / +1 path / +2 total / +2 internal 2026-10-29 (#3111
+      //   slice 2): ImpactController with GET and POST /impact/postback,
+      //   behind ImpactPostbackTokenGuard (fail-closed IMPACT_POSTBACK_SECRET)
+      //   and RateLimitGuard, like the other partner postbacks. Closed (503)
+      //   unless ENABLE_IMPACT_CONVERSION_INGESTION=true and the Impact gate.
+      total: 648,
+      controllers: 109,
+      paths: 560,
       public: 97,
       authenticated: 146,
       role_gated: 392,
       partner_scoped: 1,
-      internal: 10,
+      internal: 12,
     });
 
     const keys = inventory.routes.map(
@@ -1666,6 +1671,13 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['superadmin'],
     });
+    for (const method of ['GET', 'POST'] as const) {
+      expect(findRoute(inventory, method, '/impact/postback')).toMatchObject({
+        classification: 'internal',
+        guards: ['ImpactPostbackTokenGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
   });
 
   it('fails closed on unknown or conflicting guard constructors', () => {

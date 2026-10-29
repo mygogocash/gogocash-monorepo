@@ -126,3 +126,40 @@ export function mapImpactActionToConversionPayload(
     raw: keptRaw(raw),
   };
 }
+
+/**
+ * #3111 slice 2: an Impact order notice, from the Event Notification URL set
+ * in the Impact portal. The URL template sends the Actions field names (Id,
+ * CampaignId, State, Payout, Amount, Currency, EventDate, SubId1), so a notice
+ * maps through `mapImpactActionToConversionPayload`, with three rules of its
+ * own:
+ * - D36 (founder, 25 Oct 2026): only the nightly re-read, our authenticated
+ *   pull, approves. An APPROVED notice is stored as pending and the partner's
+ *   word stays in `raw.State`. A REVERSED notice still rejects, as any
+ *   partner's notice may; the pull corrects a wrong one.
+ * - A notice without a readable EventDate or CreationDate is not stored: the
+ *   first write fixes `datetime_conversion` for good, so a guessed date would
+ *   outlive the real one the pull reads.
+ * - `raw.source` reads `impact_notice`, so a row a notice wrote is told apart
+ *   from one the pull wrote.
+ */
+export function mapImpactNoticeToConversionPayload(
+  notice: ImpactAction,
+): Record<string, unknown> | null {
+  const rawDate = asString(notice.EventDate) ?? asString(notice.CreationDate);
+  if (!rawDate || Number.isNaN(new Date(rawDate).getTime())) return null;
+  const mapped = mapImpactActionToConversionPayload(notice);
+  if (!mapped) return null;
+  const raw =
+    mapped.raw && typeof mapped.raw === 'object'
+      ? (mapped.raw as Record<string, unknown>)
+      : {};
+  return {
+    ...mapped,
+    conversion_status:
+      mapped.conversion_status === 'approved'
+        ? 'pending'
+        : mapped.conversion_status,
+    raw: { ...raw, source: 'impact_notice' },
+  };
+}

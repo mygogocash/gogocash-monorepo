@@ -95,9 +95,8 @@ on the run's `partner_reread_health` record. A mint writes a `deeplinks` receipt
 a member id, so an order counts only when it came through a member's own
 link. Switches: `ENABLE_IMPACT_CONVERSION_INGESTION=true` and
 `PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1` on the worker, plus the credentials
-and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is not built yet.
+and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is `GET`/`POST /impact/postback` on `gogocash-api` (#3111 slice 2). Impact's Event Notification URL carries `token=<IMPACT_POSTBACK_SECRET>` and the Actions field names (`Id`, `CampaignId`, `State`, `Payout`, `Amount`, `Currency`, `EventDate`, `SubId1`). It is open only with `ENABLE_IMPACT_CONVERSION_INGESTION=true`, the credentials and `IMPACT_ACTIVE_CONTRACT_GATE=1` on that service. A notice never approves (D36): APPROVED is stored as pending, REVERSED rejects, and a notice with no event date, id or currency is skipped. Each notice is logged in `partner_order_notices` like Optimise's and AccessTrade's.
 
 ## Not this skeleton
 
-SKU sync, weekly digest, and Event Notification postback (#3111, a later slice): blocked on Phase 2
-eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.
+SKU sync and the weekly digest (#3111, later slices): blocked on Phase 2 eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.
