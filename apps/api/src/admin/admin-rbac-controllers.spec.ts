@@ -36,6 +36,7 @@ import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
+import { RewardsController } from './rewards/rewards.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -91,6 +92,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
     PartnerListsController,
+    // #3483, #4177: the Rewards and compensation history and its totals.
+    RewardsController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -258,6 +261,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = ShopOrdersWatchAdminController;
     expect(rolesOnMethod(C, 'list')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'list')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3483 and #4177: the Rewards and compensation history and its totals are
+  // reads at `viewer` with no permission; the service applies the country
+  // scope.
+  it('rewards history and totals are viewer reads', () => {
+    const C = RewardsController;
+    for (const method of ['listHistory', 'summary']) {
+      expect(rolesOnMethod(C, method)).toEqual(['viewer']);
+      expect(permissionsOnMethod(C, method)).toEqual([]);
+    }
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

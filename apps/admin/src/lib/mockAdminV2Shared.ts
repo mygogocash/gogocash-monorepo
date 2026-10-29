@@ -16,6 +16,7 @@
  *   /offer/admin/category/list/summary            categories-summary
  *   /admin/withdraw-fee-coupons/summary           fee-coupons-summary
  *   /admin/market-availability/summary            markets-summary
+ *   /admin/rewards/summary                        rewards-summary
  *   /admin/activity                               activity
  *   /admin/feature-status                         feature-status
  *   /admin/members/lookup?q=                      member-lookup
@@ -78,6 +79,10 @@ import type {
   AdminV2QuestLiveScoring,
   AdminV2ReferralPayoutsCounts,
   AdminV2ReferralPayoutsSummary,
+  AdminV2RewardsItemCounts,
+  AdminV2RewardsItemTotals,
+  AdminV2RewardsSummary,
+  AdminV2RewardsSummaryItem,
   AdminV2SharedErrorBody,
   AdminV2SubscriptionsCounts,
   AdminV2SubscriptionsSummary,
@@ -315,6 +320,114 @@ function marketsReply(
       },
       PH: { counts: { members: 0, signups_7d: 0, withdrawals_in_review: 0 } },
       LA: { counts: { members: 0, signups_7d: 0, withdrawals_in_review: 0 } },
+    }),
+  };
+}
+
+/* ---------- Rewards and compensation (#4177) ---------- */
+
+type RewardAmounts = Record<keyof AdminV2RewardsItemTotals, number>;
+
+const NO_REWARD_COUNTS: AdminV2RewardsItemCounts = {
+  given_this_month: 0,
+  given_this_year: 0,
+  members_this_month: 0,
+  members_this_year: 0,
+  prize_this_month: 0,
+  giveaway_this_month: 0,
+  compensation_this_month: 0,
+  untyped_this_month: 0,
+  prize_this_year: 0,
+  giveaway_this_year: 0,
+  compensation_this_year: 0,
+  untyped_this_year: 0,
+};
+
+const NO_REWARD_AMOUNTS: RewardAmounts = {
+  given_this_month: 0,
+  given_this_year: 0,
+  prize_this_month: 0,
+  giveaway_this_month: 0,
+  compensation_this_month: 0,
+  untyped_this_month: 0,
+  prize_this_year: 0,
+  giveaway_this_year: 0,
+  compensation_this_year: 0,
+  untyped_this_year: 0,
+};
+
+/** One currency's frames; every total carries that currency, as the API sends it. */
+function rewardsItem(
+  currency: string,
+  counts: AdminV2RewardsItemCounts,
+  amounts: RewardAmounts,
+): AdminV2RewardsSummaryItem {
+  const totals = Object.fromEntries(
+    Object.entries(amounts).map(([key, amount]) => [key, { amount, currency }]),
+  ) as Record<keyof AdminV2RewardsItemTotals, AdminV2MoneyTotal>;
+  return { counts, totals };
+}
+
+/**
+ * Page 4: the approved canvas's October 2026 numbers (`Rewards.dc.html`),
+ * plus one old untyped USD credit this year. Empty keeps THB with zeros, which
+ * is what the API answers when nothing was given.
+ */
+function rewardsReply(
+  empty: boolean,
+): AdminV2SummaryResponse<AdminV2RewardsSummary> {
+  if (empty) {
+    return {
+      summary: block(NONE, NONE, {
+        THB: rewardsItem("THB", NO_REWARD_COUNTS, NO_REWARD_AMOUNTS),
+      }),
+    };
+  }
+  return {
+    summary: block(NONE, NONE, {
+      THB: rewardsItem(
+        "THB",
+        {
+          given_this_month: 5,
+          given_this_year: 112,
+          members_this_month: 5,
+          members_this_year: 64,
+          prize_this_month: 3,
+          giveaway_this_month: 1,
+          compensation_this_month: 1,
+          untyped_this_month: 0,
+          prize_this_year: 66,
+          giveaway_this_year: 27,
+          compensation_this_year: 19,
+          untyped_this_year: 0,
+        },
+        {
+          given_this_month: 620,
+          given_this_year: 14870,
+          prize_this_month: 550,
+          giveaway_this_month: 30,
+          compensation_this_month: 40,
+          untyped_this_month: 0,
+          prize_this_year: 10450,
+          giveaway_this_year: 2960,
+          compensation_this_year: 1460,
+          untyped_this_year: 0,
+        },
+      ),
+      USD: rewardsItem(
+        "USD",
+        {
+          ...NO_REWARD_COUNTS,
+          given_this_year: 1,
+          members_this_year: 1,
+          untyped_this_year: 1,
+        },
+        {
+          ...NO_REWARD_AMOUNTS,
+          given_this_year: 25.5,
+          untyped_this_year: 25.5,
+        },
+      ),
     }),
   };
 }
@@ -768,6 +881,7 @@ const ROUTE_KEYS = new Map<string, string>([
   ["offer/admin/category/list/summary", "categories-summary"],
   ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
   ["admin/market-availability/summary", "markets-summary"],
+  ["admin/rewards/summary", "rewards-summary"],
   ["admin/activity", "activity"],
   ["admin/feature-status", "feature-status"],
   ["admin/members/lookup", "member-lookup"],
@@ -835,6 +949,8 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(feeCouponsReply(empty)));
     case "markets-summary":
       return respond(key, (empty) => ok(marketsReply(empty)));
+    case "rewards-summary":
+      return respond(key, (empty) => ok(rewardsReply(empty)));
     case "activity":
       return respond(key, (empty) =>
         activityReply(query, empty ? [] : activityFixture(Date.now())),

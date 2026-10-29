@@ -72,6 +72,20 @@ export class RewardsController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  /**
+   * #4177: the totals above the list: this Bangkok month and year, per
+   * currency and reward type. Same rows, `viewer` floor and geo scope as the
+   * list; it takes no filters.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  async summary(@Req() req?: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.rewardsService.summary(access);
+  }
+
   @Roles('viewer')
   @Get()
   async listHistory(
