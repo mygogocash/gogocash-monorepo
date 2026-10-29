@@ -3,13 +3,16 @@
  *
  * Read only. It asks each collection three counts per listed path,
  * `{ <path>: { $type: 'string' } }`, `{ <path>: { $type: 'objectId' } }` and
- * `{ <path>: { $exists: true, $not: { $type: ['string', 'objectId', 'null'] } } }`
- * (other), each bounded by `maxTimeMS`, plus one estimated document count. On an
- * array path an empty array counts as other. It never reads a document, so the
- * report carries counts only: no id, name or value. A listed collection the
- * database does not have is reported as not found, never as zero, so a wrong
- * collection name cannot pass as "no strings". A `--collection` that no row
- * lists is refused before any database call.
+ * other, each bounded by `maxTimeMS`, plus one estimated document count. Other
+ * is a value that is neither a string, an ObjectId nor null. On a scalar path a
+ * stored array is other too (`$or` with `$type: 'array'`). On an array path
+ * (`array: true` on its row) each element is tested with `$elemMatch`, because
+ * `$type` matches an array when any one element matches. An empty array there
+ * is not other, since it holds no value that fails to cast. It never reads a
+ * document, so the report carries counts only: no id, name or value. A listed
+ * collection the database does not have is reported as not found, never as
+ * zero, so a wrong collection name cannot pass as "no strings". A `--collection`
+ * that no row lists is refused before any database call.
  */
 import type { MixedObjectIdPath } from './mixed-object-id-paths';
 
@@ -33,7 +36,7 @@ export type MixedIdPathCount = {
   declaredAt: string;
   string: number | 'timeout';
   objectId: number | 'timeout';
-  /** Neither a string, an ObjectId nor null (an empty array on an array path). */
+  /** Neither a string, an ObjectId nor null (see the header). */
   other: number | 'timeout';
 };
 
@@ -50,6 +53,8 @@ export type MixedIdCountReport = {
   collections: MixedIdCollectionCount[];
   /** Listed paths with at least one string value. */
   pathsWithStrings: number;
+  /** Listed paths with at least one other value. */
+  pathsWithOther: number;
   /** Counts that hit `maxTimeMS`; re-run those collections alone. */
   timeouts: number;
   missingCollections: number;
@@ -68,6 +73,32 @@ const MAX_MAX_TIME_MS = 3_600_000;
 function isTimeLimit(error: unknown): boolean {
   const failure = error as { code?: unknown; codeName?: unknown };
   return failure?.code === 50 || failure?.codeName === 'MaxTimeMSExpired';
+}
+
+/**
+ * The filter for the other values of one path. `$type` matches an array when any
+ * one element matches, so an array path tests each element; a scalar path also
+ * takes any stored array.
+ */
+function otherFilter(path: string, array: boolean): Record<string, unknown> {
+  if (array) {
+    return {
+      [path]: {
+        $elemMatch: { $not: { $type: ['string', 'objectId', 'null'] } },
+      },
+    };
+  }
+  return {
+    $or: [
+      {
+        [path]: {
+          $exists: true,
+          $not: { $type: ['string', 'objectId', 'null'] },
+        },
+      },
+      { [path]: { $type: 'array' } },
+    ],
+  };
 }
 
 export async function countMixedObjectIdStrings(
@@ -100,6 +131,7 @@ export async function countMixedObjectIdStrings(
   const report: MixedIdCountReport = {
     collections: [],
     pathsWithStrings: 0,
+    pathsWithOther: 0,
     timeouts: 0,
     missingCollections: 0,
   };
@@ -116,15 +148,14 @@ export async function countMixedObjectIdStrings(
       const count = async (
         type: 'string' | 'objectId' | 'other',
       ): Promise<number | 'timeout'> => {
-        const condition =
+        const filter =
           type === 'other'
-            ? { $exists: true, $not: { $type: ['string', 'objectId', 'null'] } }
-            : { $type: type };
+            ? otherFilter(row.path, row.array === true)
+            : { [row.path]: { $type: type } };
         try {
-          return await collection.countDocuments(
-            { [row.path]: condition },
-            { maxTimeMS: options.maxTimeMS },
-          );
+          return await collection.countDocuments(filter, {
+            maxTimeMS: options.maxTimeMS,
+          });
         } catch (error) {
           if (!isTimeLimit(error)) throw error;
           report.timeouts += 1;
@@ -136,6 +167,9 @@ export async function countMixedObjectIdStrings(
       const others = await count('other');
       if (typeof strings === 'number' && strings > 0) {
         report.pathsWithStrings += 1;
+      }
+      if (typeof others === 'number' && others > 0) {
+        report.pathsWithOther += 1;
       }
       paths.push({
         path: row.path,

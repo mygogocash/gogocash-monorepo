@@ -61,7 +61,7 @@ async function main(): Promise<void> {
     );
     console.log(JSON.stringify({ target: expected, ...report }, null, 2));
     console.log(
-      `${TAG} paths with string ids: ${report.pathsWithStrings}; timed out: ${report.timeouts}; collections not found: ${report.missingCollections}`,
+      `${TAG} paths with string ids: ${report.pathsWithStrings}; paths with other values: ${report.pathsWithOther}; timed out: ${report.timeouts}; collections not found: ${report.missingCollections}`,
     );
   } finally {
     await mongoose.disconnect();

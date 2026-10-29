@@ -20,6 +20,8 @@ export type MixedObjectIdPath = {
   path: string;
   /** Collection that stores the documents. */
   collection: string;
+  /** The path is an array of ids (`[Types.ObjectId]`), so its `other` count tests each element. */
+  array?: boolean;
 };
 
 export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
@@ -589,6 +591,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'MyCashbackClaimOtpSchema',
     path: 'linkedMyCashbackIds',
     collection: 'mycashbackclaimotps',
+    array: true,
   },
   {
     file: 'user/schemas/mycashback-claim-otp.schema.ts',
@@ -596,6 +599,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'MyCashbackClaimOtpSchema',
     path: 'conflictedMyCashbackIds',
     collection: 'mycashbackclaimotps',
+    array: true,
   },
   {
     file: 'user/schemas/referral-claim.schema.ts',
@@ -659,6 +663,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'UserSchema',
     path: 'mycashback_linked_ids',
     collection: 'users',
+    array: true,
   },
   {
     file: 'withdraw/schemas/brand-terms-version.schema.ts',
@@ -750,6 +755,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'WithdrawSchema',
     path: 'mycashback_id',
     collection: 'withdraws',
+    array: true,
   },
   {
     file: 'withdraw/schemas/withdraw.schema.ts',
