@@ -8,6 +8,7 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
@@ -5790,6 +5791,24 @@ describe('AdminService', () => {
         service.getOfferTermsHistory('not-an-id', HQ_ACCESS),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(offerModel.findById).not.toHaveBeenCalled();
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given a service built without the brand terms history model > then it answers 503, not an empty list or a TypeError (#3106)', async () => {
+      // The Nest-built `service` always has the model; only a service built
+      // without the optional model reaches this guard.
+      const withoutHistory = Object.create(
+        AdminService.prototype,
+      ) as AdminService;
+      Object.assign(withoutHistory as unknown as Record<string, unknown>, {
+        offerModel,
+      });
+      offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
+
+      await expect(
+        withoutHistory.getOfferTermsHistory(offerId, HQ_ACCESS),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(offerModel.findById).toHaveBeenCalledTimes(1);
       expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
     });
   });

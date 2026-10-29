@@ -79,17 +79,73 @@ describe('listOfferTermsHistory (#3106)', () => {
     });
   });
 
-  it('listOfferTermsHistory > given an offer whose offer id is not a number > then it lists nothing and reads nothing', async () => {
-    const { model } = fakeModel([]);
-    const result = await listOfferTermsHistory(model as never, {
-      _id: new Types.ObjectId(),
-      source: 'involve',
-      offer_id: '5031',
-    });
-    expect(result).toEqual({ data: [], total: 0 });
-    expect(model.find).not.toHaveBeenCalled();
-    expect(model.countDocuments).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['a string', '5031'],
+    ['not a finite number', Number.NaN],
+    ['missing', undefined],
+  ])(
+    'listOfferTermsHistory > given an offer whose offer id is %s > then it reads the versions a save records for it, under a null offer id and its own _id',
+    async (_label, offerId) => {
+      const before = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: offerId as unknown,
+        max_cap: 0,
+        commission_store: 5,
+      };
+      const record = offerTermsVersionRecord({
+        before,
+        after: { max_cap: 0, commission_store: 7 },
+        effectiveFrom: new Date('2026-10-28T03:15:00.000Z'),
+      });
+      expect(record).toMatchObject({
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: null,
+        offer_ref: before._id,
+      });
+      const versionId = new Types.ObjectId();
+      const { model, chain } = fakeModel(
+        [
+          {
+            _id: versionId,
+            effective_from: new Date('2026-10-28T03:15:00.000Z'),
+            before: { max_cap: 0, member_rate: 5 },
+            after: { max_cap: 0, member_rate: 7 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+          },
+        ],
+        1,
+      );
+
+      const result = await listOfferTermsHistory(model as never, before);
+
+      const key = {
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: null,
+        offer_ref: before._id,
+      };
+      expect(model.find).toHaveBeenCalledWith(key);
+      expect(model.countDocuments).toHaveBeenCalledWith(key);
+      expect(chain.sort).toHaveBeenCalledWith({ effective_from: -1, _id: -1 });
+      expect(chain.limit).toHaveBeenCalledWith(50);
+      expect(result).toEqual({
+        total: 1,
+        data: [
+          {
+            id: versionId.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: 0, member_rate: 5 },
+            after: { max_cap: 0, member_rate: 7 },
+          },
+        ],
+      });
+    },
+  );
 
   it('listOfferTermsHistory > given stored versions > then each reads as when it took effect, who saved it, and the terms before and after', async () => {
     const id = new Types.ObjectId();

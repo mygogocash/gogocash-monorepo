@@ -5,18 +5,19 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
-  offerTermsChangeLines,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsVersionsShown,
 } from "@/lib/offerTermsHistory";
 
 import { formatDateTimeLine } from "../../format";
 import { ErrorLine, SectionHead } from "../parts";
 
 /**
- * #3106: the program's cashback terms history. Every saved change to its Max
- * cap or member rate, newest first: when it took effect, before → after, and
- * who saved it. Read only (`GET /admin/offer/:id/terms-history`).
+ * #3106: the program's cashback terms history. The changes to its Max cap or
+ * member rate saved since recording began (#4515), newest first: when each
+ * took effect, before → after, and who saved it. A save that changed nothing
+ * the card shows is left out. Read only (`GET /admin/offer/:id/terms-history`).
  */
 export default function CashbackTermsHistory({
   offerId,
@@ -40,6 +41,7 @@ export default function CashbackTermsHistory({
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;
+  const shown = offerTermsVersionsShown(versions, currency);
   const headingId = `terms-history-${offerId}`;
 
   return (
@@ -48,7 +50,7 @@ export default function CashbackTermsHistory({
         id={headingId}
         title="Cashback terms history"
         chip="Newest first"
-        description="Every saved change to the Max cap or the member rate, with when it took effect and who saved it."
+        description="Changes to the Max cap or the member rate saved since recording began, with when each took effect and who saved it."
       />
       {history.isError ? (
         <ErrorLine>
@@ -61,14 +63,19 @@ export default function CashbackTermsHistory({
         <p className="text-ggc-body text-ggc-ink-muted m-0">
           Loading the terms history…
         </p>
-      ) : versions.length === 0 ? (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">
-          No Max cap or member rate change is recorded yet.
-        </p>
+      ) : shown.length === 0 ? (
+        <>
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            No Max cap or member rate change is recorded yet.
+          </p>
+          <p className="text-ggc-caption text-ggc-ink-faint m-0">
+            Changes saved before recording began were not recorded.
+          </p>
+        </>
       ) : (
         <ol className="rounded-ggc-xl border-ggc-line m-0 flex list-none flex-col border px-4 pt-4">
-          {versions.map((version, index) => {
-            const last = index === versions.length - 1;
+          {shown.map(({ version, lines }, index) => {
+            const last = index === shown.length - 1;
             return (
               <li
                 key={version.id}
@@ -87,7 +94,7 @@ export default function CashbackTermsHistory({
                   )}
                 </span>
                 <span className="flex min-w-0 flex-col pb-4">
-                  {offerTermsChangeLines(version, currency).map((line) => (
+                  {lines.map((line) => (
                     <span
                       key={line}
                       className="text-ggc-body text-ggc-ink [overflow-wrap:anywhere]"

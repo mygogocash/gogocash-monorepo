@@ -13,12 +13,13 @@ import type { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.
  * who saved it. Read only.
  *
  * The read matches the key the purchase stamp joins on
- * (`loadTermsReplacedAfter`): the offer's `source ?? 'involve'` and its numeric
- * `offer_id`, exactly as `offerTermsVersionRecord` writes them, so the read
- * uses the collection's index. That key is not unique: an offer stored without
- * a source and an 'involve' offer with the same `offer_id` share it. The
- * offer's `_id`, which every offer version carries as `offer_ref`, narrows the
- * read to this offer's own history.
+ * (`loadTermsReplacedAfter`): the offer's `source ?? 'involve'` and its
+ * `offer_id` (null when the offer has no numeric one), exactly as
+ * `offerTermsVersionRecord` writes them, so the read uses the collection's
+ * index. That key is not unique: an offer stored without a source and an
+ * 'involve' offer with the same `offer_id` share it, and so do all offers
+ * without a numeric `offer_id`. The offer's `_id`, which every offer version
+ * carries as `offer_ref`, narrows the read to this offer's own history.
  */
 
 /** The newest versions one page lists; `total` says how many there are. */
@@ -71,21 +72,20 @@ function toOfferTermsHistoryEntry(
 
 /**
  * The offer's versions, newest first (ties newest `_id` first), at most 50,
- * and how many there are. An offer without a numeric `offer_id` has no join
- * key, so nothing is recorded under one: empty, with no read.
+ * and how many there are. An offer without a numeric `offer_id` is read under
+ * a null `offer_id`, because `offerTermsVersionRecord` records its saves that
+ * way, with the offer's `_id` as `offer_ref`.
  */
 export async function listOfferTermsHistory(
   model: Pick<Model<BrandTermsVersion>, 'find' | 'countDocuments'>,
   offer: { _id: Types.ObjectId; source?: unknown; offer_id?: unknown },
 ): Promise<OfferTermsHistory> {
   const offerId = offer.offer_id;
-  if (typeof offerId !== 'number' || !Number.isFinite(offerId)) {
-    return { data: [], total: 0 };
-  }
   const filter = {
     scope: 'offer' as const,
     offer_source: String(offer.source ?? 'involve'),
-    offer_id: offerId,
+    offer_id:
+      typeof offerId === 'number' && Number.isFinite(offerId) ? offerId : null,
     offer_ref: offer._id,
   };
   const [rows, total] = await Promise.all([

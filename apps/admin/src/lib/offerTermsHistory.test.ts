@@ -6,6 +6,7 @@ import {
   offerTermsChangeLines,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsVersionsShown,
 } from "./offerTermsHistory";
 
 function entry(
@@ -82,6 +83,84 @@ describe("offerTermsChangeLines (#3106)", () => {
         "THB",
       ),
     ).toEqual(["Member rate: 7% → 5%"]);
+  });
+
+  it("given a save that stored 0 over a Max cap never set > then no line shows, because both read Off", () => {
+    expect(
+      offerTermsChangeLines(
+        entry(
+          { max_cap: null, member_rate: 7 },
+          { max_cap: 0, member_rate: 7 },
+        ),
+        "THB",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a save that stored 0 over a member rate never set > then no line shows, because both read Not set", () => {
+    expect(
+      offerTermsChangeLines(
+        entry(
+          { max_cap: 10, member_rate: null },
+          { max_cap: 10, member_rate: 0 },
+        ),
+        "THB",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a member rate set to 0 > then 0 reads Not set, as members are shown no rate (#3129)", () => {
+    expect(
+      offerTermsChangeLines(
+        entry(
+          { max_cap: null, member_rate: 5 },
+          { max_cap: null, member_rate: 0 },
+        ),
+        "THB",
+      ),
+    ).toEqual(["Member rate: 5% → Not set"]);
+  });
+
+  it("given values that differ only past 2 decimals > then no line shows, because both read the same", () => {
+    expect(
+      offerTermsChangeLines(
+        entry(
+          { max_cap: 10, member_rate: 5 },
+          { max_cap: 10.004, member_rate: 5.009 },
+        ),
+        "THB",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("offerTermsVersionsShown (#3106)", () => {
+  it("given versions where one changed nothing that reads differently > then that one is left out and the rest keep their order and lines", () => {
+    const raised = {
+      ...entry(
+        { max_cap: null, member_rate: 7 },
+        { max_cap: 10, member_rate: 7 },
+      ),
+      id: "v3",
+    };
+    const noop = {
+      ...entry(
+        { max_cap: null, member_rate: null },
+        { max_cap: 0, member_rate: 0 },
+      ),
+      id: "v2",
+    };
+    const lowered = {
+      ...entry(
+        { max_cap: 15, member_rate: 7 },
+        { max_cap: 15, member_rate: 5 },
+      ),
+      id: "v1",
+    };
+    expect(offerTermsVersionsShown([raised, noop, lowered], "THB")).toEqual([
+      { version: raised, lines: ["Max cap: Off → 10.00 THB"] },
+      { version: lowered, lines: ["Member rate: 7% → 5%"] },
+    ]);
   });
 });
 

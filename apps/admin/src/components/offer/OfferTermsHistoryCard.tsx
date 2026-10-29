@@ -11,9 +11,9 @@ import { apiClient } from "@/lib/api";
 import { formatDateTime } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
-  offerTermsChangeLines,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsVersionsShown,
 } from "@/lib/offerTermsHistory";
 
 type OfferTermsHistoryCardProps = {
@@ -25,9 +25,10 @@ type OfferTermsHistoryCardProps = {
 };
 
 /**
- * #3106: the brand's cashback terms history on the classic brand page. Every
- * saved change to its Max cap or member rate, newest first: when it took
- * effect, the value before and after, and who saved it. Read only
+ * #3106: the brand's cashback terms history on the classic brand page. The
+ * changes to its Max cap or member rate saved since recording began (#4515),
+ * newest first: when each took effect, the value before and after, and who
+ * saved it. A save that changed nothing the card shows is left out. Read only
  * (`GET /admin/offer/:id/terms-history`).
  */
 export default function OfferTermsHistoryCard({
@@ -46,6 +47,7 @@ export default function OfferTermsHistoryCard({
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;
+  const shown = offerTermsVersionsShown(versions, currency);
 
   let body;
   if (history.isError) {
@@ -66,21 +68,26 @@ export default function OfferTermsHistoryCard({
         Loading the terms history…
       </p>
     );
-  } else if (versions.length === 0) {
+  } else if (shown.length === 0) {
     body = (
-      <p className="text-head-sm mt-4 text-gray-800 dark:text-gray-300">
-        No Max cap or member rate change is recorded yet.
-      </p>
+      <>
+        <p className="text-head-sm mt-4 text-gray-800 dark:text-gray-300">
+          No Max cap or member rate change is recorded yet.
+        </p>
+        <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
+          Changes saved before recording began were not recorded.
+        </p>
+      </>
     );
   } else {
     body = (
       <ol className="mt-4 flex flex-col gap-2.5">
-        {versions.map((version) => (
+        {shown.map(({ version, lines }) => (
           <li key={version.id}>
             <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
               {formatDateTime(version.effective_from, { seconds: false })}
             </p>
-            {offerTermsChangeLines(version, currency).map((line) => (
+            {lines.map((line) => (
               <p
                 key={line}
                 className="text-head-sm mt-0.5 text-gray-900 dark:text-white"
@@ -101,8 +108,9 @@ export default function OfferTermsHistoryCard({
     <section className={CARD_CLASS} aria-label="Cashback terms history">
       <CardTitle>Cashback terms history</CardTitle>
       <CardDescription>
-        Every saved change to this brand&apos;s Max cap or member rate, newest
-        first, with when it took effect and who saved it.
+        Changes to this brand&apos;s Max cap or member rate saved since
+        recording began, newest first, with when each took effect and who saved
+        it.
       </CardDescription>
       {body}
       {total > versions.length ? (
