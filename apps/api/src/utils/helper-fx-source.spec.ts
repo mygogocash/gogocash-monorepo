@@ -267,4 +267,37 @@ describe('convertToUSDWithSource (#3097)', () => {
       lastGood: true,
     });
   });
+
+  it('given a restart while both sources are down > then a second conversion inside ten minutes still answers as last-good from the stored table held in memory', async () => {
+    switchOn();
+    // The stored table is held in memory after the restart, so the second
+    // conversion reads the memory copy and must keep its last-good mark.
+    const loadLastGood = jest.fn().mockResolvedValue({
+      rates: { USD: 0.21 },
+      fetchedAt: new Date(SATURDAY_BANGKOK_NOON - 60 * 60 * 1000),
+      source: BOT_FX_SOURCE,
+      botDay: '2026-10-02',
+    });
+    configureFxRatePersistence({
+      loadLastGood,
+      saveLastGood: async () => undefined,
+    });
+    routeFetch({ bot: 'down' });
+
+    await convertToUSDWithSource('MYR', 10);
+    clock.mockReturnValue(SATURDAY_BANGKOK_NOON + 5 * 60 * 1000);
+    const again = await convertToUSDWithSource('MYR', 20);
+
+    expect({
+      fxSource: again.fxSource,
+      storeReads: loadLastGood.mock.calls.length,
+    }).toEqual({
+      fxSource: {
+        provider: BOT_FX_SOURCE,
+        botDay: '2026-10-02',
+        lastGood: true,
+      },
+      storeReads: 1,
+    });
+  });
 });

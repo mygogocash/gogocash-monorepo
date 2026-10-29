@@ -175,8 +175,19 @@ describe('FxRateStoreService (#3097)', () => {
       BOT_FX_SOURCE,
       '2026-10-02T00:00:00Z',
     );
+    await store.saveLastGood(
+      'MYR',
+      { USD: 0.2 },
+      fetchedAt,
+      BOT_FX_SOURCE,
+      'x2026-10-02',
+    );
 
     expect(model.updateOne.mock.calls[0][1].$set).toHaveProperty(
+      'bot_day',
+      null,
+    );
+    expect(model.updateOne.mock.calls[1][1].$set).toHaveProperty(
       'bot_day',
       null,
     );
@@ -219,6 +230,25 @@ describe('FxRateStoreService (#3097)', () => {
     expect({ source: loaded?.source, botDay: loaded?.botDay }).toEqual({
       source: BOT_FX_SOURCE,
       botDay: undefined,
+    });
+  });
+
+  it('reads a blank stored source as no source (#3097)', async () => {
+    const fetchedAt = new Date('2026-10-20T01:00:00.000Z');
+    const store = new FxRateStoreService(
+      snapshotModelReturning({
+        rates: { USD: 0.2 },
+        fetched_at: fetchedAt,
+        source: '  ',
+        bot_day: '2026-10-02',
+      }) as never,
+      {} as never,
+    );
+
+    await expect(store.loadLastGood('MYR')).resolves.toEqual({
+      rates: { USD: 0.2 },
+      fetchedAt,
+      botDay: '2026-10-02',
     });
   });
 
