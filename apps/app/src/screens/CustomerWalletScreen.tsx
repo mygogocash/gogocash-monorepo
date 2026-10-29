@@ -58,6 +58,7 @@ import {
 } from "@mobile/account/walletCurrencyConvertNotice";
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
 import { paidOnlyNoticeFrom } from "@mobile/account/paidOnlyWithdrawNotice";
+import { amountStillOwedFrom } from "@mobile/account/amountStillOwed";
 import {
   isWithdrawableGoGoCashMetric,
   resolveWalletPhoneSummaryLayout,
@@ -81,12 +82,14 @@ import {
   formatWalletTxInfo,
   mapListCheckToWalletTxRows,
   type WalletTxIdentifier,
+  type WalletTxKind,
   type WalletTxRow,
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
 import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
+import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
 import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
@@ -157,6 +160,8 @@ export function CustomerWalletScreen() {
   });
   // #3107: the paid-only cut-over the server announces on POST /withdraw/check.
   const paidOnlyFrom = paidOnlyNoticeFrom(walletResource.data);
+  // #3107 D3-B: how much of a partner take-back the balance could not cover.
+  const stillOwedTHB = amountStillOwedFrom(walletResource.data);
   // Transaction feed: real earnings + withdrawals from POST /withdraw/list-check
   // in backend mode; the WALLET_TX_ROWS fixture only in fixtures mode (the
   // resource returns fixtureData verbatim when it doesn't fetch).
@@ -330,6 +335,7 @@ export function CustomerWalletScreen() {
           }
           money={guideMoney}
           paidOnlyFrom={paidOnlyFrom}
+          stillOwedTHB={stillOwedTHB}
           rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows}
         />
       </AccountPageShell>
@@ -370,6 +376,10 @@ export function CustomerWalletScreen() {
       />
       <PayoutDetailCorrectionPanel
         rows={selectAwaitingPayoutCorrections(txResource.data)}
+      />
+      <AmountStillOwedNotice
+        owedTHB={stillOwedTHB}
+        testID="wallet-amount-still-owed"
       />
       <PaidOnlyWithdrawNotice
         from={paidOnlyFrom}
@@ -730,10 +740,10 @@ export function WalletTransactions({
                     {formatWalletTxBrand(row, tc)}
                   </Text>
                   <Text numberOfLines={1} style={styles.txMeta}>
-                    {`${row.dateLabel} · ${row.kind === "earn" ? tc("Earn") : tc("Withdraw")}`}
+                    {`${row.dateLabel} · ${tc(WALLET_TX_KIND_WORD[row.kind])}`}
                   </Text>
                   {row.info ? (
-                    <Text numberOfLines={1} style={styles.txInfo}>
+                    <Text numberOfLines={row.partnerNotice ? 3 : 1} style={styles.txInfo}>
                       {formatWalletTxInfo(row, tc)}
                     </Text>
                   ) : null}
@@ -758,7 +768,7 @@ export function WalletTransactions({
                   <Text
                     style={[
                       styles.txAmount,
-                      row.kind === "earn" ? styles.txAmountEarn : styles.txAmountWithdraw,
+                      row.kind === "withdraw" || row.amount.trim().startsWith("-") ? styles.txAmountWithdraw : styles.txAmountEarn,
                     ]}
                   >
                     {`${row.amount} ${row.currency}`}
@@ -788,6 +798,16 @@ export function WalletTransactions({
     </View>
   );
 }
+
+/**
+ * The kind word after a row's date. A total Record, so a new kind fails the
+ * typecheck here rather than reading as "Withdraw".
+ */
+const WALLET_TX_KIND_WORD: Record<WalletTxKind, string> = {
+  adjustment: "Balance adjustment",
+  earn: "Earn",
+  withdraw: "Withdraw",
+};
 
 /**
  * The wallet's statuses onto the shared tag's tones. A total Record, so a new transaction

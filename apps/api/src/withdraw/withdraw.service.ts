@@ -59,6 +59,10 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
+import {
+  memberPartnerReversalLines,
+  partnerReversalStillOwedThb,
+} from './partner-reversal-wallet';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -2233,6 +2237,14 @@ export class WithdrawService {
       : netTotalThb > 0
         ? netTotalThb
         : 0;
+    // #3107 D3-B follow-up 1: when a partner take-back is bigger than the
+    // balance, how much of it is still owed, so the wallet can say so
+    // instead of a bare 0. Read only; the key is absent unless above 0.
+    const amountStillOwedTHB = partnerReversalStillOwedThb(
+      netTotalThb,
+      walletAdjustments,
+      adjustmentInTHB,
+    );
 
     return {
       MCBCashback,
@@ -2244,6 +2256,7 @@ export class WithdrawService {
       totalPayoutUSD,
       walletAdjustmentTHB,
       walletAdjustmentUSD,
+      ...(amountStillOwedTHB > 0 ? { amountStillOwedTHB } : {}),
       netAmountTHB,
       netAmount,
       feeAmountTHB: fee.fee_withdraw_thb,
@@ -2936,6 +2949,14 @@ export class WithdrawService {
         }),
       ),
     ]);
+    // #3107 D3-B follow-up 1: member route only (`memberStatusWords` is set
+    // by `list-check` alone). Each partner take-back and restore line as its
+    // own wallet row. The key is absent when there is none, so the answer is
+    // unchanged for every other member and on the admin route. Display only:
+    // the lines are already in walletAdjustmentSumThb.
+    const partnerReversalLines = options.memberStatusWords
+      ? memberPartnerReversalLines(walletAdjustments)
+      : [];
     return {
       totalsByStatusAndCurrency,
       data: groupedByStatus,
@@ -2978,6 +2999,7 @@ export class WithdrawService {
         netAmount: adjustmentInTHB.reduce((sum, amount) => sum + amount, 0),
         count: adjustmentAmounts.filter(({ amount }) => amount !== 0).length,
       },
+      ...(partnerReversalLines.length > 0 ? { partnerReversalLines } : {}),
     };
   }
 

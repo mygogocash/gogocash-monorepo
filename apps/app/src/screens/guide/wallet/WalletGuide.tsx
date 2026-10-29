@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
 import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { motion } from "@mobile/theme/motion";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -93,6 +94,7 @@ import {
 export const GUIDE_NAV_CLEARANCE = 112;
 
 const KIND_ICON: Record<WalletRowKind, IconComponent> = {
+  adjustment: FileText,
   quest: Trophy,
   referral: UserPlus,
   shop: ShoppingBagOpen,
@@ -423,6 +425,7 @@ function WalletGuideRow({
 }
 
 const TYPE_WORD: Record<WalletRowKind, string> = {
+  adjustment: "Balance adjustment",
   quest: "GoGoQuest prize",
   referral: "Referral bonus",
   shop: "Earned",
@@ -447,7 +450,8 @@ function WalletDetailSheet({
     [tc("Type"), tc(TYPE_WORD[kind])],
     [tc("Date"), walletLongDate(row.ts, locale)],
   ];
-  if (kind === "shop") lines.push([tc("Brand"), formatWalletTxBrand(row, tc)]);
+  if (kind === "shop" || kind === "adjustment")
+    lines.push([tc("Brand"), formatWalletTxBrand(row, tc)]);
   if (kind === "withdraw" && row.info) lines.push([tc("Account"), row.info]);
   else if (row.info && !row.infoIsStatusFallback)
     lines.push([tc("Product"), formatWalletTxInfo(row, tc)]);
@@ -548,6 +552,18 @@ function WalletDetailSheet({
               <GText size={14}>{formatWalletTxFailureReason(row, tc)}</GText>
             </View>
           ) : null}
+          {/* #3107 D3-B: a partner take-back or restore, "<Brand> notice: <reason>". */}
+          {row.partnerNotice ? (
+            <View
+              style={{ borderBottomColor: g.line, borderBottomWidth: 1, gap: 4, paddingVertical: 12 }}
+              testID="guide-wallet-partner-notice"
+            >
+              <GText color={g.ink2} size={14}>
+                {tc("Reason")}
+              </GText>
+              <GText size={14}>{formatWalletTxInfo(row, tc)}</GText>
+            </View>
+          ) : null}
         </View>
       </View>
     </GuideSheet>
@@ -633,6 +649,7 @@ export function WalletGuidePage({
   corrections,
   money,
   paidOnlyFrom,
+  stillOwedTHB,
   rows,
 }: {
   /**
@@ -647,6 +664,12 @@ export function WalletGuidePage({
    * notice sits under the correction panel; null or absent shows nothing.
    */
   paidOnlyFrom?: string | null;
+  /**
+   * #3107 D3-B: how much of a partner take-back the balance could not cover
+   * (THB). The notice sits above the paid-only notice; null or absent shows
+   * nothing.
+   */
+  stillOwedTHB?: number | null;
   rows: readonly WalletTxRow[];
 }) {
   const g = useGuide();
@@ -728,6 +751,10 @@ export function WalletGuidePage({
       />
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
         {corrections}
+        <AmountStillOwedNotice
+          owedTHB={stillOwedTHB}
+          testID="wallet-amount-still-owed"
+        />
         <PaidOnlyWithdrawNotice
           from={paidOnlyFrom}
           testID="wallet-paid-only-notice"

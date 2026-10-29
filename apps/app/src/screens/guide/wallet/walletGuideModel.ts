@@ -14,7 +14,7 @@ import { GUIDE, type GuidePalette } from "@mobile/design/guide/guideTokens";
  */
 export type WalletGuideTab = "all" | "earn" | "withdraw";
 export type WalletGuideFilter = { month: number | null; query: string; tab: WalletGuideTab; year: number | null };
-export type WalletRowKind = "shop" | "referral" | "quest" | "withdraw";
+export type WalletRowKind = "shop" | "referral" | "quest" | "withdraw" | "adjustment";
 export type WalletGuideLocale = "th" | "en" | "vi";
 
 /** How many rows the Wallet page shows before "View more". */
@@ -92,6 +92,7 @@ export function walletLongDate(ts: number, locale: WalletGuideLocale): string {
 
 export function walletRowKind(row: WalletTxRow): WalletRowKind {
   if (row.kind === "withdraw") return "withdraw";
+  if (row.kind === "adjustment") return "adjustment";
   if (row.brandIsLabel && row.brand === "Referral bonus") return "referral";
   if (row.brandIsLabel && row.brand === "GoGoQuest prize") return "quest";
   return "shop";
