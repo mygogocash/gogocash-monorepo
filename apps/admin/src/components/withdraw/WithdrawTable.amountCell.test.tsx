@@ -188,4 +188,33 @@ describe("WithdrawTable AMOUNT cell", () => {
       "Transfer: 475.00 USD",
     ]);
   });
+
+  it("given a USDC row past 2 decimals > then the cell shows six decimals and copies the exact transfer (#3106 owner call 3)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    renderRow({
+      method: "crypto",
+      currency: "USDC",
+      amount_total: 10.555,
+      withdraw_fee_final: 0.335,
+    });
+
+    expect(await readAmountLines()).toEqual([
+      "GGC: 10.555 USDC",
+      "Fee: 0.335 USDC",
+      "Transfer: 10.22 USDC",
+    ]);
+
+    const copy = document.querySelector('button[title="Copy transfer amount"]');
+    expect(copy).toBeTruthy();
+    fireEvent.click(copy!);
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("10.22");
+    });
+  });
 });

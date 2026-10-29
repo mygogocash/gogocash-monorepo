@@ -388,6 +388,12 @@ export async function contributionFromConversion(
       ? { rate: 1, as_of: occurredAt, source: 'identity:THB' }
       : await fx.quoteToThb(currency, occurredAt);
   if (!quote) throw new QuestFxUnavailableError(currency);
+  // #3106 owner call 2: goal progress is not money. It counts an order's
+  // value toward a points goal; nobody is paid, charged or shown a balance
+  // from it, and FX already moves it on every partner update. So it keeps
+  // the nearest whole satang (a 999.999 THB order counts 1,000.00) and is the
+  // one written exception to "cut, never round"
+  // (knowledge/ledger/conversion-net.md).
   const originalAmountMinor = Math.round(amount * 100);
   const normalized = Math.round(amount * quote.rate * 100);
   return {

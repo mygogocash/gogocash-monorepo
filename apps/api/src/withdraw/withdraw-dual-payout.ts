@@ -50,9 +50,10 @@ export type DualPayoutSettlementResult =
 
 /**
  * The fee leg of the wire amount only. The withdrawal fee is charged in
- * whole minor units when the withdrawal is booked (`resolve-withdraw-fee.ts`)
- * and that charge still rounds (an open #3106 follow-up), so the wire amount
- * reads the stored fee the same way.
+ * whole minor units when the withdrawal is booked (`resolve-withdraw-fee.ts`
+ * cuts a couponed fee, #3106 owner call 1), so a fee booked now reads
+ * unchanged here, and a fee stored earlier keeps the wire amount it was
+ * booked with.
  */
 function money2(value: unknown): number {
   const parsed = Number(value);

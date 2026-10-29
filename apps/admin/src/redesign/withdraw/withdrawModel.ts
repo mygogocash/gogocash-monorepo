@@ -10,17 +10,18 @@
 import {
   normalizeManualWithdrawCurrency,
   parseBilingualAccountName,
-  sumMoneyLines,
 } from "@gogocash/contracts";
 
 import {
+  addWithdrawAmounts,
+  formatWithdrawAmount,
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "@/components/withdraw/withdrawAmountBreakdown";
 import { isPayoutDetailsExpired } from "@/lib/withdrawRowDisplay";
 import type { DataWithdrawsList } from "@/types/api";
 
-import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 
 export type WithdrawPill =
@@ -165,13 +166,14 @@ function rowCurrency(
   return row.method === "bank_transfer" ? "THB" : "";
 }
 
+/** "1,980.00 THB", or up to 6 decimals for a six-decimal row (#3106 owner call 3). */
 function money(amount: number, currency: string): string {
-  return formatMoney(amount, currency).trimEnd();
+  return `${formatWithdrawAmount(amount, currency)} ${currency}`.trimEnd();
 }
 
-/** Two decimals with commas and no code, for the breakdown line. */
-function figure(amount: number): string {
-  return formatMoney(amount, "").trimEnd();
+/** The amount with commas and no code, for the breakdown line, at the row's precision. */
+function figure(amount: number, currency: string): string {
+  return formatWithdrawAmount(amount, currency);
 }
 
 export type AmountLines = {
@@ -194,20 +196,20 @@ export type AmountLines = {
 export function amountLines(row: DataWithdrawsList): AmountLines {
   const { ggc, mcb, fee, total } = resolveWithdrawAmountBreakdown(row);
   const currency = rowCurrency(row);
-  const legs = [`GGC ${figure(ggc)}`];
-  if (mcb !== null) legs.push(`MCB ${figure(mcb)}`);
+  const legs = [`GGC ${figure(ggc, currency)}`];
+  if (mcb !== null) legs.push(`MCB ${figure(mcb, currency)}`);
   const discount = Number(row.withdraw_fee_discount);
   const base = Number(row.withdraw_fee_base);
   const coupon = String(row.coupon_code ?? "").trim();
   const feeWorking =
     Number.isFinite(discount) && discount > 0 && Number.isFinite(base)
-      ? `${figure(base)} fee − ${figure(discount)} coupon${coupon ? ` ${coupon}` : ""}`
+      ? `${figure(base, currency)} fee − ${figure(discount, currency)} coupon${coupon ? ` ${coupon}` : ""}`
       : "";
   return {
     transfer: money(total, currency),
-    transferCopy: formatWithdrawTransferCopyAmount(total),
-    breakdown: [...legs, `Fee ${figure(fee)}`].join(" · "),
-    deducted: money(sumMoneyLines([ggc, mcb ?? 0]), currency),
+    transferCopy: formatWithdrawTransferCopyAmount(total, currency),
+    breakdown: [...legs, `Fee ${figure(fee, currency)}`].join(" · "),
+    deducted: money(addWithdrawAmounts([ggc, mcb ?? 0], currency), currency),
     deductedFrom: legs.join(" + "),
     fee: `− ${money(fee, currency)}`,
     feeWorking,

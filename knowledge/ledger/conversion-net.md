@@ -93,6 +93,21 @@ its purchase time, and money is cut to 2 decimals, never rounded
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
   admin); its MongoDB twin is `cutMoney2Expression`.
 - A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+- Owner calls (#3106, answered on the ticket):
+  - **Withdrawal-fee coupons:** the fee the member pays is cut at the
+    currency's scale (whole satang for THB, whole micro-units for the USD
+    lane) and the discount is the base fee minus that fee
+    (`applyWithdrawFeeCouponDiscount`): 33.32% off a 20 THB fee, the member
+    pays 13.33 and the discount reads 6.67. The GoGoPass waiver cuts too.
+  - **Goal progress is the one written exception:** a quest's spend goal
+    counts each order's THB value to the nearest whole satang
+    (`contributionFromConversion`), because it is not money paid, charged or
+    owed; a 999.999 THB order counts 1,000.00.
+  - **Token lanes keep six decimals:** USD, USDT, USDC and cUSD balances are
+    compared at six decimals, the refusal text prints that maximum
+    (`formatWithdrawableBalance`), and admin works, shows and copies token
+    rows at six decimals, cut (`withdrawAmountBreakdown.ts`). The shared
+    six-decimal cut is `cutMoneyToMicro` in `@gogocash/contracts`.
 
 ## Lock at Confirmed (#3106)
 

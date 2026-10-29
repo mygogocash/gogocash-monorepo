@@ -12,7 +12,13 @@
  *   so one table row can state the whole request.
  */
 
-import { cutMoney2, cutMoneyToMinor, sumMoneyLines } from "@gogocash/contracts";
+import {
+  cutMoney2,
+  cutMoneyToMicro,
+  cutMoneyToMinor,
+  normalizeManualWithdrawCurrency,
+  sumMoneyLines,
+} from "@gogocash/contracts";
 
 export type WithdrawAmountBreakdown = {
   ggc: number;
@@ -37,6 +43,57 @@ export type WithdrawAmountBreakdownInput = {
   mycashback_companion?: { amount_total?: number } | null;
 };
 
+const MICRO_PER_UNIT = 1_000_000;
+
+const SIX_DECIMAL_DISPLAY = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+const SIX_DECIMAL_COPY = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+  useGrouping: false,
+});
+
+/**
+ * #3106 owner call 3: USD and the $-pegged tokens (USDT, USDC, cUSD) are
+ * withdrawn and paid in six decimals, like the API's withdraw lane, so their
+ * rows are worked, shown and copied at six decimals, cut, never rounded.
+ * Every other currency (THB, and a row with none) stays at 2 decimals.
+ */
+function hasSixDecimals(currency: string | null | undefined): boolean {
+  const code = (currency ?? "").trim().toUpperCase();
+  return code === "USD" || normalizeManualWithdrawCurrency(code) !== null;
+}
+
+/** A six-decimal row: each leg, the fee and the transfer in whole micro-units, cut. */
+function resolveSixDecimalBreakdown(
+  row: WithdrawAmountBreakdownInput,
+  currency: string,
+): WithdrawAmountBreakdown {
+  const ggcMicro = cutMoneyToMicro(finiteOrZero(row.amount_total));
+  const companionMicro = row.mycashback_companion
+    ? cutMoneyToMicro(finiteOrZero(row.mycashback_companion.amount_total))
+    : 0;
+  const mcbMicro = companionMicro > 0 ? companionMicro : 0;
+  // Same precedence as the THB branch: the stored fee wins, the percentage is
+  // the fallback for crypto rows that predate it.
+  const feeMicro = Number.isFinite(Number(row.withdraw_fee_final))
+    ? cutMoneyToMicro(Number(row.withdraw_fee_final))
+    : cutMoneyToMicro(
+        (finiteOrZero(row.amount_total) * finiteOrZero(row.percent_fee)) / 100,
+      );
+  const totalMicro = Math.max(0, ggcMicro + mcbMicro - feeMicro);
+  return {
+    ggc: ggcMicro / MICRO_PER_UNIT,
+    mcb: mcbMicro > 0 ? mcbMicro / MICRO_PER_UNIT : null,
+    fee: feeMicro / MICRO_PER_UNIT,
+    total: totalMicro / MICRO_PER_UNIT,
+    currency,
+  };
+}
+
 /**
  * The fee only: the charged fee keeps its 2dp arithmetic (#3106 scope). The
  * GGC and MCB legs and the transfer are cut, never rounded.
@@ -60,6 +117,10 @@ function finiteOrZero(value: unknown): number {
 export function resolveWithdrawAmountBreakdown(
   row: WithdrawAmountBreakdownInput,
 ): WithdrawAmountBreakdown {
+  const sixDecimalCurrency = row.currency || "";
+  if (hasSixDecimals(sixDecimalCurrency)) {
+    return resolveSixDecimalBreakdown(row, sixDecimalCurrency);
+  }
   const ggcMinor = cutMoneyToMinor(finiteOrZero(row.amount_total));
 
   const companionMinor = row.mycashback_companion
@@ -89,11 +150,49 @@ export function resolveWithdrawAmountBreakdown(
 }
 
 /**
- * Bare 2dp amount for a banking-app paste, cut and never rounded (#3106).
- * Grouped display (`2,272.23`) fails in most mobile-banking amount fields.
+ * Bare amount for a banking-app or wallet paste, cut and never rounded
+ * (#3106): 2 decimals, or 2 to 6 for a six-decimal row (owner call 3), never
+ * with grouping commas. Grouped display (`2,272.23`) fails in most
+ * mobile-banking amount fields.
  */
-export function formatWithdrawTransferCopyAmount(total: number): string {
-  return cutMoney2(total).toFixed(2);
+export function formatWithdrawTransferCopyAmount(
+  total: number,
+  currency?: string | null,
+): string {
+  if (!hasSixDecimals(currency)) return cutMoney2(total).toFixed(2);
+  return SIX_DECIMAL_COPY.format(cutMoneyToMicro(total) / MICRO_PER_UNIT);
+}
+
+/**
+ * An amount for display, cut and never rounded (#3106): 2 decimals with
+ * grouping commas, like the admin's `formatPrice`, or 2 to 6 decimals for a
+ * six-decimal row (owner call 3), so a USDC leg of 10.555 shows 10.555.
+ */
+export function formatWithdrawAmount(
+  value: number,
+  currency?: string | null,
+): string {
+  if (!hasSixDecimals(currency)) {
+    return cutMoney2(value).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  return SIX_DECIMAL_DISPLAY.format(cutMoneyToMicro(value) / MICRO_PER_UNIT);
+}
+
+/**
+ * Adds amounts of one currency without binary dust (#3106): whole satang
+ * (`sumMoneyLines`), or whole micro-units for a six-decimal currency.
+ */
+export function addWithdrawAmounts(
+  values: readonly number[],
+  currency?: string | null,
+): number {
+  if (!hasSixDecimals(currency)) return sumMoneyLines(values);
+  let micro = 0;
+  for (const value of values) micro += cutMoneyToMicro(value);
+  return micro / MICRO_PER_UNIT;
 }
 
 /**
@@ -107,8 +206,12 @@ export function sumPendingTransfersByCurrency(
   for (const row of rows) {
     const { total, currency } = resolveWithdrawAmountBreakdown(row);
     const code = (currency || "").trim().toUpperCase() || "UNKNOWN";
-    // #3106: the sum of the cut transfer amounts, never rounded.
-    byCurrency.set(code, sumMoneyLines([byCurrency.get(code) ?? 0, total]));
+    // #3106: the sum of the cut transfer amounts, never rounded, at the
+    // currency's own precision.
+    byCurrency.set(
+      code,
+      addWithdrawAmounts([byCurrency.get(code) ?? 0, total], code),
+    );
   }
   return [...byCurrency.entries()]
     .map(([currency, amount]) => ({ currency, amount }))

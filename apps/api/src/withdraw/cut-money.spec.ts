@@ -1,3 +1,5 @@
+import { cutMoneyToMicro } from '@gogocash/contracts';
+
 import {
   cutMoney2,
   cutMoney2Expression,
@@ -5,6 +7,29 @@ import {
   cutMoneyToMinorExpression,
   sumMoneyLines,
 } from './cut-money';
+
+describe('cutMoneyToMicro: six-decimal lanes, cut, never round (#3106)', () => {
+  it('cutMoneyToMicro > given amounts past 6 decimals > then cuts to whole micro-units', () => {
+    expect(cutMoneyToMicro(0.1234567)).toBe(123_456);
+    expect(cutMoneyToMicro(10.5555559)).toBe(10_555_555);
+  });
+
+  it('cutMoneyToMicro > given binary float noise > then settles it before the cut', () => {
+    expect(cutMoneyToMicro(0.5 - 0.165)).toBe(335_000);
+    expect(cutMoneyToMicro(0.1 + 0.2)).toBe(300_000);
+  });
+
+  it('cutMoneyToMicro > given a large amount > then keeps every micro-unit', () => {
+    expect(cutMoneyToMicro(12345.678901)).toBe(12_345_678_901);
+  });
+
+  it('cutMoneyToMicro > given a negative, a tiny negative or a non-finite amount > then cuts toward zero, never -0, and reads non-finite as 0', () => {
+    expect(cutMoneyToMicro(-0.0000019)).toBe(-1);
+    expect(Object.is(cutMoneyToMicro(-0.0000001), 0)).toBe(true);
+    expect(cutMoneyToMicro(Number.NaN)).toBe(0);
+    expect(cutMoneyToMicro(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
 
 describe('cutMoney2 — cut to 2 decimals, never round (#3106)', () => {
   it('cuts the owner examples', () => {
