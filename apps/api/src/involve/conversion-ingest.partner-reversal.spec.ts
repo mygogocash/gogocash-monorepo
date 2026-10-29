@@ -349,4 +349,18 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
     );
     expect(unsets).toHaveLength(0);
   });
+
+  it('the line records the partner word, not the folded status', async () => {
+    process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+
+    await makeService().upsertConversion(
+      involveRow({ conversion_status: 'rejected' }),
+      REJECT_POSTBACK,
+      { network: 'involve', word: 'reversed' },
+    );
+
+    expect(lineDocs[0]?.partner_reversal).toMatchObject({
+      partner_status: 'reversed',
+    });
+  });
 });

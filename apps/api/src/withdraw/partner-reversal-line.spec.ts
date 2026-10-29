@@ -738,3 +738,187 @@ describe('an unlocked Confirmed order is priced the way the withdraw gate prices
     expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
   });
 });
+
+describe('marker writes are guarded on the state they read (#3107 D3-B)', () => {
+  const takeBackLineOf = (episode: number): Doc => ({
+    user_id: new Types.ObjectId(USER),
+    idempotency_key: `partner-reversal:64b000000000000000003107:${episode}:take_back`,
+    type: 'debit',
+    amount: 50,
+    currency: 'THB',
+  });
+
+  it('a take-back that read the order before its restore does not reopen it', async () => {
+    const { deps, conversions } = harness({
+      row: confirmedRow({ partner_reversal_count: 1 }),
+      lines: [takeBackLineOf(1)],
+    });
+    deps.conversionModel.findOne.mockImplementation(() => ({
+      lean: async () => confirmedRow(),
+    }));
+
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    expect(conversions[0].partner_reversal_count).toBe(1);
+  });
+
+  it('a restore that read episode 1 does not close the episode-2 take-back', async () => {
+    const { deps, conversions } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 2,
+      }),
+      lines: [takeBackLineOf(1), takeBackLineOf(2)],
+    });
+    deps.conversionModel.findOne.mockImplementation(() => ({
+      lean: async () =>
+        confirmedRow({
+          partner_reversal_open_at: NOW,
+          partner_reversal_count: 1,
+        }),
+    }));
+
+    await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 2,
+    });
+  });
+
+  it('a restore with no take-back line on record writes nothing and keeps the marker', async () => {
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      }),
+    });
+
+    expect(
+      await applyPartnerReversal(
+        deps,
+        notice({
+          conversion_status: 'approved',
+          rejection_reason_type: undefined,
+        }),
+        PULL_APPROVED,
+      ),
+    ).toEqual({
+      refuseNotice: false,
+      outcome: 'restore_skipped',
+      reason: 'take_back_line_missing',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(0);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+});
+
+describe('defensive guards in applyPartnerReversal (#3107 D3-B)', () => {
+  it.each([
+    ['on', ON, 'not_judged'],
+    ['off', {}, 'off'],
+  ])(
+    'switch %s: a refusal for an order not stored yet proceeds',
+    async (_label, env, outcome) => {
+      const { deps, lineDocs } = harness({ row: null, env });
+
+      expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+        refuseNotice: false,
+        outcome,
+        reason: 'not_stored',
+      });
+      expect(lineDocs).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['awaiting an FX rate', { ingest_fx_pending: true }, {}, 'fx_pending'],
+    [
+      'above the ledger maximum',
+      { ...NO_SAVED_TERMS, payout: 2e9 },
+      { fee: { system: 20, max_cap: 1e12 } },
+      'amount_out_of_range',
+    ],
+    [
+      'a member id that is not an ObjectId',
+      { user_id: 'legacy-member-7', aff_sub1: undefined },
+      {},
+      'no_member',
+    ],
+  ])(
+    'an order the line cannot price keeps the status move: %s',
+    async (_label, over, opts, reason) => {
+      const { deps, lineDocs, conversions } = harness({
+        row: confirmedRow(over),
+        ...opts,
+      });
+
+      expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+        refuseNotice: false,
+        outcome: 'take_back_skipped',
+        reason,
+      });
+      expect(lineDocs).toHaveLength(0);
+      expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    },
+  );
+
+  it('a restore with no line store keeps the marker', async () => {
+    const { deps, conversions } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      }),
+      lineModel: false,
+    });
+
+    expect(
+      await applyPartnerReversal(
+        deps,
+        notice({
+          conversion_status: 'approved',
+          rejection_reason_type: undefined,
+        }),
+        PULL_APPROVED,
+      ),
+    ).toEqual({
+      refuseNotice: false,
+      outcome: 'restore_skipped',
+      reason: 'line_store_missing',
+      episode: 1,
+    });
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('with no partner word, the line keeps the notice status word', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    await applyPartnerReversal(
+      deps,
+      notice({ conversion_status: 'cancelled' }),
+      {
+        adapter: 'postback',
+        authoritative: false,
+      },
+    );
+
+    expect(lineDocs[0]?.partner_reversal).toMatchObject({
+      partner_status: 'cancelled',
+    });
+  });
+});
