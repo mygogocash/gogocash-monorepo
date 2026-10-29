@@ -2785,6 +2785,28 @@ describe('#3112 catalogue visibility alerts', () => {
       );
     });
   });
+
+  describe('ops.tracking.shop_orders_drop (#3133 F2)', () => {
+    it('names the period and the count, and lists seven columns of counts', () => {
+      expect(OPS_ALERT_EVENT_KEYS).toContain('ops.tracking.shop_orders_drop');
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.shop_orders_drop',
+        { week: '20-10-2026 to 26-10-2026', count: '2', overflowCount: '3' },
+        [['Involve Asia', 'Shopee', '1000', '630', '830', '83%', '63%']],
+      );
+      expect(rendered.subject).toBe('2 shop(s) got far fewer orders per tap');
+      expect(rendered.rows).toEqual([
+        { label: 'Last 7 days (Bangkok)', value: '20-10-2026 to 26-10-2026' },
+        { label: 'Shops listed', value: '2' },
+      ]);
+      expect(rendered.closingLines).toContain(
+        'Showing the 30 largest drops. 3 more are not listed.',
+      );
+      expect(
+        OPS_ALERT_EVENT_CATALOG['ops.tracking.shop_orders_drop'].tableHeader,
+      ).toHaveLength(7);
+    });
+  });
 });
 
 /**

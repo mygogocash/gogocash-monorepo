@@ -45,6 +45,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
+  'ops.tracking.shop_orders_drop',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -1724,6 +1725,53 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
           ]
         : []),
       "Conversions per tap is the shop's tracked conversions divided by its recorded taps. It is not Involve's click-to-order rate. If it stays low on a large shop for two weeks, run a real Shop Now test order on Android and iOS.",
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
+    }),
+  },
+  /**
+   * #3133 F2: shops whose orders per recorded Shop Now tap fell sharply in
+   * the last 7 days against their own 14 days before. Raised by
+   * `ShopOrdersWatchService`, at most one email per Bangkok day (occurrence
+   * `shop-orders-drop:<day>`). OPT-IN via `SHOP_ORDERS_WATCH_ENABLED=1`.
+   * Counts and shop names only: no member, link or order number.
+   */
+  'ops.tracking.shop_orders_drop': {
+    key: 'ops.tracking.shop_orders_drop',
+    label: 'Shops with far fewer orders per tap (daily, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} shop(s) got far fewer orders per tap`
+        : 'Shops got far fewer orders per tap';
+    },
+    lines: () => [
+      'Each shop below got far fewer orders for its recorded Shop Now taps in the last 7 days than its own rate in the 14 days before would give. Tracking may have broken for the shop: a lost member tag, a broken link or landing page, or the partner not reporting orders.',
+      'The 7 days end 2 days ago, so orders that reach us late are counted. Small shops are not judged.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Last 7 days (Bangkok)', vars.week),
+      ...optionalRow('Shops listed', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Taps (7 days)',
+      'Orders (7 days)',
+      'Orders expected',
+      'Orders per tap before',
+      'Orders per tap now',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 30 largest drops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      'For each shop, place a real Shop Now test order on Android and iOS and record it in Conversion Management, Test orders. If the order is not tracked, check the link and ask the partner.',
     ],
     cta: () => ({
       label: 'Open conversion management',

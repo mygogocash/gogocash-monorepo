@@ -61,6 +61,8 @@ import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
+import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
+import { ShopOrdersWatchService } from './shop-orders-watch.service';
 import {
   PartnerOrderNotice,
   PartnerOrderNoticeSchema,
@@ -167,6 +169,10 @@ import {
     // daily report, so TrackingTapModule is not imported.
     TapsVsConversionsWeeklyService,
     TapsVsConversionsWeeklyCron,
+    // #3133 F2: the daily shop orders watch. Read-only; taps are read by
+    // collection name like the reports above.
+    ShopOrdersWatchService,
+    ShopOrdersWatchCron,
   ],
   exports: [
     OpsAlertService,

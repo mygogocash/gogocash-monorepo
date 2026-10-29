@@ -30,6 +30,8 @@ import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
+import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
+import { ShopOrdersWatchService } from './shop-orders-watch.service';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -95,6 +97,13 @@ describe('OpsAlertModule wiring', () => {
     );
     expect(moduleRef.get(TapsVsConversionsWeeklyCron)).toBeInstanceOf(
       TapsVsConversionsWeeklyCron,
+    );
+    // #3133 F2: the daily shop orders watch and its cron resolve too.
+    expect(moduleRef.get(ShopOrdersWatchService)).toBeInstanceOf(
+      ShopOrdersWatchService,
+    );
+    expect(moduleRef.get(ShopOrdersWatchCron)).toBeInstanceOf(
+      ShopOrdersWatchCron,
     );
   });
 
