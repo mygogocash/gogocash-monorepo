@@ -3819,7 +3819,7 @@ export class AdminService {
     updateData: AdminCategoryUpdateData,
   ) {
     const data = await this.categoryModel.findById(id).exec();
-    if (!data) throw new Error('data not found');
+    if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
           updateData.image,
@@ -3868,7 +3868,7 @@ export class AdminService {
   ) {
     const data = await this.categoryModel.findById(id).exec();
     if (!data) {
-      throw new Error('data not found');
+      throw new NotFoundException('Category not found');
     }
     if (!updateData.image && !updateData.banner) {
       return this.categoryIntegrity.updateLegacyCategoryMetadata(
@@ -3916,7 +3916,9 @@ export class AdminService {
           .findOne({ _id: ownerId, lifecycle_status: 'active' })
           .session(session)
           .lean();
-        if (!current) throw new Error('Category not found or inactive');
+        if (!current) {
+          throw new NotFoundException('Category not found or inactive');
+        }
         const set: Record<string, unknown> = {};
         const replaced: unknown[] = [];
         if (updateData.name !== undefined) {
@@ -3950,7 +3952,11 @@ export class AdminService {
             { returnDocument: 'after', session },
           )
           .lean();
-        if (!updated) throw new Error('Category changed; refresh and retry');
+        if (!updated) {
+          throw new ConflictException(
+            'Category changed; refresh and try again.',
+          );
+        }
         await this.policyMediaCleanup.journalLegacyReplacements(
           {
             owner_type: 'category',

@@ -1632,7 +1632,9 @@ export class AuthService {
         provider: userExist?.provider || 'telegram',
       });
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        // Same response as the pre-update disabled check above: the Telegram
+        // entry points only surface 401/400/428, so a 403 would be rewrapped.
+        throw new UnauthorizedException('Telegram login failed');
       }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
@@ -1671,7 +1673,7 @@ export class AuthService {
       })
     ).user as UserDocument;
     if (user?.disabled) {
-      throw new Error('Your account has been disabled');
+      throw new UnauthorizedException('Telegram login failed');
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
@@ -4505,7 +4507,7 @@ export class AuthService {
       });
 
       if (decoded.type !== 'otp_verified') {
-        throw new Error('Invalid token type');
+        throw new UnauthorizedException('Invalid or expired temporary token');
       }
 
       return typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
@@ -4940,7 +4942,9 @@ export class AuthService {
         });
 
         if (user?.disabled) {
-          throw new Error('Your account has been disabled');
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
         }
 
         const tokens = await this.issueSessionTokens({
@@ -4983,7 +4987,9 @@ export class AuthService {
       ).user as UserDocument;
 
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        throw new ForbiddenException(
+          'This account is disabled. Contact support.',
+        );
       }
 
       const tokens = await this.issueSessionTokens({
@@ -4998,7 +5004,16 @@ export class AuthService {
         refresh_token: tokens.refresh_token,
       };
     } catch (error) {
-      throw new Error(error?.message || 'Email OTP login failed');
+      // Deliberate HTTP refusals (disabled account, registration source off,
+      // age attestation) keep their status; only unexpected failures become a
+      // 500, with the cause kept in the server log rather than the response.
+      if (error instanceof HttpException) throw error;
+      this.logger.error(
+        `Email OTP login failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new InternalServerErrorException('Email OTP login failed');
     }
   }
 }
