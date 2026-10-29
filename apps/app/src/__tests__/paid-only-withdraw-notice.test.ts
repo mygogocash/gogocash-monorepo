@@ -44,6 +44,7 @@ describe("#3107 paid-only notice > the cut-over on POST /withdraw/check", () => 
     ["blank", ""],
     ["a number", 1_794_502_800_000],
     ["null", null],
+    ["an array holding the instant", [BANGKOK_MIDNIGHT]],
   ])("normalizeCheckWithdrawResponse > given %s > then it drops the value, so no notice shows", (_label, value) => {
     expect(
       normalizeCheckWithdrawResponse({ ...WALLET, paidOnlyWithdrawFrom: value }),

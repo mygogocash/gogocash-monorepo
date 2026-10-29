@@ -511,6 +511,15 @@ describe('WithdrawController', () => {
         expect(result).toEqual({ balance: 100 });
         expect(result).not.toHaveProperty('paidOnlyWithdrawFrom');
       });
+
+      it('checkWithdraw > given a cut-over more than 45 days ago > then the notice has ended and the answer has no notice key', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2020-01-01T00:00:00+07:00';
+
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({ balance: 100 });
+        expect(result).not.toHaveProperty('paidOnlyWithdrawFrom');
+      });
     });
   });
 
