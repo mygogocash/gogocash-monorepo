@@ -276,12 +276,14 @@ export async function recordPayoutSource(
  * write has landed: never throws and never undoes it. A failure logs one
  * warning with ids and the error's kind only; the next sync run records the
  * payout. `mode` is passed only by a transactional writer's dry run, which runs
- * after its commit.
+ * after its commit. It can only be `dry-run` (#3114 L1): a passed mode skips
+ * resolvePayoutRecordDualWrite, so a passed `apply` could write before the
+ * sync has built `uniq_payout_record_origin`.
  */
 export async function recordPayoutAfterWrite(
   db: PayoutDualWriteDb | undefined,
   ref: PayoutSourceRef,
-  mode?: PayoutRecordDualWriteMode,
+  mode?: 'dry-run',
 ): Promise<void> {
   try {
     const resolved = mode ?? (await resolvePayoutRecordDualWrite(db));

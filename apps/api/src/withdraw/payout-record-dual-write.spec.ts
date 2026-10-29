@@ -530,6 +530,44 @@ describe('after a write that is not in a transaction', () => {
     expect(db.collection).not.toHaveBeenCalled();
     expect(lines(warn)).toEqual([]);
   });
+
+  it('given a forced dry run while the switch is 1 > logs what it would insert, reads no index and writes nothing', async () => {
+    process.env[ENV] = '1';
+    const row = createReward();
+    const fake = fakePayoutRecordsDb({ conversions: [row] });
+
+    await recordPayoutAfterWrite(
+      fake.db as never,
+      { origin: 'conversions', match: byId(row) },
+      'dry-run',
+    );
+
+    expect(fake.records).toEqual([]);
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).not.toContain('listIndexes');
+    expect(methods).not.toContain('updateOne');
+    expect(lines(log)).toEqual([
+      `payout_record_dual_write (dry-run) would insert origin=conversions id=${String(row._id)} record_type=payout_point_cash kind=create_reward status=approved`,
+    ]);
+    expect(lines(warn)).toEqual([]);
+  });
+
+  it('given a forced apply > the type refuses it, so every apply passes the index gate', () => {
+    // #3114 L1. The directive below is the assertion: `tsc --noEmit` covers
+    // spec files and fails on an unused '@ts-expect-error' the day the mode
+    // parameter accepts 'apply' again. A passed mode skips
+    // resolvePayoutRecordDualWrite, so a forced apply could write before the
+    // sync has built the unique origin index. Never called.
+    function forceApply() {
+      return recordPayoutAfterWrite(
+        undefined,
+        { origin: 'conversions', match: { _id: new Types.ObjectId() } },
+        // @ts-expect-error a forced apply would skip the index gate
+        'apply',
+      );
+    }
+    expect(forceApply).toEqual(expect.any(Function));
+  });
 });
 
 describe('the runbook', () => {
