@@ -626,6 +626,10 @@ describe('claim-attach claim fence (#3108 slice 3)', () => {
     expect(ctx.claimModel.find).toHaveBeenCalledWith({
       status: { $ne: 'rejected' },
     });
+    expect(ctx.conversionModel.findOne).toHaveBeenCalledWith({
+      conversion_id: '900003516',
+      source: { $in: ['involve', null] },
+    });
     expect(ctx.previews.docs).toHaveLength(1);
   });
 
@@ -664,6 +668,33 @@ describe('claim-attach claim fence (#3108 slice 3)', () => {
       });
       expect(ctx.previews.docs).toHaveLength(0);
     }
+  });
+
+  it('counts a claim whose member id is stored upper case and padded', async () => {
+    const paddedOther = ` ${OTHER_USER_ID.toUpperCase()} `;
+    const otherOnly = build({ claims: [claimDoc(CLAIM_2, paddedOther)] });
+
+    await expect(
+      otherOnly.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'claimed_by_other_member',
+      }),
+    });
+
+    const twoMembers = build({
+      claims: [claimDoc(CLAIM_1, USER_ID), claimDoc(CLAIM_2, paddedOther)],
+    });
+
+    await expect(
+      twoMembers.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'claims_conflict',
+      }),
+    });
   });
 
   it('lets the attach through when the other member claim was rejected', async () => {
@@ -786,6 +817,46 @@ describe('claim-attach claim fence (#3108 slice 3)', () => {
         metadata: expect.objectContaining({
           evidence_kind: 'member_claim',
           claim_ids: [CLAIM_1],
+        }),
+      }),
+      undefined,
+    );
+  });
+
+  it('lets the one member who filed two claims attach, as member_claim with both claim ids', async () => {
+    const ctx = build({
+      claims: [
+        claimDoc(CLAIM_1, USER_ID),
+        claimDoc(CLAIM_2, USER_ID, {
+          createdAt: new Date('2026-10-02T00:00:00.000Z'),
+        }),
+      ],
+    });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      PARAMS,
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+
+    expect(preview.summary).toMatchObject({
+      attachable: true,
+      evidence_kind: 'member_claim',
+      claims: [
+        expect.objectContaining({ claim_id: CLAIM_1 }),
+        expect.objectContaining({ claim_id: CLAIM_2 }),
+      ],
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+
+    await expect(
+      ctx.service.claimAttach(confirm(preview.preview_token), ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({ attached: true, operation_status: 'completed' });
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          evidence_kind: 'member_claim',
+          claim_ids: [CLAIM_1, CLAIM_2],
         }),
       }),
       undefined,

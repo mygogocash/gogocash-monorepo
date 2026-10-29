@@ -241,6 +241,24 @@ describe('the Unclaimed list (#3108 slice 3)', () => {
     expect(ctx.claimRows.maxTimeMS).toHaveBeenCalledWith(5000);
   });
 
+  it('lists one member with two claims as one claimant, attachable', async () => {
+    const ctx = build({
+      rows: [LAZADA_ROW],
+      claims: [claimDoc('c1', USER), claimDoc('c2', USER)],
+    });
+
+    const page = (await ctx.service.listUnclaimedConversions(
+      {},
+      HQ_ACCESS,
+    )) as { rows: ListedRow[] };
+
+    expect(page.rows[0]).toMatchObject({
+      claimant_ids: [USER],
+      attach_block: null,
+    });
+    expect(page.rows[0].claims).toHaveLength(2);
+  });
+
   it('reads no claims when no row names an order number', async () => {
     const ctx = build({
       rows: [
