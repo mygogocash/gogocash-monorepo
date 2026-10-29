@@ -246,6 +246,38 @@ export function programmeRulesAutoReturnGate(
   return { block: null, toleratedMissing: true };
 }
 
+/**
+ * #3884 slice 2 (owner rule, 22 Oct 2026): the rules gate for going live by
+ * itself. Same decisions as programmeRulesGoLiveBlock, except that with no
+ * operator record a reading the sync recorded as allowed passes. The stored copy
+ * of the partner text never passes alone, and prohibiting terms still refuse.
+ */
+export function programmeRulesAutoLiveGate(state: ProgrammeRulesState): {
+  block: ProgrammeRulesBlock | null;
+  viaPartnerTerms: boolean;
+} {
+  const block = programmeRulesGoLiveBlock(state);
+  if (!block) return { block: null, viaPartnerTerms: false };
+  if (block.code !== PROGRAMME_RULES_MISSING) {
+    return { block, viaPartnerTerms: false };
+  }
+  const terms = state.partnerTerms;
+  if (terms?.from === 'sync' && terms.cashback === 'allowed') {
+    return { block: null, viaPartnerTerms: true };
+  }
+  if (terms?.cashback === 'prohibited') {
+    return {
+      block: {
+        code: PROGRAMME_RULES_PROHIBIT_CASHBACK,
+        message:
+          "The partner's terms prohibit cashback, so this programme cannot go live.",
+      },
+      viaPartnerTerms: false,
+    };
+  }
+  return { block, viaPartnerTerms: false };
+}
+
 export type ProgrammeRulesStatus = {
   has_rules: boolean;
   /** The operator's answer, or `unknown` when there is no record. */
