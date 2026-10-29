@@ -46,20 +46,65 @@ row of that month, of a known kind, with a record id and only allowlisted
 fields, then prints the counts per kind. Compare them with the dry-run counts.
 A problem line names the line and the field, never the value.
 
-## 4. Store it (human step, not automated yet)
+## 4. Store it (automatic once switched on)
 
-1. Upload the file to the private ops archive location in our own storage
-   (for example `partner-reread-archive/YYYY-MM.ndjson`), with a 730-day
-   lifecycle rule.
-2. Download it back once and run the restore check on the downloaded copy.
+With `PARTNER_ARCHIVE_UPLOAD_ENABLED=1` on `gogocash-worker` (the `CRON_ENABLED`
+owner), the worker stores the archive itself:
+
+- **When:** daily at 05:15 Asia/Bangkok. Each run stores the previous calendar
+  month (UTC), one month per run. Earlier months use the manual steps under
+  "If the job is off".
+- **Object:** `partner-reread-archive/YYYY-MM.ndjson` in the private archive
+  bucket. It holds the same allowlisted rows as the script, with the same limit
+  of 50,000 rows per collection. A month over the limit is not stored at all.
+- **Upload:** at most 3 attempts, waiting 30 s and then 120 s between them. Each
+  storage call gives up after 120 s. A stored month is never overwritten.
+- **Read-back check:** after the upload the worker downloads the object and
+  checks it: allowlisted fields only, the right month, the same SHA-256 and the
+  same counts as the file it built.
+- **Daily re-check:** a month already stored is downloaded and checked again
+  each day, and is not rebuilt. A stored month that fails the check is reported,
+  never overwritten.
+- **Alert:** a failed or unconfigured run emails super admins
+  (`ops.archive.partner_orders_failed`), at most once a day per month. The worker
+  log carries the month, the counts and a reason word only, never a member id, a
+  file body, a key or an address. A good morning shows
+  `partner_archive_uploaded month=YYYY-MM` (or `partner_archive_present`) and no
+  `partner_archive_failed`.
+- **Off or misconfigured:** nothing is read or stored. Missing or invalid
+  settings, or a bucket named the same as the public media bucket (`R2_BUCKET`)
+  or the database backup bucket (`MONGO_BACKUP_R2_BUCKET`), are reported as not
+  configured.
+
+### Founder setup (names only, values never in chat or on a command line)
+
+1. Cloudflare dashboard, R2: create a new bucket (suggested
+   `gogocash-partner-archive`). Keep it private: no public access, no `r2.dev`
+   URL, no custom domain.
+2. On that bucket, add an object lifecycle rule: delete objects 730 days after
+   upload (prefix `partner-reread-archive/`). This is the 2-year rule.
+3. Create an R2 API token with Object Read and Write on that one bucket only.
+4. Railway dashboard, service `gogocash-worker`, production: add
+   `PARTNER_ARCHIVE_R2_ACCOUNT_ID`, `PARTNER_ARCHIVE_R2_ACCESS_KEY_ID`,
+   `PARTNER_ARCHIVE_R2_SECRET_ACCESS_KEY` and `PARTNER_ARCHIVE_R2_BUCKET` in the
+   dashboard's variable fields. Any time: the job ignores them while the switch
+   is off. A variable staged with skip-deploys goes live at the next deploy of
+   any kind.
+5. After the release that adds this job is in production, set
+   `PARTNER_ARCHIVE_UPLOAD_ENABLED=1` on `gogocash-worker`.
+
+### If the job is off (manual upload)
+
+1. Upload the file to the private archive bucket as
+   `partner-reread-archive/YYYY-MM.ndjson`, with the 730-day lifecycle rule.
+2. Download it back once and run the restore check (section 3) on the
+   downloaded copy.
 3. Delete the local copy.
 4. Confirm the database backup service also ran this month. This archive is
    not a database backup.
 
 ## Not automated yet
 
-- No scheduled monthly job and no upload: both need the owner to choose the
-  storage bucket and its access first.
 - A `tracking_taps` row with no linked order is deleted 90 days after the tap
   (retention by order status, #3109), so archive each month soon after it
   ends, or its earliest taps are already gone.

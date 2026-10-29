@@ -144,6 +144,12 @@ describe('audienceForOpsAlert', () => {
     ]);
   });
 
+  it('sends a failed monthly archive to super admins only (#3110)', () => {
+    expect(audienceForOpsAlert('ops.archive.partner_orders_failed')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is

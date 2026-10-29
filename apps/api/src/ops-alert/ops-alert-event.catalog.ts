@@ -56,6 +56,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_short_list',
   'ops.affiliate.catalogue_brands_hidden',
   'ops.affiliate.catalogue_brands_returned',
+  'ops.archive.partner_orders_failed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -600,6 +601,26 @@ function partnerReadReasonWords(reason?: string): string | undefined {
       return 'Impact sent orders with no currency';
     case 'IMPACT_NOT_CONFIGURED':
       return 'Impact credentials are not set';
+    default:
+      return undefined;
+  }
+}
+
+/** #3110: the archive job's closed failure reasons, in words. */
+function partnerArchiveReasonWords(reason?: string): string | undefined {
+  switch (reason?.trim()) {
+    case 'not_configured':
+      return 'The archive storage is switched on, but its settings are missing or wrong.';
+    case 'too_many_rows':
+      return 'The month has more rows than one archive file holds.';
+    case 'upload_failed':
+      return 'The storage did not accept the file after three tries.';
+    case 'built_file_invalid':
+    case 'restore_check_failed':
+    case 'stored_file_invalid':
+      return 'The stored copy did not read back correctly.';
+    case 'storage_or_database_error':
+      return 'The storage or the database did not answer.';
     default:
       return undefined;
   }
@@ -1879,6 +1900,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Accounts not erased', vars.count),
       ...optionalRow('Logins still to remove', vars.loginsPending),
       ...optionalRow('Night of', vars.occurredAt),
+    ],
+  },
+  /**
+   * #3110: the monthly archive of orders, taps and missing-order claims
+   * (member id only, private storage, kept two years) did not finish. Month,
+   * the reason in words and when; never a member, a file or a storage address.
+   */
+  'ops.archive.partner_orders_failed': {
+    key: 'ops.archive.partner_orders_failed',
+    label: 'Monthly orders archive not stored (ops)',
+    tag: 'Privacy',
+    subject: (vars) => {
+      const month = vars.cohort?.trim();
+      return month
+        ? `The orders archive for ${month} was not stored`
+        : 'The monthly orders archive was not stored';
+    },
+    lines: () => [
+      "Each month we keep a private copy of the month's orders, taps and missing-order claims, with the member id only, for two years. This month's copy did not finish.",
+      'Nothing in the database changed: the archive is a copy, and it is tried again every morning.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort),
+      ...optionalRow('What went wrong', partnerArchiveReasonWords(vars.reason)),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'If this email comes again tomorrow, send it to a developer.',
     ],
   },
   'ops.affiliate.involve_mint_quota_warn': {

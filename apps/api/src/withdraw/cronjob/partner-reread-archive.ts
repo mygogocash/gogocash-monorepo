@@ -8,6 +8,8 @@
  * file. Pure helpers; `scripts/archive-partner-reread-month.ts` does the I/O.
  */
 
+import { createHash } from 'node:crypto';
+
 import {
   involveCohortRange,
   isInvolveCohort,
@@ -235,4 +237,105 @@ export function verifyArchiveText(
     }
   });
   return { ok: problems.length === 0, counts, problems };
+}
+
+/** Where one month's archive lives in the archive bucket (#3110 slice 2). */
+export function partnerArchiveObjectKey(month: string): string {
+  archiveMonthBounds(month); // throws INVALID_COHORT for a bad month
+  return `partner-reread-archive/${month}.ndjson`;
+}
+
+/** The calendar month (UTC) before the one `now` falls in, as `YYYY-MM`. */
+export function previousArchiveMonth(now: Date): string {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth(); // 0-based: the previous month, 1-based
+  return month === 0
+    ? `${year - 1}-12`
+    : `${year}-${String(month).padStart(2, '0')}`;
+}
+
+/** One JSON row per line, with a trailing newline when there are rows. */
+export function serializeArchiveRows(
+  rows: readonly PartnerRereadArchiveRow[],
+): string {
+  return (
+    rows.map((row) => JSON.stringify(row)).join('\n') +
+    (rows.length > 0 ? '\n' : '')
+  );
+}
+
+export function archiveSha256(body: string): string {
+  return createHash('sha256').update(body, 'utf8').digest('hex');
+}
+
+/** The reads the archive needs, as the script and the job both call them. */
+export type ArchiveReadDb = {
+  collection(name: string): {
+    find(
+      filter: Record<string, unknown>,
+      options: { projection: Record<string, 1> },
+    ): {
+      sort(sort: Record<string, 1>): {
+        limit(count: number): { toArray(): Promise<Doc[]> };
+      };
+    };
+  };
+};
+
+/**
+ * Reads one month of orders, taps and claims, at most one row more than the
+ * limit per collection, so a month that does not fit is named in `tooMany`
+ * instead of being cut off.
+ */
+export async function readPartnerRereadArchiveMonth(
+  db: ArchiveReadDb,
+  month: string,
+): Promise<{
+  rows: PartnerRereadArchiveRow[];
+  found: { conversions: number; taps: number; claims: number };
+  tooMany: string[];
+}> {
+  const { start, endExclusive, startDate } = archiveMonthBounds(month);
+  // Text purchase dates (`YYYY-MM-DD...`) of this month sort below this.
+  const nextMonthDate = endExclusive.toISOString().slice(0, 10);
+  const limit = PARTNER_REREAD_ARCHIVE_ROW_LIMIT;
+  const read = (
+    name: keyof typeof ARCHIVE_PROJECTIONS,
+    filter: Record<string, unknown>,
+  ) =>
+    db
+      .collection(name)
+      .find(filter, { projection: { ...ARCHIVE_PROJECTIONS[name] } })
+      .sort({ _id: 1 })
+      .limit(limit + 1)
+      .toArray();
+  const conversions = await read('conversions', {
+    datetime_conversion: { $gte: start, $lt: endExclusive },
+  });
+  const taps = await read('tracking_taps', {
+    occurred_at: { $gte: start, $lt: endExclusive },
+  });
+  const claims = await read('missionorders', {
+    $or: [
+      { purchase_date: { $gte: start, $lt: endExclusive } },
+      {
+        purchase_date: { $in: [null] },
+        purchaseDate: { $gte: startDate, $lt: nextMonthDate },
+      },
+    ],
+  });
+  const tooMany = [
+    conversions.length > limit ? 'conversions' : null,
+    taps.length > limit ? 'tracking_taps' : null,
+    claims.length > limit ? 'missionorders' : null,
+  ].filter((name): name is string => name !== null);
+  return {
+    rows: toArchiveRows(month, { conversions, taps, claims }),
+    found: {
+      conversions: conversions.length,
+      taps: taps.length,
+      claims: claims.length,
+    },
+    tooMany,
+  };
 }
