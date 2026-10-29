@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
+  Logger,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -170,11 +171,28 @@ describe('ImpactAffiliateProvider', () => {
           exec: jest.fn().mockResolvedValue(storedRows),
         };
         mockOfferModel.find.mockReturnValue(findChain);
-        mockOfferModel.updateOne.mockResolvedValue({ matchedCount: 1 });
+        mockOfferModel.updateOne.mockResolvedValue({
+          matchedCount: 1,
+          modifiedCount: 1,
+        });
         mockImpactService.getActiveContracts.mockResolvedValue([
           activeContract('50251', '40.00'),
           activeContract('60000', '9'),
         ]);
+      });
+
+      let logSpy: jest.SpyInstance;
+      const logged = (): string[] =>
+        logSpy.mock.calls.map((call) => String(call[0]));
+
+      beforeEach(() => {
+        logSpy = jest
+          .spyOn(Logger.prototype, 'log')
+          .mockImplementation(() => undefined);
+      });
+
+      afterEach(() => {
+        logSpy.mockRestore();
       });
 
       it('given the switch is off > then it reads nothing and writes nothing', async () => {
@@ -224,7 +242,7 @@ describe('ImpactAffiliateProvider', () => {
         ]);
         mockOfferModel.updateOne
           .mockRejectedValueOnce(new Error('write conflict'))
-          .mockResolvedValueOnce({ matchedCount: 1 });
+          .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 });
         await expect(provider.syncOffers()).resolves.toEqual({ upserted: 1 });
         expect(mockOfferModel.updateOne).toHaveBeenCalledTimes(2);
       });
@@ -250,6 +268,104 @@ describe('ImpactAffiliateProvider', () => {
           'IMPACT_CONTRACTS_PAGE_CAP',
         );
         expect(mockOfferModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given every rate reads under 1 > then it writes nothing, and the summary counts them as rate_under_one', async () => {
+        process.env[SWITCH] = '1';
+        mockImpactService.getActiveContracts.mockResolvedValue([
+          activeContract('50251', '0.05'),
+          activeContract('50253', '0.5'),
+        ]);
+        await expect(provider.syncOffers()).resolves.toEqual({ upserted: 0 });
+        expect(mockOfferModel.updateOne).not.toHaveBeenCalled();
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' rate_under_one=2 '),
+        );
+      });
+
+      it('given no contract carries PayoutGroups > then the summary reports payout_groups_field_seen=0', async () => {
+        process.env[SWITCH] = 'dry-run';
+        await provider.syncOffers();
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' payout_groups_field_seen=0 '),
+        );
+      });
+
+      it('given a contract carries PayoutGroups, even an empty list > then the summary counts it', async () => {
+        process.env[SWITCH] = 'dry-run';
+        mockImpactService.getActiveContracts.mockResolvedValue([
+          {
+            ...activeContract('50251', '40.00'),
+            Terms: {
+              Currency: 'USD',
+              EventPayouts: [
+                {
+                  EventTypeName: 'Online Sale',
+                  DefaultPayoutRate: '40.00',
+                  PayoutGroups: [],
+                },
+              ],
+            },
+          },
+        ]);
+        await provider.syncOffers();
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' payout_groups_field_seen=1 '),
+        );
+      });
+
+      it('given an update matches no row > then it is not counted as written and prints no undo line', async () => {
+        process.env[SWITCH] = '1';
+        mockImpactService.getActiveContracts.mockResolvedValue([
+          activeContract('50251', '40.00'),
+          activeContract('50253', '12'),
+        ]);
+        mockOfferModel.updateOne
+          .mockResolvedValueOnce({ matchedCount: 0, modifiedCount: 0 })
+          .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 });
+        await expect(provider.syncOffers()).resolves.toEqual({ upserted: 1 });
+        expect(mockOfferModel.updateOne).toHaveBeenCalledTimes(2);
+        const undo = logged().filter((line) =>
+          line.startsWith('impact_catalogue_refresh_terms'),
+        );
+        expect(undo).toHaveLength(1);
+        expect(undo[0]).toContain('offer_id=50253');
+      });
+
+      it('given more than 200 changes > then every modified row has its undo line', async () => {
+        process.env[SWITCH] = '1';
+        const rows = Array.from({ length: 205 }, (_, i) => ({
+          offer_id: 1000 + i,
+          commissions: [{ Commission: '35% - 45%' }],
+        }));
+        findChain.exec.mockResolvedValue(rows);
+        mockImpactService.getActiveContracts.mockResolvedValue(
+          rows.map((row) => activeContract(String(row.offer_id), '40.00')),
+        );
+        await expect(provider.syncOffers()).resolves.toEqual({ upserted: 205 });
+        const undo = logged().filter((line) =>
+          line.startsWith('impact_catalogue_refresh_terms'),
+        );
+        expect(undo).toHaveLength(205);
+      });
+
+      it('prints the old and new labels of a changed programme, and no undo line for an unchanged one', async () => {
+        process.env[SWITCH] = '1';
+        findChain.exec.mockResolvedValue([
+          { offer_id: 50251, commissions: [{ Commission: '40%' }] },
+          { offer_id: 50253, commissions: [{ Commission: '10%' }] },
+        ]);
+        mockImpactService.getActiveContracts.mockResolvedValue([
+          activeContract('50251', '40.00'),
+          activeContract('50253', '12'),
+        ]);
+        await expect(provider.syncOffers()).resolves.toEqual({ upserted: 2 });
+        const undo = logged().filter((line) =>
+          line.startsWith('impact_catalogue_refresh_terms'),
+        );
+        expect(undo).toEqual([
+          'impact_catalogue_refresh_terms mode=apply offer_id=50253 from=["10%"] to=["12%"]',
+        ]);
       });
     });
   });

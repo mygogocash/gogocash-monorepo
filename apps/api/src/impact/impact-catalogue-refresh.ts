@@ -23,11 +23,14 @@
  * no campaign-level terms, and every event a plain percent from 1 to 100 or a
  * plain amount, with no conditional groups, adjustments or bonus tiers. Any
  * other contract leaves the stored terms as they are and is counted, so a run
- * never guesses a rate. A rate under 1 is refused too: Impact does not
- * document whether 5% reads `5` or `0.05`. The labels use the forms the
- * member-rate check reads (`parsePartnerRate` in member-rate-rule.ts): `5%`,
- * `USD 50.00`.
+ * never guesses a rate. A rate under 1 is never written either: Impact does not
+ * document whether 5% reads `5` or `0.05`, so it is counted as
+ * `rate_under_one`. The labels use the forms the member-rate check reads
+ * (`parsePartnerRate` in member-rate-rule.ts): `5%`, `USD 50.00`, cut to 2
+ * decimals with the shared `cutMoney2`, never rounded.
  */
+
+import { cutMoney2 } from '@gogocash/contracts';
 
 /** Only the literal `1` writes; `dry-run` reads, plans and logs, and writes nothing. */
 const IMPACT_CATALOGUE_REFRESH_ENV = 'IMPACT_CATALOGUE_REFRESH_ENABLED';
@@ -44,7 +47,10 @@ export function impactCatalogueRefreshMode(
 }
 
 export type ImpactTermsSkip =
-  'campaign_terms' | 'terms_conditional' | 'terms_unreadable';
+  | 'campaign_terms'
+  | 'terms_conditional'
+  | 'terms_unreadable'
+  | 'rate_under_one';
 
 export type ImpactTermsResult =
   { readonly labels: string[] } | { readonly skip: ImpactTermsSkip };
@@ -106,14 +112,18 @@ export function impactPartnerTerms(
     if (!rateText && !amountText) return { skip: 'terms_unreadable' };
     const rate = rateMatch ? Number(rateMatch[1]) : 0;
     const amount = amountText ? Number(amountText) : 0;
-    if (rate > 100 || (rate > 0 && rate < 1) || (rate > 0 && amount > 0)) {
+    if (rate > 100 || (rate > 0 && amount > 0)) {
       return { skip: 'terms_unreadable' };
     }
+    // Impact may send a fraction (0.05 for 5%): counted, and never written.
+    if (rate > 0 && rate < 1) {
+      return { skip: 'rate_under_one' };
+    }
     if (rate > 0) {
-      labels.push(`${Number(rate.toFixed(2))}%`);
+      labels.push(`${cutMoney2(rate)}%`);
     } else if (amount > 0) {
       if (!CURRENCY.test(currency)) return { skip: 'terms_unreadable' };
-      labels.push(`${currency} ${amount.toFixed(2)}`);
+      labels.push(`${currency} ${cutMoney2(amount).toFixed(2)}`);
     }
     // An event that states 0 (a free sign-up, say) pays nothing: no label.
   }
@@ -154,6 +164,8 @@ export interface ImpactRefreshCounts {
   campaign_terms: number;
   terms_conditional: number;
   terms_unreadable: number;
+  rate_under_one: number;
+  payout_groups_field_seen: number;
   not_stored: number;
   contract_unreadable: number;
 }
@@ -175,6 +187,21 @@ function storedLabels(commissions: unknown): string[] {
     }
   }
   return labels;
+}
+
+/**
+ * True when an event of the contract carries a PayoutGroups key, even an empty
+ * list. Impact returns that key only when it honours IrVersion 15 or later, so
+ * the run's count shows whether the conditional-terms check had the field to
+ * read.
+ */
+function carriesPayoutGroupsField(contract: Record<string, unknown>): boolean {
+  const terms = record(contract.Terms);
+  if (!terms || !Array.isArray(terms.EventPayouts)) return false;
+  return terms.EventPayouts.some((item: unknown) => {
+    const event = record(item);
+    return event !== null && 'PayoutGroups' in event;
+  });
 }
 
 /**
@@ -203,11 +230,16 @@ export function planImpactCatalogueRefresh(input: {
     campaign_terms: 0,
     terms_conditional: 0,
     terms_unreadable: 0,
+    rate_under_one: 0,
+    payout_groups_field_seen: 0,
     not_stored: 0,
     contract_unreadable: 0,
   };
   const active = new Map<number, Record<string, unknown>[]>();
   for (const contract of input.contracts) {
+    if (carriesPayoutGroupsField(contract)) {
+      counts.payout_groups_field_seen += 1;
+    }
     if (text(contract.Status).toUpperCase() !== 'ACTIVE') continue;
     const campaignId = positiveId(contract.CampaignId);
     if (campaignId === null) {

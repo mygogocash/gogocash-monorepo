@@ -128,7 +128,7 @@ describe('impactPartnerTerms (#3111 slice 3)', () => {
     // Under 1 cannot be told apart from a fraction (0.05 for 5%).
     expect(
       impactPartnerTerms(contract(1, [event({ DefaultPayoutRate: '0.05' })])),
-    ).toEqual(unreadable);
+    ).toEqual({ skip: 'rate_under_one' });
     expect(
       impactPartnerTerms(contract(1, [event({ DefaultPayoutRate: '150' })])),
     ).toEqual(unreadable);
@@ -156,6 +156,26 @@ describe('impactPartnerTerms (#3111 slice 3)', () => {
     expect(impactPartnerTerms({ CampaignId: '1', Status: 'ACTIVE' })).toEqual(
       unreadable,
     );
+  });
+
+  it('counts a rate under 1 as rate_under_one, never as a label, and reads 1 itself as 1%', () => {
+    for (const rate of ['0.5', '0.99']) {
+      expect(
+        impactPartnerTerms(contract(1, [event({ DefaultPayoutRate: rate })])),
+      ).toEqual({ skip: 'rate_under_one' });
+    }
+    expect(
+      impactPartnerTerms(contract(1, [event({ DefaultPayoutRate: '1' })])),
+    ).toEqual({ labels: ['1%'] });
+  });
+
+  it('cuts a partner percent or amount to 2 decimals, never rounds it up, as the other sync paths do', () => {
+    expect(
+      impactPartnerTerms(contract(1, [event({ DefaultPayoutRate: '7.125' })])),
+    ).toEqual({ labels: ['7.12%'] });
+    expect(
+      impactPartnerTerms(contract(1, [event({ DefaultPayout: '50.125' })])),
+    ).toEqual({ labels: ['USD 50.12'] });
   });
 
   it('PIN: given only events that pay 0 > then there is nothing to write', () => {
@@ -232,10 +252,47 @@ describe('planImpactCatalogueRefresh (#3111 slice 3)', () => {
       campaign_terms: 0,
       terms_conditional: 1,
       terms_unreadable: 0,
+      rate_under_one: 0,
+      payout_groups_field_seen: 1,
       not_stored: 1,
       contract_unreadable: 1,
     });
     expect(plan.noActiveContract).toEqual([50253]);
     expect(plan.updates.map((update) => update.offer_id)).not.toContain(60000);
+  });
+
+  it('reports every rate under 1 as rate_under_one and writes nothing', () => {
+    const plan = planImpactCatalogueRefresh({
+      stored: [{ offer_id: 1 }, { offer_id: 2 }],
+      contracts: [
+        contract(1, [event({ DefaultPayoutRate: '0.05' })]),
+        contract(2, [event({ DefaultPayoutRate: '0.5' })]),
+      ],
+      now: NOW,
+    });
+    expect(plan.updates).toEqual([]);
+    expect(plan.counts.rate_under_one).toBe(2);
+    expect(plan.counts.terms_unreadable).toBe(0);
+  });
+
+  it('reports payout_groups_field_seen 0 when no contract carries PayoutGroups', () => {
+    const plan = planImpactCatalogueRefresh({
+      stored: [{ offer_id: 1 }],
+      contracts: [contract(1, [event({ DefaultPayoutRate: '5' })])],
+      now: NOW,
+    });
+    expect(plan.counts.payout_groups_field_seen).toBe(0);
+  });
+
+  it('counts a contract whose events carry PayoutGroups even when the list is empty, and still reads its plain rate', () => {
+    const plan = planImpactCatalogueRefresh({
+      stored: [{ offer_id: 1 }],
+      contracts: [
+        contract(1, [event({ DefaultPayoutRate: '5', PayoutGroups: [] })]),
+      ],
+      now: NOW,
+    });
+    expect(plan.counts.payout_groups_field_seen).toBe(1);
+    expect(plan.updates.map((update) => update.to)).toEqual([['5%']]);
   });
 });

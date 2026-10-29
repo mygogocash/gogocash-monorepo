@@ -18,6 +18,7 @@ import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { ImpactService } from './impact.service';
 import {
   impactCatalogueRefreshMode,
+  type ImpactRefreshUpdate,
   planImpactCatalogueRefresh,
   type StoredImpactProgramme,
 } from './impact-catalogue-refresh';
@@ -169,7 +170,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
           // refresh's own clock is partner_last_synced_at, so updatedAt stays
           // the row's edit clock (the ops daily report and the merchant-domain
           // backfill read it).
-          await this.offerModel.updateOne(
+          const result = await this.offerModel.updateOne(
             {
               source: 'impact',
               offer_id: update.offer_id,
@@ -178,7 +179,13 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
             { $set: update.$set },
             { timestamps: false },
           );
-          written += 1;
+          // Counted only when the write modified a row. A row set to manual or
+          // removed since the read matches nothing: it is not written and gets
+          // no undo line.
+          if (result.modifiedCount === 1) {
+            written += 1;
+            if (update.changed) this.logTermsChange(mode, update);
+          }
         } catch (error) {
           saveFailed += 1;
           this.logger.warn(
@@ -188,17 +195,13 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
           );
         }
       }
+    } else {
+      // A dry run writes nothing: the same lines show what a write would change.
+      for (const update of plan.updates) {
+        if (update.changed) this.logTermsChange(mode, update);
+      }
     }
 
-    // Catalogue data only: programme ids and the partner's labels, before and
-    // after. These lines are the reference for undoing a refresh by hand.
-    for (const update of plan.updates
-      .filter((candidate) => candidate.changed)
-      .slice(0, IMPACT_REFRESH_MAX_LOG_IDS)) {
-      this.logger.log(
-        `impact_catalogue_refresh_terms mode=${mode} offer_id=${update.offer_id} from=${JSON.stringify(update.from)} to=${JSON.stringify(update.to)}`,
-      );
-    }
     if (plan.noActiveContract.length > 0) {
       this.logger.log(
         `impact_catalogue_refresh_no_active_contract offer_ids=${plan.noActiveContract
@@ -208,9 +211,16 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     }
     const counts = plan.counts;
     this.logger.log(
-      `impact_catalogue_refresh mode=${mode} stored=${counts.stored} contracts=${counts.contracts} refreshable=${counts.refreshed} changed=${counts.changed} unchanged=${counts.unchanged} written=${written} save_failed=${saveFailed} no_active_contract=${counts.no_active_contract} ambiguous_contracts=${counts.ambiguous_contracts} campaign_terms=${counts.campaign_terms} terms_conditional=${counts.terms_conditional} terms_unreadable=${counts.terms_unreadable} not_stored=${counts.not_stored} contract_unreadable=${counts.contract_unreadable}`,
+      `impact_catalogue_refresh mode=${mode} stored=${counts.stored} contracts=${counts.contracts} refreshable=${counts.refreshed} changed=${counts.changed} unchanged=${counts.unchanged} written=${written} save_failed=${saveFailed} no_active_contract=${counts.no_active_contract} ambiguous_contracts=${counts.ambiguous_contracts} campaign_terms=${counts.campaign_terms} terms_conditional=${counts.terms_conditional} terms_unreadable=${counts.terms_unreadable} rate_under_one=${counts.rate_under_one} payout_groups_field_seen=${counts.payout_groups_field_seen} not_stored=${counts.not_stored} contract_unreadable=${counts.contract_unreadable}`,
     );
     return { upserted: written };
+  }
+
+  /** The old and new labels of one changed programme: the undo reference for a run. */
+  private logTermsChange(mode: string, update: ImpactRefreshUpdate): void {
+    this.logger.log(
+      `impact_catalogue_refresh_terms mode=${mode} offer_id=${update.offer_id} from=${JSON.stringify(update.from)} to=${JSON.stringify(update.to)}`,
+    );
   }
 
   /**
