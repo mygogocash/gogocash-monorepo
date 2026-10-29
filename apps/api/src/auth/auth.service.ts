@@ -162,6 +162,16 @@ function verifiedEmailOf(user: unknown): string {
 }
 
 /**
+ * #4417: whether a stored email is the address a code just proved, once both
+ * are trimmed and lowercased. A blank one never matches.
+ */
+function sameEmail(stored: unknown, proven: unknown): boolean {
+  const a = typeof stored === 'string' ? stored.trim().toLowerCase() : '';
+  const b = typeof proven === 'string' ? proven.trim().toLowerCase() : '';
+  return a !== '' && a === b;
+}
+
+/**
  * Whether email-password sign-in reaches this account today: a password login
  * linked from Profile (`id_password`), or an account registered with one
  * (`id_firebase` is then that password login).
@@ -263,6 +273,16 @@ const ADD_SIGN_IN_SIGN_IN_METHODS = new Map<string, StepUpMethod>([
   ['phone', 'phone_code'],
 ]);
 
+/** #4417: the proof each Profile link spends, one purpose per route. */
+const SOCIAL_LINK_PURPOSES: Readonly<
+  Record<LinkableSocialProvider, AddSignInPurpose>
+> = {
+  google: 'social_link',
+  facebook: 'social_link',
+  line: 'line_link',
+  telegram: 'telegram_link',
+};
+
 function loginText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -274,7 +294,7 @@ function loginText(value: unknown): string {
  * account's main login (`id_firebase`), or (#4417, not for a first phone) a
  * fresh phone sign-in through a phone sign-up's own login. A login linked
  * from Profile never counts, and a retired password login never counts
- * (#4400). LINE and Telegram re-sign-ins come in a later slice. A member with
+ * (#4400). LINE and Telegram re-sign-ins come in a later slice (#3670 slice 2). A member with
  * none of these is told to contact support (SUPPORT_REQUIRED, the D19
  * fallback). An email or password login the session attached
  * (`email_linked_at`) counts only once it is 7 days old.
@@ -1482,6 +1502,8 @@ export class AuthService {
       terms_content_sha256: _termsContentSha256,
       market: _market,
       referral_id: _referralId,
+      // #4417: the add-sign-in proof is a GoGoCash sibling field too.
+      reauth_proof: _reauthProof,
       ...payload
     } = data;
     const telegramLoginBotToken = this.getTelegramLoginBotToken();
@@ -2591,7 +2613,12 @@ export class AuthService {
   /** GET /auth/social-links — what the Profile section renders from. */
   async getSocialLinks(userId: string) {
     const user = await this.requireLinkableUser(userId);
-    return this.socialLinkSummary(user);
+    return {
+      ...this.socialLinkSummary(user),
+      // #4417: the proofs that count for this member now, so the app offers
+      // only those at step 1, or the support path when there are none.
+      step_up_methods: stepUpMethods(user, 'social_link'),
+    };
   }
 
   /**
@@ -2713,18 +2740,16 @@ export class AuthService {
       });
     }
 
-    // #4417: a Google or Facebook login linked from Profile is a new sign-in
-    // method, so while ADD_SIGN_IN_STEP_UP_ENABLED=1 it spends a
-    // `social_link` proof. Checked after every refusal above, so a link that
-    // cannot land does not burn it, and a re-tap of a link that already
-    // landed needs none. LINE and Telegram links are #4417 slice 1b.
-    if (provider === 'google' || provider === 'facebook') {
-      await this.spendAddSignInProofIfRequired(
-        user,
-        'social_link',
-        reauthProof,
-      );
-    }
+    // #4417: a login linked from Profile is a new sign-in method, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 it spends the proof of its own route:
+    // `social_link` (Google, Facebook), `line_link` or `telegram_link`.
+    // Checked after every refusal above, so a link that cannot land does not
+    // burn it, and a re-tap of a link that already landed needs none.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      SOCIAL_LINK_PURPOSES[provider],
+      reauthProof,
+    );
 
     const updated = await this.userService.claimSocialIdentity(
       user._id,
@@ -2804,6 +2829,7 @@ export class AuthService {
     userId: string;
     accessToken?: string;
     idLine: string;
+    reauthProof?: string;
   }) {
     if (!payload.accessToken) {
       throw new UnauthorizedException(
@@ -2827,7 +2853,12 @@ export class AuthService {
       );
     }
 
-    return this.attachSocialIdentity(payload.userId, 'line', payload.idLine);
+    return this.attachSocialIdentity(
+      payload.userId,
+      'line',
+      payload.idLine,
+      payload.reauthProof,
+    );
   }
 
   /**
@@ -2840,6 +2871,7 @@ export class AuthService {
   async linkTelegramIdentity(payload: {
     userId: string;
     telegram: TelegramAuthDto;
+    reauthProof?: string;
   }) {
     if (!this.getTelegramLoginBotToken()) {
       throw new ServiceUnavailableException(
@@ -2870,6 +2902,7 @@ export class AuthService {
       payload.userId,
       'telegram',
       payload.telegram.id.toString(),
+      payload.reauthProof,
     );
   }
 
@@ -3076,6 +3109,17 @@ export class AuthService {
           'This wallet is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
       });
     }
+
+    // #4417: a MiniPay wallet signs in by itself, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 linking one spends a `minipay_link`
+    // proof. Checked after the owner checks above, so a wallet the caller
+    // already holds needs none and a wallet another member holds does not
+    // burn it.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      'minipay_link',
+      payload.reauth_proof,
+    );
 
     try {
       await this.userIdentityService.link({
@@ -3976,6 +4020,19 @@ export class AuthService {
               'Please sign in with your original method, then link LINE from your profile.',
           );
         }
+        // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1, a LINE sign-in never
+        // attaches a new LINE login to an existing account found by its
+        // email: that adds a sign-in method with no step-up, and this route
+        // has no session that could hold a proof. The member signs in with
+        // their original method and links LINE from Profile
+        // (POST /auth/link/line), which spends a `line_link` proof.
+        if (emailMatch && isAddSignInStepUpEnabled()) {
+          throw new ConflictException({
+            code: 'LINE_ACCOUNT_CONFLICT',
+            message:
+              'An account already exists for this email under a different sign-in method. Please sign in with your original method, then link LINE from your profile.',
+          });
+        }
         userExist = emailMatch;
       }
 
@@ -3995,7 +4052,16 @@ export class AuthService {
           // JWT for legacy LINE rows that predate id_firebase population.
           id_firebase: userExist.id_firebase || `line_${payload.id_line}`,
           provider: userExist.provider || 'line',
-          email_verified: payload.email ? true : userExist.email_verified,
+          // #4417 security fix, with the switch on or off: the code proves
+          // the address in the payload, and this sign-in never stores that
+          // address. Only the same stored address becomes verified; a
+          // different or missing one keeps its value, or FirebaseAuthGuard's
+          // verified-email fallback and the email-code step-up would trust an
+          // address nobody proved.
+          email_verified:
+            payload.email && sameEmail(userExist.email, payload.email)
+              ? true
+              : userExist.email_verified,
           // Keep the LINE profile photo when the account has none yet.
           ...(lineAvatarUrl && !userExist.avatar_url
             ? { avatar_url: lineAvatarUrl }

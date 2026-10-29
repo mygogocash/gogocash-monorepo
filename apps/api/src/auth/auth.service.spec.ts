@@ -72,7 +72,7 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
-import { AuthService } from './auth.service';
+import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import {
   getAdminAuth,
   getSecondaryAdminAuth,
@@ -127,6 +127,7 @@ function makeService(
     legalDocumentService?: {
       registrationTermsAcceptance: jest.Mock;
     };
+    reauthProofs?: { issue: jest.Mock; consume: jest.Mock };
   } = {},
 ) {
   const userService = {
@@ -252,6 +253,7 @@ function makeService(
     accountRegistration as any,
     legalDocumentService as any,
     userIdentityService as any,
+    overrides.reauthProofs as any,
   );
 
   return {
@@ -2893,6 +2895,188 @@ describe('AuthService', () => {
         id_line: payload.id_line,
       });
     });
+
+    // --- #4417: a code proves one address, never another ---------------------
+    // The sign-in never stores the address the code proved, so only that same
+    // stored address may become verified (security fix, any switch state).
+    it('signInLine > given an id_line link whose stored email differs from the code > then the stored email stays unverified (#4417 security fix)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'typo.address@gogocash.co',
+        email_verified: false,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: false }),
+      );
+    });
+
+    it('signInLine > given an id_line link with no stored email > then a code for any address marks nothing verified (#4417 security fix)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: undefined,
+        email_verified: undefined,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update.mock.calls[0][1].email_verified).not.toBe(true);
+    });
+
+    it('PIN: signInLine > given a code for the stored address > then it still marks that address verified', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'Member@GoGoCash.co',
+        email_verified: false,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    describe('while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+      let previous: string | undefined;
+
+      beforeEach(() => {
+        previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        } else {
+          process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+        }
+      });
+
+      it('signInLine > given a verified-email match > then it attaches no LINE login, writes nothing and mints no session (#4417)', async () => {
+        const existing = makeUser({
+          id_firebase: 'fb-original',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          provider: 'google.com',
+          id_line: 'U-other',
+        });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null) // by id_line
+              .mockResolvedValueOnce(existing), // by email
+            update: jest.fn(),
+          },
+        });
+        jwtService.verify.mockReturnValue({
+          type: 'otp_verified',
+          email: 'member@gogocash.co',
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        const error = await service
+          .signInLine(
+            { ...payload, email: 'member@gogocash.co' },
+            'token',
+            'temp-token',
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'LINE_ACCOUNT_CONFLICT',
+        });
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(userService.createFromFirebase).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('PIN: signInLine > given an existing id_line link > then it still signs in (#4417)', async () => {
+        const existing = makeUser({
+          id_line: payload.id_line,
+          provider: 'line',
+        });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        await expect(
+          service.signInLine(payload, 'token'),
+        ).resolves.toMatchObject({ is_new_user: false, auth_flow: 'login' });
+        expect(userService.update).toHaveBeenCalledWith(
+          existing._id,
+          expect.objectContaining({ id_line: payload.id_line }),
+        );
+      });
+    });
   });
 
   // --- signInTelegram -------------------------------------------------------
@@ -4672,6 +4856,131 @@ describe('AuthService', () => {
           signature: '0x' + '1'.repeat(130),
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    describe('while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+      let previous: string | undefined;
+
+      beforeEach(() => {
+        previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        } else {
+          process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+        }
+      });
+
+      function walletHarness(
+        options: { consumeResult?: unknown; ownedByCaller?: boolean } = {},
+      ) {
+        // A Google member with a verified email: it can prove it is them.
+        const user = makeUser({
+          id_firebase: 'real-uid',
+          provider: 'google.com',
+          email_verified: true,
+        });
+        const link = jest.fn().mockResolvedValue({});
+        const reauthProofs = {
+          issue: jest.fn(),
+          consume: jest
+            .fn()
+            .mockResolvedValue(
+              options.consumeResult ?? { ok: true, method: 'email_code' },
+            ),
+        };
+        const harness = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(user),
+            update: jest
+              .fn()
+              .mockResolvedValue({ ...user, address: ADDRESS.toLowerCase() }),
+          },
+          userIdentityService: {
+            findByProviderExternal: jest
+              .fn()
+              .mockResolvedValue(
+                options.ownedByCaller ? { user_id: user._id } : null,
+              ),
+            link,
+          },
+          reauthProofs,
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        harness.siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'linknonce',
+        });
+        return { ...harness, link, reauthProofs };
+      }
+
+      const siwe = () => ({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      it('linkMiniPayIdentity > given no proof > then it refuses and writes no identity (#4417)', async () => {
+        const { service, link } = walletHarness();
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, siwe())
+          .catch((caught: unknown) => caught);
+
+        expect((error as BadRequestException).getResponse()).toMatchObject({
+          code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+        });
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('linkMiniPayIdentity > given a minipay_link proof > then it spends it and links (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness();
+
+        await expect(
+          service.linkMiniPayIdentity(USER_ID, {
+            ...siwe(),
+            reauth_proof: 'proof-m',
+          }),
+        ).resolves.toMatchObject({ already_linked: false });
+        expect(reauthProofs.consume).toHaveBeenCalledWith(
+          expect.objectContaining({
+            proof: 'proof-m',
+            purpose: 'minipay_link',
+            userId: USER_ID,
+            subject: USER_ID,
+          }),
+        );
+        expect(link).toHaveBeenCalledTimes(1);
+      });
+
+      it('linkMiniPayIdentity > given a proof the store rejects > then it refuses and writes no identity (#4417)', async () => {
+        const { service, link } = walletHarness({
+          consumeResult: { ok: false, reason: 'PROOF_INVALID' },
+        });
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, { ...siwe(), reauth_proof: 'proof-x' })
+          .catch((caught: unknown) => caught);
+
+        expect((error as BadRequestException).getResponse()).toMatchObject({
+          code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+        });
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('PIN: linkMiniPayIdentity > given the caller already owns the wallet > then it needs no proof (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness({
+          ownedByCaller: true,
+        });
+
+        await expect(
+          service.linkMiniPayIdentity(USER_ID, siwe()),
+        ).resolves.toMatchObject({ already_linked: true });
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(link).not.toHaveBeenCalled();
+      });
     });
   });
 

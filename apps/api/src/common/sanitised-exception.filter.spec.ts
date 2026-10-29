@@ -125,6 +125,7 @@ const PINNED_AUTH_FLOW_ERROR_CODES = [
   'SIGN_IN_MISMATCH',
   'PROOF_METHOD_NOT_AVAILABLE',
   'ADD_SIGN_IN_PROOF_REQUIRED',
+  'LINE_ACCOUNT_CONFLICT',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

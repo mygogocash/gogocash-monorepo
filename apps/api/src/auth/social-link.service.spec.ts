@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
@@ -32,7 +33,7 @@ jest.mock('./firebase-admin.provider', () => ({
 }));
 
 import axios from 'axios';
-import { AuthService } from './auth.service';
+import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import { TelegramAuthDto } from './dto/auth.dto';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 
@@ -58,6 +59,7 @@ function makeService(
   overrides: {
     userService?: Partial<Record<string, jest.Mock>>;
     config?: Record<string, string>;
+    reauthProofs?: { issue: jest.Mock; consume: jest.Mock };
   } = {},
 ) {
   const userService = {
@@ -119,6 +121,8 @@ function makeService(
         effectiveAt: '2026-08-02T00:00:00.000Z',
       }),
     } as any,
+    undefined,
+    overrides.reauthProofs as any,
   );
 
   return { service, userService, telegramAuthReplayModel };
@@ -719,6 +723,7 @@ describe('AuthService social linking', () => {
           telegram: true,
         },
         sign_in_methods: ['line', 'telegram'],
+        step_up_methods: [],
       });
     });
 
@@ -808,6 +813,236 @@ describe('AuthService social linking', () => {
           provider: 'google.com',
         }),
       );
+    });
+  });
+});
+
+async function refusalCode(promise: Promise<unknown>) {
+  const error = await promise.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(HttpException);
+  return ((error as HttpException).getResponse() as { code?: string }).code;
+}
+
+describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+  let previous: string | undefined;
+
+  beforeEach(() => {
+    previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+    process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
+  });
+
+  afterEach(() => {
+    if (previous === undefined)
+      delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    else process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+  });
+
+  // A password sign-up: it can prove it is them, so a missing proof is not
+  // SUPPORT_REQUIRED.
+  const member = () =>
+    makeUser({ id_firebase: 'real-uid', provider: 'password', id_line: '' });
+
+  function withProofs(
+    consumeResult: unknown = { ok: true, method: 'password' },
+  ) {
+    const reauthProofs = {
+      issue: jest.fn(),
+      consume: jest.fn().mockResolvedValue(consumeResult),
+    };
+    const harness = makeService({ reauthProofs });
+    harness.userService.findOne.mockResolvedValue(member());
+    harness.userService.claimSocialIdentity.mockImplementation(
+      async (_id: unknown, field: string, value: string) => ({
+        ...member(),
+        [field]: value,
+      }),
+    );
+    return { ...harness, reauthProofs };
+  }
+
+  it('refuses a LINE link without a proof and claims nothing', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    expect(
+      await refusalCode(
+        service.linkLineIdentity({
+          accessToken: 'line-token',
+          idLine: 'U999',
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('links LINE with a line_link proof and spends it for this member', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    await service.linkLineIdentity({
+      accessToken: 'line-token',
+      idLine: 'U999',
+      userId: USER_ID,
+      reauthProof: 'proof-l',
+    });
+
+    expect(reauthProofs.consume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proof: 'proof-l',
+        userId: USER_ID,
+        purpose: 'line_link',
+        subject: USER_ID,
+      }),
+    );
+    expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+      USER_ID,
+      'id_line',
+      'U999',
+    );
+  });
+
+  it('refuses a LINE link whose proof the store rejects', async () => {
+    const { service, userService } = withProofs({
+      ok: false,
+      reason: 'PROOF_INVALID',
+    });
+    mockLineHttp();
+
+    expect(
+      await refusalCode(
+        service.linkLineIdentity({
+          accessToken: 'line-token',
+          idLine: 'U999',
+          userId: USER_ID,
+          reauthProof: 'proof-other-route',
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Telegram link without a proof and claims nothing', async () => {
+    const { service, userService } = withProofs();
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('links Telegram with reauth_proof in the body: the widget signature still verifies', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    const telegram = {
+      ...signedTelegramAuthDto('bot-secret'),
+      reauth_proof: 'proof-t',
+    };
+
+    await service.linkTelegramIdentity({
+      telegram,
+      userId: USER_ID,
+      reauthProof: 'proof-t',
+    });
+
+    expect(reauthProofs.consume).toHaveBeenCalledWith(
+      expect.objectContaining({ proof: 'proof-t', purpose: 'telegram_link' }),
+    );
+    expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+      USER_ID,
+      'id_telegram',
+      '77',
+    );
+  });
+
+  it('tells a member with no proof that counts to contact support', async () => {
+    const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+    const { service, userService } = makeService({ reauthProofs });
+    // LINE only: no email, no phone, no password.
+    userService.findOne.mockResolvedValue(makeUser());
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('SUPPORT_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('PIN: with the switch off, a LINE link needs no proof, as today', async () => {
+    delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    await service.linkLineIdentity({
+      accessToken: 'line-token',
+      idLine: 'U999',
+      userId: USER_ID,
+    });
+
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
+    expect(userService.claimSocialIdentity).toHaveBeenCalled();
+  });
+});
+
+describe('GET /auth/social-links: step_up_methods (#4417)', () => {
+  it('lists the proofs that count: email code and own password for a password sign-up', async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        id_firebase: 'pw-uid',
+        provider: 'password',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        id_line: undefined,
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: ['email_code', 'password'],
+    });
+  });
+
+  it("lists a phone sign-up's own phone login", async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        id_firebase: 'phone-uid',
+        provider: 'phone',
+        verified_phone_e164: '+66844444444',
+        id_line: undefined,
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: ['phone_code'],
+    });
+  });
+
+  it('lists nothing for an email the session linked an hour ago', async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        email: 'member@gogocash.co',
+        email_verified: true,
+        email_linked_at: new Date(Date.now() - 60 * 60_000),
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: [],
     });
   });
 });

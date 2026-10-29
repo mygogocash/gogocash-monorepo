@@ -54,4 +54,8 @@ export const AUTH_FLOW_ERROR_CODES = [
   'SIGN_IN_MISMATCH',
   'PROOF_METHOD_NOT_AVAILABLE',
   'ADD_SIGN_IN_PROOF_REQUIRED',
+  // #4417 slice 1b: POST /auth/line-login refuses to attach LINE to an
+  // existing account found by its email while ADD_SIGN_IN_STEP_UP_ENABLED=1
+  // (apps/app/src/auth/lineLogin.ts maps it to its "account-link-failed" copy).
+  'LINE_ACCOUNT_CONFLICT',
 ] as const;

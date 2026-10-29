@@ -229,6 +229,21 @@ export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
   @IsString()
   @IsOptional()
   referral_id?: string;
+
+  /**
+   * GoGoCash sibling field, NOT part of Telegram's signed payload; stripped before HMAC verification.
+   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
+   * (`line_link`, `telegram_link` or `minipay_link`), needed while
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**
@@ -361,7 +376,7 @@ export class ProveForSignInAddDto {
   @ApiProperty({
     enum: [...ADD_SIGN_IN_PURPOSES],
     description:
-      'The add route the proof is for: phone_add (POST /auth/firebase), social_link (POST /auth/link/social) or email_password_link (POST /auth/link/email-password)',
+      'The add route the proof is for: phone_add (POST /auth/firebase), social_link (POST /auth/link/social), email_password_link (POST /auth/link/email-password), line_link (POST /auth/link/line), telegram_link (POST /auth/link/telegram) or minipay_link (POST /auth/identities/minipay/link)',
   })
   @IsString()
   @IsIn([...ADD_SIGN_IN_PURPOSES])
@@ -510,6 +525,20 @@ export class LinkLineDto {
   @IsString()
   @IsNotEmpty()
   id_line: string;
+
+  /**
+   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
+   * (`line_link`, `telegram_link` or `minipay_link`), needed while
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**
@@ -610,6 +639,20 @@ export class MiniPaySiweLinkDto {
     message: 'signature must be a 0x-prefixed 130-char hex string',
   })
   signature: string;
+
+  /**
+   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
+   * (`line_link`, `telegram_link` or `minipay_link`), needed while
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 export class LineAuthDto extends RegistrationTermsEvidenceDto {

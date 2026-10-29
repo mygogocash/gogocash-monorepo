@@ -626,7 +626,8 @@ export class AuthController {
    * Returns a single-use `reauth_proof` (10 minutes) for the one add route
    * named by `purpose`: `phone_add` for POST /auth/firebase, `social_link` for
    * POST /auth/link/social, `email_password_link` for POST
-   * /auth/link/email-password. Those routes need it while
+   * /auth/link/email-password, and `line_link`, `telegram_link` and
+   * `minipay_link` for the LINE, Telegram and MiniPay links. Those routes need it while
    * ADD_SIGN_IN_STEP_UP_ENABLED=1 (a first phone also while
    * PHONE_ADD_STEP_UP_ENABLED=1). The proof is never logged, and only its
    * hash is stored.
@@ -854,6 +855,7 @@ export class AuthController {
       accessToken: lineAccessToken?.trim() || undefined,
       idLine: body.id_line,
       userId: id,
+      reauthProof: body.reauth_proof,
     });
   }
 
@@ -868,7 +870,11 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Identity linked' })
   async linkTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
-    return this.auth.linkTelegramIdentity({ telegram: body, userId: id });
+    return this.auth.linkTelegramIdentity({
+      telegram: body,
+      userId: id,
+      reauthProof: body.reauth_proof,
+    });
   }
 
   @Delete('link/:provider')
