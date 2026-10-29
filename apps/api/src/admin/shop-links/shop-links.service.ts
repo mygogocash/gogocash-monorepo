@@ -541,8 +541,9 @@ export class ShopLinksService {
    * for every shop on the page whose link names its Shopee shop number.
    * Nothing is read when no link on the page does. The counts are extra
    * information: if the read fails or runs past ORDER_COUNTS_MAX_TIME_MS, the
-   * page still lists its shops, with no counts (null), and only the error name
-   * is logged.
+   * page still lists its shops, with no counts (null). The log line carries the
+   * error name and the server's one-word code name when it gives one, never the
+   * message.
    */
   private async orderCountsByShopId(
     rows: StoredShopLink[],

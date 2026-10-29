@@ -671,7 +671,7 @@ describe('ShopLinksService (#2835)', () => {
       });
     });
 
-    it('given the order count read fails > still lists every shop with no counts, and logs only the error name', async () => {
+    it('given the order count read fails > still lists every shop with no counts, and logs the error name and the server code, never the message', async () => {
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
