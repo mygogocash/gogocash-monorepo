@@ -1002,14 +1002,11 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
   it('tells a member with no proof that counts to contact support', async () => {
     const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
     const { service, userService } = makeService({ reauthProofs });
-    // MiniPay only: no email, phone or password, and no LINE or Telegram
-    // main login (#3670 slice 2b gave LINE-only members a proof).
+    // A legacy LINE row with no LINE id on file: no email, phone or password,
+    // and no main LINE, Telegram or MiniPay login (#3670 slices 2b and 2c
+    // gave LINE- and MiniPay-only members a proof).
     userService.findOne.mockResolvedValue(
-      makeUser({
-        id_firebase: `minipay:0x${'a'.repeat(40)}`,
-        provider: 'minipay',
-        id_line: '',
-      }),
+      makeUser({ id_firebase: 'line_Ulegacy', id_line: '' }),
     );
 
     expect(
@@ -1021,6 +1018,37 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
       ),
     ).toBe('SUPPORT_REQUIRED');
     expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('asks a MiniPay-only member for a proof instead of sending them to support (#3670 slice 2c)', async () => {
+    const previousMiniPay = process.env.MINIPAY_ENABLED;
+    process.env.MINIPAY_ENABLED = 'true';
+    try {
+      const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+      const { service, userService } = makeService({ reauthProofs });
+      // MiniPay only, created with MiniPay: its wallet can now prove it is them.
+      userService.findOne.mockResolvedValue(
+        makeUser({
+          id_firebase: `minipay:0x${'a'.repeat(40)}`,
+          provider: 'minipay',
+          id_line: '',
+        }),
+      );
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({
+            telegram: signedTelegramAuthDto('bot-secret'),
+            userId: USER_ID,
+          }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    } finally {
+      if (previousMiniPay === undefined) delete process.env.MINIPAY_ENABLED;
+      else process.env.MINIPAY_ENABLED = previousMiniPay;
+    }
   });
 
   it('asks a LINE-only member for a proof instead of sending them to support (#3670 slice 2b)', async () => {

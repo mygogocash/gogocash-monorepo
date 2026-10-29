@@ -66,6 +66,8 @@ export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
  *   through the account's main Telegram login.
  * - `line` (#3670 slice 2b): a fresh LINE sign-in (an ID token) through the
  *   account's main LINE login.
+ * - `minipay` (#3670 slice 2c): a fresh SIWE signature by the account's main
+ *   MiniPay wallet over a member- and purpose-bound nonce.
  */
 export const REAUTH_PROOF_METHODS = [
   'phone_code',
@@ -75,6 +77,7 @@ export const REAUTH_PROOF_METHODS = [
   'facebook',
   'telegram',
   'line',
+  'minipay',
 ] as const;
 export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
 

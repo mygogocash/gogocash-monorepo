@@ -16,6 +16,7 @@ import axios from 'axios';
 import { UserService } from 'src/user/user.service';
 import {
   LineAuthDto,
+  MiniPayReauthDto,
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
   SignInDto,
@@ -24,7 +25,10 @@ import {
   TelegramReauthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
-import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import {
+  assertMiniPayEnabled,
+  isMiniPayEnabled,
+} from 'src/common/minipay-gate';
 import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
 import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
@@ -254,7 +258,13 @@ function linkedLoginTooRecent(
 }
 
 type StepUpMethod =
-  'email_code' | 'password' | 'facebook' | 'phone_code' | 'telegram' | 'line';
+  | 'email_code'
+  | 'password'
+  | 'facebook'
+  | 'phone_code'
+  | 'telegram'
+  | 'line'
+  | 'minipay';
 
 /**
  * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
@@ -292,7 +302,8 @@ function loginText(value: unknown): string {
 
 /**
  * #3670 slice 2: a re-sign-in through the account's main LINE or Telegram
- * login counts only while PHONE_ADD_STEP_UP_ENABLED=1 or
+ * login, or (slice 2c) a signature by its main MiniPay wallet, counts only
+ * while PHONE_ADD_STEP_UP_ENABLED=1 or
  * ADD_SIGN_IN_STEP_UP_ENABLED=1. Those switches are the only reason these
  * proofs are spent, so with both off nothing changes, including what
  * GET /auth/social-links lists.
@@ -334,6 +345,23 @@ function mainLineId(user: unknown): string {
 }
 
 /**
+ * #3670 slice 2c: the account's main MiniPay wallet as `0x` + 40 lower-case
+ * hex, or '' when a MiniPay wallet is not its main login. A MiniPay sign-up
+ * stores `id_firebase = minipay:<lower-case address>` (signInMiniPaySiwe),
+ * and MiniPay sign-in finds the account by exactly that value, so this is
+ * the one wallet that always signs in to it. A wallet linked from Profile
+ * only sets `address` and a `user_identities` row, so it never matches.
+ * Neither `address` (the member can edit it) nor `provider` (MiniPay sign-in
+ * rewrites it) is read. MiniPay sign-in never writes `minipay:` into an
+ * existing account's `id_firebase`, blank or not.
+ */
+function mainMiniPayAddress(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const match = /^minipay:(0x[0-9a-f]{40})$/.exec(loginText(row.id_firebase));
+  return match ? match[1] : '';
+}
+
+/**
  * #3670 (D19) and #4417: the ways this member can prove it is them before a
  * sign-in method is added: a code to their verified email (a Google member's
  * Gmail too), their own password, a fresh Facebook sign-in through the
@@ -343,8 +371,9 @@ function mainLineId(user: unknown): string {
  * (#4400). #3670 slice 2a: a fresh Telegram confirmation through the
  * account's main Telegram login ({@link mainTelegramId}) counts too, for
  * every purpose, while a step-up switch is on; #3670 slice 2b: so does a
- * fresh LINE sign-in through its main LINE login ({@link mainLineId}). A
- * member with
+ * fresh LINE sign-in through its main LINE login ({@link mainLineId}), and
+ * (#3670 slice 2c, where MiniPay is on) a fresh signature by its main
+ * MiniPay wallet ({@link mainMiniPayAddress}). A member with
  * none of these is told to contact support (SUPPORT_REQUIRED, the D19
  * fallback). An email or password login the session attached
  * (`email_linked_at`) counts only once it is 7 days old.
@@ -397,6 +426,16 @@ function stepUpMethods(
   // main LINE login, on the same terms as Telegram above.
   if (reSignInProofsEnabled() && mainLineId(user) !== '') {
     methods.push('line');
+  }
+  // #3670 slice 2c: a fresh signature by the account's main MiniPay wallet
+  // over a member- and purpose-bound nonce, on the same terms as Telegram and
+  // LINE, and only where MiniPay is on (isMiniPayEnabled).
+  if (
+    reSignInProofsEnabled() &&
+    isMiniPayEnabled() &&
+    mainMiniPayAddress(user) !== ''
+  ) {
+    methods.push('minipay');
   }
   return methods;
 }
@@ -486,6 +525,14 @@ function proofMethodNotAvailable(): BadRequestException {
   return new BadRequestException({
     code: 'PROOF_METHOD_NOT_AVAILABLE',
     message: 'Confirm it is you with another sign-in method, then try again.',
+  });
+}
+
+/** #4417: the purpose is not one of the add routes (ADD_SIGN_IN_PURPOSES). */
+function proofPurposeInvalid(): BadRequestException {
+  return new BadRequestException({
+    code: 'PROOF_PURPOSE_INVALID',
+    message: 'Choose the sign-in method you are adding, then try again.',
   });
 }
 
@@ -1977,6 +2024,7 @@ export class AuthService {
       firebaseIdToken?: string;
       telegram?: TelegramReauthDto;
       lineIdToken?: string;
+      miniPay?: MiniPayReauthDto;
     },
     now = new Date(),
   ) {
@@ -1994,7 +2042,10 @@ export class AuthService {
    * 2a) is a Login Widget result from a fresh confirmation with the account's
    * main Telegram login ({@link proveWithTelegram}). `lineIdToken` (#3670
    * slice 2b) is the ID token of a fresh LINE login with the account's main
-   * LINE login ({@link proveWithLine}). Exactly one of them.
+   * LINE login ({@link proveWithLine}). `miniPay` (#3670 slice 2c) is a SIWE
+   * message and signature by the account's main MiniPay wallet over a nonce
+   * from POST /auth/reauth/minipay-nonce ({@link proveWithMiniPay}). Exactly
+   * one of them.
    *
    * Returns a single-use, 10-minute proof for `purpose` only: only the add
    * route of that purpose spends it ({@link spendAddSignInProof}). Nothing is
@@ -2009,15 +2060,13 @@ export class AuthService {
       firebaseIdToken?: string;
       telegram?: TelegramReauthDto;
       lineIdToken?: string;
+      miniPay?: MiniPayReauthDto;
     },
     now = new Date(),
   ) {
     const purpose = input.purpose;
     if (!(ADD_SIGN_IN_PURPOSES as readonly string[]).includes(purpose)) {
-      throw new BadRequestException({
-        code: 'PROOF_PURPOSE_INVALID',
-        message: 'Choose the sign-in method you are adding, then try again.',
-      });
+      throw proofPurposeInvalid();
     }
     const idToken =
       typeof input.firebaseIdToken === 'string'
@@ -2034,21 +2083,29 @@ export class AuthService {
       !Array.isArray(input.telegram)
         ? input.telegram
         : undefined;
+    // #3670 slice 2c: a MiniPay wallet's SIWE message and signature.
+    const miniPay =
+      input.miniPay &&
+      typeof input.miniPay === 'object' &&
+      !Array.isArray(input.miniPay)
+        ? input.miniPay
+        : undefined;
     let given = 0;
     if (idToken) given += 1;
     if (tempToken) given += 1;
     if (telegram) given += 1;
     if (lineIdToken) given += 1;
+    if (miniPay) given += 1;
     if (given !== 1) {
       throw new BadRequestException({
         code: 'PROOF_METHOD_REQUIRED',
         message: 'Confirm it is you with one sign-in method, then try again.',
       });
     }
-    // #3670 slice 2: Telegram and LINE proofs count only while a step-up
-    // switch is on. Refused here, before the account is read and before any
-    // call to LINE.
-    if ((telegram || lineIdToken) && !reSignInProofsEnabled()) {
+    // #3670 slice 2: Telegram, LINE and MiniPay proofs count only while a
+    // step-up switch is on. Refused here, before the account is read, before
+    // any call to LINE and before any nonce is spent.
+    if ((telegram || lineIdToken || miniPay) && !reSignInProofsEnabled()) {
       throw proofMethodNotAvailable();
     }
 
@@ -2078,6 +2135,10 @@ export class AuthService {
         revokedAt,
         now,
       );
+    }
+
+    if (miniPay) {
+      return this.proveWithMiniPay(user, purpose, methods, miniPay, now);
     }
 
     if (idToken) {
@@ -2293,6 +2354,150 @@ export class AuthService {
       throw error;
     }
     return this.issueAddSignInProof(user, purpose, 'line', now);
+  }
+
+  /**
+   * #3670 slice 2c: step 1a of a MiniPay "prove it's you" (POST
+   * /auth/reauth/minipay-nonce). Stores a single-use SIWE nonce in the
+   * MiniPay sign-in store (`siwenonces`, five-minute TTL) bound to this
+   * member, the account's main MiniPay wallet ({@link mainMiniPayAddress})
+   * and one add purpose. Only {@link proveWithMiniPay} spends it: MiniPay
+   * sign-in and linking skip every nonce that has a purpose. Refused before
+   * the account is read while both step-up switches are off, and refused
+   * with nothing stored unless a MiniPay proof counts for this member now.
+   * The nonce is never logged.
+   */
+  async issueMiniPayReauthNonce(
+    input: { userId: string; purpose: AddSignInPurpose },
+    now = new Date(),
+  ): Promise<{ nonce: string }> {
+    const purpose = input.purpose;
+    if (!(ADD_SIGN_IN_PURPOSES as readonly string[]).includes(purpose)) {
+      throw proofPurposeInvalid();
+    }
+    if (!reSignInProofsEnabled()) throw proofMethodNotAvailable();
+    const user = await this.requireLinkableUser(input.userId);
+    const methods = stepUpMethods(user, purpose, now.getTime());
+    if (methods.length === 0) throw supportRequired(purpose);
+    const address = mainMiniPayAddress(user);
+    if (address === '' || !methods.includes('minipay')) {
+      throw proofMethodNotAvailable();
+    }
+    // 16 random bytes, 32 lower-case hex characters, as issueSiweNonce.
+    const nonce = crypto.randomBytes(16).toString('hex');
+    await this.siweNonceModel.create({
+      nonce,
+      address,
+      user_id: new Types.ObjectId(user._id.toString()),
+      purpose,
+    });
+    return { nonce };
+  }
+
+  /**
+   * #3670 slice 2c: a MiniPay wallet's SIWE (EIP-4361) message and signature
+   * earn the step-1 proof when the signature recovers the account's main
+   * MiniPay wallet ({@link mainMiniPayAddress}), the message passes the
+   * checks MiniPay sign-in makes ({@link validateMiniPaySiweMessage}: this
+   * site's domain and https URI, version 1, CHAIN_ID_WITHDRAW_CELO, the same
+   * wallet, and an `Issued At` at most five minutes old and at most a minute
+   * ahead), and its nonce is one {@link issueMiniPayReauthNonce} stored for
+   * this member, wallet and purpose in the last five minutes and after the
+   * last sign out everywhere. That nonce is deleted atomically as it is
+   * accepted, so one signature proves once: the single-use key is the
+   * server's nonce, never the signature (#4582), which ethers accepts in
+   * several encodings. Every refusal comes before the nonce is spent; the
+   * message, signature, nonce and wallet are never logged.
+   */
+  private async proveWithMiniPay(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    miniPay: MiniPayReauthDto,
+    now: Date,
+  ) {
+    const address = mainMiniPayAddress(user);
+    if (address === '') throw reSignInMismatch();
+    if (!methods.includes('minipay')) throw proofMethodNotAvailable();
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (
+      expectedDomains.length === 0 ||
+      !Number.isSafeInteger(expectedChainId) ||
+      expectedChainId < 1
+    ) {
+      this.logger.error(
+        `SIWE_EXPECTED_DOMAIN or CHAIN_ID_WITHDRAW_CELO is not set; refusing a ${purpose} MiniPay proof`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const message = typeof miniPay.message === 'string' ? miniPay.message : '';
+    const signature =
+      typeof miniPay.signature === 'string' ? miniPay.signature : '';
+    let recovered: string;
+    try {
+      recovered = ethers.verifyMessage(message, signature);
+    } catch {
+      this.logger.warn(
+        `Add sign-in (${purpose}) MiniPay proof refused: not genuine`,
+      );
+      throw freshReSignInRequired();
+    }
+    if (recovered.toLowerCase() !== address) throw reSignInMismatch();
+    let nonce: string;
+    try {
+      nonce = validateMiniPaySiweMessage({
+        address,
+        expectedChainId,
+        expectedDomains,
+        message,
+        now: now.getTime(),
+      }).nonce;
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) MiniPay proof refused: not fresh or not for this site`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    const revokedAt = sessionsRevokedAtOf(user);
+    const oldestAcceptedNonce = new Date(
+      Math.max(
+        now.getTime() - SIWE_NONCE_TTL_SECONDS * 1000,
+        revokedAt?.getTime() ?? 0,
+      ),
+    );
+    let spent: unknown;
+    try {
+      spent = await this.siweNonceModel.findOneAndDelete({
+        nonce,
+        address,
+        user_id: new Types.ObjectId(user._id.toString()),
+        purpose,
+        createdAt: { $gte: oldestAcceptedNonce },
+      });
+    } catch (error: unknown) {
+      this.logger.error(
+        `MiniPay proof nonce (${purpose}) could not be spent: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    if (!spent) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) MiniPay proof refused: nonce unknown, spent or expired`,
+      );
+      throw freshReSignInRequired();
+    }
+    return this.issueAddSignInProof(user, purpose, 'minipay', now);
   }
 
   /** Issue the step-1 proof for adding a sign-in method (#3670, #4417); never logs it. */
@@ -3397,6 +3602,8 @@ export class AuthService {
       nonce,
       address: address.toLowerCase(),
       createdAt: { $gte: oldestAcceptedNonce },
+      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
+      purpose: { $exists: false },
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
@@ -4122,6 +4329,8 @@ export class AuthService {
       nonce,
       address: address.toLowerCase(),
       createdAt: { $gte: oldestAcceptedNonce },
+      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
+      purpose: { $exists: false },
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');

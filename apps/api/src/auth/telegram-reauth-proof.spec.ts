@@ -357,6 +357,7 @@ const ENV_KEYS = [
   ADD_SIGN_IN_STEP_UP_ENABLED_ENV,
   PHONE_ADD_STEP_UP_ENABLED_ENV,
   'TELEGRAM_LOGIN_BOT_TOKEN',
+  'MINIPAY_ENABLED',
 ];
 let savedEnv: Record<string, string | undefined> = {};
 
@@ -371,6 +372,10 @@ beforeEach(() => {
   process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
   delete process.env[PHONE_ADD_STEP_UP_ENABLED_ENV];
   process.env.TELEGRAM_LOGIN_BOT_TOKEN = LOGIN_BOT_TOKEN;
+  // MiniPay off: a MiniPay sign-up here has no wallet proof (#3670 slice 2c),
+  // so the member whose only Telegram login was linked from Profile still has
+  // no proof that counts.
+  delete process.env.MINIPAY_ENABLED;
 });
 
 afterEach(() => {

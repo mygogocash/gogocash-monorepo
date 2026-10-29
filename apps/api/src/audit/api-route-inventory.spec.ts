@@ -628,6 +628,10 @@ describe('API route inventory', () => {
     //   +1 authenticated). Step 1 of adding any sign-in method: the same
     //   proofs as add-phone, each issued for one add route by `purpose`.
     //   Firebase + terms + per-member rate limit.
+    // 2026-10-29 (#3670 slice 2c): POST /auth/reauth/minipay-nonce (+1 path,
+    //   +1 total, +1 authenticated). A single-use SIWE nonce bound to the
+    //   member, its main MiniPay wallet and one add purpose, for the MiniPay
+    //   "prove it's you". Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
     //   `viewer`. The public GET /offer/get-category/list now returns only
@@ -810,11 +814,13 @@ describe('API route inventory', () => {
       //   GET /admin/money-operations/unclaimed, `viewer`, HQ-only, read only.
       //   The held untagged Involve orders with no member, and the missing-order
       //   claims that name their order numbers. Reads at most one page.
-      total: 655,
+      // +1 path / +1 total / +1 authenticated 2026-10-29 (#3670 slice 2c):
+      //   POST /auth/reauth/minipay-nonce, described above.
+      total: 656,
       controllers: 110,
-      paths: 566,
+      paths: 567,
       public: 97,
-      authenticated: 147,
+      authenticated: 148,
       role_gated: 398,
       partner_scoped: 1,
       internal: 12,
@@ -1471,6 +1477,7 @@ describe('API route inventory', () => {
       '/auth/reauth/phone',
       '/auth/reauth/add-phone',
       '/auth/reauth/add-sign-in',
+      '/auth/reauth/minipay-nonce',
       '/auth/firebase',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({

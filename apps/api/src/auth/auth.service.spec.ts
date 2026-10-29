@@ -4623,6 +4623,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
       const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
         createdAt: { $gte: Date };
@@ -4666,6 +4667,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS_B.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
     });
 

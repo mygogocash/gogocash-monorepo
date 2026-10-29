@@ -106,6 +106,25 @@ deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the
 SIWE-verified path so the same generic `POST /auth/link-social` machinery
 cannot be repurposed to bind a wallet without SIWE.
 
+## Prove it's you (#3670 slice 2c)
+
+While `PHONE_ADD_STEP_UP_ENABLED` or `ADD_SIGN_IN_STEP_UP_ENABLED` is on, a
+member whose main login is a MiniPay wallet (`id_firebase =
+"minipay:<addr>"`) can prove it is them before adding a phone or a sign-in
+method with a fresh SIWE signature by that wallet:
+
+1. `POST /auth/reauth/minipay-nonce` (session) stores a nonce in the same
+   `siwenonces` collection, bound to the member, that wallet and one add
+   `purpose`, for five minutes.
+2. The client signs the usual message shape with that nonce.
+3. `POST /auth/reauth/add-phone` or `POST /auth/reauth/add-sign-in` takes
+   `minipay: { message, signature }`, runs the sign-in checks, and spends
+   the nonce.
+
+MiniPay sign-in and linking never consume a nonce that has a `purpose`, and
+the proof never consumes a sign-in nonce. A wallet linked from Profile never
+counts.
+
 ## user_identities read canary
 
 `user_identities` starts as a passive mirror written by every MiniPay sign-in
