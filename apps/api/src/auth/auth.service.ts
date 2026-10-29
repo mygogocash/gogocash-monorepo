@@ -21,6 +21,7 @@ import {
   SignInDto,
   SignInFirebaseDto,
   TelegramAuthDto,
+  TelegramReauthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
@@ -251,7 +252,8 @@ function linkedLoginTooRecent(
   return nowMs - at.getTime() < PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS;
 }
 
-type StepUpMethod = 'email_code' | 'password' | 'facebook' | 'phone_code';
+type StepUpMethod =
+  'email_code' | 'password' | 'facebook' | 'phone_code' | 'telegram';
 
 /**
  * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
@@ -288,13 +290,42 @@ function loginText(value: unknown): string {
 }
 
 /**
+ * #3670 slice 2: a re-sign-in through the account's main LINE or Telegram
+ * login counts only while PHONE_ADD_STEP_UP_ENABLED=1 or
+ * ADD_SIGN_IN_STEP_UP_ENABLED=1. Those switches are the only reason these
+ * proofs are spent, so with both off nothing changes, including what
+ * GET /auth/social-links lists.
+ */
+function reSignInProofsEnabled(): boolean {
+  return isPhoneAddStepUpEnabled() || isAddSignInStepUpEnabled();
+}
+
+/**
+ * #3670 slice 2a: the account's main Telegram login, or '' when Telegram is
+ * not its main login. A Telegram sign-up stores `id_telegram` and
+ * `id_firebase = telegram_<id_telegram>` (finalizeTelegramLogin); a Telegram
+ * login linked from Profile only sets `id_telegram`, so it never matches.
+ * `provider` is not read: signInFirebase can rewrite it.
+ */
+function mainTelegramId(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const telegramId = loginText(row.id_telegram);
+  return telegramId !== '' &&
+    loginText(row.id_firebase) === `telegram_${telegramId}`
+    ? telegramId
+    : '';
+}
+
+/**
  * #3670 (D19) and #4417: the ways this member can prove it is them before a
  * sign-in method is added: a code to their verified email (a Google member's
  * Gmail too), their own password, a fresh Facebook sign-in through the
  * account's main login (`id_firebase`), or (#4417, not for a first phone) a
  * fresh phone sign-in through a phone sign-up's own login. A login linked
  * from Profile never counts, and a retired password login never counts
- * (#4400). LINE and Telegram re-sign-ins come in a later slice (#3670 slice 2). A member with
+ * (#4400). #3670 slice 2a: a fresh Telegram confirmation through the
+ * account's main Telegram login ({@link mainTelegramId}) counts too, for
+ * every purpose, while a step-up switch is on. LINE is slice 2b. A member with
  * none of these is told to contact support (SUPPORT_REQUIRED, the D19
  * fallback). An email or password login the session attached
  * (`email_linked_at`) counts only once it is 7 days old.
@@ -336,6 +367,12 @@ function stepUpMethods(
     verifiedPhoneOf(user) !== ''
   ) {
     methods.push('phone_code');
+  }
+  // #3670 slice 2a: a fresh Telegram Login Widget confirmation through the
+  // account's main Telegram login, for every purpose including a first
+  // phone, and only while a step-up switch is on (reSignInProofsEnabled).
+  if (reSignInProofsEnabled() && mainTelegramId(user) !== '') {
+    methods.push('telegram');
   }
   return methods;
 }
@@ -425,6 +462,22 @@ function proofMethodNotAvailable(): BadRequestException {
   return new BadRequestException({
     code: 'PROOF_METHOD_NOT_AVAILABLE',
     message: 'Confirm it is you with another sign-in method, then try again.',
+  });
+}
+
+/** #3670 and #4417: the re-sign-in is stale, already used or not genuine. */
+function freshReSignInRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'FRESH_SIGN_IN_REQUIRED',
+    message: 'Sign in again with your usual method, then try again.',
+  });
+}
+
+/** #3670 and #4417: the re-sign-in is genuine but not this account's main login. */
+function reSignInMismatch(): BadRequestException {
+  return new BadRequestException({
+    code: 'SIGN_IN_MISMATCH',
+    message: 'Sign in with the account you use for GoGoCash.',
   });
 }
 
@@ -1817,7 +1870,12 @@ export class AuthService {
    * {@link proveForSignInAdd} with the `phone_add` purpose.
    */
   async proveForPhoneAdd(
-    input: { userId: string; tempToken?: string; firebaseIdToken?: string },
+    input: {
+      userId: string;
+      tempToken?: string;
+      firebaseIdToken?: string;
+      telegram?: TelegramReauthDto;
+    },
     now = new Date(),
   ) {
     return this.proveForSignInAdd({ ...input, purpose: 'phone_add' }, now);
@@ -1830,7 +1888,9 @@ export class AuthService {
    * its main Facebook login, or (not for a first phone) a phone sign-up's own
    * phone login with the number the account holds. `tempToken` is POST
    * /auth/email/verify-otp's token for a code to the account's verified
-   * email, which is how a Google member proves it. Exactly one of them.
+   * email, which is how a Google member proves it. `telegram` (#3670 slice
+   * 2a) is a Login Widget result from a fresh confirmation with the account's
+   * main Telegram login ({@link proveWithTelegram}). Exactly one of them.
    *
    * Returns a single-use, 10-minute proof for `purpose` only: only the add
    * route of that purpose spends it ({@link spendAddSignInProof}). Nothing is
@@ -1843,6 +1903,7 @@ export class AuthService {
       purpose: AddSignInPurpose;
       tempToken?: string;
       firebaseIdToken?: string;
+      telegram?: TelegramReauthDto;
     },
     now = new Date(),
   ) {
@@ -1859,7 +1920,18 @@ export class AuthService {
         : '';
     const tempToken =
       typeof input.tempToken === 'string' ? input.tempToken.trim() : '';
-    if (Boolean(idToken) === Boolean(tempToken)) {
+    // #3670 slice 2a: a Telegram Login Widget result is a third way in.
+    const telegram =
+      input.telegram &&
+      typeof input.telegram === 'object' &&
+      !Array.isArray(input.telegram)
+        ? input.telegram
+        : undefined;
+    let given = 0;
+    if (idToken) given += 1;
+    if (tempToken) given += 1;
+    if (telegram) given += 1;
+    if (given !== 1) {
       throw new BadRequestException({
         code: 'PROOF_METHOD_REQUIRED',
         message: 'Confirm it is you with one sign-in method, then try again.',
@@ -1872,12 +1944,18 @@ export class AuthService {
     const revokedAt = (user as { sessions_revoked_at?: unknown })
       .sessions_revoked_at;
 
+    if (telegram) {
+      return this.proveWithTelegram(
+        user,
+        purpose,
+        methods,
+        telegram,
+        revokedAt,
+        now,
+      );
+    }
+
     if (idToken) {
-      const freshSignInRequired = () =>
-        new BadRequestException({
-          code: 'FRESH_SIGN_IN_REQUIRED',
-          message: 'Sign in again with your usual method, then try again.',
-        });
       let decoded: Awaited<
         ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
       >;
@@ -1887,7 +1965,7 @@ export class AuthService {
         this.logger.warn(
           `Add sign-in (${purpose}) token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
         );
-        throw freshSignInRequired();
+        throw freshReSignInRequired();
       }
       const provider =
         typeof decoded.firebase?.sign_in_provider === 'string'
@@ -1926,15 +2004,12 @@ export class AuthService {
         now.getTime() - authTimeMs > PHONE_ADD_SIGN_IN_MAX_AGE_MS ||
         firebaseLoginPredatesRevocation(decoded.auth_time, revokedAt)
       ) {
-        throw freshSignInRequired();
+        throw freshReSignInRequired();
       }
       if (
         !isOwnFirebaseLogin(user, provider, decoded.uid, decoded.phone_number)
       ) {
-        throw new BadRequestException({
-          code: 'SIGN_IN_MISMATCH',
-          message: 'Sign in with the account you use for GoGoCash.',
-        });
+        throw reSignInMismatch();
       }
       if (!methods.includes(method)) throw proofMethodNotAvailable();
       return this.issueAddSignInProof(user, purpose, method, now);
@@ -1972,6 +2047,72 @@ export class AuthService {
     }
     if (!methods.includes('email_code')) throw proofMethodNotAvailable();
     return this.issueAddSignInProof(user, purpose, 'email_code', now);
+  }
+
+  /**
+   * #3670 slice 2a: a Telegram Login Widget result earns the step-1 proof when
+   * it is genuine (the HMAC of {@link verifyTelegramAuth}, keyed by
+   * TELEGRAM_LOGIN_BOT_TOKEN), its signed `auth_date` is at most
+   * TELEGRAM_WIDGET_MAX_AGE_SECONDS (60) old and not in the future, it was
+   * signed after the last sign out everywhere, and its `id` is the account's
+   * main Telegram login ({@link mainTelegramId}). The widget cannot carry a
+   * server nonce, so the signed `auth_date` is the freshness proof. The
+   * payload is then burned in the `widget` scope that Telegram sign-in and
+   * linking use: one confirmation proves once, and a payload that already
+   * signed in or linked proves nothing. Every refusal comes before the burn,
+   * and nothing from the payload is logged.
+   */
+  private async proveWithTelegram(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    telegram: TelegramReauthDto,
+    revokedAt: unknown,
+    now: Date,
+  ) {
+    if (!this.getTelegramLoginBotToken()) {
+      this.logger.error(
+        `TELEGRAM_LOGIN_BOT_TOKEN is not set; refusing a ${purpose} Telegram proof`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const authDate = Number(telegram.auth_date);
+    const ageSeconds = Math.floor(now.getTime() / 1000) - authDate;
+    if (
+      !(await this.verifyTelegramAuth(telegram)) ||
+      !Number.isSafeInteger(authDate) ||
+      ageSeconds < 0 ||
+      ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS ||
+      firebaseLoginPredatesRevocation(authDate, revokedAt)
+    ) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) Telegram proof refused: not genuine or not fresh`,
+      );
+      throw freshReSignInRequired();
+    }
+    const telegramId = String(telegram.id ?? '').trim();
+    if (telegramId === '' || telegramId !== mainTelegramId(user)) {
+      throw reSignInMismatch();
+    }
+    if (!methods.includes('telegram')) throw proofMethodNotAvailable();
+    try {
+      await this.consumeTelegramSignature(
+        'widget',
+        telegram.hash,
+        authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+      );
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) Telegram proof refused: payload already used`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    return this.issueAddSignInProof(user, purpose, 'telegram', now);
   }
 
   /** Issue the step-1 proof for adding a sign-in method (#3670, #4417); never logs it. */

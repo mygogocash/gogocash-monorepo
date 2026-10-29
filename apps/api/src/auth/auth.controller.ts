@@ -586,8 +586,9 @@ export class AuthController {
 
   /**
    * #3670 (D19) step 1 of adding a first phone: prove it is you by how you
-   * sign in (a fresh password or main Facebook sign-in, or a code to the
-   * account's email; a Google member uses the code). Returns a single-use
+   * sign in (a fresh password or main Facebook sign-in, a fresh Telegram
+   * confirmation through the main Telegram login, or a code to the account's
+   * email; a Google member uses the code). Returns a single-use
    * `reauth_proof` (10 minutes) for POST /auth/firebase, which needs it only
    * while PHONE_ADD_STEP_UP_ENABLED=1 or ADD_SIGN_IN_STEP_UP_ENABLED=1. The
    * proof is never logged, and only its hash is stored.
@@ -616,12 +617,14 @@ export class AuthController {
       userId: id,
       tempToken: body.temp_token,
       firebaseIdToken: body.idToken,
+      telegram: body.telegram,
     });
   }
 
   /**
    * #4417 step 1 of adding any sign-in method: prove it is you by how you
-   * sign in (a fresh password, main Facebook or phone sign-up sign-in, or a
+   * sign in (a fresh password, main Facebook or phone sign-up sign-in, a
+   * fresh Telegram confirmation through the main Telegram login, or a
    * code to the account's verified email; a Google member uses the code).
    * Returns a single-use `reauth_proof` (10 minutes) for the one add route
    * named by `purpose`: `phone_add` for POST /auth/firebase, `social_link` for
@@ -658,6 +661,7 @@ export class AuthController {
       purpose: body.purpose,
       tempToken: body.temp_token,
       firebaseIdToken: body.idToken,
+      telegram: body.telegram,
     });
   }
 

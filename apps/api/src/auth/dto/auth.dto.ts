@@ -6,10 +6,12 @@ import {
   IsIn,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import {
   ADD_SIGN_IN_PURPOSES,
@@ -337,11 +339,60 @@ export class ProveCurrentPhoneDto {
 }
 
 /**
+ * #3670 slice 2a: a Telegram Login Widget result, exactly as Telegram hands it
+ * to the app (`requestTelegramLogin()` in apps/app/src/auth/telegramLogin.ts).
+ * Every field is part of Telegram's signed data, so the app sends them
+ * unchanged and adds nothing. Used only inside the "prove it's you" bodies.
+ */
+export class TelegramReauthDto {
+  @ApiProperty({ example: 123456789 })
+  @Type(() => Number)
+  @IsNumber()
+  id: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  first_name: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  last_name?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  username?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  photo_url?: string;
+
+  @ApiProperty({ example: 1700000000 })
+  @Type(() => Number)
+  @IsNumber()
+  auth_date: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  hash: string;
+}
+
+/**
  * POST /auth/reauth/add-phone body (#3670, step 1 of adding a first phone).
  * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
- * the account's own password or its main Facebook login, or `temp_token` from
+ * the account's own password or its main Facebook login, `temp_token` from
  * POST /auth/email/verify-otp for a code to the account's verified email (a
- * Google member sends that).
+ * Google member sends that), or `telegram` (#3670 slice 2a): the Login Widget
+ * result of a fresh confirmation with the account's main Telegram login.
  */
 export class ProveForPhoneAddDto {
   @ApiProperty({
@@ -363,15 +414,29 @@ export class ProveForPhoneAddDto {
   @IsOptional()
   @MaxLength(4096)
   temp_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => TelegramReauthDto,
+    description:
+      "Telegram Login Widget result from a fresh confirmation with the account's main Telegram login, sent unchanged",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TelegramReauthDto)
+  telegram?: TelegramReauthDto;
 }
 
 /**
  * POST /auth/reauth/add-sign-in body (#4417, step 1 of adding any sign-in
  * method). `purpose` names the one add route the proof is for. Send exactly
  * one of `idToken` (a Firebase sign-in made moments ago through the account's
- * own password, its main Facebook login, or a phone sign-up's own phone login)
- * and `temp_token` (POST /auth/email/verify-otp for a code to the account's
- * verified email; a Google member sends that).
+ * own password, its main Facebook login, or a phone sign-up's own phone login),
+ * `temp_token` (POST /auth/email/verify-otp for a code to the account's
+ * verified email; a Google member sends that) and `telegram` (#3670 slice 2a:
+ * the Login Widget result of a fresh confirmation with the account's main
+ * Telegram login).
  */
 export class ProveForSignInAddDto {
   @ApiProperty({
@@ -402,6 +467,18 @@ export class ProveForSignInAddDto {
   @IsOptional()
   @MaxLength(4096)
   temp_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => TelegramReauthDto,
+    description:
+      "Telegram Login Widget result from a fresh confirmation with the account's main Telegram login, sent unchanged",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TelegramReauthDto)
+  telegram?: TelegramReauthDto;
 }
 
 /**

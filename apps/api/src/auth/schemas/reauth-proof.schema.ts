@@ -62,6 +62,8 @@ export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
  * - `google` (#3670): a fresh Firebase sign-in with one of the account's own
  *   Google logins.
  * - `facebook` (#3670): the same with one of its own Facebook logins.
+ * - `telegram` (#3670 slice 2a): a fresh Telegram Login Widget confirmation
+ *   through the account's main Telegram login.
  */
 export const REAUTH_PROOF_METHODS = [
   'phone_code',
@@ -69,6 +71,7 @@ export const REAUTH_PROOF_METHODS = [
   'password',
   'google',
   'facebook',
+  'telegram',
 ] as const;
 export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
 
