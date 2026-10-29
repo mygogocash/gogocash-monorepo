@@ -4,8 +4,11 @@ import {
   isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
+  maxCapHasComma,
   parseMaxCapAmount,
+  takeMaxCapTyped,
 } from "./offerMaxCap";
 
 describe("offerMaxCap (#2849)", () => {
@@ -56,5 +59,57 @@ describe("offerMaxCap (#2849)", () => {
     expect(MAX_CAP_REQUIRED_MESSAGE).toBe(
       "Enter a Max cap above 0, or switch Max cap Off.",
     );
+  });
+
+  it("maxCapHasComma > a comma is caught, so it is refused, never dropped and never read as a dot", () => {
+    expect(maxCapHasComma("7,5")).toBe(true);
+    expect(maxCapHasComma("1,000")).toBe(true);
+    expect(maxCapHasComma("7.5")).toBe(false);
+  });
+
+  it("takeMaxCapTyped > a comma keeps the box's previous value and raises the dot message", () => {
+    expect(takeMaxCapTyped("7", "7,", false)).toEqual({
+      text: "7",
+      showing: true,
+    });
+    expect(takeMaxCapTyped("7", "7,5", false)).toEqual({
+      text: "7",
+      showing: true,
+    });
+    expect(takeMaxCapTyped("", "1,000", false)).toEqual({
+      text: "",
+      showing: true,
+    });
+  });
+
+  it("takeMaxCapTyped > while the message shows, digits typed without a dot do not append, so 7 then 5 stays 7", () => {
+    expect(takeMaxCapTyped("7", "75", true)).toEqual({
+      text: "7",
+      showing: true,
+    });
+    expect(takeMaxCapTyped("", "5", true)).toEqual({ text: "", showing: true });
+  });
+
+  it("takeMaxCapTyped > a dot, a clear or a shorter edit is taken and lowers the message; plain digits still type", () => {
+    expect(takeMaxCapTyped("7", "7.", true)).toEqual({
+      text: "7.",
+      showing: false,
+    });
+    expect(takeMaxCapTyped("7", "", true)).toEqual({
+      text: "",
+      showing: false,
+    });
+    expect(takeMaxCapTyped("1234", "123", true)).toEqual({
+      text: "123",
+      showing: false,
+    });
+    expect(takeMaxCapTyped("7", "75", false)).toEqual({
+      text: "75",
+      showing: false,
+    });
+  });
+
+  it("copy > the comma refusal says to use a dot", () => {
+    expect(MAX_CAP_USE_DOT_MESSAGE).toBe("Use a dot for decimals.");
   });
 });

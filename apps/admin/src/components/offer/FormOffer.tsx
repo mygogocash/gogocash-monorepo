@@ -95,11 +95,12 @@ import {
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import {
-  isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
   parseMaxCapAmount,
+  takeMaxCapTyped,
 } from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
@@ -1715,6 +1716,8 @@ const FormOffer = ({
   // old cap on the server.
   const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapText, setMaxCapText] = useState("");
+  // True while "Use a dot for decimals." shows; Save is refused meanwhile.
+  const [maxCapDotShown, setMaxCapDotShown] = useState(false);
   const capCurrency = maxCapCurrency(offer?.currency);
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
@@ -1740,6 +1743,7 @@ const FormOffer = ({
     const savedCapText = savedCapOn ? String(form.max_cap) : "";
     setMaxCapOn(savedCapOn);
     setMaxCapText(savedCapText);
+    setMaxCapDotShown(false);
     setCashbackSnapshot({
       commission_store: form.commission_store,
       all_product_types: form.all_product_types,
@@ -1781,6 +1785,7 @@ const FormOffer = ({
       );
       setMaxCapOn(cashbackSnapshot.maxCapOn);
       setMaxCapText(cashbackSnapshot.maxCapText);
+      setMaxCapDotShown(false);
     }
     setCashbackSaveError(null);
     setCashbackEditKey((k) => k + 1);
@@ -1811,6 +1816,11 @@ const FormOffer = ({
       cashbackSnapshot != null &&
       (maxCapOn !== cashbackSnapshot.maxCapOn ||
         maxCapText !== cashbackSnapshot.maxCapText);
+    // A comma is still unresolved: refuse, so the kept value is never saved.
+    if (maxCapOn && maxCapDotShown) {
+      setCashbackSaveError(MAX_CAP_USE_DOT_MESSAGE);
+      return;
+    }
     let maxCapToSave = form.max_cap;
     if (maxCapTouched) {
       if (maxCapOn) {
@@ -3377,6 +3387,7 @@ const FormOffer = ({
                           onChange={(on) => {
                             setMaxCapOn(on);
                             if (!on) setMaxCapText("");
+                            setMaxCapDotShown(false);
                           }}
                           disabled={isLoading}
                         />
@@ -3392,10 +3403,14 @@ const FormOffer = ({
                                     ariaLabel="Max cap amount"
                                     value={maxCapText}
                                     onChange={(e) => {
-                                      const v = e.target.value.trim();
-                                      // Digits and one dot: up to 7 digits and 2 decimals.
-                                      if (!isMaxCapDraft(v)) return;
-                                      setMaxCapText(v);
+                                      // Digits and one dot: up to 7 digits and 2 decimals; a comma is refused.
+                                      const next = takeMaxCapTyped(
+                                        maxCapText,
+                                        e.target.value.trim(),
+                                        maxCapDotShown,
+                                      );
+                                      setMaxCapText(next.text);
+                                      setMaxCapDotShown(next.showing);
                                     }}
                                     disabled={isLoading}
                                   />
@@ -3407,6 +3422,11 @@ const FormOffer = ({
                                   {capCurrency}
                                 </span>
                               </div>
+                              {maxCapDotShown ? (
+                                <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                                  {MAX_CAP_USE_DOT_MESSAGE}
+                                </p>
+                              ) : null}
                               <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
                                 THB when the shop pays in THB, USD for any other
                                 currency.

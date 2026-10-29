@@ -216,6 +216,7 @@ const lastPatchBody = () =>
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
 const REQUIRED = "Enter a Max cap above 0, or switch Max cap Off.";
+const DOT_COPY = "Use a dot for decimals.";
 
 const edit = () =>
   userEvent.click(cashback().getByRole("button", { name: "Edit" }));
@@ -332,6 +333,27 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
       });
       expect(maxCapBox()?.value).toBe("50");
     }
+  });
+
+  // #2849: a comma is the decimal mark on a comma keyboard. It must never be
+  // dropped, or "7,5" typed key by key reads as 75.
+  it("given a saved cap of 50 > when the admin types 7,5 > then the box keeps 7 with the dot message, Save is refused, and a dot makes it 7.5", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+
+    await userEvent.clear(maxCapBox() as HTMLInputElement);
+    await userEvent.type(maxCapBox() as HTMLInputElement, "7,5");
+    expect(maxCapBox()?.value).toBe("7");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+    await save();
+    expect(mocks.patch).not.toHaveBeenCalled();
+
+    await userEvent.type(maxCapBox() as HTMLInputElement, ".5");
+    expect(maxCapBox()?.value).toBe("7.5");
+    await save();
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(lastPatchBody()?.get("max_cap")).toBe("7.5");
   });
 
   it("given the admin switches Off and then cancels > then a fresh Edit shows the saved 50 On again", async () => {

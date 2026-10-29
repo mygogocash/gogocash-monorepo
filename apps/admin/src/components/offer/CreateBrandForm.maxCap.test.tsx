@@ -81,6 +81,7 @@ function sentBody(call = 0): FormData | undefined {
 }
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
+const DOT_MESSAGE = "Use a dot for decimals.";
 
 // #2849: the Create brand form's Max cap is a switch, the same one the brand
 // edit card uses (FormOffer.maxCap.test.tsx).
@@ -183,6 +184,55 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
     expect(amountBox()).toHaveValue("");
     fireEvent.change(amountBox(), { target: { value: "1.2.3" } });
     expect(amountBox()).toHaveValue("");
+  });
+
+  // #2849: a comma is the decimal mark on a comma keyboard. It must never be
+  // dropped, or "7,5" typed key by key reads as 75.
+  it("given a comma typed as the decimal mark ('7,5') > then the box keeps 7, shows 'Use a dot for decimals.', and Create is refused with nothing sent", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+
+    await userEvent.type(amountBox(), "7,5");
+
+    expect(amountBox()).toHaveValue("7");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(DOT_MESSAGE);
+    expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
+  });
+
+  it("given '1,000' typed > then the box keeps 1 and Create is refused, so nothing is saved as 1", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+
+    await userEvent.type(amountBox(), "1,000");
+
+    expect(amountBox()).toHaveValue("1");
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(DOT_MESSAGE);
+    expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
+  });
+
+  it("given the message is up > when the admin types .5 > then the box reads 7.5, the message goes, and Create sends 7.5", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+    await userEvent.type(amountBox(), "7,5");
+
+    await userEvent.type(amountBox(), ".5");
+
+    expect(amountBox()).toHaveValue("7.5");
+    expect(screen.queryByText(DOT_MESSAGE)).toBeNull();
+    await submit();
+
+    await waitFor(() =>
+      expect(apiClient.createBrandFromAffiliate).toHaveBeenCalledTimes(1),
+    );
+    expect(sentBody()?.get("max_cap")).toBe("7.5");
   });
 
   it("given the switch is On with 0 or no amount > then the create is refused with a plain message and nothing sent", async () => {
