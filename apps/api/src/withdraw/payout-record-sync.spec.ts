@@ -10,6 +10,7 @@ import {
   syncPayoutRecords,
   type PayoutSyncDb,
 } from './payout-record-sync';
+import { recordPayoutSource } from './payout-record-dual-write';
 
 type Row = Record<string, unknown>;
 type FindOptions = {
@@ -860,5 +861,85 @@ describe('parsePayoutSyncOptions', () => {
     ).toEqual({ apply: true, confirmTarget: 'h/db' });
     expect(parsePayoutSyncOptions(['--apply', '--dry-run']).apply).toBe(false);
     expect(() => parsePayoutSyncOptions(['--force'])).toThrow(/Unknown flag/);
+  });
+});
+
+describe('payout record sync beside the dual-write (#3114 S2b)', () => {
+  const LATER = new Date('2026-10-30T00:00:00Z');
+
+  it('given a live writer that moved a record while the sync read > apply never moves it back', async () => {
+    const seeded = seed();
+    const { db, records } = harness(seeded);
+    await syncPayoutRecords(db, { apply: true, now: NOW });
+    const bonus = seeded.conversions.find(
+      (row) => String(row._id) === String(seeded.ids.referralPending),
+    ) as Row;
+    const record = () =>
+      records.rows.find(
+        (row) => String(row.origin_id) === String(seeded.ids.referralPending),
+      ) as Row;
+    expect(record().status).toBe('pending');
+    // The nightly settle promotes the bonus and its dual-write moves the record,
+    // landing just as the sync reads payout_records.
+    const read = records.find.getMockImplementation();
+    let landed = false;
+    records.find.mockImplementation((filter: Row, options: FindOptions) => {
+      if (!landed) {
+        landed = true;
+        bonus.conversion_status = 'approved';
+        record().status = 'approved';
+      }
+      return read(filter, options);
+    });
+
+    const report = await syncPayoutRecords(db, { apply: true, now: LATER });
+
+    expect(record().status).toBe('approved');
+    expect(report.parity).toBe('equal');
+  });
+
+  it('given every payout the dual-write recorded first > a dry run plans nothing and reads equal, and the records equal what apply writes', async () => {
+    const seeded = seed();
+    const dual = harness(seeded);
+    for (const row of seeded.conversions) {
+      await recordPayoutSource(
+        dual.db as never,
+        { origin: 'conversions', match: { _id: row._id as Types.ObjectId } },
+        { mode: 'apply', now: NOW },
+      );
+    }
+    for (const row of seeded.walletadjustments) {
+      await recordPayoutSource(
+        dual.db as never,
+        {
+          origin: 'walletadjustments',
+          match: { _id: row._id as Types.ObjectId },
+        },
+        { mode: 'apply', now: NOW },
+      );
+    }
+
+    const report = await syncPayoutRecords(dual.db, { apply: false, now: NOW });
+
+    expect(report.plan).toEqual({
+      insert: 0,
+      statusUpdate: 0,
+      kindChanged: 0,
+      unchanged: 6,
+      conflicts: 0,
+      extras: 0,
+    });
+    expect(report.parity).toBe('equal');
+    const viaSync = harness(seeded);
+    await syncPayoutRecords(viaSync.db, { apply: true, now: NOW });
+    const comparable = (rows: Row[]) =>
+      rows
+        .map(({ _id, ...rest }) => rest)
+        .sort((left, right) =>
+          String(left.origin_id).localeCompare(String(right.origin_id)),
+        );
+    expect(comparable(dual.records.rows)).toEqual(
+      comparable(viaSync.records.rows),
+    );
   });
 });

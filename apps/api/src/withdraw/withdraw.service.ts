@@ -185,6 +185,12 @@ import {
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
+import {
+  recordPayoutAfterWrite,
+  recordPayoutSource,
+  resolvePayoutRecordDualWrite,
+  type PayoutDualWriteDb,
+} from './payout-record-dual-write';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -6993,6 +6999,11 @@ export class WithdrawService {
           currency: String(user.currency || 'THB'),
         });
       }
+      // #3114 S2b: the prize's payout record, after its write; never throws.
+      await recordPayoutAfterWrite(
+        this.connection.db as unknown as PayoutDualWriteDb,
+        { origin: 'conversions', match: { quest_payout_key: payoutKey } },
+      );
       list.push(data);
     }
     const manifestCompletion = await manifestCollection.updateOne(
@@ -7129,10 +7140,17 @@ export class WithdrawService {
         expected,
       );
     }
+    // #3114 S2b: the payout record joins the grant's transaction. The mode is
+    // decided before it starts, so reading the index can never abort a grant.
+    const payoutRecordsDb = this.connection.db as unknown as PayoutDualWriteDb;
+    const payoutRecordMode =
+      await resolvePayoutRecordDualWrite(payoutRecordsDb);
+    let createdConversionId: Types.ObjectId | undefined;
     const session = await this.connection.startSession();
     let conversion: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
+        createdConversionId = undefined;
         const existing = (await this.conversionModel
           .findOne({ reward_idempotency_key: idempotencyKey })
           .session(session)
@@ -7192,8 +7210,17 @@ export class WithdrawService {
           },
           session,
         );
+        createdConversionId = conversion._id as Types.ObjectId;
+        if (payoutRecordMode === 'apply') {
+          await recordPayoutSource(
+            payoutRecordsDb,
+            { origin: 'conversions', match: { _id: createdConversionId } },
+            { mode: 'apply', now: new Date(), session },
+          );
+        }
       });
     } catch (error) {
+      createdConversionId = undefined;
       if (!isMongoDuplicateKeyError(error)) throw error;
       const winner = (await this.conversionModel
         .findOne(
@@ -7237,6 +7264,14 @@ export class WithdrawService {
 
     if (!conversion) {
       throw new ConflictException('Reward grant was not committed');
+    }
+    // #3114 S2b: the dry run logs after the commit, outside the session.
+    if (createdConversionId && payoutRecordMode === 'dry-run') {
+      await recordPayoutAfterWrite(
+        payoutRecordsDb,
+        { origin: 'conversions', match: { _id: createdConversionId } },
+        'dry-run',
+      );
     }
     return conversion;
   }

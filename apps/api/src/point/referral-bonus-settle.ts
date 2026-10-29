@@ -1,4 +1,4 @@
-import type { Model } from 'mongoose';
+import type { Model, Types } from 'mongoose';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import {
@@ -9,6 +9,10 @@ import {
 import { hasOpenPartnerReversal } from 'src/common/partner-reversal';
 import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import {
+  payoutRecordsDbOfModel,
+  recordPayoutAfterWrite,
+} from 'src/withdraw/payout-record-dual-write';
 import { referralBonusSourcePayoutKey } from './referral-bonus';
 import type {
   ReferralBonusAnalyticsHook,
@@ -333,6 +337,11 @@ async function promoteBonus(
     return;
   }
   report.promoted += 1;
+  // #3114 S2b: the bonus's payout record follows it; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(deps.conversionModel), {
+    origin: 'conversions',
+    match: { _id: bonus._id as Types.ObjectId },
+  });
   // #3484 S2b (M1): the payout row carries the day it was paid, so the ledger and
   // the insights window a paid bonus by it. A stamped row is not matched again.
   await deps.referralPayoutModel.updateOne(
@@ -366,6 +375,11 @@ async function voidBonus(
     return;
   }
   report.voided += 1;
+  // #3114 S2b: the bonus's payout record follows it; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(deps.conversionModel), {
+    origin: 'conversions',
+    match: { _id: bonus._id as Types.ObjectId },
+  });
   // A crash before this write leaves one slot counted for one night. The repair
   // at the start of the next apply run frees it.
   const key = String(bonus.referral_bonus_payout_key);
