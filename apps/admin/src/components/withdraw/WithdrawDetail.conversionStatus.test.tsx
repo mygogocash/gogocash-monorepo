@@ -236,4 +236,29 @@ describe("WithdrawDetail > conversions Status cell (#3107 follow-up 6)", () => {
       pending: (element?.className ?? "").includes("text-yellow-600"),
     }).toEqual({ text: LABEL, pending: true });
   });
+
+  it("given a marked approved row > the label is one truncating line with its line height reset, so it cannot wrap over the rows below", async () => {
+    const status = await statusColumn();
+    const element = cell(
+      status.renderCell?.({
+        value: "approved",
+        row: { conversion_status: "approved", awaiting_partner_payment: true },
+      }),
+    );
+    const line = element?.querySelector(".truncate");
+
+    expect({
+      label: (line?.textContent ?? "").trim(),
+      block: line?.classList.contains("block") ?? false,
+      lineHeightReset: element?.classList.contains("leading-tight") ?? false,
+      ariaLabel: element?.getAttribute("aria-label") ?? null,
+      title: element?.getAttribute("title") ?? null,
+    }).toEqual({
+      label: LABEL,
+      block: true,
+      lineHeightReset: true,
+      ariaLabel: LABEL,
+      title: LABEL,
+    });
+  });
 });
