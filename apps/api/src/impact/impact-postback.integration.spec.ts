@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -168,13 +168,69 @@ describe('GET and POST /impact/postback (#3111 slice 2)', () => {
     });
   });
 
-  it('given a notice it cannot map > then answers SKIPPED and stores nothing', async () => {
+  it('given a notice it cannot map > then answers SKIPPED, stores nothing and logs one count-only warning', async () => {
+    openRoute();
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const res = await request(app.getHttpServer()).get(
+        `/impact/postback?token=${SECRET}&${notice({ Currency: '' })}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.text).toBe('SKIPPED');
+      expect(
+        conversionIngestService.upsertFromNetworkPostback,
+      ).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('impact_notice_skipped');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(['false', '1', 'TRUE'])(
+    'given ENABLE_IMPACT_CONVERSION_INGESTION=%s (not the literal true) > then answers 503 and stores nothing',
+    async (value) => {
+      openRoute();
+      process.env.ENABLE_IMPACT_CONVERSION_INGESTION = value;
+      const res = await request(app.getHttpServer()).get(
+        `/impact/postback?token=${SECRET}&${notice()}`,
+      );
+      expect(res.status).toBe(503);
+      expect(
+        conversionIngestService.upsertFromNetworkPostback,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given a POST whose query and body both carry Id > then the body Id is stored', async () => {
+    openRoute();
+    const res = await request(app.getHttpServer())
+      .post(`/impact/postback?token=${SECRET}&${notice({ Id: 'QUERY-1' })}`)
+      .send({
+        Id: 'BODY-1',
+        CampaignId: 50251,
+        State: 'APPROVED',
+        Payout: '61.73',
+        Amount: '1234.50',
+        Currency: 'THB',
+        EventDate: '2026-09-14T10:30:01-07:00',
+        SubId1: MEMBER,
+      });
+    expect(res.status).toBe(201);
+    expect(
+      conversionIngestService.upsertFromNetworkPostback.mock.calls[0][0],
+    ).toMatchObject({ provider_conversion_id: 'BODY-1' });
+  });
+
+  it('given a token repeated with the right value second > then refuses with 401 and stores nothing', async () => {
     openRoute();
     const res = await request(app.getHttpServer()).get(
-      `/impact/postback?token=${SECRET}&${notice({ Currency: '' })}`,
+      `/impact/postback?token=wrong-token&token=${SECRET}&${notice()}`,
     );
-    expect(res.status).toBe(200);
-    expect(res.text).toBe('SKIPPED');
+    expect(res.status).toBe(401);
+    expect(res.body.message).toMatch(/invalid postback token/i);
     expect(
       conversionIngestService.upsertFromNetworkPostback,
     ).not.toHaveBeenCalled();

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Logger,
   Post,
   Query,
   ServiceUnavailableException,
@@ -44,6 +45,8 @@ function isImpactNoticeRouteOpen(
 @ApiTags('Impact')
 @Controller('impact')
 export class ImpactController {
+  private readonly logger = new Logger(ImpactController.name);
+
   constructor(
     private readonly conversionIngestService: ConversionIngestService,
   ) {}
@@ -80,7 +83,10 @@ export class ImpactController {
       });
     }
     const mapped = mapImpactNoticeToConversionPayload(payload);
-    if (!mapped) return 'SKIPPED';
+    if (!mapped) {
+      this.logger.warn('impact_notice_skipped');
+      return 'SKIPPED';
+    }
     await this.conversionIngestService.upsertFromNetworkPostback(
       mapped,
       'impact',
