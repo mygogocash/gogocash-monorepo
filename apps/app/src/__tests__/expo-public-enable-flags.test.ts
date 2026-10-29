@@ -46,6 +46,10 @@ const FAIL_CLOSED = new Set([
   "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E",
   // Kill activation is fail-closed (`=== "1"`); unset means not killed (#2466).
   "EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL",
+  // GoGoLink server resolver: fail-closed (`=== "1"`) and launched by founder
+  // decision D32 (#2587), so both web Dockerfiles default it to 1.
+  // golink-server-resolver-flag.test.ts pins that default.
+  "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER",
 ]);
 
 const WEB_DOCKERFILES = [
