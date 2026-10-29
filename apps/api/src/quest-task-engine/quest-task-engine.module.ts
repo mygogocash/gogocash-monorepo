@@ -30,6 +30,7 @@ import {
   Conversion,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
   AccountRegistrationService,
@@ -142,6 +143,9 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       // it is here.
       { name: ReferralClaim.name, schema: ReferralClaimSchema },
       { name: Conversion.name, schema: ConversionSchema },
+      // Read-only here (#3106): QuestReconciliationService reads the live
+      // global Max cap when it locks an order whose saved cap is Off.
+      { name: FeeRate.name, schema: FeeRateSchema },
       {
         name: QuestAccountTransition.name,
         schema: QuestAccountTransitionSchema,

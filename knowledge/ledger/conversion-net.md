@@ -106,7 +106,10 @@ Behind `CASHBACK_LOCK_ENABLED` (only the literal `1` turns it on; see
 - Every ingest (pull, postback, admin, re-ingest) calls
   `lockConfirmedCashback` (`apps/api/src/withdraw/cashback-lock.ts`) before it
   writes the partner's notice and again as its last write. A reviewed hold
-  release and a claim attach call it right after they approve an order. A
+  release and a claim attach call it right after they approve an order, and
+  the task-v2 reconciliation right after it applies or replays a
+  provider-verified quarantine payload (`after_reconciliation`, dormant
+  today). A
   stored order that is Confirmed (`isConfirmedConversion`, #3107), has saved
   terms and has no lock gets `locked_cashback` =
   `purchaseTermsNet(payout, terms)` (cut to 2 decimals), `locked_payout` and

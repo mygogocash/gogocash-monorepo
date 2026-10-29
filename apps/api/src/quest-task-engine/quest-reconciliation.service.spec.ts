@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { QuestReconciliationService } from './quest-reconciliation.service';
@@ -78,6 +79,8 @@ describe('QuestReconciliationService', () => {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(service.reconcileMissingOutbox(100)).resolves.toBe(1);
@@ -115,6 +118,8 @@ describe('QuestReconciliationService', () => {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(0);
@@ -158,6 +163,8 @@ describe('QuestReconciliationService', () => {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
@@ -205,6 +212,8 @@ describe('QuestReconciliationService', () => {
         enabled: true,
         assertReady: jest.fn().mockResolvedValue({ supported: true }),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     // Not counted as resolved, but no longer pending: left pending it would be
@@ -305,6 +314,8 @@ describe('QuestReconciliationService scheduled tick', () => {
       {} as never,
       { ingest: jest.fn() } as never,
       transactions as never,
+      {} as never,
+      {} as never,
     );
     return { service, accounts, conversions, outbox, quarantine, transactions };
   }
@@ -734,5 +745,252 @@ describe('QuestReconciliationService scheduled tick', () => {
     const idle = build({ cursors: store });
     await idle.service.scheduledReconcile();
     expect(store.read()).toMatchObject({ account_high_water_id: oid(200) });
+  });
+});
+
+/*
+ * #3106: a provider-verified quarantine resolution writes the partner's state
+ * through the lifecycle and can make an order Confirmed. It locks the order's
+ * member cashback right after, as a hold release does
+ * (`lockConfirmedCashbackAndLog`, stage `after_reconciliation`), and before
+ * the quarantine row is marked resolved.
+ */
+describe('QuestReconciliationService locks the cashback after a verified resolution (#3106)', () => {
+  const previousLock = process.env.CASHBACK_LOCK_ENABLED;
+  const previousPaidOnly = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+  /** Mongo-like match for the lock's guarded write filter. */
+  function matches(
+    row: Record<string, unknown>,
+    filter: Record<string, unknown>,
+  ): boolean {
+    return Object.entries(filter).every(([key, want]) => {
+      const have = row[key];
+      if (want !== null && typeof want === 'object' && '$exists' in want) {
+        return (have !== undefined) === (want as { $exists: boolean }).$exists;
+      }
+      return have === want;
+    });
+  }
+
+  /** A Mongo-like read: `_id` and the projected fields the row holds. */
+  function projectRow(
+    row: Record<string, unknown>,
+    projection?: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (!projection) return { ...row };
+    const out: Record<string, unknown> = { _id: row._id };
+    for (const key of Object.keys(projection)) {
+      if (key in row) out[key] = row[key];
+    }
+    return out;
+  }
+
+  // The original postback is never trusted; only the verified payload
+  // addresses the order.
+  const verified = {
+    _id: new Types.ObjectId(),
+    payload: { conversion_status: 'pending', untrusted: true },
+    authoritative_payload: { conversion_id: 99, conversion_status: 'approved' },
+    authoritative_verified_at: new Date('2026-10-28T04:00:00.000Z'),
+  };
+
+  let stored: Record<string, unknown>;
+  let fee: Record<string, unknown> | null;
+  let conversionModel: { findOne: jest.Mock; updateOne: jest.Mock };
+  let feeRateModel: { findOne: jest.Mock };
+  let quarantineModel: { find: jest.Mock; updateOne: jest.Mock };
+  let log: jest.SpyInstance;
+  let warn: jest.SpyInstance;
+
+  function build(outcome: Record<string, unknown>) {
+    quarantineModel = {
+      find: jest.fn().mockReturnValue(queryResult([verified])),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const service = new QuestReconciliationService(
+      {} as never,
+      {} as never,
+      {} as never,
+      quarantineModel as never,
+      {} as never,
+      {} as never,
+      { ingest: jest.fn().mockResolvedValue(outcome) } as never,
+      {
+        enabled: true,
+        assertReady: jest.fn().mockResolvedValue({ supported: true }),
+      } as never,
+      conversionModel as never,
+      feeRateModel as never,
+    );
+    return { service };
+  }
+
+  /** The `cashback_` lines a logger spy saw, in order. */
+  const cashbackLines = (spy: jest.SpyInstance): string[] =>
+    spy.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.startsWith('cashback_'));
+
+  beforeEach(() => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    delete process.env.PAID_ONLY_WITHDRAW_FROM;
+    // The order as the verified resolution left it: approved, payout 40,
+    // saved terms of a 30% fee and no Max cap, so it pays 40 x 0.7 = 28.
+    stored = {
+      _id: 'row-1',
+      conversion_id: 99,
+      conversion_status: 'approved',
+      payout: 40,
+      terms_fee_percent: 30,
+      datetime_conversion: new Date('2026-10-20T10:00:00.000Z'),
+    };
+    fee = { system: 30, max_cap: 10 };
+    conversionModel = {
+      findOne: jest.fn(
+        (_filter: unknown, projection?: Record<string, unknown>) => ({
+          lean: async () => projectRow(stored, projection),
+        }),
+      ),
+      updateOne: jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: { $set: Record<string, unknown> },
+        ) => {
+          if (!matches(stored, filter)) return { modifiedCount: 0 };
+          Object.assign(stored, update.$set);
+          return { modifiedCount: 1 };
+        },
+      ),
+    };
+    feeRateModel = { findOne: jest.fn(() => ({ lean: async () => fee })) };
+    log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (previousLock === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+    else process.env.CASHBACK_LOCK_ENABLED = previousLock;
+    if (previousPaidOnly === undefined) {
+      delete process.env.PAID_ONLY_WITHDRAW_FROM;
+    } else {
+      process.env.PAID_ONLY_WITHDRAW_FROM = previousPaidOnly;
+    }
+  });
+
+  it('locks the order a verified resolution approves, logged as after_reconciliation, before the row is marked resolved', async () => {
+    const { service } = build({
+      outcome: 'applied',
+      source_event_id: 'conversion:verified:v2',
+    });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    expect(stored).toMatchObject({ locked_cashback: 28, locked_payout: 40 });
+    expect(stored.locked_at).toBeInstanceOf(Date);
+    // The lock reads the order the verified payload addresses.
+    expect(conversionModel.findOne).toHaveBeenCalledWith(
+      { conversion_id: 99 },
+      expect.objectContaining({ locked_cashback: 1, payout: 1 }),
+    );
+    expect(cashbackLines(log)).toEqual([
+      'cashback_locked conversion_id=99 stage=after_reconciliation',
+    ]);
+    expect(cashbackLines(warn)).toEqual([]);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      { _id: verified._id, status: 'pending' },
+      {
+        $set: {
+          status: 'resolved',
+          resolved_at: expect.any(Date),
+          resolution_transition_id: 'conversion:verified:v2',
+        },
+      },
+    );
+    // Locked before the row is marked resolved, so a run that stops in
+    // between replays the payload and locks it then.
+    expect(conversionModel.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+      quarantineModel.updateOne.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('locks on a duplicate replay too, so a resolution that stopped before it was marked resolved is locked on the next tick', async () => {
+    const { service } = build({ outcome: 'duplicate' });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    expect(stored).toMatchObject({ locked_cashback: 28, locked_payout: 40 });
+    expect(cashbackLines(log)).toEqual([
+      'cashback_locked conversion_id=99 stage=after_reconciliation',
+    ]);
+  });
+
+  it('locks an order on an Off saved cap at the live global limit, read through the Fee Structure', async () => {
+    stored.terms_max_cap = 0;
+    const { service } = build({ outcome: 'applied' });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    // 40 x 0.7 = 28, held to the live global limit of 10.
+    expect(feeRateModel.findOne).toHaveBeenCalledTimes(1);
+    expect(stored).toMatchObject({
+      terms_max_cap: 0,
+      locked_cashback: 10,
+      locked_payout: 40,
+    });
+  });
+
+  it('a failed lock never fails the resolution: it is warned as after_reconciliation and the row is still resolved', async () => {
+    conversionModel.findOne.mockImplementation(() => ({
+      lean: async () => {
+        throw new Error('read failed');
+      },
+    }));
+    const { service } = build({ outcome: 'applied' });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    expect(cashbackLines(warn)).toEqual([
+      'cashback_lock_failed conversion_id=99 stage=after_reconciliation reason=Error',
+    ]);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      { _id: verified._id, status: 'pending' },
+      { $set: expect.objectContaining({ status: 'resolved' }) },
+    );
+    expect(stored.locked_cashback).toBeUndefined();
+  });
+
+  it('with CASHBACK_LOCK_ENABLED off, reads and writes no order and still resolves the row', async () => {
+    delete process.env.CASHBACK_LOCK_ENABLED;
+    const { service } = build({ outcome: 'applied' });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    expect(conversionModel.findOne).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(feeRateModel.findOne).not.toHaveBeenCalled();
+    expect(stored.locked_cashback).toBeUndefined();
+    expect([...cashbackLines(log), ...cashbackLines(warn)]).toEqual([]);
+  });
+
+  it('does not lock when the verified payload was not applied (stale, quarantined, excluded_synthetic, ignored_regression)', async () => {
+    for (const outcome of [
+      'stale',
+      'quarantined',
+      'excluded_synthetic',
+      'ignored_regression',
+    ]) {
+      const { service } = build({ outcome });
+      await service.resolveAuthoritativeQuarantine(10);
+    }
+
+    expect(conversionModel.findOne).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(stored.locked_cashback).toBeUndefined();
   });
 });

@@ -21,7 +21,8 @@ import {
 } from 'src/withdraw/purchase-terms-snapshot';
 import {
   CASHBACK_LOCK_FIELDS,
-  lockConfirmedCashback,
+  type CashbackLockStage,
+  lockConfirmedCashbackAndLog,
 } from 'src/withdraw/cashback-lock';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
@@ -2967,41 +2968,17 @@ export class ConversionIngestService {
    */
   private async lockCashback(
     conversion: Record<string, unknown>,
-    stage:
-      'before_write' | 'after_write' | 'after_release' | 'after_claim_attach',
+    stage: CashbackLockStage,
   ): Promise<void> {
-    try {
-      const outcome = await lockConfirmedCashback(
-        {
-          conversionModel: this.conversionModel as never,
-          feeRateModel: (this.feeRateModel ?? null) as never,
-        },
-        conversion,
-      );
-      if (outcome === 'locked') {
-        this.logger.log(
-          `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
-        );
-      } else if (outcome === 'payout_zero') {
-        this.logger.log(
-          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
-        );
-      } else if (
-        outcome === 'raced' ||
-        outcome === 'payout_unreadable' ||
-        outcome === 'fee_limit_unreadable'
-      ) {
-        this.logger.warn(
-          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
-        );
-      }
-    } catch (error) {
-      this.logger.warn(
-        `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
-          error instanceof Error ? error.name : 'UnknownError'
-        }`,
-      );
-    }
+    await lockConfirmedCashbackAndLog(
+      {
+        conversionModel: this.conversionModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+      },
+      conversion,
+      stage,
+      this.logger,
+    );
   }
 
   /**
