@@ -25,6 +25,7 @@ export default function ConversionSubNav() {
   const isTransactionsPage = pathname === "/transactions";
   const isPayoutsPage = pathname === "/referral-payouts";
   const isHeldPage = pathname === "/conversion/held";
+  const isUnclaimedPage = pathname === "/conversion/unclaimed";
   const isRefreshPage = pathname === "/conversion/refresh";
   const isUntaggedPage = pathname === "/conversion/untagged";
   const isRejectionNotesPage = pathname === "/conversion/rejection-notes";
@@ -36,6 +37,7 @@ export default function ConversionSubNav() {
     !isTransactionsPage &&
     !isPayoutsPage &&
     !isHeldPage &&
+    !isUnclaimedPage &&
     !isRefreshPage &&
     !isUntaggedPage &&
     !isRejectionNotesPage &&
@@ -84,6 +86,18 @@ export default function ConversionSubNav() {
         }}
       >
         Held
+      </Link>
+      {/* #3108 slice 3: held untagged orders no member can see, and Attach member. */}
+      <Link
+        href="/conversion/unclaimed"
+        role="tab"
+        aria-selected={isUnclaimedPage}
+        className={tabButtonClass(isUnclaimedPage)}
+        ref={(node) => {
+          if (isUnclaimedPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Unclaimed
       </Link>
       <Link
         href="/conversion/refresh"

@@ -193,6 +193,157 @@ export type PartnerRefreshResult = ApplyResult & {
   reason?: string;
 };
 
+/**
+ * #3108 slice 3: the Unclaimed list and Attach member. The shapes mirror the
+ * API's `listUnclaimedConversions`, `previewClaimAttach` and `claimAttach`.
+ */
+
+/** An open missing-order claim that names one of the order's numbers. */
+export type ClaimRef = {
+  claim_id: string;
+  user_id: string;
+  order_number: string;
+  status: "pending" | "under_review" | "approved";
+  programme: string | null;
+  provider_offer_id: number | null;
+  filed_at: string | null;
+};
+
+/** Why an Unclaimed row offers no Attach member, in the order the server checks. */
+export type UnclaimedAttachBlock =
+  | "not_involve"
+  | "partner_rejected"
+  | "partner_status_unknown"
+  | "fx_pending"
+  | "no_order_number"
+  | "claims_unreadable"
+  | "claims_conflict";
+
+export type UnclaimedRow = {
+  conversion_id: string;
+  source: string | null;
+  offer_id: number | null;
+  offer_name: string | null;
+  market: string | null;
+  /** Exact decimal string from the API; never summed or rounded here. */
+  payout: string | null;
+  sale_amount: string | null;
+  currency: string | null;
+  /** The partner's own status word, as stored. */
+  partner_status: string | null;
+  /** ISO time of the order. */
+  ordered_at: string | null;
+  /** ISO time the stored row was created. */
+  held_since: string | null;
+  awaiting_fx: boolean;
+  order_numbers: string[];
+  claims: ClaimRef[];
+  claimant_ids: string[];
+  attach_block: UnclaimedAttachBlock | null;
+};
+
+export type UnclaimedList = {
+  rows: UnclaimedRow[];
+  page: number;
+  limit: number;
+  total: number;
+  /** False when the claims could not be read; Attach member is then off. */
+  claims_complete: boolean;
+  /** Payout totals for the rows on this page only. */
+  payout_by_currency: MoneyAmounts;
+};
+
+/** The claim fence's refusals (#3108 slice 3), checked in this order. */
+type ClaimFenceRefusal =
+  | "no_order_number"
+  | "order_number_not_on_order"
+  | "claims_unreadable"
+  | "claims_conflict"
+  | "claimed_by_other_member";
+
+/** Every refusal claim-attach can give: the ingest's (#3103) and the fence's. */
+export type ClaimAttachRefusal =
+  | "reviewer_required"
+  | "reason_required"
+  | "idempotency_key_required"
+  | "user_id_invalid"
+  | "lifecycle_unavailable"
+  | "not_found"
+  | "not_involve"
+  | "ambiguous_conversion_id"
+  | "already_attached"
+  | "already_attached_other_user"
+  | "not_quarantined"
+  | "wrong_flag_reason"
+  | "already_has_member"
+  | "already_paid"
+  | "fx_pending"
+  | "other_hold_recorded"
+  | "original_status_missing"
+  | "original_status_not_releasable"
+  | "integrity_hold"
+  | "user_not_found"
+  | "user_disabled"
+  | "user_deletion_pending"
+  | "preview_stale"
+  | "lifecycle_quarantined"
+  | "lifecycle_rejected"
+  | "order_compensated"
+  | ClaimFenceRefusal;
+
+/** The request a claim-attach preview and its apply are bound to. */
+export type ClaimAttachBody = {
+  conversion_id: string;
+  user_id: string;
+  order_id: string;
+};
+
+type ClaimAttachSnapshot = {
+  conversion_status: string | null;
+  flag_reason: string | null;
+  flagged: boolean;
+  user_id: string | null;
+  attribution_source: string | null;
+  market: string | null;
+};
+
+type ClaimAttachEvidence = {
+  offer_id: number | null;
+  offer_name: string | null;
+  currency: string | null;
+  /** The stored amounts, unformatted. The screen shows `payout` and `sale_amount`. */
+  sale_amount: unknown;
+  payout: unknown;
+  datetime_conversion: string | null;
+  merchant_order_refs: string[];
+};
+
+/**
+ * A claim-attach preview's summary. A refusal carries no preview token; an
+ * attachable preview carries the change the apply would make.
+ */
+export type ClaimAttachSummary =
+  | (ClaimAttachBody & {
+      attachable: false;
+      refusal: ClaimAttachRefusal;
+      attached_user_id?: string;
+      original_status?: string;
+      order_numbers?: string[];
+      claims?: ClaimRef[];
+    })
+  | (ClaimAttachBody & {
+      attachable: true;
+      restored_status: string;
+      evidence: ClaimAttachEvidence;
+      before: ClaimAttachSnapshot;
+      after: ClaimAttachSnapshot;
+      payout: string;
+      sale_amount: string | null;
+      order_numbers: string[];
+      claims: ClaimRef[];
+      evidence_kind: "member_claim" | "no_claim";
+    });
+
 const BASE = "/admin/money-operations";
 
 /** A fresh id for one confirm attempt; resent only when no answer came back. */
@@ -225,6 +376,30 @@ export async function decideHeldConversion(
     `${BASE}/held-conversions/decide`,
     body,
   );
+  return res.data;
+}
+
+export async function listUnclaimedConversions(
+  params: { page?: number; limit?: number } = {},
+): Promise<UnclaimedList> {
+  const res = await client.get<UnclaimedList>(`${BASE}/unclaimed`, { params });
+  return res.data;
+}
+
+export async function previewClaimAttach(
+  body: ClaimAttachBody,
+): Promise<Preview<ClaimAttachSummary>> {
+  const res = await client.post<Preview<ClaimAttachSummary>>(
+    `${BASE}/claim-attach/preview`,
+    body,
+  );
+  return res.data;
+}
+
+export async function claimAttach(
+  body: ConfirmFields & ClaimAttachBody,
+): Promise<ApplyResult> {
+  const res = await client.post<ApplyResult>(`${BASE}/claim-attach`, body);
   return res.data;
 }
 
