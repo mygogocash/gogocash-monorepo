@@ -5542,8 +5542,9 @@ export class AdminService {
    * #3106: one brand's terms history for the brand page, newest first: each
    * save that moved its Max cap or member rate, when it took effect, the
    * values before and after, and who saved it. Country scoped like the
-   * member-rate check above; reads only the offer fields the scope check
-   * and the join key need. Read only.
+   * member-rate check above; reads only the offer fields the scope check,
+   * the join key and the offer's `_id` (the versions' `offer_ref`) need.
+   * Read only.
    */
   async getOfferTermsHistory(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     const offer = await this.offerModel

@@ -19,13 +19,20 @@ function fakeModel(rows: Record<string, unknown>[], total = rows.length) {
 }
 
 describe('listOfferTermsHistory (#3106)', () => {
-  it('listOfferTermsHistory > given an Involve offer > then it reads its versions by the stamp join key, newest first, 50 at most', async () => {
+  it('listOfferTermsHistory > given an Involve offer > then it reads its versions by the stamp join key and its own _id, newest first, 50 at most', async () => {
     const { model, chain } = fakeModel([]);
+    const _id = new Types.ObjectId();
     await listOfferTermsHistory(model as never, {
+      _id,
       source: 'involve',
       offer_id: 5031,
     });
-    const key = { scope: 'offer', offer_source: 'involve', offer_id: 5031 };
+    const key = {
+      scope: 'offer',
+      offer_source: 'involve',
+      offer_id: 5031,
+      offer_ref: _id,
+    };
     expect(model.find).toHaveBeenCalledWith(key);
     expect(chain.sort).toHaveBeenCalledWith({ effective_from: -1, _id: -1 });
     expect(chain.limit).toHaveBeenCalledWith(50);
@@ -34,11 +41,13 @@ describe('listOfferTermsHistory (#3106)', () => {
 
   it('listOfferTermsHistory > given an offer stored without a source > then it reads the involve key, as a save records it', async () => {
     const { model } = fakeModel([]);
-    await listOfferTermsHistory(model as never, { offer_id: 5031 });
+    const _id = new Types.ObjectId();
+    await listOfferTermsHistory(model as never, { _id, offer_id: 5031 });
     expect(model.find).toHaveBeenCalledWith({
       scope: 'offer',
       offer_source: 'involve',
       offer_id: 5031,
+      offer_ref: _id,
     });
   });
 
@@ -66,12 +75,14 @@ describe('listOfferTermsHistory (#3106)', () => {
       scope: record.scope,
       offer_source: record.offer_source,
       offer_id: record.offer_id,
+      offer_ref: record.offer_ref,
     });
   });
 
   it('listOfferTermsHistory > given an offer whose offer id is not a number > then it lists nothing and reads nothing', async () => {
     const { model } = fakeModel([]);
     const result = await listOfferTermsHistory(model as never, {
+      _id: new Types.ObjectId(),
       source: 'involve',
       offer_id: '5031',
     });
@@ -101,6 +112,7 @@ describe('listOfferTermsHistory (#3106)', () => {
       3,
     );
     const result = await listOfferTermsHistory(model as never, {
+      _id: new Types.ObjectId(),
       source: 'involve',
       offer_id: 5031,
     });
@@ -131,6 +143,7 @@ describe('listOfferTermsHistory (#3106)', () => {
       },
     ]);
     const result = await listOfferTermsHistory(model as never, {
+      _id: new Types.ObjectId(),
       source: 'involve',
       offer_id: 5031,
     });

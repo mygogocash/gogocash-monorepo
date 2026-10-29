@@ -1,4 +1,4 @@
-import type { Model } from 'mongoose';
+import type { Model, Types } from 'mongoose';
 
 import {
   offerTermsOf,
@@ -12,11 +12,13 @@ import type { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.
  * newest first, with when it took effect, the values before and after, and
  * who saved it. Read only.
  *
- * The versions are read by the key the purchase stamp joins on
+ * The read matches the key the purchase stamp joins on
  * (`loadTermsReplacedAfter`): the offer's `source ?? 'involve'` and its numeric
- * `offer_id`, exactly as `offerTermsVersionRecord` writes them. Offers are
- * unique per (source, offer_id), so this is this offer's history, and the read
- * uses the collection's index.
+ * `offer_id`, exactly as `offerTermsVersionRecord` writes them, so the read
+ * uses the collection's index. That key is not unique: an offer stored without
+ * a source and an 'involve' offer with the same `offer_id` share it. The
+ * offer's `_id`, which every offer version carries as `offer_ref`, narrows the
+ * read to this offer's own history.
  */
 
 /** The newest versions one page lists; `total` says how many there are. */
@@ -74,7 +76,7 @@ function toOfferTermsHistoryEntry(
  */
 export async function listOfferTermsHistory(
   model: Pick<Model<BrandTermsVersion>, 'find' | 'countDocuments'>,
-  offer: { source?: unknown; offer_id?: unknown },
+  offer: { _id: Types.ObjectId; source?: unknown; offer_id?: unknown },
 ): Promise<OfferTermsHistory> {
   const offerId = offer.offer_id;
   if (typeof offerId !== 'number' || !Number.isFinite(offerId)) {
@@ -84,6 +86,7 @@ export async function listOfferTermsHistory(
     scope: 'offer' as const,
     offer_source: String(offer.source ?? 'involve'),
     offer_id: offerId,
+    offer_ref: offer._id,
   };
   const [rows, total] = await Promise.all([
     model

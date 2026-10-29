@@ -5607,9 +5607,10 @@ describe('AdminService', () => {
   });
 
   describe('getOfferTermsHistory', () => {
-    const offerId = new Types.ObjectId().toHexString();
+    const offerObjectId = new Types.ObjectId();
+    const offerId = offerObjectId.toHexString();
     const vnOffer = () => ({
-      _id: offerId,
+      _id: offerObjectId,
       source: 'involve',
       offer_id: 5031,
       countries_iso: ['VN'],
@@ -5646,6 +5647,7 @@ describe('AdminService', () => {
         scope: 'offer',
         offer_source: 'involve',
         offer_id: 5031,
+        offer_ref: offerObjectId,
       });
       expect(result).toEqual({
         total: 1,
@@ -5659,6 +5661,86 @@ describe('AdminService', () => {
           },
         ],
       });
+    });
+
+    it('getOfferTermsHistory > given two offers that share a join key > then the one asked for lists only its own versions and total (#3106)', async () => {
+      // A legacy offer stored without a source and an 'involve' offer with the
+      // same offer_id coalesce to one join key; only the offer's _id tells the
+      // two histories apart.
+      const legacy = {
+        _id: new Types.ObjectId(),
+        offer_id: 5031,
+        countries_iso: ['VN'],
+      };
+      const involve = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 5031,
+        countries_iso: ['VN'],
+      };
+      const offers = [legacy, involve];
+      offerModel.findById.mockImplementation((id: Types.ObjectId) =>
+        makeQuery(offers.find((offer) => offer._id.equals(id)) ?? null),
+      );
+      const legacyVersion = {
+        _id: new Types.ObjectId(),
+        scope: 'offer',
+        offer_ref: legacy._id,
+        offer_source: 'involve',
+        offer_id: 5031,
+        effective_from: new Date('2026-10-28T03:15:00.000Z'),
+        before: { max_cap: null, member_rate: 7 },
+        after: { max_cap: 10, member_rate: 7 },
+        actor_id: 'admin-7',
+        actor_label: 'ploy.k',
+        actor_role: 'superadmin',
+      };
+      const involveVersion = {
+        ...legacyVersion,
+        _id: new Types.ObjectId(),
+        offer_ref: involve._id,
+        effective_from: new Date('2026-10-28T04:00:00.000Z'),
+      };
+      const stored: Record<string, unknown>[] = [legacyVersion, involveVersion];
+      // Equality on every filter key, as a find matches: the join key alone
+      // matches both offers' versions, and offer_ref tells them apart.
+      const storedMatching = (filter: Record<string, unknown>) =>
+        stored.filter((row) =>
+          Object.entries(filter).every(
+            ([key, value]) => String(row[key]) === String(value),
+          ),
+        );
+      brandTermsVersionModel.find.mockImplementation((filter) =>
+        makeQuery(storedMatching(filter)),
+      );
+      brandTermsVersionModel.countDocuments.mockImplementation((filter) =>
+        makeQuery(storedMatching(filter).length),
+      );
+
+      const legacyHistory = await service.getOfferTermsHistory(
+        legacy._id.toHexString(),
+        HQ_ACCESS,
+      );
+      expect(legacyHistory).toEqual({
+        total: 1,
+        data: [
+          {
+            id: legacyVersion._id.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+          },
+        ],
+      });
+      const involveHistory = await service.getOfferTermsHistory(
+        involve._id.toHexString(),
+        HQ_ACCESS,
+      );
+      expect(involveHistory.total).toBe(1);
+      expect(involveHistory.data.map((entry) => entry.id)).toEqual([
+        involveVersion._id.toHexString(),
+      ]);
     });
 
     it("getOfferTermsHistory > given an offer outside the admin's markets > then it is refused and no version is read", async () => {
