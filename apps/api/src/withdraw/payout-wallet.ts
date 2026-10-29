@@ -3,7 +3,9 @@
  *
  * A MiniPay sign-up proves its wallet with a SIWE signature, and the API then
  * stores `id_firebase = minipay:<wallet>` (AuthService.signInMiniPaySiwe).
- * That value is the account's sign-in identity, and no request changes it.
+ * Only that sign-up writes a `minipay:` value, and nothing writes one onto
+ * an existing account. The writes that move it elsewhere (a Firebase uid,
+ * or `deleted:<id>` at erasure) blank `address` in the same update.
  * The `address` column is only a mirror, and until #4655 any session could
  * write it (PUT /user/profile, PATCH /user/:id, the POST /auth/log-in body).
  * So the payout wallet is the sign-in wallet, and only while the column still

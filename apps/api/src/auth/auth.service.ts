@@ -351,9 +351,9 @@ function mainLineId(user: unknown): string {
  * and MiniPay sign-in finds the account by exactly that value, so this is
  * the one wallet that always signs in to it. A wallet linked from Profile
  * only sets `address` and a `user_identities` row, so it never matches.
- * Neither `address` (the member can edit it) nor `provider` (MiniPay sign-in
- * rewrites it) is read. MiniPay sign-in never writes `minipay:` into an
- * existing account's `id_firebase`, blank or not.
+ * Neither `address` (Profile links and sign-ins rewrite it) nor `provider`
+ * (MiniPay sign-in rewrites it) is read. MiniPay sign-in never writes
+ * `minipay:` into an existing account's `id_firebase`, blank or not.
  */
 function mainMiniPayAddress(user: unknown): string {
   const row = (user ?? {}) as Record<string, unknown>;
@@ -3506,10 +3506,10 @@ export class AuthService {
   /**
    * #4617: the wallets of the member's own active MiniPay `user_identities`
    * rows, found by account. `User.address` cannot say which wallets still
-   * sign in with the read canary on: a Firebase sign-in blanks it, the member
-   * can edit it, and linking a second wallet from Profile overwrites it while
-   * the first row stays active. A failed read is a 503, because the unlink
-   * could not tell what it would leave signing in.
+   * sign in with the read canary on: a Firebase sign-in blanks it, and linking
+   * a second wallet from Profile overwrites it while the first row stays
+   * active. A failed read is a 503, because the unlink could not tell what it
+   * would leave signing in.
    */
   private async ownMiniPayWallets(userId: Types.ObjectId): Promise<string[]> {
     if (!this.userIdentityService) return [];

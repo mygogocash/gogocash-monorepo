@@ -1105,6 +1105,37 @@ describe('WithdrawService', () => {
           mocks.service.getSign(signDto(), VALID_USER_ID),
         ).rejects.toBeInstanceOf(ForbiddenException);
       });
+
+      it('PIN: getSign > given the sign-in wallet that a sign-in or erasure clears before the lock > then it answers 409 and reserves nothing', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: VALID_ADDRESS });
+        // The locked read sees the write that landed in between: a Firebase
+        // sign-in or an erasure blanks `address` in the same update that moves
+        // `id_firebase` off the sign-in wallet.
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          id_firebase: 'firebase-uid-1',
+          address: '',
+        });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('PIN: getSign > given the sign-in wallet but a request for another wallet > then it refuses and reserves nothing', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: VALID_ADDRESS });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: `0x${'3'.repeat(40)}` },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
     });
 
     it('signs only the server-derived amount and conversion set', async () => {
