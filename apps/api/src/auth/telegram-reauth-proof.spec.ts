@@ -543,6 +543,23 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh Telegram confirm
     expect(proofModel.rows).toHaveLength(0);
   });
 
+  it('PIN: accepts a payload signed after the last sign out everywhere, inside the 60 seconds', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const now = new Date();
+    const member = byId(MEMBER_TG);
+    if (member) member.sessions_revoked_at = new Date(now.getTime() - 30_000);
+
+    await telegramProof(
+      service,
+      MEMBER_TG,
+      'social_link',
+      widget({ auth_date: nowSeconds(now) - 10 }),
+      now,
+    );
+
+    expect(proofModel.rows).toHaveLength(1);
+  });
+
   it.each([
     ["another member's Telegram account", MEMBER_TG, TG_TWO_ID],
     ['a Telegram login linked from Profile', MEMBER_TG_LINKED, TG_LINKED_ID],
@@ -676,6 +693,93 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh Telegram confirm
       service.getSocialLinks(MEMBER_TG.toHexString()),
     ).resolves.toMatchObject({ step_up_methods: ['telegram'] });
   });
+});
+
+describe('with both switches off, every Telegram body answers PROOF_METHOD_NOT_AVAILABLE before any work (#3670 slice 2a)', () => {
+  beforeEach(() => {
+    delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    delete process.env[PHONE_ADD_STEP_UP_ENABLED_ENV];
+  });
+
+  // MEMBER_TG_EMAIL keeps email_code with both switches off, so the payload is
+  // checked. A Telegram-only member gets SUPPORT_REQUIRED before any payload check.
+  it.each([
+    [
+      'a payload with a bad signature',
+      MEMBER_TG_EMAIL,
+      (now: number) => ({
+        ...widget({ id: TG_EMAIL_ID, auth_date: now }),
+        first_name: 'Someone',
+      }),
+    ],
+    [
+      'a stale payload',
+      MEMBER_TG_EMAIL,
+      (now: number) => widget({ id: TG_EMAIL_ID, auth_date: now - 61 }),
+    ],
+    [
+      'a genuine payload for a Telegram login that is not the main login',
+      MEMBER_TG_LINKED,
+      (now: number) => widget({ id: TG_LINKED_ID, auth_date: now }),
+    ],
+    [
+      'a genuine payload from a Telegram-only member',
+      MEMBER_TG,
+      (now: number) => widget({ auth_date: now }),
+    ],
+  ] as const)(
+    'answers %s with PROOF_METHOD_NOT_AVAILABLE, and stores and burns nothing',
+    async (_what, member, make) => {
+      const { service, proofModel, replayModel } = makeHarness();
+      const now = new Date();
+
+      const error = await refusal(
+        service.proveForSignInAdd(
+          {
+            userId: member.toHexString(),
+            purpose: 'social_link',
+            telegram: make(nowSeconds(now)),
+          },
+          now,
+        ),
+      );
+
+      expect(error.getResponse()).toMatchObject({
+        code: 'PROOF_METHOD_NOT_AVAILABLE',
+      });
+      expect(proofModel.rows).toHaveLength(0);
+      expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a genuine payload', () => widget({ id: TG_EMAIL_ID })],
+    [
+      'a payload with a bad signature',
+      () => ({ ...widget({ id: TG_EMAIL_ID }), first_name: 'Someone' }),
+    ],
+  ] as const)(
+    'answers %s with PROOF_METHOD_NOT_AVAILABLE, not 503, while TELEGRAM_LOGIN_BOT_TOKEN is not set',
+    async (_what, make) => {
+      delete process.env.TELEGRAM_LOGIN_BOT_TOKEN;
+      const { service, proofModel, replayModel } = makeHarness();
+
+      const error = await refusal(
+        service.proveForSignInAdd({
+          userId: MEMBER_TG_EMAIL.toHexString(),
+          purpose: 'social_link',
+          telegram: make(),
+        }),
+      );
+
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({
+        code: 'PROOF_METHOD_NOT_AVAILABLE',
+      });
+      expect(proofModel.rows).toHaveLength(0);
+      expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('spending a Telegram-earned proof (#3670 slice 2a)', () => {

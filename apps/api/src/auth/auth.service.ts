@@ -1937,6 +1937,8 @@ export class AuthService {
         message: 'Confirm it is you with one sign-in method, then try again.',
       });
     }
+    // #3670 slice 2a: Telegram proofs count only while a step-up switch is on.
+    if (telegram && !reSignInProofsEnabled()) throw proofMethodNotAvailable();
 
     const user = await this.requireLinkableUser(input.userId);
     const methods = stepUpMethods(user, purpose, now.getTime());
