@@ -363,4 +363,54 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
       partner_status: 'reversed',
     });
   });
+
+  it('a refused notice still answers with the payload, as a refused backwards move does', async () => {
+    process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+
+    const result = await makeService().upsertConversion(
+      involveRow({ conversion_status: 'rejected' }),
+      REJECT_POSTBACK,
+      { network: 'involve', word: 'rejected' },
+    );
+
+    expect(lineDocs).toHaveLength(1);
+    expect(result).toEqual(
+      expect.objectContaining({ conversion_id: CONVERSION_ID }),
+    );
+  });
+
+  it('with no sponsor module wired, a take-back still completes', async () => {
+    process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      offerModel as never,
+      deeplinkModel as never,
+      userModel as never,
+      lifecycle as unknown as QuestConversionLifecycleService,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      feeRateModel as never,
+      walletAdjustmentModel as never,
+    );
+    const receipt = {} as never;
+
+    await service.upsertConversion(
+      involveRow({ conversion_status: 'rejected' }),
+      REJECT_POSTBACK,
+      { network: 'involve', word: 'rejected' },
+      receipt,
+    );
+
+    expect(lineDocs).toHaveLength(1);
+    expect((receipt as { outcome?: string }).outcome).toBe(
+      'ignored_regression',
+    );
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
 });

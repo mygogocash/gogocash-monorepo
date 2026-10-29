@@ -315,17 +315,21 @@ describe('applyPartnerReversal (#3107 D3-B)', () => {
       'partner_reversal_open_at',
     );
 
-    const beforeCutOverApproval = harness({
+    const approvedAfterCutOverUnpaid = harness({
       row: confirmedRow({
         partner_approved_at: new Date('2026-10-15T00:00:00.000Z'),
       }),
       env: CUT_OVER_ENV,
     });
     expect(
-      await applyPartnerReversal(beforeCutOverApproval.deps, notice(), REJECT),
+      await applyPartnerReversal(
+        approvedAfterCutOverUnpaid.deps,
+        notice(),
+        REJECT,
+      ),
     ).toEqual({ refuseNotice: false, outcome: 'not_confirmed' });
-    expect(beforeCutOverApproval.lineDocs).toHaveLength(0);
-    expect(beforeCutOverApproval.conversions[0]).not.toHaveProperty(
+    expect(approvedAfterCutOverUnpaid.lineDocs).toHaveLength(0);
+    expect(approvedAfterCutOverUnpaid.conversions[0]).not.toHaveProperty(
       'partner_reversal_open_at',
     );
   });
@@ -919,6 +923,73 @@ describe('defensive guards in applyPartnerReversal (#3107 D3-B)', () => {
 
     expect(lineDocs[0]?.partner_reversal).toMatchObject({
       partner_status: 'cancelled',
+    });
+  });
+});
+
+describe('values the line store would refuse or misread are made safe before the write (#3107 D3-B)', () => {
+  it('a row with no currency is taken back in USD, as the withdraw gate counts it', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({ currency: undefined }),
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      outcome: 'take_back_recorded',
+      currency: 'USD',
+    });
+    expect(lineDocs[0].currency).toBe('USD');
+  });
+
+  it('a lower-case currency is read as the ledger currency', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({ currency: 'thb' }),
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      outcome: 'take_back_recorded',
+      currency: 'THB',
+    });
+    expect(lineDocs[0].currency).toBe('THB');
+  });
+
+  it('a partner word longer than the stored maximum is cut to 32 characters', async () => {
+    const word = 'reversed by the shop after the member returned it';
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    await applyPartnerReversal(deps, notice(), {
+      ...REJECT,
+      partnerWord: word,
+    });
+
+    expect((lineDocs[0].partner_reversal as Doc).partner_status).toBe(
+      word.slice(0, 32),
+    );
+  });
+
+  it('a shop name longer than the stored maximum is cut to 200 characters', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({ offer_name: 'L'.repeat(250) }),
+    });
+
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect((lineDocs[0].partner_reversal as Doc).brand).toBe('L'.repeat(200));
+  });
+
+  it('an order with no shop name is named Partner', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({ offer_name: '' }),
+    });
+
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(lineDocs[0]).toMatchObject({
+      reason: 'Partner notice: Order was cancelled or returned',
+      partner_reversal: { brand: 'Partner' },
     });
   });
 });
