@@ -47,7 +47,10 @@ describe('postback trust quarantine (SEC-9)', () => {
   let firstMintAt: Date | null | undefined;
 
   const conversionModel = {
+    // A Mongoose query also reads `.lean()` straight off `findOne` (the #3107
+    // D3-B partner-reversal read does); both surfaces return the same row.
     findOne: jest.fn(() => ({
+      lean: jest.fn(async () => existingRow),
       select: jest.fn(() => ({
         lean: jest.fn(async () => existingRow),
       })),

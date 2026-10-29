@@ -1,0 +1,740 @@
+import { Types } from 'mongoose';
+import { classifyRejectionReason } from 'src/common/conversion-rejection-reason';
+import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
+
+import { applyPartnerReversal } from './partner-reversal-line';
+import { REFERRAL_BONUS_OFFER_NAME } from './synthetic-payout-conversion';
+
+type Doc = Record<string, unknown>;
+
+const USER = 'aaaaaaaaaaaaaaaaaaaa3107';
+const ROW_ID = new Types.ObjectId('64b000000000000000003107');
+const NOW = new Date('2026-10-29T03:00:00.000Z');
+const ON = { PARTNER_REVERSAL_LINE_ENABLED: '1' };
+const BRAND =
+  resolveCustomerOfferName({ offer_name: 'Lazada TH - CPS' }) || 'Partner';
+const TAKE_BACK_KEY = 'partner-reversal:64b000000000000000003107:1:take_back';
+const RESTORE_KEY = 'partner-reversal:64b000000000000000003107:1:restore';
+const REJECT = {
+  adapter: 'postback',
+  authoritative: false,
+  partnerWord: 'rejected',
+};
+const PULL_APPROVED = {
+  adapter: 'authoritative_pull',
+  authoritative: true,
+  partnerWord: 'approved',
+};
+const CUT_OVER_ENV = {
+  ...ON,
+  PAID_ONLY_WITHDRAW_FROM: '2026-10-01T00:00:00+07:00',
+};
+const OFFER_CAP_30 = { offer_id: 10, source: 'involve', max_cap: 30 };
+const OFFER_CAP_OFF = { offer_id: 10, source: 'involve', max_cap: 0 };
+const NO_SAVED_TERMS = {
+  terms_fee_percent: undefined,
+  terms_max_cap: undefined,
+};
+
+afterEach(() => {
+  delete process.env.PARTNER_REVERSAL_LINE_ENABLED;
+  delete process.env.PAID_ONLY_WITHDRAW_FROM;
+  delete process.env.CASHBACK_LOCK_ENABLED;
+  delete process.env.MAX_CAP_ENFORCE_FROM;
+  delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+});
+
+/** A Confirmed Involve purchase: approved, 170 payout, 20% fee, saved cap 50. */
+function confirmedRow(over: Doc = {}): Doc {
+  return {
+    _id: ROW_ID,
+    conversion_id: 900001,
+    source: 'involve',
+    offer_id: 10,
+    offer_name: 'Lazada TH - CPS',
+    user_id: new Types.ObjectId(USER),
+    aff_sub1: `user_id:${USER}`,
+    conversion_status: 'approved',
+    currency: 'THB',
+    payout: 170,
+    terms_fee_percent: 20,
+    terms_max_cap: 50,
+    datetime_conversion: new Date('2026-10-20T00:00:00.000Z'),
+    createdAt: new Date('2026-10-20T00:05:00.000Z'),
+    ...over,
+  };
+}
+
+/** The partner's notice as the ingest hands it over. */
+function notice(over: Doc = {}): Doc {
+  return {
+    conversion_id: 900001,
+    source: 'involve',
+    conversion_status: 'rejected',
+    rejection_reason_type: 'cancelled_or_returned',
+    ...over,
+  };
+}
+
+// The marker write's filter: the row by id, and the marker fields it expects.
+function markerMatches(doc: Doc, filter: Doc): boolean {
+  if (String(doc._id) !== String(filter._id)) return false;
+  const open = filter.partner_reversal_open_at as Doc | undefined;
+  if (
+    open !== undefined &&
+    (doc.partner_reversal_open_at !== undefined) !== open.$exists
+  ) {
+    return false;
+  }
+  const count = filter.partner_reversal_count;
+  if (count !== undefined) {
+    if (typeof count === 'object' && count !== null) {
+      if (
+        (doc.partner_reversal_count !== undefined) !==
+        (count as Doc).$exists
+      ) {
+        return false;
+      }
+    } else if (doc.partner_reversal_count !== count) {
+      return false;
+    }
+  }
+  return true;
+}
+
+type HarnessOptions = {
+  row: Doc | null;
+  offers?: Doc[];
+  fee?: Doc | null;
+  lines?: Doc[];
+  env?: Record<string, string>;
+  feeModel?: boolean;
+  lineModel?: boolean;
+};
+
+function harness({
+  row,
+  offers = [],
+  fee = { system: 20, max_cap: 100 },
+  lines = [],
+  env = ON,
+  feeModel = true,
+  lineModel = true,
+}: HarnessOptions) {
+  const conversions: Doc[] = row ? [row] : [];
+  const conversionModel = {
+    findOne: jest.fn((filter: Doc) => ({
+      lean: async () => {
+        const found = conversions.find(
+          (doc) => doc.conversion_id === filter.conversion_id,
+        );
+        return found ? { ...found } : null;
+      },
+    })),
+    updateOne: jest.fn(
+      async (filter: Doc, update: { $set?: Doc; $unset?: Doc }) => {
+        const doc = conversions.find((candidate) =>
+          markerMatches(candidate, filter),
+        );
+        if (!doc) return { matchedCount: 0, modifiedCount: 0 };
+        Object.assign(doc, update.$set ?? {});
+        for (const key of Object.keys(update.$unset ?? {})) delete doc[key];
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+    ),
+  };
+  const offerModel = { find: jest.fn(() => ({ lean: async () => offers })) };
+  const feeRateModel = feeModel
+    ? { findOne: jest.fn(() => ({ lean: async () => fee })) }
+    : null;
+  const lineDocs: Doc[] = [...lines];
+  const sameLine = (doc: Doc, userId: unknown, key: unknown) =>
+    String(doc.user_id) === String(userId) && doc.idempotency_key === key;
+  const walletAdjustmentModel = lineModel
+    ? {
+        findOne: jest.fn((filter: Doc) => ({
+          lean: async () =>
+            lineDocs.find((doc) =>
+              sameLine(doc, filter.user_id, filter.idempotency_key),
+            ) ?? null,
+        })),
+        create: jest.fn(async (doc: Doc) => {
+          if (
+            lineDocs.some((line) =>
+              sameLine(line, doc.user_id, doc.idempotency_key),
+            )
+          ) {
+            throw Object.assign(new Error('E11000 duplicate key'), {
+              code: 11000,
+            });
+          }
+          lineDocs.push(doc);
+          return doc;
+        }),
+      }
+    : null;
+  const deps = {
+    conversionModel,
+    offerModel,
+    feeRateModel,
+    walletAdjustmentModel,
+    env,
+    now: () => NOW,
+  };
+  return { deps, conversions, lineDocs };
+}
+
+describe('applyPartnerReversal (#3107 D3-B)', () => {
+  it('records one take-back line for a partner rejection of a Confirmed order and refuses the notice', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(lineDocs[0]).toMatchObject({
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+      reason: `${BRAND} notice: Order was cancelled or returned`,
+      admin_id: 'system:partner-reversal',
+      admin_name: 'Partner notice (automatic)',
+      idempotency_key: TAKE_BACK_KEY,
+      partner_reversal: {
+        kind: 'take_back',
+        conversion_id: '900001',
+        source: 'involve',
+        episode: 1,
+        partner_status: 'rejected',
+        reason_type: 'cancelled_or_returned',
+        brand: BRAND,
+      },
+    });
+    expect(String(lineDocs[0].user_id)).toBe(USER);
+    expect(
+      String((lineDocs[0].partner_reversal as Doc).conversion_object_id),
+    ).toBe(String(ROW_ID));
+    expect(lineDocs[0].idempotency_effect_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+      conversion_status: 'approved',
+      payout: 170,
+    });
+  });
+
+  it('a repeated rejection writes no second line and is still refused', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    const second = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(second).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_repeat',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(deps.walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('a retry after a failed marker write reuses the line and writes the marker', async () => {
+    const line = {
+      user_id: new Types.ObjectId(USER),
+      idempotency_key: TAKE_BACK_KEY,
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+    };
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow(),
+      lines: [line],
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict.outcome).toBe('take_back_recorded');
+    expect(lineDocs).toHaveLength(1);
+    expect(deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('a racing writer that wins the unique key does not fail the notice', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    // The racing writer's line lands after our find and before our create.
+    lineDocs.push({
+      user_id: new Types.ObjectId(USER),
+      idempotency_key: TAKE_BACK_KEY,
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+    });
+    deps.walletAdjustmentModel.findOne = jest.fn((_filter: Doc) => ({
+      lean: async () => null,
+    }));
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({ partner_reversal_count: 1 });
+  });
+
+  it('any other line-store error reaches the caller and no marker is written', async () => {
+    const { deps, conversions } = harness({ row: confirmedRow() });
+    deps.walletAdjustmentModel.create.mockRejectedValueOnce(new Error('boom'));
+
+    await expect(applyPartnerReversal(deps, notice(), REJECT)).rejects.toThrow(
+      'boom',
+    );
+    expect(conversions[0].partner_reversal_open_at).toBeUndefined();
+  });
+
+  it('a rejection of an order that is not Confirmed is left to the status move', async () => {
+    const pending = harness({
+      row: confirmedRow({ conversion_status: 'pending' }),
+    });
+    expect(await applyPartnerReversal(pending.deps, notice(), REJECT)).toEqual({
+      refuseNotice: false,
+      outcome: 'not_confirmed',
+    });
+    expect(pending.lineDocs).toHaveLength(0);
+    expect(pending.conversions[0]).not.toHaveProperty(
+      'partner_reversal_open_at',
+    );
+
+    const beforeCutOverApproval = harness({
+      row: confirmedRow({
+        partner_approved_at: new Date('2026-10-15T00:00:00.000Z'),
+      }),
+      env: CUT_OVER_ENV,
+    });
+    expect(
+      await applyPartnerReversal(beforeCutOverApproval.deps, notice(), REJECT),
+    ).toEqual({ refuseNotice: false, outcome: 'not_confirmed' });
+    expect(beforeCutOverApproval.lineDocs).toHaveLength(0);
+    expect(beforeCutOverApproval.conversions[0]).not.toHaveProperty(
+      'partner_reversal_open_at',
+    );
+  });
+
+  it('after the cut-over a paid order is Confirmed, so its rejection is taken back', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({
+        partner_approved_at: new Date('2026-10-15T00:00:00.000Z'),
+        partner_status: 'paid',
+        partner_paid_at: new Date('2026-10-25T00:00:00.000Z'),
+      }),
+      env: CUT_OVER_ENV,
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict.outcome).toBe('take_back_recorded');
+    expect(lineDocs).toHaveLength(1);
+  });
+
+  it.each(['admin', 'break_glass'])(
+    'the %s write is never judged and reads nothing',
+    async (adapter) => {
+      const { deps } = harness({ row: confirmedRow() });
+
+      expect(
+        await applyPartnerReversal(deps, notice(), {
+          adapter,
+          authoritative: false,
+          partnerWord: 'rejected',
+        }),
+      ).toEqual({
+        refuseNotice: false,
+        outcome: 'not_judged',
+        reason: 'operator_write',
+      });
+      expect(deps.conversionModel.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a referral bonus', { offer_name: REFERRAL_BONUS_OFFER_NAME }],
+    ['a quest prize', { quest_synthetic_reward: true }],
+  ])('money GoGoCash minted is never taken back: %s', async (_label, over) => {
+    const { deps, lineDocs } = harness({ row: confirmedRow(over) });
+
+    expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+      refuseNotice: false,
+      outcome: 'not_judged',
+      reason: 'minted_payout',
+    });
+    expect(lineDocs).toHaveLength(0);
+  });
+
+  it.each([
+    ['(a) saved terms 20% and cap 50', {}, [], false, 50],
+    [
+      '(b) no saved terms, offer cap 30',
+      NO_SAVED_TERMS,
+      [OFFER_CAP_30],
+      false,
+      30,
+    ],
+    [
+      '(c) no saved terms, offer cap 0 (Off) pays the global 100',
+      NO_SAVED_TERMS,
+      [OFFER_CAP_OFF],
+      false,
+      100,
+    ],
+    [
+      '(d) no saved terms, offer cap 30, payout 12.3456 is cut, not rounded',
+      { ...NO_SAVED_TERMS, payout: 12.3456 },
+      [OFFER_CAP_30],
+      false,
+      9.87,
+    ],
+    [
+      '(e) saved terms 20% and cap 0 (Off) pays the global 100',
+      { payout: 500, terms_max_cap: 0 },
+      [],
+      false,
+      100,
+    ],
+    [
+      '(f) saved terms 20% and cap 50, with a #3106 locked cashback of 42.5',
+      { locked_cashback: 42.5 },
+      [],
+      true,
+      42.5,
+    ],
+  ])(
+    'the line is the member cashback the gate counts, cut to 2 decimals: %s',
+    async (_label, over, offers, lockOn, expected) => {
+      if (lockOn) process.env.CASHBACK_LOCK_ENABLED = '1';
+      const { deps, lineDocs } = harness({
+        row: confirmedRow(over),
+        offers,
+      });
+
+      const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+      expect(verdict.amount).toBe(expected);
+      expect(lineDocs[0].amount).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['no member', { user_id: undefined, aff_sub1: undefined }, {}, 'no_member'],
+    ['currency VND', { currency: 'VND' }, {}, 'currency_unsupported'],
+    ['unreadable payout', { payout: 'x' }, {}, 'payout_unreadable'],
+    [
+      'manual catalogue row without a catalogue cap',
+      { catalog_offer_source: 'manual' },
+      {},
+      'price_unresolved',
+    ],
+    ['no fee singleton', {}, { feeModel: false }, 'fee_unreadable'],
+    ['fee singleton null', {}, { fee: null }, 'fee_unreadable'],
+    ['no line store', {}, { lineModel: false }, 'line_store_missing'],
+    ['zero payout', { payout: 0 }, {}, 'nothing_to_take_back'],
+  ])(
+    'an order the line cannot price keeps the status move: %s',
+    async (_label, over, opts, reason) => {
+      const { deps, lineDocs, conversions } = harness({
+        row: confirmedRow(over),
+        ...opts,
+      });
+
+      expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+        refuseNotice: false,
+        outcome: 'take_back_skipped',
+        reason,
+      });
+      expect(lineDocs).toHaveLength(0);
+      expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    },
+  );
+
+  it('the pull confirming the order again restores the same amount once', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    const restored = await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+
+    expect(restored).toEqual({
+      refuseNotice: false,
+      outcome: 'restored',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs[1]).toMatchObject({
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: `${BRAND} notice: confirmed again`,
+      idempotency_key: RESTORE_KEY,
+      partner_reversal: {
+        kind: 'restore',
+        episode: 1,
+        partner_status: 'approved',
+      },
+    });
+    expect((lineDocs[1].partner_reversal as Doc).reason_type).toBeUndefined();
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+    expect(conversions[0].partner_reversal_count).toBe(1);
+
+    const again = await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+    expect(again).toEqual({
+      refuseNotice: false,
+      outcome: 'not_judged',
+      reason: 'no_open_take_back',
+    });
+    expect(lineDocs).toHaveLength(2);
+  });
+
+  it('a paid word from the pull restores too', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    const restored = await applyPartnerReversal(
+      deps,
+      notice({ conversion_status: 'paid', rejection_reason_type: undefined }),
+      { ...PULL_APPROVED, partnerWord: 'paid' },
+    );
+
+    expect(restored.outcome).toBe('restored');
+    expect(lineDocs[1]).toMatchObject({
+      type: 'credit',
+      partner_reversal: { kind: 'restore', partner_status: 'paid' },
+    });
+  });
+
+  it('a postback approval never restores', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await applyPartnerReversal(deps, notice(), REJECT);
+
+    const verdict = await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      { adapter: 'postback', authoritative: false },
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restore_skipped',
+      reason: 'not_authoritative',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
+  });
+
+  it('a second reversal after a restore is its own line', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    await applyPartnerReversal(deps, notice(), REJECT);
+    await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      outcome: 'take_back_recorded',
+      episode: 2,
+    });
+    expect(lineDocs[2].idempotency_key).toBe(
+      'partner-reversal:64b000000000000000003107:2:take_back',
+    );
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_count: 2,
+      partner_reversal_open_at: NOW,
+    });
+  });
+
+  it.each([
+    {},
+    { PARTNER_REVERSAL_LINE_ENABLED: 'true' },
+    { PARTNER_REVERSAL_LINE_ENABLED: ' 1' },
+  ])(
+    'off (%o): nothing is written, and an approval reads nothing',
+    async (env) => {
+      const rejection = harness({ row: confirmedRow(), env });
+      expect(
+        await applyPartnerReversal(rejection.deps, notice(), REJECT),
+      ).toEqual({ refuseNotice: false, outcome: 'off' });
+      expect(rejection.lineDocs).toHaveLength(0);
+      expect(rejection.conversions[0]).not.toHaveProperty(
+        'partner_reversal_open_at',
+      );
+
+      const approval = harness({ row: confirmedRow(), env });
+      expect(
+        await applyPartnerReversal(
+          approval.deps,
+          notice({ conversion_status: 'approved' }),
+          PULL_APPROVED,
+        ),
+      ).toEqual({ refuseNotice: false, outcome: 'off' });
+      expect(approval.lineDocs).toHaveLength(0);
+      expect(approval.conversions[0]).not.toHaveProperty(
+        'partner_reversal_open_at',
+      );
+      expect(approval.deps.conversionModel.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('off: a rejection for an order whose take-back is still open is still refused', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      }),
+      env: {},
+    });
+
+    expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_repeat',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(0);
+  });
+
+  it('a notice that is neither a refusal nor an approval reads nothing', async () => {
+    const { deps } = harness({ row: confirmedRow() });
+
+    expect(
+      await applyPartnerReversal(
+        deps,
+        notice({ conversion_status: 'pending' }),
+        REJECT,
+      ),
+    ).toEqual({ refuseNotice: false, outcome: 'not_judged' });
+    expect(deps.conversionModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('the type the ingest stamped wins over the status', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    await applyPartnerReversal(
+      deps,
+      notice({ rejection_reason_type: 'item_no_earn' }),
+      REJECT,
+    );
+
+    expect(lineDocs[0]?.partner_reversal).toMatchObject({
+      reason_type: 'item_no_earn',
+    });
+    expect(lineDocs[0]?.reason).toBe(
+      `${BRAND} notice: This item does not earn cashback`,
+    );
+  });
+
+  it('the reason type falls back to the partner note when none was stamped', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    await applyPartnerReversal(
+      deps,
+      notice({
+        conversion_status: 'cancelled',
+        rejection_reason_type: undefined,
+        affiliate_remarks: undefined,
+      }),
+      REJECT,
+    );
+
+    expect(lineDocs[0]?.partner_reversal).toMatchObject({
+      reason_type: classifyRejectionReason({
+        note: undefined,
+        status: 'cancelled',
+        source: 'involve',
+        raw: undefined,
+      }).type,
+      partner_status: 'rejected',
+    });
+  });
+});
+
+describe('an unlocked Confirmed order is priced the way the withdraw gate prices it (#3106)', () => {
+  it('with the lock switch off, a saved lock is not read and the take-back is the live figure', async () => {
+    const { deps, lineDocs } = harness({
+      row: confirmedRow({
+        locked_cashback: 42.5,
+        locked_payout: 170,
+        locked_at: NOW,
+      }),
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      outcome: 'take_back_recorded',
+      amount: 50,
+    });
+    expect(lineDocs[0].amount).toBe(50);
+  });
+
+  it('with the lock switch on, an order not yet locked takes back the live figure', async () => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toMatchObject({
+      outcome: 'take_back_recorded',
+      amount: 50,
+    });
+    expect(lineDocs[0].amount).toBe(50);
+  });
+
+  it('a stored payout of 0 is never locked, so there is nothing to take back and the status move proceeds', async () => {
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({ payout: 0 }),
+    });
+
+    expect(await applyPartnerReversal(deps, notice(), REJECT)).toEqual({
+      refuseNotice: false,
+      outcome: 'take_back_skipped',
+      reason: 'nothing_to_take_back',
+    });
+    expect(lineDocs).toHaveLength(0);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+});

@@ -94,7 +94,11 @@ export class RewardsService {
       );
     }
 
-    const adjustmentMatch: Record<string, unknown> = { type: 'credit' };
+    // #3107 D3-B: a partner restore line is a credit but not a reward.
+    const adjustmentMatch: Record<string, unknown> = {
+      type: 'credit',
+      partner_reversal: { $exists: false },
+    };
     const conversionMatch: Record<string, unknown> = {
       offer_name: REWARD_CONVERSION_OFFER_NAME,
     };

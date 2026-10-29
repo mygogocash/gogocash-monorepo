@@ -2,6 +2,10 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
 import {
+  CONVERSION_REJECTION_REASON_TYPES,
+  type ConversionRejectionReasonType,
+} from 'src/common/conversion-rejection-reason';
+import {
   REWARD_KINDS,
   REWARD_REFERENCE_MAX,
   type RewardKind,
@@ -39,6 +43,47 @@ export class CompensationOrder {
 
 export const CompensationOrderSchema =
   SchemaFactory.createForClass(CompensationOrder);
+
+/**
+ * #3107 D3-B: the partner reversal a system line records. `take_back` is the
+ * member cashback of an order the partner reversed after it was Confirmed
+ * (a debit); `restore` gives the same amount back when the partner confirms the
+ * order again (a credit). Written once per episode by `applyPartnerReversal`,
+ * never by an admin; `admin_id` reads `system:partner-reversal`.
+ */
+@Schema({ _id: false })
+export class PartnerReversalLine {
+  @Prop({ required: true, type: String, enum: ['take_back', 'restore'] })
+  kind: 'take_back' | 'restore';
+
+  @Prop({ required: true, type: Types.ObjectId })
+  conversion_object_id: Types.ObjectId;
+
+  @Prop({ required: true, trim: true, maxlength: 64 })
+  conversion_id: string;
+
+  @Prop({ required: true, trim: true, lowercase: true, maxlength: 32 })
+  source: string;
+
+  @Prop({ required: true, type: Number, min: 1 })
+  episode: number;
+
+  @Prop({ required: true, trim: true, lowercase: true, maxlength: 32 })
+  partner_status: string;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: CONVERSION_REJECTION_REASON_TYPES,
+  })
+  reason_type?: ConversionRejectionReasonType;
+
+  @Prop({ required: true, trim: true, maxlength: 200 })
+  brand: string;
+}
+
+const PartnerReversalLineSchema =
+  SchemaFactory.createForClass(PartnerReversalLine);
 
 @Schema({ timestamps: true })
 export class WalletAdjustment {
@@ -90,6 +135,10 @@ export class WalletAdjustment {
    */
   @Prop({ type: CompensationOrderSchema, required: false })
   compensation_order?: CompensationOrder;
+
+  /** #3107 D3-B: set only on a system take-back or restore line. No index. */
+  @Prop({ type: PartnerReversalLineSchema, required: false })
+  partner_reversal?: PartnerReversalLine;
 
   @Prop({ required: true })
   admin_id: string;
