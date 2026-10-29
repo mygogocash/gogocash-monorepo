@@ -3898,9 +3898,10 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
+      const intakeUpdate = withIntakeAnswer(update, intake);
       const written = await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        withIntakeAnswer(update, intake),
+        intakeUpdate,
         { upsert: intake.insert, ...writeOptions },
       );
       // #3884: an answer the sync seeded on a NEW programme gets a system row,
@@ -3914,6 +3915,9 @@ export class InvolveService implements OnModuleInit {
         written.upsertedId != null
       ) {
         const actor = catalogueSyncActor('involve');
+        // #4419: the market this insert seeded (seedInsertCountries), so an admin
+        // scoped to a country sees the row. A global row has no market key.
+        const seededMarket = intakeUpdate.$setOnInsert.countries_iso;
         await this.adminActivity?.appendRequired(
           {
             occurred_at: now,
@@ -3927,6 +3931,9 @@ export class InvolveService implements OnModuleInit {
             metadata: {
               cashback_allowed_before: null,
               cashback_allowed: intake.cashbackAllowed,
+              ...(Array.isArray(seededMarket) && seededMarket.length > 0
+                ? { market: seededMarket }
+                : {}),
             },
           },
           session,

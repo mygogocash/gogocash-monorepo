@@ -233,6 +233,48 @@ describe('programme intake rules (#3884)', () => {
       });
     });
 
+    describe('review 4419: shapes that must not read as a clean Yes', () => {
+      const UNCLEAN_4419: string[] = [
+        'Allowed promotion methods:\n- <s>Cashback</s>\n- Coupons',
+        '<p>Allowed:</p><ul><li><del>Cashback</del></li><li>Coupons</li></ul>',
+        'Allowed: <strike>Cashback</strike>, Coupons',
+        'Allowed:\n- <span style="text-decoration: line-through">Cashback</span>\n- Coupons',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are prohibited for this campaign',
+        'Allowed: Cashback, Coupons\nAll of the above are subject to approval',
+        'Allowed with advertiser consent, allowed methods:\n- Cashback',
+        'Allowed with advertiser consent, allowed methods: Cashback, Coupons',
+      ];
+
+      it.each(UNCLEAN_4419)('Involve: %j is not brought in', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: false,
+        });
+      });
+    });
+
+    describe('review 4419: realistic positives born Yes', () => {
+      const CLEAN_4419: string[] = [
+        'Allowed:\n- Cash' + String.fromCharCode(0x2013) + 'back\n- Coupons',
+        'Allowed:\n- Cash' + String.fromCharCode(0x2011) + 'back\n- Coupons',
+        'Allowed:\n- Cash' + String.fromCharCode(0x00ad) + 'back\n- Coupons',
+        'Allowed promotion methods:\n- Sub-network\n- Cashback',
+        'Allowed promotion methods:\n- Incentivised traffic / Loyalty\n- Cashback',
+        'Allowed promotion methods:\n- Extension & Software\n- Cashback',
+        'Allowed promotion methods:\n- Push notifications\n- Search engine marketing\n- Promo codes\n- Cashback',
+        'Allowed promotion methods' +
+          String.fromCharCode(0xff1a) +
+          '\n- Cashback\n- Coupons',
+        'Allowed promotion methods:\n- <span class="x">Cashback</span>\n- <strong>Coupons</strong>',
+      ];
+
+      it.each(CLEAN_4419)('Involve: %j is born answered Yes', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: true,
+          cashbackAllowed: true,
+        });
+      });
+    });
+
     it('AccessTrade: an affiliated campaign is brought in unanswered', () => {
       expect(accesstradeProgrammeIntake(true, ON)).toEqual({
         insert: true,
