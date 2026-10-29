@@ -195,6 +195,26 @@ describe('brand terms versions (#3106)', () => {
       offer: { source: 'involve', offerId: 42 },
     });
     expect(result.offer).toEqual({ max_cap: null, member_rate: null });
+
+    // A stored NaN or Infinity is not a term: it reads as null.
+    const nonFinite = {
+      findOne: jest.fn((filter: Record<string, unknown>) => ({
+        lean: async () =>
+          filter.scope === 'offer'
+            ? {
+                before: {
+                  max_cap: Number.NaN,
+                  member_rate: Number.POSITIVE_INFINITY,
+                },
+              }
+            : null,
+      })),
+    };
+    const nonFiniteResult = await loadTermsReplacedAfter(nonFinite, {
+      purchasedAt: PURCHASED,
+      offer: { source: 'involve', offerId: 42 },
+    });
+    expect(nonFiniteResult.offer).toEqual({ max_cap: null, member_rate: null });
   });
 
   it('offerTermsVersionRecord: an offer with no stored source is keyed to Involve, and an unchanged save is not a version', () => {

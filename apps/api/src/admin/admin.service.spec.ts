@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   HttpException,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -6011,14 +6012,23 @@ describe('AdminService', () => {
       brandTermsVersionModel.create.mockRejectedValueOnce(
         new Error('version write failed'),
       );
-
-      await expect(
-        service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
-          id: 'admin-7',
-          label: 'ploy.k',
-          role: 'superadmin',
-        }),
-      ).resolves.toMatchObject({ max_cap: 10 });
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await expect(
+          service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+            id: 'admin-7',
+            label: 'ploy.k',
+            role: 'superadmin',
+          }),
+        ).resolves.toMatchObject({ max_cap: 10 });
+        expect(errorLog).toHaveBeenCalledWith(
+          expect.stringContaining('brand_terms_version_not_recorded offer='),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
     });
 
     it("updateOffer > through the integrity write > given a member rate change > then the version is written in the save's session (#3106)", async () => {

@@ -773,6 +773,58 @@ describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#
     expect(await stamp(d)).toBe('offer_missing');
     expect(rows[0]).not.toHaveProperty('terms_fee_percent');
   });
+
+  it('a brand with no Max cap stored at the purchase keeps the global limit when a cap is set later', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: null, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({
+      terms_fee_percent: 30,
+      terms_max_cap: 1000,
+      terms_member_rate: 2.94,
+    });
+  });
+
+  it('no fee % in force at the purchase stamps nothing (never a guessed fee)', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [partnerOffer()],
+      { system: 40, max_cap: 1000 },
+      [
+        feeVersion(
+          EDITED_AFTER_PURCHASE,
+          { fee_percent: null, global_max_cap: 1000 },
+          { fee_percent: 40, global_max_cap: 1000 },
+        ),
+      ],
+    );
+    expect(await stamp(d)).toBe('fee_missing');
+    expect(rows[0]).not.toHaveProperty('terms_fee_percent');
+  });
+
+  it('with the switch on and no history model, the terms in force at ingest are saved with no read warning', async () => {
+    const rows = [newPurchase()];
+    const d = {
+      ...historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, []),
+      termsVersionModel: null,
+    };
+    expect(
+      await stampPurchaseTermsSnapshot(
+        d,
+        { conversion_id: 99, source: 'involve' },
+        { firstStoredFrom: INGEST_STARTED },
+      ),
+    ).toBe('stamped');
+    expect(rows[0].terms_max_cap).toBe(10);
+    expect(d.warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('stampPurchaseTermsSnapshot: the upsize cap at the purchase time (#2845, #3106)', () => {
