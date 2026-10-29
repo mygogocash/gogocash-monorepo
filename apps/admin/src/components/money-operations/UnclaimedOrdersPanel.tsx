@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -152,10 +152,13 @@ export default function UnclaimedOrdersPanel() {
     null,
   );
   const [previewError, setPreviewError] = useState<string | null>(null);
+  /** Only the answer to the latest preview request may show a confirm. */
+  const previewRequest = useRef(0);
   const memberFieldId = useId();
   const orderFieldId = useId();
 
   function openAttach(row: UnclaimedRow) {
+    previewRequest.current += 1;
     const claimant = row.claimant_ids.length === 1 ? row.claimant_ids[0] : "";
     const claimed = claimant
       ? row.claims.find((ref) => ref.user_id === claimant)
@@ -169,16 +172,24 @@ export default function UnclaimedOrdersPanel() {
     setPreviewError(null);
   }
 
-  function closeAttach() {
+  /** Clears the attach section without touching the preview request counter. */
+  function resetAttach() {
     setTarget(null);
     setAttachPreview(null);
     setPreviewError(null);
+  }
+
+  /** Closing also invalidates any preview still in flight. */
+  function closeAttach() {
+    previewRequest.current += 1;
+    resetAttach();
   }
 
   /** Any change to the member or the order number makes the preview stale. */
   function editTarget(
     patch: Partial<Pick<AttachTarget, "memberId" | "orderNumber">>,
   ) {
+    previewRequest.current += 1;
     setTarget((current) => (current ? { ...current, ...patch } : current));
     setAttachPreview(null);
     setPreviewError(null);
@@ -191,11 +202,15 @@ export default function UnclaimedOrdersPanel() {
       user_id: target.memberId.trim().toLowerCase(),
       order_id: target.orderNumber,
     };
+    const request = ++previewRequest.current;
     setAttachPreview(null);
     setPreviewError(null);
     try {
-      setAttachPreview({ body, response: await previewClaimAttach(body) });
+      const response = await previewClaimAttach(body);
+      if (request !== previewRequest.current) return;
+      setAttachPreview({ body, response });
     } catch (error) {
+      if (request !== previewRequest.current) return;
       setPreviewError(
         getApiErrorMessage(error, "Couldn't preview this attach."),
       );
@@ -316,7 +331,10 @@ export default function UnclaimedOrdersPanel() {
               );
               toast.error(`Not attached: ${labelOr(refusal, REFUSAL_LABEL)}`);
             }
-            closeAttach();
+            // No counter bump: a preview still in flight lands with no section
+            // open, and openAttach clears it. Calling closeAttach here fails the
+            // react-hooks/refs lint rule (this callback runs inside render).
+            resetAttach();
             void listQuery.refetch();
           }}
         />
