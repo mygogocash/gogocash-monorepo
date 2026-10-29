@@ -1,5 +1,5 @@
 import * as crypto from 'crypto';
-import { verifyTelegramInitData } from './telegram-initdata';
+import { isTelegramHash, verifyTelegramInitData } from './telegram-initdata';
 
 const BOT_TOKEN = '123456:FAKE-TEST-BOT-TOKEN';
 const NOW_SEC = 1_700_000_000;
@@ -256,5 +256,51 @@ describe('verifyTelegramInitData > given a signature field present > then it is 
     });
     expect(res.valid).toBe(true);
     expect(res.user).toMatchObject({ id: 987654321 });
+  });
+});
+
+describe('verifyTelegramInitData > given a hash that is not canonical lower-case hex > then invalid with reason bad_hash', () => {
+  // Buffer.from(hash, 'hex') accepts upper case and stops at the first non-hex
+  // character, so each variant decoded to the genuine 32 bytes and passed the
+  // compare. The raw string is also the replay burn key, so a variant was a
+  // fresh key for an already-used payload.
+  it.each([
+    ['upper-cased', (hash: string) => hash.toUpperCase()],
+    ["with 'zz' appended", (hash: string) => `${hash}zz`],
+    ["with '0' appended", (hash: string) => `${hash}0`],
+    ['64 non-hex characters', () => 'z'.repeat(64)],
+  ] as Array<[string, (hash: string) => string]>)(
+    'refuses a hash %s',
+    (_label, mutate) => {
+      const usp = new URLSearchParams(signInitData(baseParams()));
+      usp.set('hash', mutate(usp.get('hash') ?? ''));
+
+      const res = verifyTelegramInitData(usp.toString(), BOT_TOKEN, {
+        nowSec: NOW_SEC,
+      });
+
+      expect(res.valid).toBe(false);
+      expect(res.reason).toBe('bad_hash');
+      expect(res.hash).toBeUndefined();
+    },
+  );
+});
+
+describe('isTelegramHash > given a Telegram hash value > then true only for exactly 64 lower-case hex characters', () => {
+  it('accepts 64 lower-case hex characters', () => {
+    expect(isTelegramHash('0123456789abcdef'.repeat(4))).toBe(true);
+  });
+
+  it.each([
+    ['upper case', '0123456789ABCDEF'.repeat(4)],
+    ['63 characters', 'a'.repeat(63)],
+    ['65 characters', 'a'.repeat(65)],
+    ['a non-hex character', `${'a'.repeat(31)}z${'a'.repeat(32)}`],
+    ['a trailing newline', `${'a'.repeat(64)}\n`],
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 1234],
+  ])('rejects %s', (_label, value) => {
+    expect(isTelegramHash(value)).toBe(false);
   });
 });
