@@ -261,4 +261,22 @@ describe('Create Reward and its payout record (#3114 S2b)', () => {
     expect(h.conversions).toHaveLength(1);
     expect(collection).not.toHaveBeenCalled();
   });
+
+  it('given dry-run > no record and no session use; the insert it would make is logged after the commit', async () => {
+    process.env[DUAL_ENV] = 'dry-run';
+    const h = buildHarness();
+    await h.service.createConversionReward(grant(h.userId), 'key-1', ACTOR);
+    expect(h.conversions).toHaveLength(1);
+    expect(h.fake.records).toEqual([]);
+    expect(recordWrites(h)).toEqual([]);
+    expect(
+      h.fake.calls.every((call) => call.options?.session === undefined),
+    ).toBe(true);
+    const logged = (
+      Logger.prototype.log as unknown as jest.Mock
+    ).mock.calls.map((call) => String(call[0]));
+    expect(logged).toContain(
+      `payout_record_dual_write (dry-run) would insert origin=conversions id=${String(h.conversions[0]._id)} record_type=payout_point_cash kind=create_reward status=approved`,
+    );
+  });
 });

@@ -545,3 +545,55 @@ describe('the runbook', () => {
     expect(example).toMatch(/^# PAYOUT_RECORD_DUAL_WRITE_ENABLED=$/m);
   });
 });
+
+describe('payout-key lookups pick the keyed row', () => {
+  it('given another payout first > the referral bonus record is the keyed row', async () => {
+    const decoy = referralBonus({
+      referral_bonus_payout_key: 'referral:bonus:v1:source:k-0',
+      referral_bonus_source_conversion_id: 4241,
+    });
+    const row = referralBonus();
+    const fake = fakePayoutRecordsDb({ conversions: [decoy, row] });
+
+    await recordPayoutSource(
+      fake.db as never,
+      {
+        origin: 'conversions',
+        match: { referral_bonus_payout_key: 'referral:bonus:v1:source:k-1' },
+      },
+      { mode: 'apply', now: NOW },
+    );
+
+    expect(fake.records).toHaveLength(1);
+    expect(fake.records[0]).toMatchObject({
+      origin_id: row._id,
+      origin_key: 'referral:bonus:v1:source:k-1',
+      source_conversion_id: 4242,
+    });
+  });
+
+  it('given another prize first > the quest prize record is the keyed row', async () => {
+    const decoy = createReward({
+      quest_payout_key: 'q-0',
+      provider_account: 'legacy-quest',
+    });
+    const row = createReward({
+      quest_payout_key: 'q-1',
+      provider_account: 'legacy-quest',
+    });
+    const fake = fakePayoutRecordsDb({ conversions: [decoy, row] });
+
+    await recordPayoutSource(
+      fake.db as never,
+      { origin: 'conversions', match: { quest_payout_key: 'q-1' } },
+      { mode: 'apply', now: NOW },
+    );
+
+    expect(fake.records).toHaveLength(1);
+    expect(fake.records[0]).toMatchObject({
+      origin_id: row._id,
+      origin_key: 'q-1',
+      kind: 'quest_rank_prize',
+    });
+  });
+});

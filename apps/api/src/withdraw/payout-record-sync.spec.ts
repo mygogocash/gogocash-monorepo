@@ -898,6 +898,43 @@ describe('payout record sync beside the dual-write (#3114 S2b)', () => {
     expect(report.parity).toBe('equal');
   });
 
+  it('given a live writer that moved a record after the sync read it and before the sources scan > the move misses, parity reads different, and the next apply reads equal', async () => {
+    const seeded = seed();
+    const { db, records, finds } = harness(seeded);
+    await syncPayoutRecords(db, { apply: true, now: NOW });
+    const bonus = seeded.conversions.find(
+      (row) => String(row._id) === String(seeded.ids.referralPending),
+    ) as Row;
+    const record = () =>
+      records.rows.find(
+        (row) => String(row.origin_id) === String(seeded.ids.referralPending),
+      ) as Row;
+    expect(record().status).toBe('pending');
+    // The settle promotes the bonus and its dual-write moves the record as the
+    // sync starts its scan of the sources, after it has read payout_records.
+    const scan = finds.conversions.getMockImplementation();
+    let landed = false;
+    finds.conversions.mockImplementation(
+      (filter: Row, options: FindOptions) => {
+        if (!landed) {
+          landed = true;
+          bonus.conversion_status = 'approved';
+          record().status = 'approved';
+        }
+        return scan(filter, options);
+      },
+    );
+
+    const report = await syncPayoutRecords(db, { apply: true, now: LATER });
+
+    expect(record().status).toBe('approved');
+    expect(report.plan.statusUpdate).toBe(1);
+    expect(report.written.statusUpdated).toBe(0);
+    expect(report.parity).toBe('different');
+    const rerun = await syncPayoutRecords(db, { apply: true, now: LATER });
+    expect(rerun.parity).toBe('equal');
+  });
+
   it('given every payout the dual-write recorded first > a dry run plans nothing and reads equal, and the records equal what apply writes', async () => {
     const seeded = seed();
     const dual = harness(seeded);
