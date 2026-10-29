@@ -19,6 +19,7 @@ import {
   MAX_CAP_REQUIRED_MESSAGE,
   MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
+  maxCapHasComma,
   parseMaxCapAmount,
   takeMaxCapTyped,
 } from "@/lib/offerMaxCap";
@@ -247,8 +248,6 @@ export default function CreateBrandForm() {
   // platform-wide safety cap applies; On needs an amount above 0.
   const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapInput, setMaxCapInput] = useState("");
-  // True while "Use a dot for decimals." shows; Create is refused meanwhile.
-  const [maxCapDotShown, setMaxCapDotShown] = useState(false);
   const capCurrency = maxCapCurrency(currency);
   const [noteToUser, setNoteToUser] = useState("");
   const [offerDisplayTags, setOfferDisplayTags] = useState<OfferDisplayTags>({
@@ -288,7 +287,6 @@ export default function CreateBrandForm() {
     setCommissionRawInput("");
     setMaxCapOn(false);
     setMaxCapInput("");
-    setMaxCapDotShown(false);
     setNoteToUser("");
     setProductTypes([]);
     setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
@@ -639,14 +637,14 @@ export default function CreateBrandForm() {
     // read "5abc" as 5.
     let max_cap: number | null = null;
     if (maxCapOn) {
-      // A comma is still unresolved: refuse, so the kept value is never saved.
-      if (maxCapDotShown) {
-        toast.error(MAX_CAP_USE_DOT_MESSAGE);
-        return;
-      }
       max_cap = parseMaxCapAmount(maxCapInput);
       if (max_cap == null) {
-        toast.error(MAX_CAP_REQUIRED_MESSAGE);
+        // A comma is never a digit or a dot: it gets its own message.
+        toast.error(
+          maxCapHasComma(maxCapInput)
+            ? MAX_CAP_USE_DOT_MESSAGE
+            : MAX_CAP_REQUIRED_MESSAGE,
+        );
         return;
       }
     }
@@ -1501,7 +1499,6 @@ export default function CreateBrandForm() {
                 onChange={(on) => {
                   setMaxCapOn(on);
                   if (!on) setMaxCapInput("");
-                  setMaxCapDotShown(false);
                 }}
               />
               <div className="min-w-0 flex-1">
@@ -1521,14 +1518,13 @@ export default function CreateBrandForm() {
                           ariaLabel="Max cap amount"
                           value={maxCapInput}
                           onChange={(e) => {
-                            // Digits and one dot, up to 2 decimals; a comma is refused.
+                            // Digits and one dot, up to 2 decimals. A comma is
+                            // shown as typed and refused on Create.
                             const next = takeMaxCapTyped(
                               maxCapInput,
                               e.target.value.trim(),
-                              maxCapDotShown,
                             );
-                            setMaxCapInput(next.text);
-                            setMaxCapDotShown(next.showing);
+                            setMaxCapInput(next);
                           }}
                         />
                       </div>
@@ -1539,7 +1535,7 @@ export default function CreateBrandForm() {
                         {capCurrency}
                       </span>
                     </div>
-                    {maxCapDotShown ? (
+                    {maxCapHasComma(maxCapInput) ? (
                       <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
                         {MAX_CAP_USE_DOT_MESSAGE}
                       </p>

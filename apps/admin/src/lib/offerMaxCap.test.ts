@@ -21,13 +21,14 @@ describe("offerMaxCap (#2849)", () => {
     expect(maxCapCurrency("usd")).toBe("USD");
   });
 
-  it("isMaxCapDraft > digits and one dot with up to 2 decimals, nothing else", () => {
-    for (const ok of ["", "7", "7.", "7.5", "7.55", ".5"]) {
+  it("isMaxCapDraft > digits and one dot with up to 2 decimals, nothing else; a comma counts as no digit", () => {
+    for (const ok of ["", "7", "7.", "7.5", "7.55", ".5", "7,5", "1,000"]) {
       expect(isMaxCapDraft(ok)).toBe(true);
     }
     for (const bad of ["5abc", "1.234", "1.2.3", "1e3", "-5", " 5"]) {
       expect(isMaxCapDraft(bad)).toBe(false);
     }
+    expect(isMaxCapDraft("12,345,678")).toBe(false);
   });
 
   it("parseMaxCapAmount > only an amount above 0, never a parseFloat guess", () => {
@@ -61,52 +62,40 @@ describe("offerMaxCap (#2849)", () => {
     );
   });
 
+  it("parseMaxCapAmount > a comma is never read as a digit or a dot, so 7,5 and 1,000 are null", () => {
+    expect(parseMaxCapAmount("7,5")).toBeNull();
+    expect(parseMaxCapAmount("1,000")).toBeNull();
+  });
+
   it("maxCapHasComma > a comma is caught, so it is refused, never dropped and never read as a dot", () => {
     expect(maxCapHasComma("7,5")).toBe(true);
     expect(maxCapHasComma("1,000")).toBe(true);
     expect(maxCapHasComma("7.5")).toBe(false);
   });
 
-  it("takeMaxCapTyped > a comma keeps the box's previous value and raises the dot message", () => {
-    expect(takeMaxCapTyped("7", "7,", false)).toEqual({
-      text: "7",
-      showing: true,
-    });
-    expect(takeMaxCapTyped("7", "7,5", false)).toEqual({
-      text: "7",
-      showing: true,
-    });
-    expect(takeMaxCapTyped("", "1,000", false)).toEqual({
-      text: "",
-      showing: true,
-    });
+  it("takeMaxCapTyped > a comma is shown as typed, never dropped or turned into a dot", () => {
+    expect(takeMaxCapTyped("7", "7,")).toBe("7,");
+    expect(takeMaxCapTyped("7,", "7,5")).toBe("7,5");
+    expect(takeMaxCapTyped("", "1,000")).toBe("1,000");
   });
 
-  it("takeMaxCapTyped > while the message shows, digits typed without a dot do not append, so 7 then 5 stays 7", () => {
-    expect(takeMaxCapTyped("7", "75", true)).toEqual({
-      text: "7",
-      showing: true,
-    });
-    expect(takeMaxCapTyped("", "5", true)).toEqual({ text: "", showing: true });
+  it("takeMaxCapTyped > backspace and a dot take the text as it is, so 7,5 to 7, to 7 drops the comma", () => {
+    expect(takeMaxCapTyped("7,5", "7,")).toBe("7,");
+    expect(takeMaxCapTyped("7,", "7")).toBe("7");
+    expect(takeMaxCapTyped("7,5", "7.5")).toBe("7.5");
+    expect(takeMaxCapTyped("7,5", "")).toBe("");
   });
 
-  it("takeMaxCapTyped > a dot, a clear or a shorter edit is taken and lowers the message; plain digits still type", () => {
-    expect(takeMaxCapTyped("7", "7.", true)).toEqual({
-      text: "7.",
-      showing: false,
-    });
-    expect(takeMaxCapTyped("7", "", true)).toEqual({
-      text: "",
-      showing: false,
-    });
-    expect(takeMaxCapTyped("1234", "123", true)).toEqual({
-      text: "123",
-      showing: false,
-    });
-    expect(takeMaxCapTyped("7", "75", false)).toEqual({
-      text: "75",
-      showing: false,
-    });
+  it("takeMaxCapTyped > digits type on from an empty box and from a kept value, so 5 after a clear is 5", () => {
+    expect(takeMaxCapTyped("", "5")).toBe("5");
+    expect(takeMaxCapTyped("7", "75")).toBe("75");
+    expect(takeMaxCapTyped("1234", "123")).toBe("123");
+  });
+
+  it("takeMaxCapTyped > a text that is not a draft keeps the previous value", () => {
+    expect(takeMaxCapTyped("50", "5abc")).toBe("50");
+    expect(takeMaxCapTyped("50", "12,345,678")).toBe("50");
+    expect(takeMaxCapTyped("1.23", "1.234")).toBe("1.23");
   });
 
   it("copy > the comma refusal says to use a dot", () => {

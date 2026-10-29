@@ -37,49 +37,43 @@ export const MAX_CAP_USE_DOT_MESSAGE = "Use a dot for decimals.";
 
 /**
  * Whether the amount box may take `text` as typed: up to 7 digits and 2
- * decimals. "7." and "" pass so typing and clearing work; "5abc", "1.234",
- * "1e3" and "12345678" do not.
+ * decimals, with commas counted as no digit, so "7,5" and "1,000" are shown
+ * as typed. "7." and "" pass so typing and clearing work; "5abc", "1.234",
+ * "1e3", "12345678" and "12,345,678" do not.
  */
 export function isMaxCapDraft(text: string): boolean {
-  return /^(?:\d{0,7}|\d{0,7}\.\d{0,2})$/.test(text);
+  return /^(?:\d{0,7}|\d{0,7}\.\d{0,2})$/.test(text.replace(/,/g, ""));
 }
 
 /**
  * The cap an On switch saves, or null when the text is not an amount above 0.
- * Strict, unlike parseFloat: "5abc" is null, never 5.
+ * Strict, unlike parseFloat: "5abc" is null, never 5. Any comma is null too,
+ * so a comma is never read as a digit or as a dot.
  */
 export function parseMaxCapAmount(text: string): number | null {
   const trimmed = text.trim();
-  if (!trimmed || trimmed === "." || !isMaxCapDraft(trimmed)) return null;
+  if (!trimmed || trimmed === "." || maxCapHasComma(trimmed)) return null;
+  if (!isMaxCapDraft(trimmed)) return null;
   const cap = Number(trimmed);
   return isMaxCapOn(cap) ? cap : null;
 }
 
 /**
- * A comma is never taken: not dropped, so "7,5" cannot read as 75, and not
- * turned into a dot, so "1,000" cannot read as 1.
+ * A comma is shown as typed and never taken as a digit or a dot: not dropped,
+ * so "7,5" cannot read as 75, and not turned into a dot, so "1,000" cannot
+ * read as 1. While the text has one, the box shows the dot message and Save
+ * and Create are refused.
  */
 export function maxCapHasComma(text: string): boolean {
   return text.includes(",");
 }
 
 /**
- * One typed change to the amount box, shared by both forms. `previous` is the
- * text the box holds and `showing` says whether the dot message is up. A comma
- * keeps `previous` and raises the message. While the message is up, an edit
- * that adds digits without a dot is refused too, so "7" then "5" stays "7" and
- * never reads as 75. A dot, a clear or a shorter valid edit is taken and lowers
- * the message.
+ * One typed change to the amount box, shared by both forms: a text that is a
+ * valid draft (see isMaxCapDraft) is taken as typed, comma included; anything
+ * else keeps `previous`. The dot message follows the text (maxCapHasComma), so
+ * a dot, a shorter edit or a clear removes it.
  */
-export function takeMaxCapTyped(
-  previous: string,
-  typed: string,
-  showing: boolean,
-): { text: string; showing: boolean } {
-  if (maxCapHasComma(typed)) return { text: previous, showing: true };
-  if (showing && typed.length > previous.length && !typed.includes(".")) {
-    return { text: previous, showing: true };
-  }
-  if (!isMaxCapDraft(typed)) return { text: previous, showing };
-  return { text: typed, showing: false };
+export function takeMaxCapTyped(previous: string, typed: string): string {
+  return isMaxCapDraft(typed) ? typed : previous;
 }
