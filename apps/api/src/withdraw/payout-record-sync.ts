@@ -1,12 +1,18 @@
 /**
  * #3114 slice 2: records every existing payout in `payout_records` and reports
  * parity. Dry run by default. Apply inserts missing records and moves a
- * record's status to its source's (compare-and-set). It never changes money
- * facts, never deletes, and never writes `conversions` or `walletadjustments`
- * (their updatedAt is a clock for the #3110 re-read). Pages by _id, 500 rows a
- * page. The report holds counts and exact sums only.
+ * record's status and kind to its source's (compare-and-set). It never changes
+ * any other money fact, never deletes, and never writes `conversions` or
+ * `walletadjustments` (their updatedAt is a clock for the #3110 re-read). Pages
+ * by _id, 500 rows a page.
+ *
+ * The report holds counts and exact sums, with one exception:
+ * skippedCountableRows lists the id and skip reason of each payout the cashback
+ * balance counts that could not be recorded. While any such row exists, parity
+ * reads 'blocked'.
  */
 import {
+  balanceCountsPayoutStatus,
   DecimalSum,
   PAYOUT_CONVERSION_FILTER,
   PAYOUT_CONVERSION_PROJECTION,
@@ -16,6 +22,8 @@ import {
   payoutRecordFromConversion,
   payoutRecordFromWalletAdjustment,
   type PayoutRecordDraft,
+  type PayoutRecordOrigin,
+  type PayoutSkipReason,
 } from './payout-record';
 
 type Row = Record<string, unknown>;
@@ -44,6 +52,12 @@ export type PayoutSyncDb = { collection(name: string): SyncCollection };
 
 type GroupTotals = Record<string, { count: number; sum: string }>;
 
+export type SkippedCountableRow = {
+  origin: PayoutRecordOrigin;
+  id: string;
+  reason: PayoutSkipReason;
+};
+
 export type PayoutSyncReport = {
   mode: 'dry-run' | 'apply';
   source: {
@@ -56,12 +70,16 @@ export type PayoutSyncReport = {
   plan: {
     insert: number;
     statusUpdate: number;
+    kindChanged: number;
     unchanged: number;
     conflicts: number;
     extras: number;
   };
-  written: { inserted: number; statusUpdated: number };
-  parity: 'equal' | 'different';
+  written: { inserted: number; statusUpdated: number; kindChanged: number };
+  quarantined: number;
+  skippedCountable: number;
+  skippedCountableRows: SkippedCountableRow[];
+  parity: 'equal' | 'different' | 'blocked';
 };
 
 const PAGE = 500;
@@ -130,10 +148,10 @@ function totals(rows: Iterable<Row | PayoutRecordDraft>): GroupTotals {
   );
 }
 
+/** Money facts only. Kind and status move by their own compare-and-set. */
 function sameMoneyFacts(draft: PayoutRecordDraft, record: Row): boolean {
   return (
     String(record.record_type) === draft.record_type &&
-    String(record.kind) === draft.kind &&
     String(record.currency) === draft.currency &&
     String(record.user_id) === draft.user_id.toHexString() &&
     String(record.amount) === draft.amount.toString() &&
@@ -157,13 +175,24 @@ async function readRecords(db: PayoutSyncDb): Promise<Map<string, Row>> {
   return records;
 }
 
+/** Records of rows that ingest holds are kept out of the comparison, on both sides. */
+function withoutHeld(
+  records: Map<string, Row>,
+  held: ReadonlySet<string>,
+): Map<string, Row> {
+  return new Map([...records].filter(([key]) => !held.has(key)));
+}
+
 export async function syncPayoutRecords(
   db: PayoutSyncDb,
   options: { apply: boolean; now: Date },
 ): Promise<PayoutSyncReport> {
   const drafts = new Map<string, PayoutRecordDraft>();
+  const heldKeys = new Set<string>();
   const skipped: Record<string, number> = {};
+  const skippedCountableRows: SkippedCountableRow[] = [];
   const walletNotPayout: Record<string, number> = {};
+  let quarantined = 0;
   const count = (bucket: Record<string, number>, reason: string) => {
     bucket[reason] = (bucket[reason] ?? 0) + 1;
   };
@@ -175,12 +204,28 @@ export async function syncPayoutRecords(
     (rows) => {
       for (const row of rows) {
         const mapped = payoutRecordFromConversion(row);
-        if (mapped.ok === false) count(skipped, mapped.reason);
-        else
+        if (mapped.ok === true) {
           drafts.set(
             originKey('conversions', mapped.draft.origin_id),
             mapped.draft,
           );
+        } else if (mapped.reason === 'quarantined') {
+          quarantined += 1;
+          heldKeys.add(originKey('conversions', row._id));
+        } else {
+          count(skipped, mapped.reason);
+          if (
+            mapped.reason !== 'not_a_payout' &&
+            mapped.reason !== 'no_member' &&
+            balanceCountsPayoutStatus(row.conversion_status)
+          ) {
+            skippedCountableRows.push({
+              origin: 'conversions',
+              id: String(row._id),
+              reason: mapped.reason,
+            });
+          }
+        }
       }
     },
   );
@@ -203,27 +248,42 @@ export async function syncPayoutRecords(
           count(walletNotPayout, mapped.reason);
         } else {
           count(skipped, mapped.reason);
+          // The balance adds every wallet adjustment of a member, whatever its status.
+          if (mapped.reason !== 'no_member') {
+            skippedCountableRows.push({
+              origin: 'walletadjustments',
+              id: String(row._id),
+              reason: mapped.reason,
+            });
+          }
         }
       }
     },
   );
 
-  const before = await readRecords(db);
+  const before = withoutHeld(await readRecords(db), heldKeys);
   const inserts: PayoutRecordDraft[] = [];
   const statusUpdates: Array<{ draft: PayoutRecordDraft; from: string }> = [];
+  const kindUpdates: Array<{ draft: PayoutRecordDraft; from: string }> = [];
   let unchanged = 0;
   let conflicts = 0;
   for (const [key, draft] of drafts) {
     const record = before.get(key);
     if (!record) inserts.push(draft);
     else if (!sameMoneyFacts(draft, record)) conflicts += 1;
-    else if (String(record.status) !== draft.status) {
-      statusUpdates.push({ draft, from: String(record.status) });
-    } else unchanged += 1;
+    else {
+      const statusMoves = String(record.status) !== draft.status;
+      const kindMoves = String(record.kind) !== draft.kind;
+      if (statusMoves) {
+        statusUpdates.push({ draft, from: String(record.status) });
+      }
+      if (kindMoves) kindUpdates.push({ draft, from: String(record.kind) });
+      if (!statusMoves && !kindMoves) unchanged += 1;
+    }
   }
   const extras = [...before.keys()].filter((key) => !drafts.has(key)).length;
 
-  const written = { inserted: 0, statusUpdated: 0 };
+  const written = { inserted: 0, statusUpdated: 0, kindChanged: 0 };
   if (options.apply) {
     const target = db.collection(PAYOUT_RECORDS_COLLECTION);
     for (const index of PAYOUT_RECORD_INDEXES) {
@@ -260,11 +320,31 @@ export async function syncPayoutRecords(
       );
       written.statusUpdated += result.modifiedCount ?? 0;
     }
+    for (const { draft, from } of kindUpdates) {
+      const result = await target.updateOne(
+        {
+          origin_collection: draft.origin_collection,
+          origin_id: draft.origin_id,
+          kind: from,
+        },
+        { $set: { kind: draft.kind, last_synced_at: options.now } },
+      );
+      written.kindChanged += result.modifiedCount ?? 0;
+    }
   }
 
-  const after = options.apply ? await readRecords(db) : before;
+  const after = options.apply
+    ? withoutHeld(await readRecords(db), heldKeys)
+    : before;
   const sourceTotals = totals(drafts.values());
   const afterTotals = totals(after.values());
+  // Kind is not in the totals, so a kind still to move keeps parity off 'equal'.
+  const kindPending = kindUpdates.length - written.kindChanged;
+  const inSync =
+    conflicts === 0 &&
+    extras === 0 &&
+    kindPending === 0 &&
+    JSON.stringify(sourceTotals) === JSON.stringify(afterTotals);
   return {
     mode: options.apply ? 'apply' : 'dry-run',
     source: {
@@ -277,17 +357,21 @@ export async function syncPayoutRecords(
     plan: {
       insert: inserts.length,
       statusUpdate: statusUpdates.length,
+      kindChanged: kindUpdates.length,
       unchanged,
       conflicts,
       extras,
     },
     written,
+    quarantined,
+    skippedCountable: skippedCountableRows.length,
+    skippedCountableRows,
     parity:
-      conflicts === 0 &&
-      extras === 0 &&
-      JSON.stringify(sourceTotals) === JSON.stringify(afterTotals)
-        ? 'equal'
-        : 'different',
+      skippedCountableRows.length > 0
+        ? 'blocked'
+        : inSync
+          ? 'equal'
+          : 'different',
   };
 }
 

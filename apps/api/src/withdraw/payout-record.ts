@@ -11,6 +11,7 @@
 import { Types } from 'mongoose';
 
 import { REWARD_KINDS } from 'src/admin/rewards/reward-record';
+import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { parseUserIdFromAffSub1 } from './conversion-user-id.util';
 import {
@@ -80,7 +81,8 @@ export type PayoutSkipReason =
   | 'bad_currency'
   | 'no_date'
   | 'not_a_credit'
-  | 'no_reward_kind';
+  | 'no_reward_kind'
+  | 'quarantined';
 
 export type PayoutMapping =
   | { ok: true; draft: PayoutRecordDraft }
@@ -150,12 +152,25 @@ function validDate(value: unknown): Date | null {
   return value instanceof Date && !Number.isNaN(value.getTime()) ? value : null;
 }
 
+/**
+ * The status ingest writes for a postback it holds (QUARANTINE_STATUS in
+ * involve/postback-attribution.ts). A held row keeps its payout name, so it is
+ * never recorded. A literal, not an import from involve/, as conversion-status.ts
+ * does for its quarantine lists.
+ */
+const HELD_CONVERSION_STATUS = 'quarantined';
+
 export function payoutRecordFromConversion(row: Row): PayoutMapping {
   const referral = row.offer_name === REFERRAL_BONUS_OFFER_NAME;
   const quest =
     row.offer_name === QUEST_REWARD_OFFER_NAME ||
     row.quest_synthetic_reward === true;
   if (!referral && !quest) return { ok: false, reason: 'not_a_payout' };
+  if (
+    canonicalConversionStatus(row.conversion_status) === HELD_CONVERSION_STATUS
+  ) {
+    return { ok: false, reason: 'quarantined' };
+  }
   const originId = objectId(row._id);
   if (!originId) return { ok: false, reason: 'no_id' };
   const userId =
@@ -241,6 +256,16 @@ export function payoutRecordFromWalletAdjustment(row: Row): PayoutMapping {
       origin_id: originId,
     },
   };
+}
+
+/**
+ * True when the cashback balance counts a payout stored with this status: the
+ * Confirmed rule with no cut-over. A payout is Confirmed once approved, because
+ * the cut-over clause in confirmedAfterCutoverMongoMatch never excludes a
+ * synthetic payout, so the approved status alone decides it.
+ */
+export function balanceCountsPayoutStatus(status: unknown): boolean {
+  return isConfirmedConversion({ conversion_status: status }, null);
 }
 
 /** Exact sum of plain decimal strings (no exponent), for the parity report. */

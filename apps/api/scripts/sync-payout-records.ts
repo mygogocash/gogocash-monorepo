@@ -10,9 +10,9 @@
  * counted in the report, not recorded.
  *
  * Apply writes only `payout_records`. It inserts a record for each payout that
- * has none, and moves a record's `status` to its source's status. It never
- * changes an amount, a member, a type or a date, and it never deletes a record.
- * It never writes `conversions` or `walletadjustments`.
+ * has none, and moves a record's `status` and `kind` to its source's (compare
+ * and set). It never changes an amount, a member, a type or a date, and it never
+ * deletes a record. It never writes `conversions` or `walletadjustments`.
  *
  * Run (a dry run is the DEFAULT and writes nothing):
  *   npm run sync:payout-records -w gogocash-api
@@ -22,6 +22,10 @@
  * Flags: --apply, --dry-run (--dry-run wins if both are passed),
  * --confirm-target (required with --apply). Reads MONGO_URI from the
  * environment. A dry run after an apply must print parity: 'equal'.
+ * parity: 'blocked' means a payout the cashback balance counts could not be
+ * recorded; skippedCountableRows lists its id and reason. parity: 'different'
+ * means the records and the source do not match yet. A payout ingest holds
+ * (conversion_status quarantined) is counted in quarantined and never recorded.
  *
  * Nothing reads `payout_records` until S2c, so this script is its only writer.
  */
@@ -83,7 +87,7 @@ async function main() {
     if (!options.apply) {
       log('dry run complete: nothing was written.');
     }
-    if (options.apply && report.parity === 'different') {
+    if (options.apply && report.parity !== 'equal') {
       process.exitCode = 1;
     }
   } finally {

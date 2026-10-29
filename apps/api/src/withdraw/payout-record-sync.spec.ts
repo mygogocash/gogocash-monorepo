@@ -1,13 +1,22 @@
 import { Types } from 'mongoose';
 
 import {
+  PAYOUT_CONVERSION_FILTER,
+  PAYOUT_CONVERSION_PROJECTION,
+  PAYOUT_WALLET_PROJECTION,
+} from './payout-record';
+import {
   parsePayoutSyncOptions,
   syncPayoutRecords,
   type PayoutSyncDb,
 } from './payout-record-sync';
 
 type Row = Record<string, unknown>;
-type FindOptions = { projection?: unknown; sort?: unknown; limit: number };
+type FindOptions = {
+  projection?: Record<string, number>;
+  sort?: Record<string, number>;
+  limit: number;
+};
 
 const MEMBER = new Types.ObjectId('65f0c0ffee0000000000abcd');
 const PAID_ON = new Date('2026-10-01T00:00:00Z');
@@ -131,66 +140,178 @@ function seed() {
   return { ids, conversions, walletadjustments };
 }
 
-/** The `_id > x` paging the sync uses, read from inside `$and`. */
-function afterId(filter: Row): string | null {
-  const clauses = Array.isArray(filter.$and)
-    ? (filter.$and as Row[])
-    : [filter];
-  for (const clause of clauses) {
-    const id = clause._id as { $gt?: unknown } | undefined;
-    if (id?.$gt !== undefined) return String(id.$gt);
-  }
-  return null;
-}
-
-function cursorFor(rows: Row[], filter: Row, options: FindOptions) {
-  const after = afterId(filter);
-  const page = rows
-    .filter((row) => after === null || String(row._id) > after)
-    .sort((left, right) => (String(left._id) < String(right._id) ? -1 : 1))
-    .slice(0, options.limit);
-  return { toArray: async () => page };
-}
-
-/** A source collection: reads go to the array, any write throws. */
-function sourceCollection(name: string, rows: Row[]) {
-  const collection = {
-    find: (filter: Row, options: FindOptions) =>
-      cursorFor(rows, filter, options),
+/** A payout the balance counts but the mapper cannot record: it has no currency. */
+function noCurrencyPayout(id: Types.ObjectId, status: string): Row {
+  return {
+    _id: id,
+    offer_name: 'reward_conversion_quest',
+    quest_synthetic_reward: true,
+    provider_account: 'admin-reward',
+    reward_idempotency_key: 'cr-no-currency',
+    user_id: MEMBER,
+    payout: 40,
+    conversion_status: status,
+    datetime_conversion: PAID_ON,
   };
-  return new Proxy(collection, {
-    get(target, property) {
-      if (typeof property === 'symbol' || property === 'then') return undefined;
-      if (property === 'find') return target.find;
-      throw new Error(`write to source: ${name}.${property}`);
-    },
-  });
 }
 
-function matches(row: Row, filter: Row): boolean {
-  return Object.entries(filter).every(
-    ([key, value]) => String(row[key]) === String(value),
+/** A payout with no member the balance could match: no user_id and no aff_sub1. */
+function memberlessPayout(id: Types.ObjectId): Row {
+  return {
+    _id: id,
+    offer_name: 'reward_conversion_quest',
+    quest_synthetic_reward: true,
+    provider_account: 'admin-reward',
+    reward_idempotency_key: 'cr-memberless',
+    payout: 40,
+    currency: 'THB',
+    conversion_status: 'approved',
+    datetime_conversion: PAID_ON,
+  };
+}
+
+/** A postback ingest held: it keeps a reserved payout name and carries the quarantined status. */
+function heldPayout(id: Types.ObjectId): Row {
+  return {
+    _id: id,
+    offer_name: 'reward_conversion_quest',
+    source: 'involve',
+    user_id: MEMBER,
+    payout: 250,
+    currency: 'THB',
+    conversion_status: 'quarantined',
+    flagged: true,
+    flag_reason: 'forged_quest_reward_name',
+    datetime_conversion: PAID_ON,
+  };
+}
+
+/** A wallet prize credit the mapper cannot record: its currency is not a three-letter code. */
+function badCurrencyWalletCredit(id: Types.ObjectId): Row {
+  return {
+    _id: id,
+    type: 'credit',
+    reward_kind: 'prize',
+    user_id: MEMBER,
+    amount: 30,
+    currency: 'BAHT',
+    createdAt: PAID_ON,
+  };
+}
+
+/** Equality as Mongo reads it here: ObjectIds by hex, everything else strictly. */
+function sameValue(actual: unknown, expected: unknown): boolean {
+  if (actual instanceof Types.ObjectId || expected instanceof Types.ObjectId) {
+    return String(actual) === String(expected);
+  }
+  return actual === expected;
+}
+
+function hasOperator(condition: unknown, operator: string): condition is Row {
+  return (
+    typeof condition === 'object' && condition !== null && operator in condition
   );
 }
 
-/** The payout_records collection: upserts by filter, honours a status filter, never deletes. */
+/** The operators the sync sends: $and, $or, $in, $gt and equality. */
+function matchesFilter(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$and') {
+      return (condition as Row[]).every((clause) => matchesFilter(row, clause));
+    }
+    if (key === '$or') {
+      return (condition as Row[]).some((clause) => matchesFilter(row, clause));
+    }
+    if (hasOperator(condition, '$in')) {
+      return (condition.$in as unknown[]).some((item) =>
+        sameValue(row[key], item),
+      );
+    }
+    if (hasOperator(condition, '$gt')) {
+      return String(row[key]) > String(condition.$gt);
+    }
+    return sameValue(row[key], condition);
+  });
+}
+
+/** Sort by each key in turn, 1 ascending and -1 descending. */
+function bySort(
+  sort: Record<string, number> | undefined,
+): (left: Row, right: Row) => number {
+  const keys = Object.entries(sort ?? {});
+  return (left, right) => {
+    for (const [key, direction] of keys) {
+      const a = String(left[key]);
+      const b = String(right[key]);
+      if (a !== b) return (a < b ? -1 : 1) * direction;
+    }
+    return 0;
+  };
+}
+
+/** Only the fields a projection keeps, as Mongo returns them. */
+function projected(
+  row: Row,
+  projection: Record<string, number> | undefined,
+): Row {
+  if (!projection) return { ...row };
+  const picked: Row = {};
+  for (const key of Object.keys(projection)) {
+    if (key in row) picked[key] = row[key];
+  }
+  return picked;
+}
+
+function cursorFor(rows: Row[], filter: Row, options: FindOptions) {
+  const page = rows
+    .filter((row) => matchesFilter(row, filter))
+    .sort(bySort(options.sort))
+    .slice(0, options.limit)
+    .map((row) => projected(row, options.projection));
+  return { toArray: async () => page };
+}
+
+/** A source collection: reads go to the array through a spy, any write throws. */
+function sourceCollection(name: string, rows: Row[]) {
+  const find = jest.fn((filter: Row, options: FindOptions) =>
+    cursorFor(rows, filter, options),
+  );
+  const proxy = new Proxy(
+    { find },
+    {
+      get(target, property) {
+        if (typeof property === 'symbol' || property === 'then') {
+          return undefined;
+        }
+        if (property === 'find') return target.find;
+        throw new Error(`write to source: ${name}.${property}`);
+      },
+    },
+  );
+  return { proxy, find };
+}
+
+/** The payout_records collection: upserts by filter, honours status and kind filters, never deletes. */
 function recordCollection(rows: Row[]) {
   return {
     rows,
-    find: (filter: Row, options: FindOptions) =>
+    find: jest.fn((filter: Row, options: FindOptions) =>
       cursorFor(rows, filter, options),
+    ),
     updateOne: jest.fn(
       async (filter: Row, update: Row, options?: { upsert?: boolean }) => {
-        const match = rows.find((row) => matches(row, filter));
+        const match = rows.find((row) => matchesFilter(row, filter));
         if (match) {
           if (update.$set) Object.assign(match, update.$set as Row);
           return { upsertedCount: 0, modifiedCount: update.$set ? 1 : 0 };
         }
         if (options?.upsert) {
+          // On an insert Mongo applies $set and $setOnInsert alike.
           rows.push({
             _id: new Types.ObjectId(),
             ...filter,
-            ...(update.$setOnInsert as Row),
+            ...(update.$set as Row | undefined),
+            ...(update.$setOnInsert as Row | undefined),
           });
           return { upsertedCount: 1, modifiedCount: 0 };
         }
@@ -204,20 +325,28 @@ function recordCollection(rows: Row[]) {
 }
 
 function harness(seeded: { conversions: Row[]; walletadjustments: Row[] }) {
+  const conversions = sourceCollection('conversions', seeded.conversions);
+  const walletadjustments = sourceCollection(
+    'walletadjustments',
+    seeded.walletadjustments,
+  );
   const records = recordCollection([]);
   const db = {
     collection: (name: string) => {
-      if (name === 'conversions') {
-        return sourceCollection(name, seeded.conversions);
-      }
-      if (name === 'walletadjustments') {
-        return sourceCollection(name, seeded.walletadjustments);
-      }
+      if (name === 'conversions') return conversions.proxy;
+      if (name === 'walletadjustments') return walletadjustments.proxy;
       if (name === 'payout_records') return records;
       throw new Error(`unexpected collection ${name}`);
     },
   } as unknown as PayoutSyncDb;
-  return { db, records };
+  return {
+    db,
+    records,
+    finds: {
+      conversions: conversions.find,
+      walletadjustments: walletadjustments.find,
+    },
+  };
 }
 
 describe('payout record sync', () => {
@@ -229,7 +358,8 @@ describe('payout record sync', () => {
       const report = await syncPayoutRecords(db, { apply: false, now: NOW });
 
       expect(report.plan.insert).toBe(6);
-      expect(report.written).toEqual({ inserted: 0, statusUpdated: 0 });
+      expect(report.written.inserted).toBe(0);
+      expect(report.written.statusUpdated).toBe(0);
       expect(records.updateOne).not.toHaveBeenCalled();
       expect(records.createIndex).not.toHaveBeenCalled();
       expect(report.parity).toBe('different');
@@ -237,7 +367,7 @@ describe('payout record sync', () => {
         not_a_credit: 1,
         no_reward_kind: 1,
       });
-      expect(report.source.skipped).toEqual({ not_a_payout: 1 });
+      expect(report.source.skipped).toEqual({});
       expect(report.source.totals).toEqual(EXPECTED_TOTALS);
     });
   });
@@ -263,6 +393,22 @@ describe('payout record sync', () => {
       expect(report.parity).toBe('equal');
     });
 
+    it('then each insert is an upsert that sets its money facts with $setOnInsert, never $set', async () => {
+      const { conversions, walletadjustments } = seed();
+      const { db, records } = harness({ conversions, walletadjustments });
+
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      const upserts = records.updateOne.mock.calls.filter(
+        ([, , options]) => options?.upsert === true,
+      );
+      expect(upserts).toHaveLength(6);
+      for (const [, update] of upserts) {
+        expect(update).toHaveProperty('$setOnInsert');
+        expect(update).not.toHaveProperty('$set');
+      }
+    });
+
     it('then the source collections are never written', async () => {
       const { conversions, walletadjustments } = seed();
       const { db } = harness({ conversions, walletadjustments });
@@ -270,6 +416,23 @@ describe('payout record sync', () => {
       const report = await syncPayoutRecords(db, { apply: true, now: NOW });
 
       expect(report.mode).toBe('apply');
+    });
+
+    it('then the payout rows are read with the payout filter, projection, _id order and one page size', async () => {
+      const { conversions, walletadjustments } = seed();
+      const { db, finds } = harness({ conversions, walletadjustments });
+
+      await syncPayoutRecords(db, { apply: false, now: NOW });
+
+      expect(finds.conversions).toHaveBeenCalledWith(PAYOUT_CONVERSION_FILTER, {
+        projection: PAYOUT_CONVERSION_PROJECTION,
+        sort: { _id: 1 },
+        limit: 500,
+      });
+      expect(finds.walletadjustments).toHaveBeenCalledWith(
+        {},
+        { projection: PAYOUT_WALLET_PROJECTION, sort: { _id: 1 }, limit: 500 },
+      );
     });
   });
 
@@ -282,7 +445,8 @@ describe('payout record sync', () => {
 
       const report = await syncPayoutRecords(db, { apply: true, now: NOW });
 
-      expect(report.written).toEqual({ inserted: 0, statusUpdated: 0 });
+      expect(report.written.inserted).toBe(0);
+      expect(report.written.statusUpdated).toBe(0);
       expect(report.plan.unchanged).toBe(6);
       expect(report.parity).toBe('equal');
       expect(records.updateOne).not.toHaveBeenCalled();
@@ -336,6 +500,55 @@ describe('payout record sync', () => {
     });
   });
 
+  describe('given a record whose member, currency, record type or date differs from its source', () => {
+    it.each<[string, (record: Row) => void]>([
+      [
+        'member',
+        (record) => {
+          record.user_id = new Types.ObjectId();
+        },
+      ],
+      [
+        'currency',
+        (record) => {
+          record.currency = 'USD';
+        },
+      ],
+      [
+        'record type',
+        (record) => {
+          record.record_type = 'referral_bonus';
+        },
+      ],
+      [
+        'date',
+        (record) => {
+          record.occurred_at = new Date('2026-09-01T00:00:00Z');
+        },
+      ],
+    ])(
+      'then it is a conflict and is never overwritten (%s)',
+      async (_label, change) => {
+        const { ids, conversions, walletadjustments } = seed();
+        const { db, records } = harness({ conversions, walletadjustments });
+        await syncPayoutRecords(db, { apply: true, now: NOW });
+        const record = records.rows.find(
+          (row) => String(row.origin_id) === String(ids.createReward1),
+        ) as Row;
+        change(record);
+        const changed = { ...record };
+        records.updateOne.mockClear();
+
+        const report = await syncPayoutRecords(db, { apply: true, now: NOW });
+
+        expect(report.plan.conflicts).toBe(1);
+        expect(records.updateOne).not.toHaveBeenCalled();
+        expect(report.parity).toBe('different');
+        expect(record).toEqual(changed);
+      },
+    );
+  });
+
   describe('given a record whose source is gone', () => {
     it('then it is an extra and is never deleted', async () => {
       const { ids, conversions, walletadjustments } = seed();
@@ -353,6 +566,165 @@ describe('payout record sync', () => {
       expect(report.plan.extras).toBe(1);
       expect(records.rows).toHaveLength(6);
       expect(report.parity).toBe('different');
+    });
+  });
+
+  describe('given a record synced before its source gained a quest_payout_key', () => {
+    it('then its kind moves by compare-and-set and nothing else changes', async () => {
+      const { ids, conversions, walletadjustments } = seed();
+      const { db, records } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+      const source = conversions.find(
+        (row) => String(row._id) === String(ids.createReward1),
+      ) as Row;
+      source.quest_payout_key = 'quest-late-1';
+      const record = records.rows.find(
+        (row) => String(row.origin_id) === String(ids.createReward1),
+      ) as Row;
+      const before = { ...record };
+      records.updateOne.mockClear();
+
+      const report = await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      expect(records.updateOne).toHaveBeenCalledTimes(1);
+      expect(records.updateOne).toHaveBeenCalledWith(
+        {
+          origin_collection: 'conversions',
+          origin_id: ids.createReward1,
+          kind: 'create_reward',
+        },
+        { $set: { kind: 'quest_rank_prize', last_synced_at: NOW } },
+      );
+      expect(report.plan.kindChanged).toBe(1);
+      expect(report.written.kindChanged).toBe(1);
+      expect(report.plan.conflicts).toBe(0);
+      expect(report.parity).toBe('equal');
+      expect(record.kind).toBe('quest_rank_prize');
+      expect(record.record_type).toBe(before.record_type);
+      expect(record.currency).toBe(before.currency);
+      expect(record.user_id).toBe(before.user_id);
+      expect(record.amount).toBe(before.amount);
+      expect(record.occurred_at).toBe(before.occurred_at);
+      expect(record.status).toBe(before.status);
+      expect(record.origin_key).toBe(before.origin_key);
+    });
+  });
+
+  describe('given a skipped payout the balance counts', () => {
+    it('then the next dry run reads blocked and lists the row', async () => {
+      const id = new Types.ObjectId();
+      const { conversions, walletadjustments } = seed();
+      conversions.push(noCurrencyPayout(id, 'approved'));
+      const { db } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      const next = await syncPayoutRecords(db, { apply: false, now: NOW });
+
+      expect(next.parity).toBe('blocked');
+      expect(next.skippedCountable).toBe(1);
+      expect(next.skippedCountableRows).toEqual([
+        { origin: 'conversions', id: String(id), reason: 'bad_currency' },
+      ]);
+    });
+
+    it('then a wallet credit the mapper cannot record blocks too', async () => {
+      const id = new Types.ObjectId();
+      const { conversions, walletadjustments } = seed();
+      walletadjustments.push(badCurrencyWalletCredit(id));
+      const { db } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      const next = await syncPayoutRecords(db, { apply: false, now: NOW });
+
+      expect(next.parity).toBe('blocked');
+      expect(next.skippedCountableRows).toEqual([
+        { origin: 'walletadjustments', id: String(id), reason: 'bad_currency' },
+      ]);
+    });
+
+    it('control: the same row under a status the balance does not count leaves parity equal', async () => {
+      const { conversions, walletadjustments } = seed();
+      conversions.push(noCurrencyPayout(new Types.ObjectId(), 'pending'));
+      const { db } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      const next = await syncPayoutRecords(db, { apply: false, now: NOW });
+
+      expect(next.source.skipped).toEqual({ bad_currency: 1 });
+      expect(next.skippedCountable).toBe(0);
+      expect(next.parity).toBe('equal');
+    });
+
+    it('control: a skipped row with no member is never counted and does not block', async () => {
+      const { conversions, walletadjustments } = seed();
+      conversions.push(memberlessPayout(new Types.ObjectId()));
+      const { db } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      const next = await syncPayoutRecords(db, { apply: false, now: NOW });
+
+      expect(next.source.skipped).toEqual({ no_member: 1 });
+      expect(next.skippedCountable).toBe(0);
+      expect(next.parity).toBe('equal');
+    });
+  });
+
+  describe('given a payout-named row that ingest holds as quarantined', () => {
+    it('then no record is written in a dry run or an apply, and it is counted as quarantined', async () => {
+      const id = new Types.ObjectId();
+      const { conversions, walletadjustments } = seed();
+      conversions.push(heldPayout(id));
+      const { db, records } = harness({ conversions, walletadjustments });
+
+      const dry = await syncPayoutRecords(db, { apply: false, now: NOW });
+      expect(dry.quarantined).toBe(1);
+      expect(dry.plan.insert).toBe(6);
+      expect(records.updateOne).not.toHaveBeenCalled();
+
+      const applied = await syncPayoutRecords(db, { apply: true, now: NOW });
+      expect(applied.quarantined).toBe(1);
+      expect(applied.written.inserted).toBe(6);
+      expect(
+        records.rows.some((row) => String(row.origin_id) === String(id)),
+      ).toBe(false);
+      expect(applied.source.totals).toEqual(EXPECTED_TOTALS);
+      expect(applied.parity).toBe('equal');
+    });
+
+    it('then a row ingest later releases is recorded by the next sync as normal', async () => {
+      const held = heldPayout(new Types.ObjectId());
+      const { conversions, walletadjustments } = seed();
+      conversions.push(held);
+      const { db } = harness({ conversions, walletadjustments });
+      const first = await syncPayoutRecords(db, { apply: true, now: NOW });
+      expect(first.quarantined).toBe(1);
+
+      held.conversion_status = 'approved';
+      const released = await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      expect(released.quarantined).toBe(0);
+      expect(released.written.inserted).toBe(1);
+      expect(released.parity).toBe('equal');
+    });
+
+    it('then a record already written for a row ingest later holds is kept out of the parity sums and is not an extra', async () => {
+      const { ids, conversions, walletadjustments } = seed();
+      const { db, records } = harness({ conversions, walletadjustments });
+      await syncPayoutRecords(db, { apply: true, now: NOW });
+      const referral = conversions.find(
+        (row) => String(row._id) === String(ids.referralPending),
+      ) as Row;
+      referral.conversion_status = 'quarantined';
+      records.updateOne.mockClear();
+
+      const report = await syncPayoutRecords(db, { apply: true, now: NOW });
+
+      expect(report.quarantined).toBe(1);
+      expect(report.plan.extras).toBe(0);
+      expect(report.plan.statusUpdate).toBe(0);
+      expect(records.updateOne).not.toHaveBeenCalled();
+      expect(report.parity).toBe('equal');
+      expect(records.rows).toHaveLength(6);
     });
   });
 });

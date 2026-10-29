@@ -176,6 +176,18 @@ describe('payout records from conversions', () => {
       ),
     ).toEqual({ ok: false, reason: 'not_a_payout' });
   });
+
+  it('given a payout-named row that ingest holds as quarantined > is held, not recorded, whatever its other fields', () => {
+    expect(
+      payoutRecordFromConversion(
+        conversionRow({
+          conversion_status: 'quarantined',
+          flagged: true,
+          flag_reason: 'forged_quest_reward_name',
+        }),
+      ),
+    ).toEqual({ ok: false, reason: 'quarantined' });
+  });
 });
 
 describe('payout records from wallet adjustments', () => {
