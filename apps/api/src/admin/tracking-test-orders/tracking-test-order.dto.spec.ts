@@ -77,5 +77,23 @@ describe('tracking test-order DTOs (#3133 B4)', () => {
         conversion_id: 'abc',
       }),
     ).toEqual(['conversion_id', 'result']);
+    expect(
+      await errorsOf(UpdateTrackingTestOrderResultDto, {
+        result: 'tracked',
+        conversion_id: '1234567890123456',
+      }),
+    ).toEqual([]);
+    expect(
+      await errorsOf(UpdateTrackingTestOrderResultDto, {
+        result: 'tracked',
+        conversion_id: '12345678901234567',
+      }),
+    ).toEqual(['conversion_id']);
+    expect(
+      await errorsOf(UpdateTrackingTestOrderResultDto, {
+        result: 'tracked',
+        conversion_id: '',
+      }),
+    ).toEqual(['conversion_id']);
   });
 });

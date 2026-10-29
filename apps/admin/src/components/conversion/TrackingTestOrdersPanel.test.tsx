@@ -357,6 +357,33 @@ describe("TrackingTestOrdersPanel (#3133 B4)", () => {
       "The partner record id is 1 to 16 digits.",
     );
     expect(api.updateTrackingTestOrderResult).not.toHaveBeenCalled();
+
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "12345678901234567" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    expect(toastMock.error).toHaveBeenCalledTimes(2);
+    expect(toastMock.error).toHaveBeenLastCalledWith(
+      "The partner record id is 1 to 16 digits.",
+    );
+    expect(api.updateTrackingTestOrderResult).not.toHaveBeenCalled();
+
+    api.updateTrackingTestOrderResult.mockResolvedValue({
+      ...shopeeRow,
+      conversionId: "1234567890123456",
+    });
+    fireEvent.change(within(row).getByLabelText("Partner record id"), {
+      target: { value: "1234567890123456" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save result" }));
+
+    await waitFor(() =>
+      expect(api.updateTrackingTestOrderResult).toHaveBeenCalledWith(
+        shopeeRow.id,
+        { result: "waiting", conversionId: "1234567890123456" },
+      ),
+    );
   });
 
   it("a viewer sees the offer id but no partner record box", async () => {

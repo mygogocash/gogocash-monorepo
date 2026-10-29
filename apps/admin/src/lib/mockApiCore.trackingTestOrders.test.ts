@@ -71,12 +71,29 @@ describe("mock API > admin/tracking-test-orders (#3133 B4)", () => {
       "987654321",
     );
 
+    const resultOnly = await call("editor", "PATCH", RESULT_PATH(LAZADA_ID), {
+      result: "not_tracked",
+    });
+    expect(resultOnly.status).toBe(200);
+    expect((resultOnly.body as { conversion_id?: string }).conversion_id).toBe(
+      "987654321",
+    );
+
     const cleared = await call("editor", "PATCH", RESULT_PATH(LAZADA_ID), {
       result: "tracked",
       conversion_id: null,
     });
     expect(cleared.status).toBe(200);
     expect(cleared.body).not.toHaveProperty("conversion_id");
+
+    const tooLong = await call("editor", "PATCH", RESULT_PATH(LAZADA_ID), {
+      result: "tracked",
+      conversion_id: "12345678901234567",
+    });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body).toEqual({
+      message: "conversion_id must match /^\\d{1,16}$/ regular expression",
+    });
   });
 
   it("refuses a viewer's record with 403", async () => {

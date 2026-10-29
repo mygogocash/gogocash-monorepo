@@ -242,6 +242,45 @@ describe('TrackingTestOrdersService (#3133 B4)', () => {
     expect(view).not.toHaveProperty('conversion_id');
   });
 
+  it('leaves the partner record link alone when the body has no conversion_id key', async () => {
+    const id = new Types.ObjectId();
+    const { service, model } = harness();
+    model.findOneAndUpdate.mockReturnValue({
+      lean: () => ({
+        exec: async () => ({
+          _id: id,
+          tested_at: new Date('2026-10-28T09:15:00.000Z'),
+          platform: 'ios',
+          app_version: '1.0.12',
+          shop_name: 'Lazada TH',
+          result: 'not_tracked',
+          conversion_id: '763322654',
+          recorded_by_id: 'admin-9',
+          recorded_by_label: 'tester',
+        }),
+      }),
+    });
+    const view = await service.updateResult(
+      id.toHexString(),
+      { result: 'not_tracked' } as never,
+      ACTOR,
+      NOW,
+    );
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: id },
+      {
+        $set: {
+          result: 'not_tracked',
+          result_updated_at: NOW,
+          result_updated_by_id: 'admin-1',
+          result_updated_by_label: 'ops',
+        },
+      },
+      { returnDocument: 'after', runValidators: true },
+    );
+    expect(view.conversion_id).toBe('763322654');
+  });
+
   it('refuses a malformed id or result, and answers 404 for an unknown id', async () => {
     const { service, model } = harness();
     await expect(
