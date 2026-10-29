@@ -476,8 +476,11 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     });
 
     it('given a MyCashback half on one request and none on another > then each deadline notice amount is the full amount of that request less the fee', async () => {
-      const plain = awaitingRow();
-      const withHalf = awaitingRow();
+      // A bank-transfer row stores amount_net equal to amount_total and keeps
+      // the fee in withdraw_fee_final, so a notice that skipped the fee would
+      // name 500.00 and 540.00 here.
+      const plain = awaitingRow({ amount_net: 500 });
+      const withHalf = awaitingRow({ amount_net: 500 });
       // The half belongs to the second row read, so a total keyed to the
       // wrong request shows on both notices.
       stampRows = [plain, withHalf];
@@ -575,6 +578,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
 
     it('given a request whose deadline notice is sent again, with a MyCashback half > then the deadline notice amount is the full amount less the fee', async () => {
       const row = awaitingRow({
+        amount_net: 500,
         payout_correction_expires_at: DEADLINE,
         payout_correction_noticed_at: null,
       });
