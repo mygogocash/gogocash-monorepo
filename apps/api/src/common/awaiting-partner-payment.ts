@@ -29,6 +29,7 @@ export function adminPaidOnlyFactsProjection(): Record<
       partner_status: '$partner_status',
       partner_paid_at: '$partner_paid_at',
       partner_approved_at: '$partner_approved_at',
+      partner_reversal_open_at: '$partner_reversal_open_at',
     },
   };
 }

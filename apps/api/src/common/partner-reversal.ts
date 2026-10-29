@@ -9,7 +9,9 @@
  *
  * - `partner_reversal_open_at`: when the open take-back line was written;
  *   removed when the partner confirms the order again and the restore line is
- *   written.
+ *   written. While it is set the order stays Confirmed (`isConfirmedConversion`)
+ *   whatever the paid-only cut-over says, so the line and the order keep
+ *   cancelling in the withdraw gate.
  * - `partner_reversal_count`: take-back lines written so far (1, 2, ...). It
  *   never goes down; it numbers the lines' idempotency keys.
  *

@@ -98,6 +98,8 @@ const SETTLEMENT_PROJECTION = [
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
+  // #3107 D3-B: an open take-back keeps the order counted, as the gate does.
+  'partner_reversal_open_at',
   'raw.status',
   'raw.conversion_status',
   'raw.partner_payment_status',

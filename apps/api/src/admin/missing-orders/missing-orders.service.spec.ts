@@ -994,6 +994,17 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         ).toBe(false);
       });
 
+      it('given an order approved after the cut-over and not paid, with an open take-back > then the claim view still says withdrawable, as the gate counts it', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_approved_at: AFTER,
+            partner_reversal_open_at: AFTER,
+          }),
+        ).toBe(true);
+      });
+
       it('given an order bought after the cut-over whose partner word is paid > then the claim view says withdrawable', async () => {
         expect(
           await claimWithdrawable({

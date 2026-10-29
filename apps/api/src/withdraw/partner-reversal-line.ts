@@ -50,7 +50,9 @@ import {
  * withdraw gate and the wallet summary already apply (`signedWalletAdjustment`),
  * and the withdrawable never goes below 0, so the next cashback covers it.
  *
- * Confirmed is the #3107 rule (`isConfirmedConversion`). The amount is the
+ * Confirmed is the #3107 rule (`isConfirmedConversion`), and an order with an
+ * open take-back stays Confirmed, so the cut-over set after the line was written
+ * cannot take its cashback twice. The amount is the
  * order's member cashback as the payment engine works it out
  * (`friendNetCashbackFrom`, which pays a #3106 locked amount first), cut to 2
  * decimals. When the authoritative pull reads the order as approved or paid

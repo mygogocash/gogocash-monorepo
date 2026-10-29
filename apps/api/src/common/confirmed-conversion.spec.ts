@@ -245,6 +245,25 @@ const rows: Array<{ name: string; row: Row; confirmed: boolean }> = [
     }),
     confirmed: true,
   },
+  {
+    name: 'Involve, stamped after, not paid, take-back open',
+    row: approved({
+      source: 'involve',
+      partner_approved_at: AFTER,
+      datetime_conversion: BEFORE,
+      partner_reversal_open_at: AFTER,
+    }),
+    confirmed: true,
+  },
+  {
+    name: 'Involve, no stamp, bought after, not paid, take-back open',
+    row: approved({
+      source: 'involve',
+      datetime_conversion: AFTER,
+      partner_reversal_open_at: AFTER,
+    }),
+    confirmed: true,
+  },
 ];
 
 // Status-only rows: the predicate reads the stored status itself. They are not
@@ -320,7 +339,7 @@ describe('isConfirmedConversion and its Mongo twin (#3107 D3)', () => {
     const from = new Date(FROM);
     const twin = confirmedAfterCutoverMongoMatch(from);
     from.setTime(0);
-    expect(twin.$or[3]).toEqual({
+    expect(twin.$or).toContainEqual({
       partner_approved_at: { $type: 'date', $lt: FROM },
     });
   });

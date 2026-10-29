@@ -270,7 +270,7 @@ describe('member fact projections (#3095, #3107)', () => {
     });
   });
 
-  it('memberPaidOnlyFactsProjection > reads the eight facts isConfirmedConversion reads', () => {
+  it('memberPaidOnlyFactsProjection > reads the nine facts isConfirmedConversion reads', () => {
     expect(memberPaidOnlyFactsProjection()).toEqual({
       conversion_status: '$conversion_status',
       source: '$source',
@@ -280,6 +280,7 @@ describe('member fact projections (#3095, #3107)', () => {
       partner_status: '$partner_status',
       partner_paid_at: '$partner_paid_at',
       partner_approved_at: '$partner_approved_at',
+      partner_reversal_open_at: '$partner_reversal_open_at',
     });
   });
 

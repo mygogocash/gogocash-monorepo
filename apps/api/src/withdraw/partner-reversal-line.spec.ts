@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 import { classifyRejectionReason } from 'src/common/conversion-rejection-reason';
 import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
 
@@ -348,6 +349,52 @@ describe('applyPartnerReversal (#3107 D3-B)', () => {
 
     expect(verdict.outcome).toBe('take_back_recorded');
     expect(lineDocs).toHaveLength(1);
+  });
+
+  it('a take-back written while the cut-over is unset keeps the order counted once the cut-over is armed, and a restore clears it (#3107)', async () => {
+    const CUT_OVER = new Date('2026-11-13T00:00:00+07:00');
+    const armed = {
+      ...ON,
+      PAID_ONLY_WITHDRAW_FROM: '2026-11-13T00:00:00+07:00',
+    };
+    // Approved after the cut-over and not paid: Confirmed only while the cut-over is unset.
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({
+        partner_approved_at: new Date('2026-11-20T00:00:00.000Z'),
+      }),
+    });
+
+    expect(await applyPartnerReversal(deps, notice(), REJECT)).toMatchObject({
+      outcome: 'take_back_recorded',
+      amount: 50,
+    });
+
+    // Ops then arm the same cut-over: the order stays counted, so its debit offsets it.
+    const armedDeps = { ...deps, env: armed };
+    expect(isConfirmedConversion(conversions[0], CUT_OVER)).toBe(true);
+    expect(await applyPartnerReversal(armedDeps, notice(), REJECT)).toEqual({
+      refuseNotice: true,
+      outcome: 'take_back_repeat',
+      episode: 1,
+    });
+    expect(lineDocs).toHaveLength(1);
+
+    // The partner confirms the order again: the restore cancels the debit and the order leaves the count.
+    expect(
+      await applyPartnerReversal(
+        armedDeps,
+        notice({
+          conversion_status: 'approved',
+          rejection_reason_type: undefined,
+        }),
+        PULL_APPROVED,
+      ),
+    ).toMatchObject({ outcome: 'restored', episode: 1, amount: 50 });
+    expect(lineDocs.map((line) => [line.type, line.amount])).toEqual([
+      ['debit', 50],
+      ['credit', 50],
+    ]);
+    expect(isConfirmedConversion(conversions[0], CUT_OVER)).toBe(false);
   });
 
   it.each(['admin', 'break_glass'])(
