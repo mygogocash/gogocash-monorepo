@@ -150,4 +150,33 @@ describe("ConversionTable > waiting for partner payment (#3107 follow-up 6)", ()
     expect(within(tableRow as HTMLElement).getByText("Approved")).toBeTruthy();
     expect(screen.queryByText(LABEL)).toBeNull();
   });
+
+  it("given an approved row with no mark > then the quick view Status still reads its stored status", async () => {
+    mocks.getConversion.mockResolvedValue(page([APPROVED_ROW]));
+    const user = userEvent.setup();
+    render(<ConversionTable />);
+
+    await user.click(await screen.findByText(/Shopee/));
+
+    expect(
+      await screen.findByRole("button", { name: /^close$/i }),
+    ).toBeTruthy();
+    const term = screen
+      .getAllByText("Status")
+      .find((el) => el.tagName === "DT");
+    expect({
+      quickView: term?.nextElementSibling?.textContent?.trim() ?? null,
+      label: screen.queryByText(LABEL),
+    }).toEqual({ quickView: "approved", label: null });
+  });
+
+  it("given an approved row with no mark on a phone > then the card shows no waiting label", async () => {
+    setViewport(390);
+    mocks.getConversion.mockResolvedValue(page([APPROVED_ROW]));
+    render(<ConversionTable />);
+
+    await screen.findAllByText(/Shopee/);
+
+    expect(screen.queryByText(LABEL)).toBeNull();
+  });
 });

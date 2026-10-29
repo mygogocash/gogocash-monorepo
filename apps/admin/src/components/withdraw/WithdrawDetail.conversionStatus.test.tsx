@@ -20,6 +20,7 @@ type CapturedColumn = {
 
 const mocks = vi.hoisted(() => ({
   columnSets: [] as CapturedColumn[][],
+  rowSets: [] as Array<Array<Record<string, unknown>>>,
   getTrackingLinks: vi.fn(async () => ({
     data: [],
     page: 1,
@@ -75,11 +76,16 @@ vi.mock("@/lib/api/withdrawUserContactApi", () => ({
   verifyWithdrawUserContactOtp: vi.fn(async () => undefined),
 }));
 
-/** Records every column set handed to the grid instead of rendering it. */
+/** Records every column set and row set handed to the grid instead of rendering it. */
 vi.mock("./WithdrawDetailLazyGrids", () => ({
-  default: (props: { columns?: unknown }) => {
+  default: (props: { columns?: unknown; rows?: unknown }) => {
     if (Array.isArray(props?.columns)) {
       mocks.columnSets.push(props.columns as CapturedColumn[]);
+      mocks.rowSets.push(
+        Array.isArray(props.rows)
+          ? (props.rows as Array<Record<string, unknown>>)
+          : [],
+      );
     }
     return null;
   },
@@ -141,6 +147,7 @@ function cell(node: ReactNode): Element | null {
 
 beforeEach(() => {
   mocks.columnSets = [];
+  mocks.rowSets = [];
 });
 
 afterEach(() => {
@@ -200,5 +207,33 @@ describe("WithdrawDetail > conversions Status cell (#3107 follow-up 6)", () => {
       pending: (pending?.className ?? "").includes("text-yellow-600"),
       rejected: (rejected?.className ?? "").includes("text-red-600"),
     }).toEqual({ pending: true, rejected: true });
+  });
+
+  it("given the API marks a row > the row the page hands the grid reads the waiting label", async () => {
+    renderDetail();
+    const { column, row } = await waitFor(() => {
+      for (let i = mocks.columnSets.length - 1; i >= 0; i -= 1) {
+        const columns = mocks.columnSets[i];
+        const rows = mocks.rowSets[i] ?? [];
+        if (
+          columns.some((c) => c.field === "conversion_type") &&
+          rows.length > 0
+        ) {
+          return {
+            column: columns.find((c) => c.field === "conversion_status"),
+            row: rows[0],
+          };
+        }
+      }
+      throw new Error("conversion grid rows not captured yet");
+    });
+    const element = cell(
+      column?.renderCell?.({ value: row.conversion_status, row }),
+    );
+
+    expect({
+      text: (element?.textContent ?? "").trim(),
+      pending: (element?.className ?? "").includes("text-yellow-600"),
+    }).toEqual({ text: LABEL, pending: true });
   });
 });
