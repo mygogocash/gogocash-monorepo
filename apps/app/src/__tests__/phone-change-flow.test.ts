@@ -536,6 +536,27 @@ describe("change phone flow: the account it started for (#3665)", () => {
     expect(confirmSms).not.toHaveBeenCalled();
     expect(api.calls).toEqual([]);
   });
+
+  it("the session changes after step 2 > step 3 reaches neither Firebase nor the server", async () => {
+    const { api, confirmSms, flow, state } = makeFlow({
+      routes: { ...proofRoute("phone-proof-12"), "/auth/firebase": [linked] },
+    });
+    await flow.sendCurrentCode();
+    await flow.confirmCurrentCode("123456");
+    await flow.sendNewCode("063 412 9852");
+    state.session = { _id: "member-2", access_token: "other-jwt" };
+
+    await expect(flow.finish("654321")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your phone number.",
+      ok: false,
+    });
+    expect(confirmSms).toHaveBeenCalledTimes(1);
+    expect(api.calls.filter((call) => call.path === "/auth/firebase")).toEqual(
+      [],
+    );
+  });
 });
 
 describe("change phone: never logs (#3665)", () => {

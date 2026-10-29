@@ -141,6 +141,15 @@ async function toStep3(flow: PhoneChangeFlow) {
   expect(flow.sendNewCode).toHaveBeenCalledWith("063 412 9852");
 }
 
+/** Settle first, then read whether the step-1 Confirm button is disabled (#2219). */
+async function confirmDisabled(): Promise<boolean> {
+  await act(async () => {});
+  const button = screen.getByTestId(
+    "profile-info-phone-change-current-confirm",
+  );
+  return button.getAttribute("aria-disabled") === "true";
+}
+
 describe("Personal Information · change phone (#3665)", () => {
   it("row > given change actions > then the phone row offers Change and step 1 names the masked number, with this pop-up's code sender", () => {
     const actions = actionsWith(fakeFlow());
@@ -348,5 +357,54 @@ describe("Personal Information · change phone (#3665)", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "For your security, confirm the code sent to your current number again.",
     );
+  });
+
+  it("step 1 > given the device's number is not the account's verified number > then Confirm waits for an edit, and the words go when the code is edited", async () => {
+    const flow = fakeFlow({
+      confirmCurrentCode: vi.fn(async (): Promise<PhoneChangeOutcome> => ({
+        backTo: null,
+        message:
+          "This number is not the verified number on your account. Contact support to change it.",
+        ok: false,
+      })),
+    });
+    renderPage({ phoneChange: actionsWith(flow) });
+    openSheet();
+    await press("profile-info-phone-change-send-current");
+    type("profile-info-phone-change-current-code", "123456");
+    await press("profile-info-phone-change-current-confirm");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This number is not the verified number on your account. Contact support to change it.",
+    );
+    expect(await confirmDisabled()).toBe(true);
+    type("profile-info-phone-change-current-code", "654321");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await confirmDisabled()).toBe(false);
+  });
+
+  it("step 1 > given no verified phone on the account > then Confirm waits for an edit, Verify Phone stays, and editing the code clears both", async () => {
+    const flow = fakeFlow({
+      confirmCurrentCode: vi.fn(async (): Promise<PhoneChangeOutcome> => ({
+        backTo: null,
+        message:
+          "This account has no verified phone number yet. Verify a number instead.",
+        ok: false,
+        verifyInstead: true,
+      })),
+    });
+    renderPage({ phoneChange: actionsWith(flow) });
+    openSheet();
+    await press("profile-info-phone-change-send-current");
+    type("profile-info-phone-change-current-code", "123456");
+    await press("profile-info-phone-change-current-confirm");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This account has no verified phone number yet. Verify a number instead.",
+    );
+    expect(await confirmDisabled()).toBe(true);
+    expect(screen.getByRole("button", { name: "Verify Phone" })).toBeTruthy();
+    type("profile-info-phone-change-current-code", "654321");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verify Phone" })).toBeNull();
+    expect(await confirmDisabled()).toBe(false);
   });
 });

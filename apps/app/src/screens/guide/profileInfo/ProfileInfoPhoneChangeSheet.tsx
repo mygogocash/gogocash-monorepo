@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { PHONE_CHANGE_ERROR_COPY } from "@mobile/auth/phoneLink";
 import { maskPhoneE164 } from "@mobile/auth/profilePhoneAttempt";
 import { useDeadlineCountdown } from "@mobile/auth/useDeadlineCountdown";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
@@ -49,6 +50,19 @@ const codeDigits = (value: string) =>
   value.replace(/\D/g, "").slice(0, CODE_LENGTH);
 
 /**
+ * A step-1 refusal that another tap cannot fix (#3665): the support line or the
+ * Verify Phone link is the way on, so Confirm waits for an edit of the code or a
+ * new code.
+ */
+function isTerminalCurrentRefusal(outcome: PhoneChangeOutcome): boolean {
+  return (
+    !outcome.ok &&
+    (outcome.verifyInstead === true ||
+      outcome.message === PHONE_CHANGE_ERROR_COPY.CURRENT_PHONE_MISMATCH)
+  );
+}
+
+/**
  * Change phone number (#3665), the owner-approved three steps in one pop-up,
  * laid out like change password option 1 and the change-email pop-up beside
  * it: 1 a code to the current number, 2 the new number, 3 a code to the new
@@ -78,6 +92,8 @@ export function ProfileInfoPhoneChangeSheet({
   const [pending, setPending] = useState<Pending | null>(null);
   const [alert, setAlert] = useState<string | null>(null);
   const [verifyInstead, setVerifyInstead] = useState(false);
+  // A step-1 refusal that Confirm cannot retry (#3665); see isTerminalCurrentRefusal.
+  const [terminal, setTerminal] = useState(false);
   const [currentCodeSent, setCurrentCodeSent] = useState(false);
   const [currentCode, setCurrentCode] = useState("");
   const [newNumber, setNewNumber] = useState("");
@@ -96,6 +112,7 @@ export function ProfileInfoPhoneChangeSheet({
     setVerifyInstead(false);
     const outcome = await action();
     setPending(null);
+    setTerminal(isTerminalCurrentRefusal(outcome));
     if (outcome.ok) return outcome;
     playHaptic("saveFailed");
     setAlert(outcome.message);
@@ -173,6 +190,8 @@ export function ProfileInfoPhoneChangeSheet({
         onChangeText={(text) => {
           onChange(codeDigits(text));
           setAlert(null);
+          setVerifyInstead(false);
+          setTerminal(false);
         }}
         placeholder="000000"
         testID={testID}
@@ -216,7 +235,9 @@ export function ProfileInfoPhoneChangeSheet({
                 setCurrentCode,
               )}
               <GuideButton
-                disabled={currentCode.length !== CODE_LENGTH || busy}
+                disabled={
+                  currentCode.length !== CODE_LENGTH || busy || terminal
+                }
                 label={tc(COPY.confirm)}
                 loading={pending === "confirmCurrent"}
                 onPress={() => void confirmCurrent()}
