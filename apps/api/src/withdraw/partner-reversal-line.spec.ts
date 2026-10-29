@@ -1261,6 +1261,7 @@ describe('a take-back or restore a crash split is finished by the next notice (#
     ['amount 0', { amount: 0 }],
     ['a negative amount', { amount: -5 }],
     ['a currency the ledger does not hold', { currency: 'EUR' }],
+    ['an amount stored as text', { amount: '50' }],
   ])(
     'a take-back line the ledger cannot read is never restored: %s',
     async (_label, over) => {
@@ -1416,6 +1417,48 @@ describe('a notice is judged only against its own order (#3107 D3-B, review r2 L
     );
 
     expect(verdict).toEqual(OTHER_ORDER);
+  });
+
+  it.each([
+    ['another network', { source: 'accesstrade' }, {}],
+    ['another member', {}, { aff_sub1: `user_id:${OTHER_USER}` }],
+  ])(
+    'a half-written take-back of %s is not finished by this notice',
+    async (_label, rowOver, noticeOver) => {
+      const { deps, lineDocs, conversions } = harness({
+        row: confirmedRow(rowOver),
+        lines: [takeBackLine],
+      });
+
+      const verdict = await applyPartnerReversal(
+        deps,
+        notice(noticeOver),
+        REJECT,
+      );
+
+      expect(verdict).toEqual(OTHER_ORDER);
+      expect(lineDocs).toHaveLength(1);
+      expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+      expect(deps.conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it("an Involve rejection never closes another network's half-restored take-back", async () => {
+    const { deps, conversions } = harness({
+      row: openTakeBack({ source: 'optimise' }),
+      lines: [
+        takeBackLine,
+        { ...takeBackLine, idempotency_key: RESTORE_KEY, type: 'credit' },
+      ],
+    });
+
+    const verdict = await applyPartnerReversal(deps, notice(), REJECT);
+
+    expect(verdict).toEqual(OTHER_ORDER);
+    expect(conversions[0]).toMatchObject({
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    });
   });
 
   it.each([
