@@ -170,7 +170,9 @@ describe("step 1: which ways count (GET /auth/social-links, #4417)", () => {
           step_up_methods: [
             "phone_code",
             "telegram",
+            "line",
             "email_code",
+            "minipay",
             "facebook",
             "password",
             "email_code",
@@ -180,9 +182,17 @@ describe("step 1: which ways count (GET /auth/social-links, #4417)", () => {
         status: 200,
       },
     ]);
+    // #3670 s3a: Telegram and MiniPay now run here; LINE waits for its slice.
     await expect(
       fetchStepUpMethods({ ...BASE, fetchImpl: api.fetchImpl }),
-    ).resolves.toEqual(["password", "email_code", "facebook", "phone_code"]);
+    ).resolves.toEqual([
+      "password",
+      "email_code",
+      "facebook",
+      "phone_code",
+      "telegram",
+      "minipay",
+    ]);
     expect(api.calls[0]).toMatchObject({
       authorization: "Bearer backend-jwt",
       method: "GET",
@@ -215,10 +225,13 @@ describe("which ways run on this device (#4417)", () => {
   const web: StepUpMethodSupportContext = {
     hasEmail: true,
     hasPhone: true,
+    miniPayRuntime: false,
     nativeFacebookConfigured: false,
     platform: "web",
     purpose: "social_link",
     restrictedInAppBrowser: false,
+    telegramLoginConfigured: true,
+    telegramMiniApp: false,
   };
 
   it("the password and the email code need the account's email on this device", () => {

@@ -1,4 +1,5 @@
 import { isProfilePhoneLinkSupported } from "@mobile/auth/phoneLink";
+import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 
 /**
  * #4417 and #3670: step 1, "confirm it's you", before adding a sign-in method
@@ -27,7 +28,21 @@ export type AddSignInPurpose =
 
 /** The step-1 ways this build runs, as GET /auth/social-links names them. */
 export type StepUpMethod =
-  "email_code" | "facebook" | "password" | "phone_code";
+  | "email_code"
+  | "facebook"
+  | "minipay"
+  | "password"
+  | "phone_code"
+  | "telegram";
+
+/**
+ * #3670 s3a: the ways that can run on another surface than this one: Telegram's
+ * pop-up in a web browser, MiniPay's wallet inside MiniPay.
+ */
+export type StepUpElsewhereMethod = Extract<
+  StepUpMethod,
+  "minipay" | "telegram"
+>;
 
 /** What the add asked for; the sheet opens with it. */
 export type StepUpProofRequest = {
@@ -81,6 +96,9 @@ const METHOD_ORDER: readonly StepUpMethod[] = [
   "email_code",
   "facebook",
   "phone_code",
+  // #3670 s3a: the account's main Telegram login or main MiniPay wallet.
+  "telegram",
+  "minipay",
 ];
 
 export class StepUpError extends Error {
@@ -154,6 +172,17 @@ export const STEP_UP_SUPPORT_COPY: Record<AddSignInPurpose, string> = {
   telegram_link: LINK_SUPPORT,
 };
 
+/**
+ * #3670 s3a: where a member's own way runs when it cannot run here (the "not
+ * here" words). Telegram's pop-up needs a web browser outside Telegram's Mini
+ * App and in-app browsers; MiniPay's wallet signs only inside MiniPay.
+ */
+export const STEP_UP_ELSEWHERE_COPY: Record<StepUpElsewhereMethod, string> = {
+  minipay: "To confirm it's you with MiniPay, open GoGoCash in MiniPay.",
+  telegram:
+    "To confirm it's you with Telegram, open GoGoCash in your web browser.",
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -186,10 +215,16 @@ export function readAddRouteStepUp(
 export type StepUpMethodSupportContext = {
   hasEmail: boolean;
   hasPhone: boolean;
+  /** #3670 s3a: this page runs inside MiniPay (its injected wallet). */
+  miniPayRuntime: boolean;
   nativeFacebookConfigured: boolean;
   platform: string;
   purpose: AddSignInPurpose;
   restrictedInAppBrowser: boolean;
+  /** #3670 s3a: this build knows the Telegram bot's numeric id. */
+  telegramLoginConfigured: boolean;
+  /** #3670 s3a: this page runs inside Telegram's Mini App view. */
+  telegramMiniApp: boolean;
 };
 
 /** Whether this device can run `method` now. */
@@ -214,6 +249,18 @@ export function resolveStepUpMethodSupport(
         context.hasPhone &&
         isProfilePhoneLinkSupported(context.platform)
       );
+    case "telegram":
+      // #3670 s3a: the Login Widget pop-up runs on the web only, and its result
+      // cannot come back inside Telegram's Mini App view or an in-app browser.
+      return (
+        context.platform === "web" &&
+        context.telegramLoginConfigured &&
+        !context.telegramMiniApp &&
+        !context.restrictedInAppBrowser
+      );
+    case "minipay":
+      // #3670 s3a: only MiniPay's own browser holds the wallet that signs.
+      return context.platform === "web" && context.miniPayRuntime;
   }
 }
 
@@ -243,7 +290,7 @@ function stepUpError(status: number, payload: unknown): StepUpError {
 
 async function requestStepUp(
   args: BaseArgs & {
-    body?: Record<string, string>;
+    body?: Record<string, unknown>;
     method: "GET" | "POST";
     path: string;
   },
@@ -292,19 +339,38 @@ export async function fetchStepUpMethods(
 }
 
 /**
- * POST /auth/reauth/add-sign-in with exactly one credential: `idToken`, a
- * Firebase sign-in made moments ago, or `tempToken`, POST
- * /auth/email/verify-otp's token for a code to the verified email.
+ * The one credential step 1 trades for a proof: `idToken`, a Firebase sign-in
+ * made moments ago; `tempToken`, POST /auth/email/verify-otp's token for a code
+ * to the verified email; `telegram` (#3670 s3a), the Login Widget result of a
+ * Telegram confirmation made now, exactly as Telegram gave it; or `miniPay`
+ * (#3670 s3a), a SIWE message and its signature by the MiniPay wallet over a
+ * nonce from {@link requestMiniPayProofNonce}.
  */
+export type StepUpCredential =
+  | { idToken: string }
+  | { tempToken: string }
+  | { telegram: TelegramAuthPayload }
+  | { miniPay: { message: string; signature: string } };
+
+/** POST /auth/reauth/add-sign-in with one credential for this add's purpose. */
 export async function proveForSignInAdd(
-  args: BaseArgs & { purpose: AddSignInPurpose } & (
-      { idToken: string } | { tempToken: string }
-    ),
+  args: BaseArgs & { purpose: AddSignInPurpose } & StepUpCredential,
 ): Promise<{ reauthProof: string }> {
-  const body: Record<string, string> =
-    "idToken" in args
-      ? { idToken: args.idToken, purpose: args.purpose }
-      : { purpose: args.purpose, temp_token: args.tempToken };
+  const body: Record<string, unknown> = { purpose: args.purpose };
+  if ("idToken" in args) {
+    body.idToken = args.idToken;
+  } else if ("tempToken" in args) {
+    body.temp_token = args.tempToken;
+  } else if ("telegram" in args) {
+    // Every field is in Telegram's signature: sent unchanged, nothing added.
+    body.telegram = args.telegram;
+  } else {
+    // The server takes the wallet from the account: these two fields only.
+    body.minipay = {
+      message: args.miniPay.message,
+      signature: args.miniPay.signature,
+    };
+  }
   const payload = await requestStepUp({
     apiUrl: args.apiUrl,
     backendAccessToken: args.backendAccessToken,
@@ -319,4 +385,36 @@ export async function proveForSignInAdd(
       : "";
   if (!reauthProof) throw new StepUpError("AUTH_SERVICE_UNAVAILABLE");
   return { reauthProof };
+}
+
+/** The nonce form the server's SIWE check takes (apps/api/src/auth/minipay-siwe-message.ts). */
+const PROOF_NONCE = /^[A-Za-z0-9]{8,64}$/;
+
+/**
+ * #3670 s3a: POST /auth/reauth/minipay-nonce, the first half of the MiniPay
+ * way. The server binds the nonce to this member, the account's main MiniPay
+ * wallet and this add's purpose; it lasts five minutes and only step 1 spends
+ * it. It is checked against the server's own form before it goes into the
+ * message the member signs, so no line break can reach that message. Never
+ * stored or logged.
+ */
+export async function requestMiniPayProofNonce(
+  args: BaseArgs & { purpose: AddSignInPurpose },
+): Promise<string> {
+  const payload = await requestStepUp({
+    apiUrl: args.apiUrl,
+    backendAccessToken: args.backendAccessToken,
+    body: { purpose: args.purpose },
+    fetchImpl: args.fetchImpl,
+    method: "POST",
+    path: "/auth/reauth/minipay-nonce",
+  });
+  const nonce =
+    isRecord(payload) && typeof payload.nonce === "string"
+      ? payload.nonce.trim()
+      : "";
+  if (!PROOF_NONCE.test(nonce)) {
+    throw new StepUpError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  return nonce;
 }
