@@ -2050,6 +2050,108 @@ describe('ops.daily.report', () => {
     );
   });
 
+  /** #3107 D36 — Involve postbacks that waited for the nightly re-read. */
+  const AWAITING_PULL_LINE =
+    'Involve orders not confirmed by the re-read: Involve sent a postback saying these orders were approved or paid. An order changes only once our own nightly re-read of Involve confirms it, and the re-read has not confirmed these yet. If this count is above zero two days in a row, send this email to a developer.';
+  const UNREADABLE_LINE =
+    'Some numbers could not be read. The worker logs say why. Send this email to a developer.';
+  const QUIET = {
+    ...FULL,
+    unsentClaims: '0',
+    refreshFailed: '0',
+    refreshNotRun: '0',
+    failedTaps: '0',
+    ...NOTICES,
+  };
+
+  it('#3107 D36 > given postbacks that waited for the re-read > then it lists the three counts with the Involve notices', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      ...NOTICES,
+      postbacksAwaitingPull: '5',
+      postbacksAwaitingPullOrders: '4',
+      postbacksAwaitingPullConfirmed: '4',
+    });
+    for (const line of [
+      'Postbacks waiting for the nightly re-read : 5',
+      'Orders they are for : 4',
+      'Of those, confirmed by the re-read since : 4',
+    ]) {
+      expect(rendered.text).toContain(line);
+    }
+    expect(rendered.subject).not.toContain('re-read');
+    expect(rendered.closingLines).not.toContain(AWAITING_PULL_LINE);
+  });
+
+  it('#3107 D36 > given orders the re-read has not confirmed > then they count in the subject and it says what to do', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: '1',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 2 Involve order(s) not confirmed by the re-read',
+    );
+    expect(rendered.closingLines).toEqual([AWAITING_PULL_LINE]);
+  });
+
+  it('#3107 D36 > given the confirmed count could not be read > then the subject does not guess and it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: 'Could not be read',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — some numbers could not be read',
+    );
+    expect(rendered.text).toContain(
+      'Of those, confirmed by the re-read since : Could not be read',
+    );
+    expect(rendered.closingLines).toEqual([UNREADABLE_LINE]);
+  });
+
+  it('#3107 D36 > given the waiting postbacks could not be read > then it says so and asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: 'Could not be read',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — some numbers could not be read',
+    );
+    expect(rendered.text).toContain(
+      'Postbacks waiting for the nightly re-read : Could not be read',
+    );
+    expect(rendered.closingLines).toEqual([UNREADABLE_LINE]);
+  });
+
+  it('#3107 D36 > keeps internal codes, field names and switch names out of the waiting-postback lines', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: '1',
+    });
+    // The footer already names OPS_DAILY_REPORT_ENABLED on main, so only the
+    // three waiting-postback rows are checked, not the whole email.
+    const waitingRows = rendered.text
+      .split('\n')
+      .filter((line) =>
+        /Postbacks waiting for the nightly re-read|Orders they are for|Of those, confirmed by the re-read since/.test(
+          line,
+        ),
+      );
+    const all = [
+      rendered.subject,
+      ...waitingRows,
+      ...rendered.closingLines,
+    ].join('\n');
+    expect(all).not.toMatch(
+      /postback_awaits_pull|conversion_id|partner_approved_at|partner_paid_at|_ENABLED|pending/,
+    );
+  });
+
   it('keeps internal codes and member data out', () => {
     const { text } = renderOpsAlertEvent('ops.daily.report', FULL);
     expect(text).not.toMatch(

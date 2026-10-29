@@ -217,6 +217,16 @@ export interface OpsAlertVars {
   readonly involveNoticesDropped?: string;
   readonly involveNoticesSaveFailed?: string;
   /**
+   * #3107 D36 — Involve postbacks yesterday (Bangkok day) that waited for the
+   * nightly re-read instead of approving an order or marking it paid, the
+   * orders they name, and how many of those orders the re-read has confirmed
+   * since (or `DAILY_REPORT_COULD_NOT_READ`). Counts only, never a conversion
+   * id or a member.
+   */
+  readonly postbacksAwaitingPull?: string;
+  readonly postbacksAwaitingPullOrders?: string;
+  readonly postbacksAwaitingPullConfirmed?: string;
+  /**
    * #3100: approved member purchases still without their GGQ points, approved
    * more than 2 days ago. A count, never a member.
    */
@@ -484,6 +494,18 @@ function owedPointsInReach(vars: OpsAlertVars): number {
   return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
 }
 
+/**
+ * #3107 D36: orders named by yesterday's Involve postbacks that waited for the
+ * nightly re-read, less those it has confirmed since. Zero when the confirmed
+ * count could not be read: the "could not be read" line says so instead, and
+ * the subject never guesses.
+ */
+function awaitingPullUnconfirmed(vars: OpsAlertVars): number {
+  const confirmed = vars.postbacksAwaitingPullConfirmed?.trim();
+  if (confirmed === DAILY_REPORT_COULD_NOT_READ) return 0;
+  return countOf(vars.postbacksAwaitingPullOrders) - countOf(confirmed);
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
@@ -506,6 +528,8 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.failedTaps,
     vars.droppedTaps,
     vars.involveNotices,
+    vars.postbacksAwaitingPull,
+    vars.postbacksAwaitingPullConfirmed,
     vars.pointsOwed,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
@@ -637,6 +661,12 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
+    const unconfirmed = awaitingPullUnconfirmed(vars);
+    if (unconfirmed > 0) {
+      parts.push(
+        `${unconfirmed} Involve order(s) not confirmed by the re-read`,
+      );
+    }
     const owedPoints = owedPointsInReach(vars);
     if (owedPoints > 0)
       parts.push(`up to ${owedPoints} purchase(s) still without points`);
@@ -694,6 +724,17 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
+    ...optionalRow(
+      'Postbacks waiting for the nightly re-read',
+      vars.postbacksAwaitingPull,
+      4,
+    ),
+    ...optionalRow('Orders they are for', vars.postbacksAwaitingPullOrders, 4),
+    ...optionalRow(
+      'Of those, confirmed by the re-read since',
+      vars.postbacksAwaitingPullConfirmed,
+      4,
+    ),
     ...optionalRow(
       'Approved purchases still without points (upper bound)',
       vars.pointsOwed,
@@ -775,6 +816,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ) {
       out.push(
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
+      );
+    }
+    if (awaitingPullUnconfirmed(vars) > 0) {
+      out.push(
+        'Involve orders not confirmed by the re-read: Involve sent a postback saying these orders were approved or paid. An order changes only once our own nightly re-read of Involve confirms it, and the re-read has not confirmed these yet. If this count is above zero two days in a row, send this email to a developer.',
       );
     }
     if (owedPointsInReach(vars) > 0) {

@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { POSTBACK_AWAITS_PULL_NOTICE_REASON } from 'src/ops-alert/partner-order-notice';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 import {
@@ -721,6 +723,97 @@ describe('postback trust quarantine (SEC-9)', () => {
           },
         ],
       ]);
+    });
+
+    describe('the postback_awaits_pull log line and notice (#4483 review)', () => {
+      let warn: jest.SpyInstance;
+      beforeEach(() => {
+        warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+      });
+      afterEach(() => {
+        warn.mockRestore();
+      });
+
+      /** The `postback_awaits_pull` lines this ingest logged. */
+      const awaitsPullLines = () =>
+        warn.mock.calls
+          .map((call) => String((call as unknown[])[0]))
+          .filter((line) => line.startsWith('postback_awaits_pull '));
+
+      it('given an approval for an order stored as pending > then it logs the one line the rollout check greps', async () => {
+        existingRow = { conversion_status: 'pending' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=pending paid_word=no',
+        ]);
+      });
+
+      it("given Involve's paid word for an order stored as approved > then the line says paid_word=yes", async () => {
+        existingRow = { conversion_status: 'approved' };
+
+        await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=approved paid_word=yes',
+        ]);
+      });
+
+      it('given an approval for an order stored with no status > then the line says stored_status=none', async () => {
+        existingRow = { conversion_status: '' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(awaitsPullLines()).toEqual([
+          'postback_awaits_pull source=involve conversion_id=9101 stored_status=none paid_word=no',
+        ]);
+      });
+
+      it.each([
+        [
+          'a pending notice for an order stored as pending',
+          'pending',
+          undefined,
+        ],
+        ['an approval with the brake set to false', 'approved', 'false'],
+      ] as const)(
+        'given %s > then it logs no postback_awaits_pull line',
+        async (_label, status, brake) => {
+          if (brake !== undefined) {
+            process.env[BRAKE] = brake;
+          }
+          existingRow = { conversion_status: 'pending' };
+
+          await expect(involvePostback({ status })).resolves.toBe('upserted');
+          expect(awaitsPullLines()).toEqual([]);
+        },
+      );
+
+      it('given a refused postback > then its notice reason is the code the daily ops report counts', async () => {
+        const spy = jest.spyOn(
+          ConversionIngestService.prototype as unknown as {
+            noteInvolveNotice: (input: unknown) => void;
+          },
+          'noteInvolveNotice',
+        );
+        noteSpy = spy;
+        existingRow = { conversion_status: 'pending' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expect(
+          spy.mock.calls.map(
+            (call) => (call[0] as { reason?: unknown }).reason,
+          ),
+        ).toEqual([POSTBACK_AWAITS_PULL_NOTICE_REASON]);
+      });
     });
 
     it.each(['FALSE', '0', 'off', ''])(
