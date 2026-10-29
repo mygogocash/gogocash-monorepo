@@ -101,9 +101,7 @@ export class PartnerArchiveUploadService {
     const key = partnerArchiveObjectKey(month);
     try {
       if (await store.exists(key)) {
-        const stored = verifyArchiveText(await store.getText(key), month);
-        if (!stored.ok) throw new PartnerArchiveFailure('stored_file_invalid');
-        this.logger.log(`partner_archive_present month=${month}`);
+        await this.checkStored(store, key, month);
         return { kind: 'present', month };
       }
       const db = this.connection.db;
@@ -119,7 +117,12 @@ export class PartnerArchiveUploadService {
       const built = verifyArchiveText(body, month);
       if (!built.ok) throw new PartnerArchiveFailure('built_file_invalid');
       const sha256 = archiveSha256(body);
-      await this.putWithRetry(store, key, body, sha256);
+      const outcome = await this.putWithRetry(store, key, body, sha256);
+      if (outcome === 'already_stored') {
+        // Another run stored this month first: check that copy, never write over it.
+        await this.checkStored(store, key, month);
+        return { kind: 'present', month };
+      }
       const restoredBody = await store.getText(key);
       const restored = verifyArchiveText(restoredBody, month);
       if (
@@ -151,24 +154,48 @@ export class PartnerArchiveUploadService {
     await new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  /** Up to UPLOAD_ATTEMPTS writes; a key already taken (412) is not retried. */
   private async putWithRetry(
     store: PartnerArchiveStore,
     key: string,
     body: string,
     sha256: string,
-  ): Promise<void> {
-    for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt += 1) {
+  ): Promise<'written' | 'already_stored'> {
+    for (let attempt = 1; ; attempt += 1) {
       try {
-        await store.put(key, body, sha256);
-        return;
+        return await store.put(key, body, sha256);
       } catch {
-        if (attempt === UPLOAD_ATTEMPTS) {
+        if (attempt >= UPLOAD_ATTEMPTS) {
           throw new PartnerArchiveFailure('upload_failed');
         }
         this.logger.warn(`partner_archive_upload_retry attempt=${attempt}`);
         await this.waitBeforeRetry(RETRY_WAIT_MS[attempt - 1]);
       }
     }
+  }
+
+  /**
+   * Checks a stored month: its format, and the SHA-256 it was uploaded with
+   * (#3110 review). A copy made by hand has no recorded SHA-256: it is logged
+   * as unverified, not failed, so a manual copy does not alert every morning.
+   */
+  private async checkStored(
+    store: PartnerArchiveStore,
+    key: string,
+    month: string,
+  ): Promise<void> {
+    const stored = await store.getStored(key);
+    if (!verifyArchiveText(stored.text, month).ok) {
+      throw new PartnerArchiveFailure('stored_file_invalid');
+    }
+    if (stored.sha256 === undefined) {
+      this.logger.log(`partner_archive_present_unverified month=${month}`);
+      return;
+    }
+    if (archiveSha256(stored.text) !== stored.sha256) {
+      throw new PartnerArchiveFailure('stored_file_invalid');
+    }
+    this.logger.log(`partner_archive_present month=${month}`);
   }
 
   private async alert(

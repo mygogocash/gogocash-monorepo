@@ -72,9 +72,11 @@ owner), the worker stores the archive itself:
   `partner_archive_uploaded month=YYYY-MM` (or `partner_archive_present`) and no
   `partner_archive_failed`.
 - **Off or misconfigured:** nothing is read or stored. Missing or invalid
-  settings, or a bucket named the same as the public media bucket (`R2_BUCKET`)
-  or the database backup bucket (`MONGO_BACKUP_R2_BUCKET`), are reported as not
-  configured.
+  settings are reported as not configured, and so is an archive bucket whose
+  name, ignoring case and surrounding spaces, equals the value of `R2_BUCKET` or
+  `MONGO_BACKUP_R2_BUCKET`, or is one of `gogocash-catalog-production`,
+  `gogocash-catalog-staging` or `gogocash-mongo-backups`. Those three names are
+  refused even when the env settings are unset.
 
 ### Founder setup (names only, values never in chat or on a command line)
 

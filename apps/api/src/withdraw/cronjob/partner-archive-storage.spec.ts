@@ -108,6 +108,64 @@ describe('resolvePartnerArchiveConfig (#3110 slice 2)', () => {
     }
   });
 
+  it('refuses the documented database backup and media bucket names, even when their settings are unset', () => {
+    for (const name of [
+      'gogocash-mongo-backups',
+      'gogocash-catalog-production',
+      'gogocash-catalog-staging',
+    ]) {
+      expect(
+        resolvePartnerArchiveConfig({
+          ...VALID_ENV,
+          PARTNER_ARCHIVE_R2_BUCKET: name,
+        }),
+      ).toEqual({
+        ok: false,
+        reason: 'shared_bucket',
+        names: ['PARTNER_ARCHIVE_R2_BUCKET'],
+      });
+    }
+  });
+
+  it('refuses a shared bucket name in upper case, padded with spaces, or given with spaces in its env setting', () => {
+    const refused = {
+      ok: false,
+      reason: 'shared_bucket',
+      names: ['PARTNER_ARCHIVE_R2_BUCKET'],
+    };
+    expect(
+      resolvePartnerArchiveConfig({
+        ...VALID_ENV,
+        PARTNER_ARCHIVE_R2_BUCKET: ' GOGOCASH-MONGO-BACKUPS ',
+      }),
+    ).toEqual(refused);
+    expect(
+      resolvePartnerArchiveConfig({
+        ...VALID_ENV,
+        PARTNER_ARCHIVE_R2_BUCKET: 'GoGoCash-Catalog-Production',
+      }),
+    ).toEqual(refused);
+    expect(
+      resolvePartnerArchiveConfig({
+        ...VALID_ENV,
+        R2_BUCKET: ' GOGOCASH-PARTNER-ARCHIVE ',
+      }),
+    ).toEqual(refused);
+  });
+
+  it('refuses an account id with a valid-looking run inside it, so the endpoint host cannot change', () => {
+    expect(
+      resolvePartnerArchiveConfig({
+        ...VALID_ENV,
+        PARTNER_ARCHIVE_R2_ACCOUNT_ID: 'evil.example/0123456789abcdef',
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid',
+      names: ['PARTNER_ARCHIVE_R2_ACCOUNT_ID'],
+    });
+  });
+
   it('accepts a complete setting and builds the endpoint from the account id', () => {
     expect(resolvePartnerArchiveConfig(VALID_ENV)).toEqual({
       ok: true,
@@ -197,10 +255,12 @@ describe('createPartnerArchiveStore (#3110 slice 2)', () => {
     ).rejects.toBe(serverError);
   });
 
-  it('puts one object as NDJSON, with the SHA-256 in its metadata', async () => {
+  it('puts one object as NDJSON, with the SHA-256 in its metadata, only if the key is free', async () => {
     const put = fakeS3();
 
-    await createPartnerArchiveStore(config, put.client).put('k', 'body', 'sha');
+    await expect(
+      createPartnerArchiveStore(config, put.client).put('k', 'body', 'sha'),
+    ).resolves.toBe('written');
 
     expect(put.sent).toEqual([
       {
@@ -211,10 +271,26 @@ describe('createPartnerArchiveStore (#3110 slice 2)', () => {
           Body: 'body',
           ContentType: 'application/x-ndjson; charset=utf-8',
           Metadata: { sha256: 'sha' },
+          IfNoneMatch: '*',
         },
         abortSignal: expect.any(AbortSignal),
       },
     ]);
+  });
+
+  it('reports a PUT refused with 412 Precondition Failed as already stored, and rethrows any other failure', async () => {
+    const taken = fakeS3(() =>
+      Promise.reject({ $metadata: { httpStatusCode: 412 } }),
+    );
+    await expect(
+      createPartnerArchiveStore(config, taken.client).put('k', 'body', 'sha'),
+    ).resolves.toBe('already_stored');
+
+    const serverError = { $metadata: { httpStatusCode: 500 } };
+    const broken = fakeS3(() => Promise.reject(serverError));
+    await expect(
+      createPartnerArchiveStore(config, broken.client).put('k', 'body', 'sha'),
+    ).rejects.toBe(serverError);
   });
 
   it('gets one object and returns its text, and fails when the reply has no body', async () => {
@@ -237,5 +313,70 @@ describe('createPartnerArchiveStore (#3110 slice 2)', () => {
     await expect(
       createPartnerArchiveStore(config, empty.client).getText('k'),
     ).rejects.toThrow('archive object has no body');
+  });
+
+  it('reads one object with its text and the SHA-256 recorded when it was put', async () => {
+    const got = fakeS3(() => ({
+      Body: { transformToString: async () => 'the text' },
+      Metadata: { sha256: 'recorded' },
+    }));
+
+    await expect(
+      createPartnerArchiveStore(config, got.client).getStored('k'),
+    ).resolves.toEqual({ text: 'the text', sha256: 'recorded' });
+    expect(got.sent[0]).toMatchObject({
+      name: 'GetObjectCommand',
+      input: { Bucket: BUCKET, Key: 'k' },
+    });
+  });
+
+  it('cuts off a body that never finishes at the 120 s limit, and reports it', async () => {
+    jest.useFakeTimers();
+    try {
+      const stalled = fakeS3(() => ({
+        Body: {
+          transformToString: () => new Promise<string>(() => undefined),
+        },
+      }));
+      const outcome = createPartnerArchiveStore(config, stalled.client)
+        .getText('k')
+        .then(
+          () => 'resolved',
+          (error: Error) => error.message,
+        );
+
+      await jest.advanceTimersByTimeAsync(120_000);
+
+      await expect(
+        Promise.race([outcome, Promise.resolve('still running')]),
+      ).resolves.toBe('storage call timed out');
+      expect(stalled.sent[0].abortSignal?.aborted).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('aborts a storage call that never answers exactly at the 120 s limit, and reports it', async () => {
+    jest.useFakeTimers();
+    try {
+      const silent = fakeS3(() => new Promise<unknown>(() => undefined));
+      const outcome = createPartnerArchiveStore(config, silent.client)
+        .exists('k')
+        .then(
+          () => 'resolved',
+          (error: Error) => error.message,
+        );
+
+      await jest.advanceTimersByTimeAsync(119_999);
+      expect(silent.sent[0].abortSignal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+
+      expect(silent.sent[0].abortSignal?.aborted).toBe(true);
+      await expect(
+        Promise.race([outcome, Promise.resolve('still running')]),
+      ).resolves.toBe('storage call timed out');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

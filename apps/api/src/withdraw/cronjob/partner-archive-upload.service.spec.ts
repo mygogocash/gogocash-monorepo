@@ -112,43 +112,74 @@ function fakeConnection(collections: Fixture = MONTH) {
 
 type Put = { key: string; body: string; sha256: string };
 
-/** An in-memory bucket. `failPuts` fails the first N puts; `readBack` changes what a download returns. */
+/** A stored object: its text, and the SHA-256 recorded when it was put (none for a copy made by hand). */
+type Stored = { text: string; sha256?: string };
+
+/** A stored copy with the SHA-256 it was uploaded with, as the upload records it. */
+function storedCopy(text: string): Stored {
+  return { text, sha256: archiveSha256(text) };
+}
+
+/**
+ * An in-memory bucket. `failPuts` fails the first N puts; `readBack` changes
+ * what a download returns; `preemptedBy` is another run's copy, stored between
+ * our check and our PUT; `existsError` makes the existence check fail.
+ */
 function fakeStore(
   options: {
-    stored?: Map<string, string>;
+    stored?: Map<string, Stored>;
     failPuts?: number;
     readBack?: (key: string, stored: string) => string;
+    preemptedBy?: Stored;
+    existsError?: Error;
   } = {},
 ) {
   const objects = new Map(options.stored ?? []);
   const puts: Put[] = [];
   const gets: string[] = [];
   let failuresLeft = options.failPuts ?? 0;
+  const read = (key: string): Stored => {
+    gets.push(key);
+    const stored = objects.get(key);
+    if (stored === undefined) throw new Error('no such object');
+    return {
+      ...stored,
+      text: options.readBack ? options.readBack(key, stored.text) : stored.text,
+    };
+  };
   const store: PartnerArchiveStore = {
-    exists: async (key) => objects.has(key),
+    exists: async (key) => {
+      if (options.existsError) throw options.existsError;
+      return objects.has(key);
+    },
     put: async (key, body, sha256) => {
       puts.push({ key, body, sha256 });
       if (failuresLeft > 0) {
         failuresLeft -= 1;
         throw new Error('put refused');
       }
-      objects.set(key, body);
+      if (options.preemptedBy) {
+        objects.set(key, options.preemptedBy);
+        return 'already_stored';
+      }
+      // The PUT is conditional (IfNoneMatch): a key that exists is never overwritten.
+      if (objects.has(key)) return 'already_stored';
+      objects.set(key, { text: body, sha256 });
+      return 'written';
     },
-    getText: async (key) => {
-      gets.push(key);
-      const stored = objects.get(key);
-      if (stored === undefined) throw new Error('no such object');
-      return options.readBack ? options.readBack(key, stored) : stored;
-    },
+    getText: async (key) => read(key).text,
+    getStored: async (key) => read(key),
   };
   return { store, puts, gets };
 }
 
 type BuildOptions = {
   collections?: Fixture;
-  stored?: Map<string, string>;
+  stored?: Map<string, Stored>;
   failPuts?: number;
   readBack?: (key: string, stored: string) => string;
+  preemptedBy?: Stored;
+  existsError?: Error;
 };
 
 /** Every logger spy of the current test, so the afterEach can read what was written. */
@@ -271,7 +302,7 @@ describe('PartnerArchiveUploadService (#3110 slice 2)', () => {
   it('given the month is already stored and reads back > then it is not rebuilt', async () => {
     const run = build({
       collections: MONTH,
-      stored: new Map([[KEY, bodyOf(MONTH)]]),
+      stored: new Map([[KEY, storedCopy(bodyOf(MONTH))]]),
     });
 
     await expect(
@@ -291,7 +322,7 @@ describe('PartnerArchiveUploadService (#3110 slice 2)', () => {
     const widened = `${JSON.stringify({ ...first, phone: '0800000000' })}\n`;
     const run = build({
       collections: MONTH,
-      stored: new Map([[KEY, widened]]),
+      stored: new Map([[KEY, storedCopy(widened)]]),
     });
 
     await expect(
@@ -399,6 +430,116 @@ describe('PartnerArchiveUploadService (#3110 slice 2)', () => {
       reason: 'not_configured',
     });
     expect(run.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the stored text no longer matches the SHA-256 it was uploaded with > then it fails as stored_file_invalid and alerts again', async () => {
+    const [conversion] = MONTH.conversions ?? [];
+    const altered = bodyOf({
+      ...MONTH,
+      conversions: [{ ...conversion, conversion_status: 'pending' }],
+    });
+    const run = build({
+      collections: MONTH,
+      stored: new Map([
+        [KEY, { text: altered, sha256: archiveSha256(bodyOf(MONTH)) }],
+      ]),
+    });
+
+    await expect(
+      run.service.archivePreviousMonth(NOW, ON_ENV),
+    ).resolves.toEqual({
+      kind: 'failed',
+      month: '2026-10',
+      reason: 'stored_file_invalid',
+    });
+    expect(run.puts).toEqual([]);
+    expect(run.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({ reason: 'stored_file_invalid' }),
+      }),
+    );
+  });
+
+  it('given a stored month with no SHA-256 recorded (a copy made by hand) > then it is present, and logged as unverified', async () => {
+    const run = build({
+      collections: MONTH,
+      stored: new Map([[KEY, { text: bodyOf(MONTH) }]]),
+    });
+
+    await expect(
+      run.service.archivePreviousMonth(NOW, ON_ENV),
+    ).resolves.toEqual({ kind: 'present', month: '2026-10' });
+    expect(run.log).toHaveBeenCalledWith(
+      'partner_archive_present_unverified month=2026-10',
+    );
+    expect(run.puts).toEqual([]);
+    expect(run.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given another run stored the month between the check and the PUT (412) > then it reports present, without a retry or an alert', async () => {
+    const run = build({
+      collections: MONTH,
+      preemptedBy: storedCopy(bodyOf(MONTH)),
+    });
+
+    await expect(
+      run.service.archivePreviousMonth(NOW, ON_ENV),
+    ).resolves.toEqual({ kind: 'present', month: '2026-10' });
+    expect(run.puts).toHaveLength(1);
+    expect(run.waitBeforeRetry).not.toHaveBeenCalled();
+    expect(run.gets).toEqual([KEY]);
+    expect(run.log).toHaveBeenCalledWith(
+      'partner_archive_present month=2026-10',
+    );
+    expect(run.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given the downloaded copy has the same counts and one changed value > then it fails as restore_check_failed', async () => {
+    const [conversion] = MONTH.conversions ?? [];
+    const changed = bodyOf({
+      ...MONTH,
+      conversions: [{ ...conversion, conversion_status: 'pending' }],
+    });
+    const run = build({ collections: MONTH, readBack: () => changed });
+
+    await expect(
+      run.service.archivePreviousMonth(NOW, ON_ENV),
+    ).resolves.toEqual({
+      kind: 'failed',
+      month: '2026-10',
+      reason: 'restore_check_failed',
+    });
+    expect(run.puts).toHaveLength(1);
+    expect(run.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({ reason: 'restore_check_failed' }),
+      }),
+    );
+  });
+
+  it('given the storage raises an error that names a URL and a secret > then it reports storage_or_database_error and logs no message', async () => {
+    const run = build({
+      collections: MONTH,
+      existsError: new Error(
+        `GET https://evil.example/archive failed with ${PLANTED}`,
+      ),
+    });
+
+    await expect(
+      run.service.archivePreviousMonth(NOW, ON_ENV),
+    ).resolves.toEqual({
+      kind: 'failed',
+      month: '2026-10',
+      reason: 'storage_or_database_error',
+    });
+    expect(run.puts).toEqual([]);
+    expect(run.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({
+          reason: 'storage_or_database_error',
+        }),
+      }),
+    );
   });
 
   it('handleMonthlyArchive given CRON_ENABLED=false > then nothing runs', async () => {

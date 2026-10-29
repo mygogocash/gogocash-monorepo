@@ -151,6 +151,7 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # railway variables --set 'PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1' --service gogocash-worker
 # #3110 monthly orders archive upload. Set the four PARTNER_ARCHIVE_R2_* values in the Railway dashboard (never on a command line), then:
 # railway variables --set 'PARTNER_ARCHIVE_UPLOAD_ENABLED=1' --service gogocash-worker
+# The job refuses an archive bucket named like the value of R2_BUCKET or MONGO_BACKUP_R2_BUCKET, or like gogocash-catalog-production, gogocash-catalog-staging or gogocash-mongo-backups (ignoring case and surrounding spaces), so use a new private bucket.
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
