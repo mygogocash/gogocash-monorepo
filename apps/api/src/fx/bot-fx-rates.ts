@@ -64,7 +64,12 @@ type BotCurrencyRule = {
   readonly maxThbPerUnit: number;
 };
 
-/** The currencies priced here (archive #3368's set). THB is the base of every row. */
+/**
+ * The currencies priced here: the partner currencies among the 19 that BOT's
+ * daily average (DAILY_AVG_EXG_RATE v2.0.2, commercial-bank rates) publishes.
+ * THB is the base of every row. BOT does not publish TWD, VND, LAK or KHR
+ * there, so they never reach BOT and exchangerate-api.com prices them at once.
+ */
 const BOT_CURRENCIES: ReadonlyMap<string, BotCurrencyRule> = new Map<
   string,
   BotCurrencyRule
@@ -74,9 +79,6 @@ const BOT_CURRENCIES: ReadonlyMap<string, BotCurrencyRule> = new Map<
   ['SGD', { quoteUnit: 1, minThbPerUnit: 8, maxThbPerUnit: 75 }],
   ['PHP', { quoteUnit: 1, minThbPerUnit: 0.19, maxThbPerUnit: 1.7 }],
   ['IDR', { quoteUnit: 1000, minThbPerUnit: 0.0007, maxThbPerUnit: 0.006 }],
-  ['VND', { quoteUnit: 1, minThbPerUnit: 0.0004, maxThbPerUnit: 0.004 }],
-  ['LAK', { quoteUnit: 1, minThbPerUnit: 0.0005, maxThbPerUnit: 0.0045 }],
-  ['KHR', { quoteUnit: 1, minThbPerUnit: 0.0027, maxThbPerUnit: 0.025 }],
 ]);
 const BOT_FX_BASES: ReadonlySet<string> = new Set([
   'THB',

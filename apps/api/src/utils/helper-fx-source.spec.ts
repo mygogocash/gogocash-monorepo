@@ -101,6 +101,28 @@ describe('convertToUSDWithSource (#3097)', () => {
     });
   });
 
+  it('given the switch on and a key > then TWD and VND, which BOT does not publish, are priced by exchangerate-api.com without asking BOT', async () => {
+    switchOn();
+    routeFetch({ bot: 'ok', freeRates: { USD: 0.000039 } });
+
+    const vnd = await convertToUSDWithSource('VND', 50000);
+    const twd = await convertToUSDWithSource('TWD', 100);
+    const botCalls = fetchMock.mock.calls.filter(([input]) =>
+      String(input).startsWith('https://gateway.api.bot.or.th/'),
+    ).length;
+
+    const exchangerateApi = {
+      provider: EXCHANGERATE_API_FX_SOURCE,
+      botDay: null,
+      lastGood: false,
+    };
+    expect({ vnd: vnd.fxSource, twd: twd.fxSource, botCalls }).toEqual({
+      vnd: exchangerateApi,
+      twd: exchangerateApi,
+      botCalls: 0,
+    });
+  });
+
   it('given the switch off > then it names exchangerate-api.com and no BOT day', async () => {
     routeFetch({ bot: 'ok', freeRates: { USD: 0.22 } });
 
