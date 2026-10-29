@@ -99,18 +99,28 @@ function makeProofModel() {
 /**
  * The single-use ledger, faked as the Telegram sign-in specs fake it: an
  * upsert with `returnDocument: 'before'` returns null when this call inserted
- * the digest, and the row when it was already there.
+ * the digest, and the row when it was already there. The document an insert
+ * writes (its `$setOnInsert`) is kept in `inserted`, so a test can read the
+ * expiry the burn was stored with.
  */
 function makeReplayModel() {
   const digests = new Set<string>();
+  const inserted: Row[] = [];
   return {
     digests,
-    findOneAndUpdate: jest.fn(async (filter: { signature_digest?: string }) => {
-      const digest = String(filter?.signature_digest ?? '');
-      if (digests.has(digest)) return { signature_digest: digest };
-      digests.add(digest);
-      return null;
-    }),
+    inserted,
+    findOneAndUpdate: jest.fn(
+      async (
+        filter: { signature_digest?: string },
+        update: { $setOnInsert?: Row },
+      ) => {
+        const digest = String(filter?.signature_digest ?? '');
+        if (digests.has(digest)) return { signature_digest: digest };
+        digests.add(digest);
+        inserted.push({ ...update.$setOnInsert });
+        return null;
+      },
+    ),
   };
 }
 
@@ -542,6 +552,25 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh LINE sign-in thr
     });
   });
 
+  it('keeps the burn for the five-minute token window plus the five-minute replay margin', async () => {
+    const { service, replayModel } = makeHarness();
+    const iat = nowSeconds();
+
+    await lineProof(service, MEMBER_LINE, 'social_link', lineIdToken({ iat }));
+
+    // The token is accepted until iat + 300 s; its burn is kept 300 s longer.
+    expect(replayModel.inserted).toEqual([
+      {
+        signature_digest: lineBurnDigest({
+          aud: NATIVE_CHANNEL,
+          sub: LINE_ID,
+          iat,
+        }),
+        expires_at: new Date((iat + 300 + 300) * 1000),
+      },
+    ]);
+  });
+
   it('burns the same key for two raw tokens with the same verified claims: they prove once', async () => {
     const { service, proofModel, replayModel } = makeHarness();
     const iat = nowSeconds();
@@ -720,6 +749,48 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh LINE sign-in thr
     expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'an aud that is not the channel the token was sent for',
+      (claims: LineClaims) => ({ ...claims, aud: OTHER_CHANNEL }),
+    ],
+    ['no sub', (claims: LineClaims) => ({ ...claims, sub: undefined })],
+    [
+      'an iat that is a string, not a number',
+      (claims: LineClaims) => ({ ...claims, iat: String(claims.iat) }),
+    ],
+  ] as const)(
+    'refuses LINE answering 200 with %s, and stores and burns nothing',
+    async (_what, answer) => {
+      const { service, proofModel, replayModel } = makeHarness();
+      const iat = nowSeconds();
+      const claims: LineClaims = {
+        iss: 'https://access.line.me',
+        sub: LINE_ID,
+        aud: NATIVE_CHANNEL,
+        iat,
+        exp: iat + 3600,
+        amr: ['lineautologin'],
+      };
+      (axios.post as jest.Mock).mockResolvedValue({ data: answer(claims) });
+
+      const error = await refusal(
+        service.proveForSignInAdd({
+          userId: MEMBER_LINE.toHexString(),
+          purpose: 'social_link',
+          lineIdToken: lineIdToken({ iat }),
+        }),
+      );
+
+      expect(error.getResponse()).toMatchObject({
+        code: 'FRESH_SIGN_IN_REQUIRED',
+      });
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(proofModel.rows).toHaveLength(0);
+      expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
+
   it('accepts a token exactly five minutes old, and one a minute ahead (clock skew)', async () => {
     const { service, proofModel } = makeHarness();
     const now = new Date();
@@ -763,6 +834,29 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh LINE sign-in thr
       code: 'FRESH_SIGN_IN_REQUIRED',
     });
     expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('issues a proof to a token minted after a sign out everywhere ten minutes earlier', async () => {
+    const { service, byId, proofModel } = makeHarness();
+    const now = new Date();
+    const member = byId(MEMBER_LINE);
+    if (member) {
+      member.sessions_revoked_at = new Date(now.getTime() - 10 * 60_000);
+    }
+
+    await lineProof(
+      service,
+      MEMBER_LINE,
+      'social_link',
+      lineIdToken({ iat: nowSeconds(now) }),
+      now,
+    );
+
+    expect(proofModel.rows).toHaveLength(1);
+    expect(proofModel.rows[0]).toMatchObject({
+      method: 'line',
+      status: 'issued',
+    });
   });
 
   it.each([
@@ -855,6 +949,27 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh LINE sign-in thr
   it('answers 502 when LINE cannot be reached, and stores and burns nothing', async () => {
     const { service, proofModel, replayModel } = makeHarness();
     (axios.post as jest.Mock).mockRejectedValue(new Error('socket hang up'));
+
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_LINE.toHexString(),
+        purpose: 'social_link',
+        lineIdToken: lineIdToken(),
+      }),
+    );
+
+    expect(error.getStatus()).toBe(502);
+    expect(proofModel.rows).toHaveLength(0);
+    expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when LINE answers with a server error, and stores and burns nothing', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    (axios.post as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 503'), {
+        response: { status: 503 },
+      }),
+    );
 
     const error = await refusal(
       service.proveForSignInAdd({
