@@ -232,9 +232,10 @@ export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
 
   /**
    * GoGoCash sibling field, NOT part of Telegram's signed payload; stripped before HMAC verification.
-   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
-   * (`line_link`, `telegram_link` or `minipay_link`), needed while
-   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `telegram_link`,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   * The Telegram sign-in route (POST /auth/log-in/telegram) ignores it: the
+   * field is stripped before the HMAC.
    */
   @ApiProperty({
     required: false,
@@ -527,9 +528,8 @@ export class LinkLineDto {
   id_line: string;
 
   /**
-   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
-   * (`line_link`, `telegram_link` or `minipay_link`), needed while
-   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `line_link`, needed
+   * while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
    */
   @ApiProperty({
     required: false,
@@ -641,9 +641,8 @@ export class MiniPaySiweLinkDto {
   signature: string;
 
   /**
-   * #4417: the proof from POST /auth/reauth/add-sign-in for this route
-   * (`line_link`, `telegram_link` or `minipay_link`), needed while
-   * ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `minipay_link`,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
    */
   @ApiProperty({
     required: false,

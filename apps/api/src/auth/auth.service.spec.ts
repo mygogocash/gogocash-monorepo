@@ -2995,6 +2995,64 @@ describe('AuthService', () => {
       );
     });
 
+    it('PIN: signInLine > given a stored verified email and a sign-in with no email > then the stored email stays verified (#4417)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(payload, 'token');
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    it('PIN: signInLine > given a stored verified email and a code for another address > then the stored email stays verified (#4417)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'other.address@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'other.address@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
     describe('while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
       let previous: string | undefined;
 
@@ -3026,6 +3084,49 @@ describe('AuthService', () => {
               .mockResolvedValueOnce(null) // by id_line
               .mockResolvedValueOnce(existing), // by email
             update: jest.fn(),
+          },
+        });
+        jwtService.verify.mockReturnValue({
+          type: 'otp_verified',
+          email: 'member@gogocash.co',
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        const error = await service
+          .signInLine(
+            { ...payload, email: 'member@gogocash.co' },
+            'token',
+            'temp-token',
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'LINE_ACCOUNT_CONFLICT',
+        });
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(userService.createFromFirebase).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('PIN: signInLine > given a verified-email match with no LINE login > then it refuses with LINE_ACCOUNT_CONFLICT and writes nothing (#4417)', async () => {
+        // No id_line: the member never linked LINE, so this is still a new
+        // sign-in method and the door must refuse it.
+        const existing = makeUser({
+          id_firebase: 'fb-original',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          provider: 'google.com',
+        });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null) // by id_line
+              .mockResolvedValueOnce(existing), // by email
+            update: jest.fn().mockResolvedValue(existing),
           },
         });
         jwtService.verify.mockReturnValue({
@@ -4875,7 +4976,11 @@ describe('AuthService', () => {
       });
 
       function walletHarness(
-        options: { consumeResult?: unknown; ownedByCaller?: boolean } = {},
+        options: {
+          consumeResult?: unknown;
+          ownedByCaller?: boolean;
+          ownedByOther?: boolean;
+        } = {},
       ) {
         // A Google member with a verified email: it can prove it is them.
         const user = makeUser({
@@ -4883,6 +4988,13 @@ describe('AuthService', () => {
           provider: 'google.com',
           email_verified: true,
         });
+        // The wallet's identity row: held by the caller, by another member, or by nobody.
+        const callerHolds = options.ownedByCaller
+          ? { user_id: user._id }
+          : null;
+        const otherMemberHolds = options.ownedByOther
+          ? { user_id: 'other-user-id-42' }
+          : null;
         const link = jest.fn().mockResolvedValue({});
         const reauthProofs = {
           issue: jest.fn(),
@@ -4902,9 +5014,7 @@ describe('AuthService', () => {
           userIdentityService: {
             findByProviderExternal: jest
               .fn()
-              .mockResolvedValue(
-                options.ownedByCaller ? { user_id: user._id } : null,
-              ),
+              .mockResolvedValue(callerHolds ?? otherMemberHolds),
             link,
           },
           reauthProofs,
@@ -4978,6 +5088,23 @@ describe('AuthService', () => {
         await expect(
           service.linkMiniPayIdentity(USER_ID, siwe()),
         ).resolves.toMatchObject({ already_linked: true });
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('PIN: linkMiniPayIdentity > given a valid minipay_link proof and a wallet another member owns > then it refuses with PARTNER_IDENTITY_TAKEN and spends no proof (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness({
+          ownedByOther: true,
+        });
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, { ...siwe(), reauth_proof: 'proof-m' })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'PARTNER_IDENTITY_TAKEN',
+        });
         expect(reauthProofs.consume).not.toHaveBeenCalled();
         expect(link).not.toHaveBeenCalled();
       });
