@@ -90,6 +90,7 @@ import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
+import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -6613,6 +6614,12 @@ function requiredWritePermission(
     return "conversion:manage";
   }
 
+  // #4380: store writes. The API is approver + catalog:manage for products
+  // and shops, and approver + orders:manage for an order's status; the v2
+  // mock module also checks the rank.
+  if (p0 === "admin" && p1 === "catalog") return "catalog:manage";
+  if (p0 === "admin" && p1 === "commerce") return "orders:manage";
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -7046,6 +7053,13 @@ export async function handleMockApiRequest(
   const adminV2ConversionsPartnersHit =
     tryMockAdminV2ConversionsPartnersRequest(input);
   if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;
+
+  // Admin redesign v2 Phase 6 contracts (#4380). Before the older modules,
+  // because it owns routes they also answer (roles, the legal list, the
+  // message catalog, store lists); it shares no routes with Phases 1 and 2.
+  const adminV2SettingsInboxStoreHit =
+    tryMockAdminV2SettingsInboxStoreRequest(input);
+  if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
