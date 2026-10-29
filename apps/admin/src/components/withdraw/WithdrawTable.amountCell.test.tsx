@@ -199,14 +199,14 @@ describe("WithdrawTable AMOUNT cell", () => {
     renderRow({
       method: "crypto",
       currency: "USDC",
-      amount_total: 10.555,
+      amount_total: 10.5555,
       withdraw_fee_final: 0.335,
     });
 
     expect(await readAmountLines()).toEqual([
-      "GGC: 10.555 USDC",
+      "GGC: 10.5555 USDC",
       "Fee: 0.335 USDC",
-      "Transfer: 10.22 USDC",
+      "Transfer: 10.2205 USDC",
     ]);
 
     const copy = document.querySelector('button[title="Copy transfer amount"]');
@@ -214,7 +214,24 @@ describe("WithdrawTable AMOUNT cell", () => {
     fireEvent.click(copy!);
 
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith("10.22");
+      expect(writeText).toHaveBeenCalledWith("10.2205");
     });
+  });
+
+  it("given a USDC MCB companion past 6 decimals > then the MCB line keeps six decimals, cut (#3106 owner call 3)", async () => {
+    renderRow({
+      method: "crypto",
+      currency: "USDC",
+      amount_total: 10.5555,
+      withdraw_fee_final: 0.335,
+      mycashback_companion: { amount_total: 0.1234567 },
+    });
+
+    expect(await readAmountLines()).toEqual([
+      "GGC: 10.5555 USDC",
+      "MCB: 0.123456 USDC",
+      "Fee: 0.335 USDC",
+      "Transfer: 10.343956 USDC",
+    ]);
   });
 });

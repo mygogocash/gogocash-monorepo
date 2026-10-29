@@ -473,6 +473,18 @@ describe('applyWithdrawFeeCouponDiscount', () => {
     expect(result).toMatchObject({ ok: true, discount: 10, finalFee: 10 });
   });
 
+  it('applyWithdrawFeeCouponDiscount > given a base fee past 2 decimals > then cuts the base fee, never rounds it up (#3106 owner call 1)', () => {
+    const result = applyWithdrawFeeCouponDiscount({
+      baseFee: 20.006,
+      currency: 'THB',
+      method: 'bank_transfer',
+      coupon: coupon({ discount_mode: 'percent', discount_value: 50 }),
+      userRedemptionCount: 0,
+      now,
+    });
+    expect(result).toMatchObject({ ok: true, discount: 10, finalFee: 10 });
+  });
+
   it('applyWithdrawFeeCouponDiscount > given waive > then zeroes fee', () => {
     const result = applyWithdrawFeeCouponDiscount({
       baseFee: 20,
@@ -980,6 +992,7 @@ describe('formatWithdrawableBalance: the refusal text prints what the gate allow
     expect(formatWithdrawableBalance(10.559, 'USDT')).toBe('10.559');
     expect(formatWithdrawableBalance(45, 'USDC')).toBe('45.00');
     expect(formatWithdrawableBalance(0.000001, 'cUSD')).toBe('0.000001');
+    expect(formatWithdrawableBalance(1234.567891, 'USDT')).toBe('1234.567891');
   });
 
   it('formatWithdrawableBalance > given a token balance > then the printed amount is allowed and one micro-unit more is refused', () => {

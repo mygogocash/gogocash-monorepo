@@ -84,18 +84,18 @@ describe("amountLines", () => {
     expect(
       amountLines({
         ...manualCrypto,
-        amount_total: 10.555,
+        amount_total: 10.5555,
         withdraw_fee_final: 0.335,
         withdraw_fee_base: 0.5,
         withdraw_fee_discount: 0.165,
         coupon_code: "HALF",
       }),
     ).toEqual({
-      transfer: "10.22 USDC",
-      transferCopy: "10.22",
-      breakdown: "GGC 10.555 · Fee 0.335",
-      deducted: "10.555 USDC",
-      deductedFrom: "GGC 10.555",
+      transfer: "10.2205 USDC",
+      transferCopy: "10.2205",
+      breakdown: "GGC 10.5555 · Fee 0.335",
+      deducted: "10.5555 USDC",
+      deductedFrom: "GGC 10.5555",
       fee: "− 0.335 USDC",
       feeWorking: "0.50 fee − 0.165 coupon HALF",
     });

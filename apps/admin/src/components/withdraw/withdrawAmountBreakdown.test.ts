@@ -204,6 +204,35 @@ describe("resolveWithdrawAmountBreakdown", () => {
       }),
     ).toMatchObject({ ggc: 1.000001, total: 1.000001 });
   });
+
+  it("given a token fee above the amount > then the six-decimal transfer floors at 0, never negative (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 0.1,
+        withdraw_fee_final: 0.335,
+        currency: "USDC",
+      }),
+    ).toMatchObject({ total: 0 });
+  });
+
+  it("given a negative MyCashback companion on a token row > then it adds nothing and renders no MCB line (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1,
+        currency: "USDC",
+        mycashback_companion: { amount_total: -0.5 },
+      }),
+    ).toMatchObject({ mcb: null, total: 1 });
+  });
+
+  it("given a padded token code like ' USD ' > then it is a six-decimal row too (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1.0000019,
+        currency: " USD ",
+      }),
+    ).toMatchObject({ ggc: 1.000001 });
+  });
 });
 
 describe("sumPendingTransfersByCurrency", () => {
