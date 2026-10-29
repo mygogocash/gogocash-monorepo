@@ -3764,6 +3764,37 @@ describe('AuthService', () => {
       expect(digest).toMatch(/^[0-9a-f]{64}$/);
     });
 
+    it('signInTelegram > given a successful Widget sign-in > then it burns the payload under the widget digest and no other scope', async () => {
+      // The Widget burn is namespaced 'widget:', so the Mini App scope can never
+      // stand in for it. telegram-reauth-proof.spec.ts pins the same digest for
+      // the add-sign-in proof.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter] = telegramAuthReplayModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        signature_digest: createHash('sha256')
+          .update(`widget:${payload.hash}`)
+          .digest('hex'),
+      });
+    });
+
     it('signInTelegram > given a concurrent duplicate-key insert > then this request loses and no session is minted', async () => {
       // The unique index arbitrates the one race an upsert alone cannot: two
       // inserts for a digest neither snapshot contains. The loser must be

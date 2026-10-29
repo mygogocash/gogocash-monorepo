@@ -1130,6 +1130,61 @@ describe('POST /auth/reauth/minipay-nonce: a nonce bound to the member, the main
     expect(harness.nonceModel.rows).toHaveLength(2);
   });
 
+  it.each([...ADD_SIGN_IN_PURPOSES])(
+    'stores exactly the requested %s purpose on the nonce, so only that route can spend it',
+    async (purpose) => {
+      const harness = makeHarness();
+
+      const { nonce } = await harness.service.issueMiniPayReauthNonce({
+        userId: MEMBER_MP.toHexString(),
+        purpose,
+      });
+
+      expect(harness.nonceModel.rows).toHaveLength(1);
+      expect(harness.nonceModel.rows[0]).toMatchObject({ nonce, purpose });
+    },
+  );
+
+  it('binds the nonce to the main wallet, not the editable address: the main wallet proves, and the address wallet gets SIGN_IN_MISMATCH', async () => {
+    const harness = makeHarness();
+
+    // MEMBER_MP_SWAPPED: id_firebase is minipay:<WALLET_OLD>, address is <WALLET_NEW>.
+    const { nonce } = await harness.service.issueMiniPayReauthNonce({
+      userId: MEMBER_MP_SWAPPED.toHexString(),
+      purpose: 'social_link',
+    });
+    expect(harness.nonceModel.rows[0]).toMatchObject({
+      nonce,
+      address: lower(WALLET_OLD),
+      purpose: 'social_link',
+    });
+
+    const error = await refusal(
+      harness.service.proveForSignInAdd({
+        userId: MEMBER_MP_SWAPPED.toHexString(),
+        purpose: 'social_link',
+        miniPay: signed(WALLET_NEW, { nonce }),
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({ code: 'SIGN_IN_MISMATCH' });
+    expect(harness.nonceModel.rows).toHaveLength(1);
+    expect(harness.proofModel.rows).toHaveLength(0);
+
+    await harness.service.proveForSignInAdd({
+      userId: MEMBER_MP_SWAPPED.toHexString(),
+      purpose: 'social_link',
+      miniPay: signed(WALLET_OLD, { nonce }),
+    });
+
+    expect(harness.proofModel.rows).toHaveLength(1);
+    expect(harness.proofModel.rows[0]).toMatchObject({
+      purpose: 'social_link',
+      method: 'minipay',
+    });
+    expect(harness.nonceModel.rows).toHaveLength(0);
+  });
+
   it.each([
     [
       'a member whose wallet was linked from Profile',
