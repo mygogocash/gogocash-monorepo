@@ -1,4 +1,7 @@
-import { mapImpactActionToConversionPayload } from './impact.mappers';
+import {
+  mapImpactActionToConversionPayload,
+  mapImpactNoticeToConversionPayload,
+} from './impact.mappers';
 
 const MEMBER = '64b7f0c2a1b2c3d4e5f60718';
 
@@ -124,6 +127,149 @@ describe('mapImpactActionToConversionPayload (#3111)', () => {
       });
 
       expect(mapped).toBeNull();
+    },
+  );
+});
+
+describe('mapImpactNoticeToConversionPayload (#3111 slice 2)', () => {
+  it('given an APPROVED notice > then it is stored as pending, never approved, and the word stays in raw (D36)', () => {
+    const mapped = mapImpactNoticeToConversionPayload(APPROVED_ACTION);
+    expect(mapped).toMatchObject({
+      conversion_id: 7721718207479464,
+      provider_conversion_id: '19816.5432.123456',
+      source: 'impact',
+      offer_id: 50251,
+      merchant_id: 50251,
+      aff_sub1: `user_id:${MEMBER}`,
+      conversion_status: 'pending',
+      currency: 'THB',
+    });
+    expect(mapped?.raw).toMatchObject({
+      State: 'APPROVED',
+      source: 'impact_notice',
+    });
+  });
+
+  it('given a lower-case approved word > then it is still pending', () => {
+    const mapped = mapImpactNoticeToConversionPayload({
+      ...APPROVED_ACTION,
+      State: 'approved',
+    });
+
+    expect(mapped?.conversion_status).toBe('pending');
+  });
+
+  it('PIN: given a REVERSED notice > then it rejects', () => {
+    const mapped = mapImpactNoticeToConversionPayload({
+      ...APPROVED_ACTION,
+      State: 'REVERSED',
+    });
+
+    expect(mapped?.conversion_status).toBe('rejected');
+  });
+
+  it('PIN: given a PENDING, unknown or missing word > then it waits as pending', () => {
+    for (const State of ['PENDING', 'MODIFIED', undefined]) {
+      const mapped = mapImpactNoticeToConversionPayload({
+        ...APPROVED_ACTION,
+        State,
+      });
+
+      expect(mapped?.conversion_status).toBe('pending');
+    }
+  });
+
+  it('given no readable EventDate or CreationDate > then nothing is stored', () => {
+    const withoutDate: Record<string, unknown> = { ...APPROVED_ACTION };
+    delete withoutDate.EventDate;
+    expect(mapImpactNoticeToConversionPayload(withoutDate)).toBeNull();
+
+    const badDate = { ...APPROVED_ACTION, EventDate: 'not a date' };
+    expect(mapImpactNoticeToConversionPayload(badDate)).toBeNull();
+
+    const withCreation = {
+      ...withoutDate,
+      CreationDate: '2026-09-14T10:30:01-07:00',
+    };
+    const mapped = mapImpactNoticeToConversionPayload(withCreation);
+    expect(mapped?.datetime_conversion).toEqual(
+      new Date('2026-09-14T10:30:01-07:00'),
+    );
+  });
+
+  it('PIN: given no Id, no Currency, or an Id sent twice > then nothing is stored', () => {
+    const withoutId: Record<string, unknown> = { ...APPROVED_ACTION };
+    delete withoutId.Id;
+    const withoutCurrency: Record<string, unknown> = { ...APPROVED_ACTION };
+    delete withoutCurrency.Currency;
+    const twoIds = { ...APPROVED_ACTION, Id: ['A-1', 'A-2'] };
+
+    expect(mapImpactNoticeToConversionPayload(withoutId)).toBeNull();
+    expect(mapImpactNoticeToConversionPayload(withoutCurrency)).toBeNull();
+    expect(mapImpactNoticeToConversionPayload(twoIds)).toBeNull();
+  });
+
+  it('PIN: given a token and customer location in the notice > then raw keeps neither', () => {
+    const mapped = mapImpactNoticeToConversionPayload(APPROVED_ACTION);
+    const raw = mapped?.raw as Record<string, unknown>;
+    for (const field of [
+      'token',
+      'CustomerCity',
+      'CustomerRegion',
+      'CustomerCountry',
+      'CustomerArea',
+    ]) {
+      expect(raw).not.toHaveProperty(field);
+    }
+  });
+
+  it.each([
+    ['blank', ''],
+    ['non-numeric', 'abc'],
+    ['an unfilled macro', '{CampaignId}'],
+    ['zero', 0],
+    ['fractional', 1.5],
+  ])(
+    'given CampaignId %s > then nothing is stored, since the first write fixes offer_id',
+    (_label, campaignId) => {
+      expect(
+        mapImpactNoticeToConversionPayload({
+          ...APPROVED_ACTION,
+          CampaignId: campaignId,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.each([
+    ['missing', undefined],
+    ['an unfilled macro', '{SubId1}'],
+    ['an unfilled macro with the prefix', 'user_id:{SubId1}'],
+    ['23 hex digits', '64b7f0c2a1b2c3d4e5f6071'],
+  ])(
+    'given SubId1 %s > then nothing is stored, since the first write fixes aff_sub1',
+    (_label, subId1) => {
+      expect(
+        mapImpactNoticeToConversionPayload({
+          ...APPROVED_ACTION,
+          SubId1: subId1,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.each([
+    ['as a bare 24-hex id', MEMBER],
+    ['with the user_id: prefix', `user_id:${MEMBER}`],
+  ])(
+    'PIN: given SubId1 %s > then aff_sub1 is user_id:<hex>',
+    (_label, subId1) => {
+      expect(
+        mapImpactNoticeToConversionPayload({
+          ...APPROVED_ACTION,
+          SubId1: subId1,
+        }),
+      ).toMatchObject({ aff_sub1: `user_id:${MEMBER}` });
     },
   );
 });

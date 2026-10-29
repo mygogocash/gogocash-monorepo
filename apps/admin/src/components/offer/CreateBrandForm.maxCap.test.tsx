@@ -81,6 +81,7 @@ function sentBody(call = 0): FormData | undefined {
 }
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
+const DOT_MESSAGE = "Use a dot for decimals.";
 
 // #2849: the Create brand form's Max cap is a switch, the same one the brand
 // edit card uses (FormOffer.maxCap.test.tsx).
@@ -183,6 +184,119 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
     expect(amountBox()).toHaveValue("");
     fireEvent.change(amountBox(), { target: { value: "1.2.3" } });
     expect(amountBox()).toHaveValue("");
+  });
+
+  // #2849: a comma is the decimal mark on a comma keyboard. It is shown as
+  // typed and never dropped or turned into a dot, so "7,5" cannot read as 75.
+  it("given a comma typed as the decimal mark ('7,5') > then the box shows 7,5 with 'Use a dot for decimals.', and Create is refused with nothing sent", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+
+    await userEvent.type(amountBox(), "7,5");
+
+    expect(amountBox()).toHaveValue("7,5");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(DOT_MESSAGE);
+    expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
+  });
+
+  it("given '7,5' pasted into an empty box > then the box shows 7,5 with 'Use a dot for decimals.', and Create is refused with nothing sent", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+
+    fireEvent.change(amountBox(), { target: { value: "7,5" } });
+
+    expect(amountBox()).toHaveValue("7,5");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(DOT_MESSAGE);
+    expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
+  });
+
+  it("given '1,000' typed > then the box shows 1,000 with 'Use a dot for decimals.', and Create is refused, so nothing is saved as 1 or 1000", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+
+    await userEvent.type(amountBox(), "1,000");
+
+    expect(amountBox()).toHaveValue("1,000");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(DOT_MESSAGE);
+    expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
+  });
+
+  it("given '7,5' pasted into an empty box > when the admin selects all and types 7.5 > then the message goes, and Create sends 7.5, never 0.5", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+    fireEvent.change(amountBox(), { target: { value: "7,5" } });
+    expect(amountBox()).toHaveValue("7,5");
+
+    await userEvent.type(amountBox(), "7.5", {
+      initialSelectionStart: 0,
+      initialSelectionEnd: 3,
+    });
+
+    expect(amountBox()).toHaveValue("7.5");
+    expect(screen.queryByText(DOT_MESSAGE)).toBeNull();
+    await submit();
+
+    await waitFor(() =>
+      expect(apiClient.createBrandFromAffiliate).toHaveBeenCalledTimes(1),
+    );
+    expect(sentBody()?.get("max_cap")).toBe("7.5");
+  });
+
+  it("given '7,5' in the box > when the admin backspaces twice > then '7,' keeps the message and '7' clears it", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+    fireEvent.change(amountBox(), { target: { value: "7,5" } });
+    expect(amountBox()).toHaveValue("7,5");
+
+    await userEvent.type(amountBox(), "{Backspace}", {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    });
+    expect(amountBox()).toHaveValue("7,");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+
+    await userEvent.type(amountBox(), "{Backspace}", {
+      initialSelectionStart: 2,
+      initialSelectionEnd: 2,
+    });
+    expect(amountBox()).toHaveValue("7");
+    expect(screen.queryByText(DOT_MESSAGE)).toBeNull();
+  });
+
+  it("given '7,5' in the box > when the switch goes Off and then On > then the box is empty with no message, and digits type in", async () => {
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(maxCapSwitch());
+    await userEvent.type(amountBox(), "7,5");
+    expect(screen.getByText(DOT_MESSAGE)).toBeInTheDocument();
+
+    await userEvent.click(maxCapSwitch());
+    await userEvent.click(maxCapSwitch());
+
+    expect(amountBox()).toHaveValue("");
+    expect(screen.queryByText(DOT_MESSAGE)).toBeNull();
+    await userEvent.type(amountBox(), "75");
+    expect(amountBox()).toHaveValue("75");
+    await submit();
+
+    await waitFor(() =>
+      expect(apiClient.createBrandFromAffiliate).toHaveBeenCalledTimes(1),
+    );
+    expect(sentBody()?.get("max_cap")).toBe("75");
   });
 
   it("given the switch is On with 0 or no amount > then the create is refused with a plain message and nothing sent", async () => {

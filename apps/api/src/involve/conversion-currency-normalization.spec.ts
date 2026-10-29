@@ -89,9 +89,9 @@ describe('normalizeConversionCurrency', () => {
     if (result.outcome !== 'converted') return;
     expect(result.conversion).toMatchObject({
       currency: 'USD',
-      // Micro-USD rounding (Math.round(amount * rate * 1e6) / 1e6): the raw
-      // product is 21.883750000000003 and must land on exact 21.88375, not a
-      // float artifact and not a 2-decimal truncation.
+      // Micro-USD cut (#3106): the raw product is 21.883750000000003 and
+      // must land on exact 21.88375, not a float artifact and not a 2-decimal
+      // truncation.
       payout: 21.88375,
       sale_amount: 218.763125,
       original_currency: 'PHP',
@@ -219,5 +219,192 @@ describe('normalizeConversionCurrency', () => {
     if (result.outcome !== 'converted') return;
     expect(result.conversion.sale_amount).toBeUndefined();
     expect(result.conversion.original_sale_amount).toBeUndefined();
+  });
+});
+
+// #3106: a converted amount is cut toward zero to whole micro-USD, never
+// rounded, and a re-pull never re-prices what an earlier ingest stored.
+describe('normalizeConversionCurrency cuts, never rounds (#3106)', () => {
+  async function convertedPayout(
+    conversion: Record<string, unknown>,
+    fx: FxToUsd,
+    existing?: Parameters<typeof normalizeConversionCurrency>[2],
+  ): Promise<unknown> {
+    const result = await normalizeConversionCurrency(
+      conversion,
+      fx,
+      existing,
+      NOW,
+    );
+    if (result.outcome !== 'converted') {
+      throw new Error(`expected converted, got ${result.outcome}`);
+    }
+    return result.conversion.payout;
+  }
+
+  it('cuts every converted amount toward zero at micro-USD, never rounding up', async () => {
+    const result = await normalizeConversionCurrency(
+      {
+        conversion_id: 1,
+        currency: 'VND',
+        payout: 123_456,
+        sale_amount: 123_459,
+        base_payout: 123_456,
+        bonus_payout: 123_459,
+      },
+      fxReturning(0.0000393),
+      undefined,
+      NOW,
+    );
+    expect(result.outcome).toBe('converted');
+    if (result.outcome !== 'converted') {
+      throw new Error(`expected converted, got ${result.outcome}`);
+    }
+    expect(result.conversion).toMatchObject({
+      payout: 4.85182,
+      sale_amount: 4.851938,
+      base_payout: 4.85182,
+      bonus_payout: 4.851938,
+    });
+    expect(
+      await convertedPayout(
+        { conversion_id: 2, currency: 'VND', payout: -123_456 },
+        fxReturning(0.0000393),
+      ),
+    ).toBe(-4.85182);
+  });
+
+  it('settles float noise before the cut, so a whole micro-USD is never lost', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 3, currency: 'PHP', payout: 147 },
+        fxReturning(0.028),
+      ),
+    ).toBe(4.116);
+    expect(
+      await convertedPayout(
+        { conversion_id: 4, currency: 'VND', payout: 13 },
+        fxReturning(0.000039),
+      ),
+    ).toBe(0.000507);
+    // 125,243,440 x 0.0000393 is 4922.0671919999995: x 1e6 is 4922067191.999999,
+    // which a six-place cut takes to 4922.067191 instead of 4922.067192.
+    expect(
+      await convertedPayout(
+        { conversion_id: 8, currency: 'VND', payout: 125_243_440 },
+        fxReturning(0.0000393),
+      ),
+    ).toBe(4922.067192);
+  });
+
+  it('never stores -0 for a tiny negative amount', async () => {
+    // -0.01 x 0.0000393 x 1e6 is -0.393: Math.trunc returns -0, which toBe
+    // rejects against 0 (Object.is), so the zero guard must return +0.
+    expect(
+      await convertedPayout(
+        { conversion_id: 10, currency: 'VND', payout: -0.01 },
+        fxReturning(0.0000393),
+      ),
+    ).toBe(0);
+  });
+
+  it('keeps the USD amount an earlier ingest stored at the pinned rate, so a re-pull never re-prices it', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 5, currency: 'VND', payout: 123_456 },
+        fxUnavailable,
+        {
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        },
+      ),
+    ).toBe(4.851821);
+  });
+
+  it('keeps a cut amount stored after #3106 on a re-pull', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 5, currency: 'VND', payout: 123_456 },
+        fxUnavailable,
+        {
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.85182,
+        },
+      ),
+    ).toBe(4.85182);
+  });
+
+  it('keeps every stored USD amount on a re-pull at the pinned rate, not only payout', async () => {
+    const result = await normalizeConversionCurrency(
+      {
+        conversion_id: 11,
+        currency: 'VND',
+        payout: 123_456,
+        sale_amount: 123_459,
+      },
+      fxUnavailable,
+      {
+        original_currency: 'VND',
+        ingest_fx_rate: 0.0000393,
+        payout: 4.851821,
+        sale_amount: 4.851939,
+      },
+      NOW,
+    );
+    expect(result.outcome).toBe('converted');
+    if (result.outcome !== 'converted') {
+      throw new Error(`expected converted, got ${result.outcome}`);
+    }
+    // 123,459 x 0.0000393 x 1e6 is 4851938.7: the stored 4.851939 is kept,
+    // where a fresh cut would give 4.851938.
+    expect(result.conversion).toMatchObject({
+      payout: 4.851821,
+      sale_amount: 4.851939,
+    });
+  });
+
+  it('cuts a changed partner amount even at the pinned rate', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 5, currency: 'VND', payout: 123_459 },
+        fxUnavailable,
+        {
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        },
+      ),
+    ).toBe(4.851938);
+  });
+
+  it('never keeps a stored amount priced in another currency', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 6, currency: 'VND', payout: 123_456 },
+        fxReturning(0.0000393),
+        {
+          original_currency: 'PHP',
+          ingest_fx_rate: 0.0175,
+          payout: 4.851821,
+        },
+      ),
+    ).toBe(4.85182);
+  });
+
+  it('never keeps an amount stored while the row waited for a rate', async () => {
+    expect(
+      await convertedPayout(
+        { conversion_id: 7, currency: 'VND', payout: 123_456 },
+        fxReturning(0.0000393),
+        {
+          original_currency: 'VND',
+          ingest_fx_pending: true,
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        },
+      ),
+    ).toBe(4.85182);
   });
 });

@@ -25,6 +25,12 @@ import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
   let conversionModel: {
@@ -457,6 +463,8 @@ describe('ConversionIngestService', () => {
   });
 
   it('upsertFromPostback > given same conversion_id twice > then upserts twice (idempotent key)', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     // The second postback must see the row the first one stored, as Mongo
     // would — otherwise its approval reads as first-seen and is held (SEC-9).
     let stored: Record<string, unknown> | null = null;
@@ -701,6 +709,8 @@ describe('ConversionIngestService', () => {
     };
 
     it('given a postback whose user+offer has an issued mint > stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // An approval for a conversion already recorded as pending. A
       // first-seen approval is held instead (SEC-9,
       // postback-trust-quarantine.spec.ts).
@@ -713,6 +723,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given an Involve paid postback > records the partner word from the query, not the folded status (#3484)', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const { service, captured, conversionModel } = buildService(
         true,
         undefined,
@@ -783,6 +795,8 @@ describe('ConversionIngestService', () => {
       }
 
       it('notes a saved notice with its saved status', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const record = jest.fn().mockResolvedValue(undefined);
         const { service } = buildService(true, undefined, {
           conversion_status: 'pending',
@@ -971,6 +985,8 @@ describe('ConversionIngestService', () => {
       });
 
       it('saves and answers exactly the same when the notice log fails', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         // A postback with no conversion time is stamped with "now", so the two
         // runs below must share one clock or they differ by a millisecond under
         // load. Only Date is faked; setImmediate stays real for the settle wait.
@@ -1010,6 +1026,8 @@ describe('ConversionIngestService', () => {
       }
 
       it('answers without waiting for a notice log that never finishes', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const { service } = buildService(true, undefined, {
           conversion_status: 'pending',
         });
@@ -1396,6 +1414,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
       const { service, captured } = buildService(
         false,
@@ -1536,6 +1556,8 @@ describe('ConversionIngestService', () => {
     ])(
       'given an exact stored manual conversion after its receipt is %s > preserves the provider status',
       async (_state, expiresAt) => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
         const persisted = {
           conversion_id: 999,
@@ -1658,6 +1680,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given a legacy mint row with no `source` field > still counts as an issued mint and stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // Deeplink rows minted before the `source` field existed (commit
       // c6524b0d, 2026-07-13) have no `source` key at all — not `source: null`,
       // simply absent. `findOne({ source: 'involve' })` never matches a
@@ -1719,6 +1743,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given an Xtra click-registration row instead of a mint > counts as attributable and stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // Involve Xtra "Shop Now" deliberately never mints (#711 REQ-ATTR-1 — the
       // /deeplink/generate cap), so there is no `source: 'involve'` deeplink to
       // find. `POST /involve/xtra-click` records the click under its own source
@@ -2018,6 +2044,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('upsertConversion > given aff_sub2 resolving to an activation for the same user > then attribution_source is gototrack', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const { service, captured, activationEventModel } =
         buildServiceWithActivations(
           (id) =>
@@ -2644,6 +2672,99 @@ describe('ConversionIngestService', () => {
         expect.objectContaining({ status: 'quarantined' }),
       );
     });
+
+    // #3107 (review L3 of #4479): the notice follows the lifecycle's verdict on
+    // this postback's write, not the status the postback carries. The service
+    // is built positionally with the lifecycle and notifications wired.
+    describe('a notice the stored order did not take (#3107)', () => {
+      const withLifecycle = (verdict: Record<string, unknown>) => {
+        const lifecycle = { ingest: jest.fn().mockResolvedValue(verdict) };
+        const svc = new ConversionIngestService(
+          conversionModel as never,
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+          lifecycle as never,
+          analytics as never,
+          notifications as never,
+        );
+        return { lifecycle, svc };
+      };
+      // What the forward-only guard returns for a late pending postback over a
+      // stored approved order (conversion-lifecycle.service.ts recordIgnoredRegression).
+      const REFUSED_LATE_PENDING = {
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+        high_water_version: 0,
+        ignore_reason: 'status_regression_ignored',
+      };
+
+      it.each([
+        ['unset', undefined],
+        ['set', CUT_OVER],
+      ])(
+        'given the paid-only cut-over is %s and the forward-only guard refuses a late pending postback for an approved order > then no tracked notice is sent',
+        async (_label, cutOver) => {
+          if (cutOver !== undefined) {
+            process.env.PAID_ONLY_WITHDRAW_FROM = cutOver;
+          }
+          const { lifecycle, svc } = withLifecycle(REFUSED_LATE_PENDING);
+
+          await expect(
+            svc.upsertFromPostback(trackedPostback({ conversion_id: '9130' })),
+          ).resolves.toBe('upserted');
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(lifecycle.ingest).toHaveBeenCalledWith(
+            expect.objectContaining({ conversion_status: 'pending' }),
+            { adapter: 'postback', authoritative: false },
+          );
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['stale', 'older than the stored order, so not written'],
+        ['excluded_synthetic', 'a quest prize row, not a member purchase'],
+      ])(
+        'given the lifecycle reports a pending postback %s (%s) > then no tracked notice is sent',
+        async (outcome) => {
+          const { lifecycle, svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9131' }),
+          );
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([['applied'], ['legacy_applied'], ['duplicate']])(
+        'given the lifecycle reports a pending postback %s, so the stored order says pending > then the tracked notice is sent once, as today',
+        async (outcome) => {
+          const { svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9132' }),
+          );
+
+          expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).toHaveBeenCalledWith({
+            userId: HEX24,
+            event: 'cashback.tracked',
+            occurrenceId: 'involve:conversion:9132',
+            vars: {
+              amount: '42.50',
+              currency: 'THB',
+              merchant: 'Shopee',
+              reference: '9132',
+            },
+          });
+        },
+      );
+    });
   });
 
   /**
@@ -3047,6 +3168,55 @@ describe('ConversionIngestService', () => {
       expect(sponsor.observeConversion).toHaveBeenCalledTimes(1);
       expect(sponsor.observeConversion.mock.calls[0][0]).toEqual(
         expect.objectContaining({ currency: 'USD', payout: 2 }),
+      );
+    });
+  });
+
+  describe('FX at ingest keeps what an earlier ingest stored (#3106)', () => {
+    it('reads the stored USD amounts with the pinned rate, so a re-pull keeps them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+      mockedConvertToUSD.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9201,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 123_456,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(conversionModel.findOne).toHaveBeenCalledWith(
+        { conversion_id: 9201 },
+        expect.objectContaining({
+          ingest_fx_rate: 1,
+          original_currency: 1,
+          ingest_fx_pending: 1,
+          payout: 1,
+          sale_amount: 1,
+          base_payout: 1,
+          bonus_payout: 1,
+        }),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 4.851821,
+          original_payout: 123_456,
+          ingest_fx_rate: 0.0000393,
+        }),
       );
     });
   });

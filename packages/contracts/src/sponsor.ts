@@ -9,6 +9,8 @@
  * satang). Never IEEE float on the money path.
  */
 
+import { cutMoneyToMinor } from "./money-cut.ts";
+
 export const SPONSOR_ENTITY_LEGAL_NAME =
   "GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP / หจก. โกโก โฮลดิ้ง" as const;
 
@@ -290,12 +292,15 @@ export function saasEventRequiresSy7(type: AttributionEventType): boolean {
   return type === "activated" || type === "paid_converted";
 }
 
-/** THB major units → satang (integer). Rejects non-finite / negative. */
+/**
+ * THB major units → satang (integer), cut toward zero, never rounded
+ * (#3106). Rejects non-finite / negative.
+ */
 export function thbToSatang(thb: number): number {
   if (!Number.isFinite(thb) || thb < 0) {
     throw new Error("thbToSatang: amount must be a finite non-negative number");
   }
-  return Math.round(thb * 100);
+  return cutMoneyToMinor(thb);
 }
 
 export function satangToThb(satang: number): number {

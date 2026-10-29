@@ -1,8 +1,8 @@
 /**
  * Evaluates a users-collection filter against one row. Only the operators the
  * "who else signs in with this Firebase login?" checks send are supported
- * (erasure's live-owner check, #2802, the link-time check, #2804, and the
- * phone-number holder check, #2803);
+ * (erasure's live-owner check, #2802, the link-time check, #2804, the
+ * phone-number holder check, #2803, and the registration check, #4430);
  * anything else throws, so a changed query fails loudly instead of matching by
  * chance.
  *
@@ -34,6 +34,18 @@ export function rowMatches(
     }
     if (Object.keys(operators).length === 1 && '$in' in operators) {
       return (operators.$in as unknown[]).includes(row[key]);
+    }
+    // `{ $eq: s, $type: 'string' }` is what the Firebase-login lookups send so
+    // each clause can use its partial index. The `$type` adds no match that
+    // `$eq` on a string does not already have, so the pair is judged as `$eq`.
+    if (
+      Object.keys(operators).sort().join(',') === '$eq,$type' &&
+      operators.$type === 'string'
+    ) {
+      const value = row[key];
+      return Array.isArray(value)
+        ? value.includes(operators.$eq)
+        : value === operators.$eq;
     }
     throw new Error(`rowMatches: unsupported filter on "${key}"`);
   });

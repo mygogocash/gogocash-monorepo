@@ -1235,4 +1235,21 @@ describe("FormOffer role gate (#2890)", () => {
 
     expect(editButtons()).toHaveLength(7);
   });
+
+  it("given canEdit false > then the header says View offer and who edits, with no Editable fields chip", () => {
+    renderOffer(false);
+
+    expect(screen.queryByText("Edit offer")).toBeNull();
+    expect(screen.getByText("View offer")).toBeInTheDocument();
+    expect(screen.getByText("A Super Admin edits")).toBeInTheDocument();
+    expect(screen.queryByText("Editable fields below")).toBeNull();
+  });
+
+  it("PIN: given canEdit omitted > then the header keeps Edit offer, You edit and the Editable fields chip", () => {
+    renderOffer();
+
+    expect(screen.getByText("Edit offer")).toBeInTheDocument();
+    expect(screen.getByText("You edit")).toBeInTheDocument();
+    expect(screen.getByText("Editable fields below")).toBeInTheDocument();
+  });
 });

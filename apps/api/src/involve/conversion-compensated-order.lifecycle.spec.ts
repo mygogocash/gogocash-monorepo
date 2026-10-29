@@ -4,6 +4,12 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /**
  * #3114 against the REAL conversion lifecycle on its pre-task-v2 (legacy) path,
  * which is what production runs. A partner row for an order the member was
@@ -453,6 +459,8 @@ describe('a compensated order is held on the real lifecycle (#3114)', () => {
   });
 
   it('L5: a Shopee order held from a pull stays held when a postback for the same line names no offer', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const { service, row } = build();
 
     await pullWith(service, {
@@ -489,6 +497,8 @@ describe('a compensated order is held on the real lifecycle (#3114)', () => {
   });
 
   it('L10: an out-of-range payout keeps its reason on a held order, and a later write that names no order still cannot release it', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const { service, row } = build();
 
     await postback(service, 'pending');

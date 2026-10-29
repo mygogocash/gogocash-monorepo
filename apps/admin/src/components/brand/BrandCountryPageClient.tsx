@@ -36,6 +36,10 @@ export default function BrandCountryPageClient({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { apiRole, can } = usePermissions();
+  // #2890: the brand-page saves (PATCH /admin/brand-pages/:brandId/:country
+  // and PUT .../main-link) are Super Admin only on the API, so only a Super
+  // Admin sees Brand info Edit and "Make main link".
+  const canEditBrandPage = isSuperadminApiRole(apiRole);
   const key = brandPageQueryKey(brandId, country);
   const {
     data: page,
@@ -139,11 +143,13 @@ export default function BrandCountryPageClient({
               key={JSON.stringify(page.info)}
               page={page}
               onSave={saveInfo}
+              canEdit={canEditBrandPage}
             />
             <ProgrammesCard
               page={page}
               onMakeMain={makeMain}
               onPickTab={pickTab}
+              canPickMainLink={canEditBrandPage}
             />
             {shopMarketplace ? (
               <ShopsInsideCard

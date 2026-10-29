@@ -203,6 +203,18 @@ interface NetworkNoticeTrail {
 }
 
 /**
+ * #3107: the lifecycle's verdict on one write, filled in place by
+ * `storeConversion` for a caller that acts on it after the write. Only
+ * `upsertFromPostback` passes one, for its tracked notice; every other caller
+ * reads the returned payload as before. One object per call, so concurrent
+ * postbacks never share a verdict. It stays empty when nothing was written (a
+ * refusal returns null before any write).
+ */
+interface ConversionWriteReceipt {
+  outcome?: ConversionLifecycleOutcome['outcome'];
+}
+
+/**
  * #3114: the hold a stored row carries, read back so a later write keeps it, or
  * null when the stored row is not held. A row is held when it is quarantined and
  * either flagged `order_compensated` or carries the compensation on `raw`: a row
@@ -443,9 +455,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
-  // #3107: the approval time is ours too, written by `recordApprovedTime`; a
-  // feed that could set it could date its own approval before the paid-only
-  // cut-over.
+  // #3107: the approval time is ours too, written by `recordApprovedTime` and,
+  // with the status they restore, by a reviewed release or claim-attach
+  // (`reviewedApprovalStamp`); a feed that could set it could date its own
+  // approval before the paid-only cut-over.
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
@@ -475,7 +488,11 @@ function stripInternalAttributionFields(
   }
 }
 
-/** Outcomes after which the stored row carries the partner's word (#3484). */
+/**
+ * Outcomes after which the stored row carries the partner's word (#3484): the
+ * write kept this notice, so the stored status is the notice's own. #3107: the
+ * postback's tracked notice is sent only after one of them.
+ */
 const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'applied',
   'legacy_applied',
@@ -507,6 +524,74 @@ function movedIntoApproved(
     );
   }
   return false;
+}
+
+/**
+ * #3107 D36 (founder decision): only the daily pull approves. The order-notice
+ * log reason for an Involve postback that would have approved an order we
+ * store, or recorded the partner's `paid` word for one, and so wrote nothing.
+ */
+const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
+
+/**
+ * #3107 D36: true when an Involve postback must change nothing and wait for the
+ * authenticated daily pull. A postback carries one shared token and is easier
+ * to forge than our own pull of the partner's API, so for an order we already
+ * store it may no longer:
+ *  - move it to approved (from pending, processing, a hold, rejected or a blank
+ *    status), or
+ *  - carry Involve's `paid` word, which sets the partner-paid signal
+ *    (`partner_status`, `partner_paid_at`) that paid-only withdrawals and the
+ *    referral bonus release money on.
+ * A first-seen order is not judged here: it is stored, and a first-seen
+ * approval is held by SEC-9 (`unconfirmed_first_approval`) until the pull
+ * confirms it. A notice that keeps the order open, rejects it, or that an
+ * earlier guard holds (`incomingStatus` is then `quarantined`) is written as
+ * before.
+ *
+ * Brake: `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that literal string
+ * only) restores the earlier rule. Read on every postback.
+ */
+function postbackAwaitsPull(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  partnerWord: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  if (partnerWord === 'paid') return true;
+  return (
+    canonicalConversionStatus(incomingStatus) === 'approved' &&
+    canonicalConversionStatus(stored.conversion_status) !== 'approved'
+  );
+}
+
+/**
+ * #3107 D3: the approval time a reviewed hold release or claim-attach writes
+ * in the same lifecycle write as the status it restores. The member first sees
+ * such an order as approved at that moment, so it is dated then: an order
+ * bought before the paid-only cut-over and released after it waits for the
+ * partner's payment like any order approved after it. Written only when the
+ * restored status is approved and the row stores no approval time (absent or
+ * null, the test `recordApprovedTime`'s filter makes); a stored time is kept,
+ * so the stamp stays write-once. In the status write itself, a later failure
+ * (the audit callback, the score) cannot leave the approved row unstamped, and
+ * a release or attach refused or replayed before that write writes nothing.
+ */
+function reviewedApprovalStamp(
+  stored: Record<string, unknown>,
+  restoredStatus: string,
+  at: Date,
+): { partner_approved_at?: Date } {
+  if (canonicalConversionStatus(restoredStatus) !== 'approved') return {};
+  if (
+    stored.partner_approved_at !== undefined &&
+    stored.partner_approved_at !== null
+  ) {
+    return {};
+  }
+  return { partner_approved_at: at };
 }
 
 /**
@@ -1782,6 +1867,9 @@ export class ConversionIngestService {
     let phase: 'lookup' | 'save' = 'lookup';
     let payload: ReturnType<typeof mapPostbackQueryToConversion> = null;
     let finalized: Record<string, unknown> | null;
+    // #3107: the lifecycle's verdict on this postback's write, for the tracked
+    // notice at the end.
+    const writeReceipt: ConversionWriteReceipt = {};
     try {
       const manualActivation =
         claimedUserId !== null && Number.isInteger(providerOfferId)
@@ -1928,23 +2016,42 @@ export class ConversionIngestService {
         claimAttachment,
       );
 
+      // #3484: the partner's own word from the query. The mapper folds it into
+      // conversion_status, so it is read here, before the write.
+      const partnerWord = partnerStatusWord(
+        firstQueryValue(sanitized, 'status', 'conversion_status'),
+      );
+      // #3107 D36: only the daily pull approves. A postback that would approve
+      // an order we store, or record the partner's `paid` word for one, writes
+      // nothing: it is noted as dropped and answered 200. The order stays as
+      // stored, so a pending one stays in the nightly re-read, which applies
+      // the partner's own status and word. See `postbackAwaitsPull`.
+      if (postbackAwaitsPull(stored, guarded.conversion_status, partnerWord)) {
+        this.logger.warn(
+          `${POSTBACK_AWAITS_PULL_REASON} source=involve conversion_id=${String(payload.conversion_id)} stored_status=${canonicalConversionStatus(stored.conversion_status) || 'none'} paid_word=${partnerWord === 'paid' ? 'yes' : 'no'}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
       // An FX outage no longer refuses here: the row is stored as pending in its
       // original currency (#3097). A null is a refusal: nothing was written, so the
       // old `?? guarded` fallback was telling the member "we tracked your
       // purchase" and emitting conversion_recorded about a row that does not
       // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
       phase = 'save';
-      // #3484: the partner's own word from the query. The mapper folds it into
-      // conversion_status, so it is read here, before the write.
-      const partnerWord = partnerStatusWord(
-        firstQueryValue(sanitized, 'status', 'conversion_status'),
-      );
       finalized = await this.upsertConversion(
         guarded,
         { adapter: 'postback', authoritative: false },
         partnerWord === undefined
           ? null
           : { network: 'involve', word: partnerWord },
+        writeReceipt,
       );
     } catch (error) {
       this.noteInvolveNotice({
@@ -1986,7 +2093,9 @@ export class ConversionIngestService {
     // Use the post-linkage payload. Manual activation identity checks run
     // during upsertConversion and may quarantine a row that passed the issued
     // mint guard above; side effects must reflect that final durable state.
-    await this.notifyCashbackTracked(finalized);
+    // #3107: and the lifecycle's verdict, so a notice the order did not take
+    // (a late pending the forward-only guard refused) sends nothing.
+    await this.notifyCashbackTracked(finalized, writeReceipt.outcome);
 
     return 'upserted';
   }
@@ -2051,11 +2160,24 @@ export class ConversionIngestService {
    * (`waitsForPartnerPayment`), so the vars carry `withdrawableWhen:
    * 'partner_paid'` and the copy says so. Unset adds nothing: the vars are
    * exactly what they were.
+   *
+   * #3107 (review L3 of #4479): only for a notice the stored order took.
+   * `writeOutcome` is the lifecycle's verdict on this postback's write. The
+   * forward-only guard refuses a late `pending` for an order already approved,
+   * paid or rejected (`ignored_regression`, logged `status_regression_ignored`),
+   * and a `stale` notice is not written either. The payload still says
+   * `pending` but the order does not, so nothing is sent; nor for
+   * `excluded_synthetic`, a quest prize row rather than a purchase. A
+   * `duplicate` leaves the order as this notice says, so it is sent: an order
+   * the pull stored as pending first still gets its one notice, and the
+   * delivery ledger fences repeats. No verdict recorded sends nothing.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,
+    writeOutcome: ConversionWriteReceipt['outcome'],
   ): Promise<void> {
     if (!this.notifications) return;
+    if (!PARTNER_WORD_WRITTEN_OUTCOMES.has(writeOutcome)) return;
     if (String(payload.conversion_status ?? '').toLowerCase() !== 'pending') {
       return;
     }
@@ -2280,21 +2402,30 @@ export class ConversionIngestService {
       authoritative: true,
     },
     partner: PartnerStatusReceipt | null = null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
-    return this.storeConversion(conversion, lifecycleOptions, null, partner);
+    return this.storeConversion(
+      conversion,
+      lifecycleOptions,
+      null,
+      partner,
+      writeReceipt,
+    );
   }
 
   /**
    * The write behind {@link upsertConversion}. A release receipt the
    * authoritative pull confirmed is passed beside the payload and never inside
    * it, because the payload is stripped of every internal field first (#3108).
-   * The partner's word (#3484) travels the same way.
+   * The partner's word (#3484) travels the same way, and so does the write
+   * receipt (#3107), which this fills with the lifecycle's verdict.
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     holdRelease: HoldReleaseReceipt | null,
     partner: PartnerStatusReceipt | null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
     stripInternalAttributionFields(providerConversion);
@@ -2403,6 +2534,8 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
+      // #3107: the verdict for the caller (see `ConversionWriteReceipt`).
+      if (writeReceipt) writeReceipt.outcome = outcome.outcome;
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2459,9 +2592,10 @@ export class ConversionIngestService {
       // caller, and the provider's re-send comes back `duplicate`, which writes
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
-        await this.recordPartnerStatus(priced, partner);
-        // #3107 D3: after the word, as the last write of this branch. An
-        // `applied` write that names no prior status stamps only a row this
+        // #3107 D3: the approval time goes just before the word. The re-send
+        // that recovers a failed word write comes back `duplicate`, which never
+        // stamps, so a stamp left until after the word would be lost for good.
+        // An `applied` write that names no prior status stamps only a row this
         // ingest first stored (see `recordApprovedTime`).
         if (movedIntoApproved(outcome, priced)) {
           await this.recordApprovedTime(
@@ -2472,6 +2606,7 @@ export class ConversionIngestService {
               : undefined,
           );
         }
+        await this.recordPartnerStatus(priced, partner);
       }
       return sideEffectPayload;
     }
@@ -2487,6 +2622,8 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    // #3107: this branch always writes the notice (`legacy_applied`, as below).
+    if (writeReceipt) writeReceipt.outcome = 'legacy_applied';
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
@@ -2775,6 +2912,12 @@ export class ConversionIngestService {
               ingest_fx_pending: 1,
               flagged: 1,
               flag_reason: 1,
+              // #3106: the stored USD amounts, so a re-pull at the pinned rate
+              // keeps what an earlier ingest stored (no re-pricing).
+              payout: 1,
+              sale_amount: 1,
+              base_payout: 1,
+              bonus_payout: 1,
             },
           )
           .lean()
@@ -3315,6 +3458,8 @@ export class ConversionIngestService {
         released_from_status: QUARANTINE_STATUS,
         ...(release.note ? { release_note: release.note } : {}),
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, originalStatus, now),
     };
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
@@ -3611,6 +3756,8 @@ export class ConversionIngestService {
         claim_attach_reason: reason,
         claim_attach_idempotency_key: idempotencyKey,
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
     const change: ClaimAttachChange = {
       before: evaluation.before,

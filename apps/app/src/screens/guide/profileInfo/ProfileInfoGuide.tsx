@@ -16,6 +16,7 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
+import { ProfileInfoEmailChangeSheet, type ProfileInfoEmailChangeActions } from "./ProfileInfoEmailChangeSheet";
 import { AddressEditCard, MyInfoEditCard, type AddressDraft, type MyInfoDraft } from "./ProfileInfoGuideEdit";
 import { ProfileInfoGuideHeader, type ProfileInfoPhoto } from "./ProfileInfoGuideHeader";
 import { PROFILE_INFO_CHANGE_READY, birthdayWords, contactAction, countryWords, genderLabel, placeNames, profileAddressLines } from "./profileInfoGuideModel";
@@ -50,6 +51,8 @@ export type ProfileInfoGuideProps = {
   onSaveMyInfo(draft: MyInfoDraft): Promise<boolean>;
   onSaveAddress(draft: AddressDraft): Promise<boolean>;
   email: string;
+  /** #3664 change email. Null hides เปลี่ยน on the email row, which shows it only while PROFILE_INFO_CHANGE_READY.email is on. */
+  emailChange?: ProfileInfoEmailChangeActions | null;
   phone: string;
   onAddEmail(): void;
   onAddPhone(): void;
@@ -126,6 +129,7 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
   const locale = useActiveLocale();
   const [editing, setEditing] = useState<"info" | "address" | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [emailChangeOpen, setEmailChangeOpen] = useState(false);
 
   // Thai province and district names come from the postcode list, so a saved Thai address loads it.
   const needsLookup = address.country === webAuthPage.defaultCountry.label && address.zip.trim() !== "" && !postcodeLookup;
@@ -181,7 +185,13 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
         )}
         <InfoCard testID="profile-info-contact" title={tc(COPY.contactTitle)}>
           <ReadRow
-            action={emailAction === "add" ? <TextAction label={tc(COPY.add)} onPress={props.onAddEmail} /> : null}
+            action={
+              emailAction === "add" ? (
+                <TextAction label={tc(COPY.add)} onPress={props.onAddEmail} />
+              ) : emailAction === "change" && props.emailChange ? (
+                <TextAction accessibilityLabel={tc(COPY.emailChangeTitle)} label={tc(COPY.change)} onPress={() => setEmailChangeOpen(true)} />
+              ) : null
+            }
             icon={Mail}
             label={tc(COPY.emailLabel)}
             quiet={!props.email}
@@ -236,6 +246,7 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
         </View>
       </View>
       <GuideSheetPresence>{passwordOpen && props.password ? <ProfileInfoPasswordSheet actions={props.password} onClose={() => setPasswordOpen(false)} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{emailChangeOpen && props.emailChange ? <ProfileInfoEmailChangeSheet actions={props.emailChange} onClose={() => setEmailChangeOpen(false)} /> : null}</GuideSheetPresence>
     </View>
   );
 }

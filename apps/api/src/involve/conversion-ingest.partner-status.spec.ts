@@ -3,6 +3,12 @@ import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /*
  * #3484 S1: every partner ingest records the partner's own status word before
  * the paid -> approved fold, `partner_paid_at` is written only by a guarded
@@ -389,6 +395,8 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
   });
 
   it('an Involve postback sends its query word through the lifecycle outcome gate (#3484 M2c)', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     conversionModel.findOne.mockImplementation(() =>
       queryReturning({ conversion_status: 'pending' }),
     );
@@ -838,6 +846,25 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
       expect(row).toHaveProperty('upsize_snapshot_at');
       expect(row).toHaveProperty('terms_fee_percent', 30);
       expect(provisional.enqueuePersistedConversion).toHaveBeenCalledTimes(1);
+    });
+
+    it('the lifecycle branch stamps the approval time before the word write fails (#3107 D3)', async () => {
+      lifecycle.ingest.mockImplementation(async (payload: Doc) => {
+        Object.assign(row, { _id: 'row-1', createdAt: new Date() }, payload);
+        return { outcome: 'applied', transition_version: 1 };
+      });
+      conversionModel.updateOne.mockImplementation(rejectWordWrite());
+
+      await expect(
+        makeFullService(true).upsertConversion(purchase(), POSTBACK, {
+          network: 'involve',
+          word: 'paid',
+        }),
+      ).rejects.toThrow(WORD_REJECTED);
+
+      // The re-send that recovers the word comes back `duplicate`, which never
+      // stamps, so the stamp must already be on the row.
+      expect(row.partner_approved_at).toBeInstanceOf(Date);
     });
   });
 });

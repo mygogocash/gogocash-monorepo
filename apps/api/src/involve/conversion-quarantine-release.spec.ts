@@ -493,6 +493,79 @@ describe('releaseQuarantinedAttribution', () => {
       expect.objectContaining({ afterApplyInTransaction }),
     );
   });
+
+  describe('approval time (#3107 D3)', () => {
+    const RELEASE_AT = new Date('2026-11-12T03:00:00.000Z');
+    const EARLIER = new Date('2026-09-01T00:00:00.000Z');
+    const APPROVED_HOLD = {
+      ...QUARANTINED_ROW,
+      raw: { original_conversion_status: 'approved' },
+    };
+
+    it('a release that restores approved writes the approval time with the status, dated the release', async () => {
+      const { service, lifecycle } = build(APPROVED_HOLD);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          now: RELEASE_AT,
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          released: true,
+          restored_status: 'approved',
+        }),
+      );
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload).toMatchObject({
+        conversion_status: 'approved',
+        partner_approved_at: RELEASE_AT,
+      });
+    });
+
+    it('a held row that stores the approval time as null is stamped', async () => {
+      const { service, lifecycle } = build({
+        ...APPROVED_HOLD,
+        partner_approved_at: null,
+      });
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload.partner_approved_at).toEqual(RELEASE_AT);
+    });
+
+    it('a release that restores pending writes no approval time', async () => {
+      const { service, lifecycle } = build(QUARANTINED_ROW);
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload).not.toHaveProperty('partner_approved_at');
+    });
+
+    it('a release keeps an approval time the row already carries, so the stamp stays write-once', async () => {
+      const { service, lifecycle } = build({
+        ...APPROVED_HOLD,
+        partner_approved_at: EARLIER,
+      });
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload.partner_approved_at).toEqual(EARLIER);
+    });
+  });
 });
 
 /**

@@ -1020,6 +1020,77 @@ describe('AuthService', () => {
         ).resolves.toMatchObject({ is_new_user: true, auth_flow: 'register' });
         expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
       });
+
+      it('signInFirebase > given a phone token whose uid is a linked Google login of a member > then registration is refused like the other providers', async () => {
+        const { service, accountRegistration, jwtService, rows } = world({
+          id_firebase: 'line_U4',
+          provider: 'line',
+          id_google: 'shared-phone-uid',
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'shared-phone-uid',
+          phone_number: '+66812345678',
+          firebase: { sign_in_provider: 'phone' },
+        });
+
+        await expect(
+          service.signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPhoneRegistration: true },
+          ),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'EMAIL_LINK_REQUIRED' }),
+        });
+        expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(rows).toHaveLength(1);
+      });
+
+      it('signInFirebase > given the held-login lookup fails > then registration rejects and no account is made', async () => {
+        const { service, accountRegistration, jwtService, userService, rows } =
+          world({ id_firebase: 'line_U5', provider: 'line' });
+        userService.firebaseLoginHeldByAnyAccount.mockRejectedValueOnce(
+          new Error('mongo timeout'),
+        );
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fresh-uid',
+          email: 'fresh@example.com',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await expect(
+          service.signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPasswordRegistration: true },
+          ),
+        ).rejects.toBeInstanceOf(InternalServerErrorException);
+        expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(rows).toHaveLength(1);
+      });
+
+      it('signInFirebase > given a held login > then the refusal has the exact code and message of the password gate', async () => {
+        const { service } = world(SHARED_GOOGLE_MEMBER);
+        verifyIdTokenMock.mockResolvedValue(oldPasswordToken);
+
+        const error = await service
+          .signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPasswordRegistration: true },
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(UnauthorizedException);
+        expect((error as UnauthorizedException).getResponse()).toEqual({
+          code: 'EMAIL_LINK_REQUIRED',
+          message:
+            'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+        });
+      });
     });
 
     it('signInFirebase > given an account with no email signing in with an unverified-email token > then the email is not filled in (SEC-4)', async () => {

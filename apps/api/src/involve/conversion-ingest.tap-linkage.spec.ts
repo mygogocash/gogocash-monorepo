@@ -4,6 +4,12 @@ import { Types } from 'mongoose';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /*
  * #3109 — the tap ID comes back from the partner in `aff_sub3` (`t_<id>`). It
  * is a tracing ID only: ingest copies the tap facts onto the order and keeps
@@ -224,6 +230,8 @@ describe('ConversionIngestService tap ID slot (#3109)', () => {
   });
 
   it('keeps aff_sub2 as the receipt when both slots are present', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const { service, captured, activationEventModel } = build({
       activation: {
         _id: new Types.ObjectId(ACTIVATION_HEX),
@@ -343,6 +351,8 @@ describe('ConversionIngestService tap ID slot (#3109)', () => {
     });
 
     it('a Confirmed order sets the tap to expire 30 days later', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const { service, captured, tapUpdates } = build({
         persisted: { conversion_status: 'pending' },
       });

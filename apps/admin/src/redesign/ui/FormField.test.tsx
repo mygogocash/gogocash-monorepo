@@ -178,6 +178,31 @@ describe("FormField", () => {
     ).toContain("border-ggc-line-strong");
   });
 
+  it("an icon that comes and goes keeps the same input, so focus and the caret stay in it (MemberLookupField's answers)", () => {
+    const { rerender } = render(
+      <FormField label="Member" defaultValue="somchai@example.com" />,
+    );
+    const input = screen.getByRole("textbox", {
+      name: "Member",
+    }) as HTMLInputElement;
+    input.focus();
+    input.setSelectionRange(7, 7);
+    rerender(
+      <FormField
+        label="Member"
+        defaultValue="somchai@example.com"
+        state="valid"
+        icon="tickCircle"
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Member" })).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(7);
+    rerender(<FormField label="Member" defaultValue="somchai@example.com" />);
+    expect(screen.getByRole("textbox", { name: "Member" })).toBe(input);
+    expect(input).toHaveFocus();
+  });
+
   it("a live helper exists before it has text, so the check result is announced", () => {
     render(<FormField label="Member ID" mono live />);
 

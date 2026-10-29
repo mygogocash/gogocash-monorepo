@@ -32,6 +32,12 @@ import {
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /*
  * SEC-9 end to end, on the writer production runs today: the lifecycle's
  * legacy path (no durable journal yet). Proves on a real database that a held
@@ -220,6 +226,8 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
   });
 
   it('given a pending postback and then its approval > then it is credited normally', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const before = await withdrawable();
     await postback(7003, { status: 'pending' });
     expect((await stored(7003))?.conversion_status).toBe('pending');

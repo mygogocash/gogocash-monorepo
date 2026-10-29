@@ -216,6 +216,7 @@ const lastPatchBody = () =>
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
 const REQUIRED = "Enter a Max cap above 0, or switch Max cap Off.";
+const DOT_COPY = "Use a dot for decimals.";
 
 const edit = () =>
   userEvent.click(cashback().getByRole("button", { name: "Edit" }));
@@ -332,6 +333,103 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
       });
       expect(maxCapBox()?.value).toBe("50");
     }
+  });
+
+  // #2849: a comma is the decimal mark on a comma keyboard. It is shown as
+  // typed and never dropped or turned into a dot, so "7,5" cannot read as 75.
+  it("given a saved cap of 50 > when the admin types 7,5 > then the box shows 7,5 with the dot message, and Save is refused with nothing sent", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+
+    await userEvent.clear(maxCapBox() as HTMLInputElement);
+    await userEvent.type(maxCapBox() as HTMLInputElement, "7,5");
+    expect(maxCapBox()?.value).toBe("7,5");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+    await save();
+
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("given '7,5' pasted into an empty box > when the admin selects all and types 7.5 > then the message goes, and Save sends 7.5, never 0.5", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+
+    fireEvent.change(maxCapBox() as HTMLInputElement, {
+      target: { value: "" },
+    });
+    fireEvent.change(maxCapBox() as HTMLInputElement, {
+      target: { value: "7,5" },
+    });
+    expect(maxCapBox()?.value).toBe("7,5");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+
+    await userEvent.type(maxCapBox() as HTMLInputElement, "7.5", {
+      initialSelectionStart: 0,
+      initialSelectionEnd: 3,
+    });
+    expect(maxCapBox()?.value).toBe("7.5");
+    expect(cashback().queryByText(DOT_COPY)).toBeNull();
+    await save();
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(lastPatchBody()?.get("max_cap")).toBe("7.5");
+  });
+
+  it("given '7,5' in the box > when the admin backspaces twice > then '7,' keeps the message and '7' clears it", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+
+    fireEvent.change(maxCapBox() as HTMLInputElement, {
+      target: { value: "7,5" },
+    });
+    expect(maxCapBox()?.value).toBe("7,5");
+
+    await userEvent.type(maxCapBox() as HTMLInputElement, "{Backspace}", {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    });
+    expect(maxCapBox()?.value).toBe("7,");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+
+    await userEvent.type(maxCapBox() as HTMLInputElement, "{Backspace}", {
+      initialSelectionStart: 2,
+      initialSelectionEnd: 2,
+    });
+    expect(maxCapBox()?.value).toBe("7");
+    expect(cashback().queryByText(DOT_COPY)).toBeNull();
+  });
+
+  it("given a saved cap of 50 > when the admin types 1,000 > then the box shows 1,000 with the dot message, and Save is refused, so nothing is saved as 1 or 1000", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+
+    await userEvent.clear(maxCapBox() as HTMLInputElement);
+    await userEvent.type(maxCapBox() as HTMLInputElement, "1,000");
+    expect(maxCapBox()?.value).toBe("1,000");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+    await save();
+
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("given '7,5' in the box > when the admin switches Off and then On > then the box is empty with no message, and digits type in", async () => {
+    renderSavedBrand({ max_cap: 50 });
+    await edit();
+    await userEvent.clear(maxCapBox() as HTMLInputElement);
+    await userEvent.type(maxCapBox() as HTMLInputElement, "7,5");
+    expect(cashback().getByText(DOT_COPY)).toBeInTheDocument();
+
+    await userEvent.click(maxCapSwitch());
+    await userEvent.click(maxCapSwitch());
+
+    expect(maxCapBox()?.value).toBe("");
+    expect(cashback().queryByText(DOT_COPY)).toBeNull();
+    await userEvent.type(maxCapBox() as HTMLInputElement, "75");
+    expect(maxCapBox()?.value).toBe("75");
+    await save();
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(lastPatchBody()?.get("max_cap")).toBe("75");
   });
 
   it("given the admin switches Off and then cancels > then a fresh Edit shows the saved 50 On again", async () => {

@@ -489,8 +489,7 @@ export function PendingOfferReviewPage({
               </>
             ) : (
               <p className="text-head-sm text-gray-600 dark:text-gray-400">
-                Only an Approver or Super Admin can approve or reject new
-                brands.
+                Only an Admin or Super Admin can approve or reject new brands.
               </p>
             )}
           </div>

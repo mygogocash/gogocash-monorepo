@@ -714,6 +714,39 @@ describe('UserService', () => {
       ).resolves.toBe(true);
     });
 
+    // A bare equality cannot use the partial unique indexes on id_google,
+    // id_facebook and id_password. Each clause is `$eq` plus `$type`, as in
+    // `firebaseLoginClauses`, so the `$or` can use them. The linking account
+    // is excluded by `_id`.
+    it('firebaseLoginHeldByAnotherAccount > searches the four login fields with $eq and $type, and leaves only the linking account out', async () => {
+      await service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared');
+
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: id },
+        $or: [
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+          { id_facebook: { $eq: 'uid-shared', $type: 'string' } },
+          { id_password: { $eq: 'uid-shared', $type: 'string' } },
+        ],
+      });
+    });
+
+    it('firebaseLoginHeldByAnotherAccount > given the subset the link paths pass > then each clause keeps the $eq and $type shape', async () => {
+      await service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+        'id_firebase',
+        'id_google',
+      ]);
+
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: id },
+        $or: [
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+        ],
+      });
+    });
+
     it('firebaseLoginHeldByAnotherAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
       const failure = new Error('mongo timeout');
       exists.mockRejectedValue(failure);
@@ -793,12 +826,15 @@ describe('UserService', () => {
 
       await service.firebaseLoginHeldByAnyAccount('uid-shared');
 
+      // Each clause carries `$type: 'string'`, so it implies its field's partial
+      // unique index filter. A bare equality cannot use that index, and one
+      // clause that cannot use an index makes the whole `$or` a collection scan.
       expect(exists).toHaveBeenCalledWith({
         $or: [
-          { id_firebase: 'uid-shared' },
-          { id_google: 'uid-shared' },
-          { id_facebook: 'uid-shared' },
-          { id_password: 'uid-shared' },
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+          { id_facebook: { $eq: 'uid-shared', $type: 'string' } },
+          { id_password: { $eq: 'uid-shared', $type: 'string' } },
         ],
       });
     });

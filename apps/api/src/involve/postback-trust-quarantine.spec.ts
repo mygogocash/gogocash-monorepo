@@ -6,6 +6,12 @@ import {
   UNCONFIRMED_FIRST_APPROVAL_REASON,
 } from './postback-attribution';
 
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
+
 /**
  * SEC-9 — postback amounts and dates were trusted as sent.
  *
@@ -166,7 +172,9 @@ describe('postback trust quarantine (SEC-9)', () => {
       expect(persisted().conversion_status).toBe('pending');
     });
 
-    it('given an approval for a conversion already recorded as pending > then it is credited normally', async () => {
+    it('given the D36 brake is off and an approval for a conversion already recorded as pending > then it is credited normally', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       existingRow = { conversion_status: 'pending' };
 
       await involvePostback({ status: 'approved' });
@@ -605,6 +613,231 @@ describe('postback trust quarantine (SEC-9)', () => {
           provider_conversion_id: 'optimise-1',
         });
       }
+    });
+  });
+
+  describe('#3107 D36: only the daily pull approves (Involve)', () => {
+    const BRAKE = 'INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED';
+    let noteSpy: { mockRestore: () => void } | undefined;
+
+    beforeEach(() => {
+      delete process.env[BRAKE];
+    });
+    afterEach(() => {
+      delete process.env[BRAKE];
+      noteSpy?.mockRestore();
+      noteSpy = undefined;
+    });
+
+    /** Writes that would approve an order or mark it paid. */
+    const partnerSignalWrites = () =>
+      conversionModel.updateOne.mock.calls.filter((call) => {
+        const update = (call as unknown[])[1] as
+          { $set?: Record<string, unknown> } | undefined;
+        const set = update?.$set ?? {};
+        return (
+          'partner_status' in set ||
+          'partner_paid_at' in set ||
+          'partner_approved_at' in set
+        );
+      });
+
+    const expectNothingWritten = () => {
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(partnerSignalWrites()).toEqual([]);
+    };
+
+    it('given an approval for an order stored as pending > then nothing is written and it waits for the pull', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+        'skipped',
+      );
+      expectNothingWritten();
+    });
+
+    it('given the paid word for an order stored as approved > then no partner word or paid time is written', async () => {
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+        'skipped',
+      );
+      expectNothingWritten();
+    });
+
+    it('given the paid word for an order stored as pending > then nothing is written', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+        'skipped',
+      );
+      expectNothingWritten();
+    });
+
+    it.each([
+      ['stored as processing', { conversion_status: 'processing' }],
+      ['stored as rejected', { conversion_status: 'rejected' }],
+      [
+        'held for attribution',
+        {
+          conversion_status: 'quarantined',
+          flag_reason: 'unmatched_attribution',
+        },
+      ],
+      ['stored with no status', { conversion_status: '' }],
+    ] as const)(
+      'given an approval for an order %s > then nothing is written',
+      async (_label, row) => {
+        existingRow = { ...row };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expectNothingWritten();
+      },
+    );
+
+    it('given a refused postback > then the notice log records it as dropped, postback_awaits_pull', async () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          noteInvolveNotice: (input: unknown) => void;
+        },
+        'noteInvolveNotice',
+      );
+      noteSpy = spy;
+      existingRow = { conversion_status: 'pending' };
+
+      await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+        'skipped',
+      );
+      expect(spy.mock.calls).toEqual([
+        [
+          {
+            outcome: 'dropped',
+            reason: 'postback_awaits_pull',
+            conversion_id: 9101,
+            offer_id: 10,
+          },
+        ],
+      ]);
+    });
+
+    it.each(['FALSE', '0', 'off', ''])(
+      'given the brake set to %p > then the guard stays on',
+      async (value) => {
+        process.env[BRAKE] = value;
+        existingRow = { conversion_status: 'pending' };
+
+        await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+          'skipped',
+        );
+        expectNothingWritten();
+      },
+    );
+
+    it('given the brake set to false > then a postback approves a stored pending order and records paid, as before D36', async () => {
+      process.env[BRAKE] = 'false';
+      existingRow = { conversion_status: 'pending' };
+
+      await expect(involvePostback({ status: 'paid' })).resolves.toBe(
+        'upserted',
+      );
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('approved');
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ conversion_id: 9101, partner_paid_at: null }),
+        { $set: { partner_paid_at: expect.any(Date) } },
+      );
+    });
+
+    it('given a pending notice for an order stored as pending > then it is written as before', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await expect(involvePostback({ status: 'pending' })).resolves.toBe(
+        'upserted',
+      );
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('pending');
+    });
+
+    it('given an approved notice for an order stored as approved > then it is written as before', async () => {
+      existingRow = { conversion_status: 'approved' };
+
+      await expect(involvePostback({ status: 'approved' })).resolves.toBe(
+        'upserted',
+      );
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('approved');
+    });
+
+    it('given a rejection for an order stored as pending > then it is written as before', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await involvePostback({ status: 'rejected' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('rejected');
+    });
+
+    it('given an approval an earlier guard holds (dated before the tracking link) > then the hold is written, since holding is not approving', async () => {
+      existingRow = { conversion_status: 'pending' };
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 40 * DAY_MS)),
+      });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a first-seen order with the paid word > then it is stored, held as an unconfirmed first approval', async () => {
+      await involvePostback({ status: 'paid' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(UNCONFIRMED_FIRST_APPROVAL_REASON);
+    });
+
+    it('given an Optimise postback that approves an order stored as pending > then it is written as before (D36 is Involve only)', async () => {
+      existingRow = { conversion_id: 5151, conversion_status: 'pending' };
+
+      await networkPostback('optimise', { conversion_status: 'approved' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(persisted().conversion_status).toBe('approved');
+    });
+
+    it('given the daily pull reads paid for an order stored as pending > then it applies and records the paid word', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await service().upsertFromAuthoritativePull(
+        {
+          conversion_id: 9101,
+          offer_id: 10,
+          merchant_id: 77,
+          offer_name: 'Shop',
+          conversion_status: 'paid',
+          datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          aff_sub1: `user_id:${HEX24}`,
+        },
+        'involve',
+      );
+
+      expect(persisted().conversion_status).toBe('approved');
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: 9101,
+          partner_status: { $ne: 'paid' },
+        }),
+        { $set: { partner_status: 'paid' } },
+      );
     });
   });
 });

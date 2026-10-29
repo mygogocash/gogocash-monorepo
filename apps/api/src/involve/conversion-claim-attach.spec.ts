@@ -544,6 +544,58 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
   });
 });
 
+describe('claim-attach approval time (#3107 D3)', () => {
+  const ATTACHED_AT = new Date('2026-10-21T03:00:00.000Z');
+  const EARLIER = new Date('2026-09-01T00:00:00.000Z');
+  const ingested = (lifecycle: { ingest: jest.Mock }) =>
+    (lifecycle.ingest.mock.calls[0] as unknown as [Row, Row])[0];
+
+  it('an attach that restores approved writes the approval time with the status, dated the attach', async () => {
+    const { service, lifecycle } = build(HELD_ROW);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(ingested(lifecycle)).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: ATTACHED_AT,
+    });
+  });
+
+  it('an attach that restores pending writes no approval time', async () => {
+    const { service, lifecycle } = build({
+      ...HELD_ROW,
+      raw: { original_conversion_status: 'pending' },
+    });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'pending' });
+    expect(ingested(lifecycle)).not.toHaveProperty('partner_approved_at');
+  });
+
+  it('an attach keeps an approval time the held row already carries', async () => {
+    const { service, lifecycle } = build({
+      ...HELD_ROW,
+      partner_approved_at: EARLIER,
+    });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true });
+    expect(ingested(lifecycle).partner_approved_at).toEqual(EARLIER);
+  });
+});
+
 /**
  * The failure the archive version had: once attached, the next Involve
  * re-read (nightly reconciliation, admin Re-sync, or a postback) still carries

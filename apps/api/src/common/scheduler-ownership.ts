@@ -21,6 +21,9 @@
  * `referral_view_tracking=on` says invitation tracking is always on. Both keep
  * their place so existing greps still find them.
  *
+ * `paid_only_withdraw_from` (#3107) is the paid-only cut-over
+ * as the withdraw gate reads it: the instant in UTC when on, `off` when unset
+ * or blank, and `off(invalid)` for a value the gate cannot read (it stays off).
  * `bot_fx` and `bot_fx_key` (#3097, founder decision D7) are the Bank of
  * Thailand rate switch, as its literal-`1`-only gate reads it, and whether
  * `BOT_FX_API_KEY` is set (`set` or `missing`, never the value).
@@ -29,6 +32,7 @@ import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
+import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -127,6 +131,12 @@ export function describeSchedulerOwnership(
     env.PURCHASE_PAYOUT_REPAIR,
     PURCHASE_PAYOUT_REPAIR_SPELLINGS,
   );
+  // #3107 D3: the injected env is passed whole, so ambient process.env is
+  // never read for it. An unreadable value also logs the gate's own warning.
+  const paidOnlyFrom = resolvePaidOnlyWithdrawFrom(env);
+  const paidOnlyWithdrawFrom = paidOnlyFrom
+    ? paidOnlyFrom.toISOString()
+    : withValidity('off', env.PAID_ONLY_WITHDRAW_FROM, []);
   // #3097 (D7): the Bank of Thailand switch as its own gate reads it (the
   // injected env, never ambient process.env), and whether its key is present
   // by the same trimmed test fetchBotFxRates uses. Never the key itself.
@@ -155,6 +165,7 @@ export function describeSchedulerOwnership(
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
     `purchase_payout_repair=${purchasePayoutRepair} ` +
+    `paid_only_withdraw_from=${paidOnlyWithdrawFrom} ` +
     `bot_fx=${botFx} ` +
     `bot_fx_key=${botFxKey}`
   );
