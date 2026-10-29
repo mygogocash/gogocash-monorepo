@@ -94,16 +94,73 @@ let scoringConfig = {
     { name: "platinum", min: 800, max: 1000 },
   ],
 };
-const creditAuditByUser: Record<
-  string,
-  {
-    adminId: string;
-    fromScore: number;
-    toScore: number;
-    reason: string;
-    timestamp: string;
-  }[]
-> = {};
+/**
+ * #4070: a stored `creditscoreaudits` row, as
+ * `GET /admin/credit-scores/:userId/audit` answers it (snake_case, newest
+ * first), so mock mode exercises the admin's translation instead of hiding a
+ * mismatch. Pinned to the API schema by creditScoreReads.contract-parity.test.ts.
+ */
+type MockCreditAuditRow = {
+  _id: string;
+  user_id: string;
+  previous_score: number;
+  new_score: number;
+  previous_tier: string;
+  new_tier: string;
+  change_type: "manual_override" | "calculated";
+  reason: string;
+  admin_id: string | null;
+  admin_label: string | null;
+  admin_role: string | null;
+  score_breakdown: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+};
+const creditAuditByUser: Record<string, MockCreditAuditRow[]> = {};
+
+/** The mock's signed-in admin, as the API reads it from the session. */
+const MOCK_CREDIT_ADMIN = {
+  id: "66f0c0ffee0000000000a001",
+  label: "verified-admin",
+  role: "superadmin",
+} as const;
+
+/** The API stores tier names capitalised ("Gold"). */
+function apiTierName(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
+/**
+ * #4070: the API's own answer for `GET /admin/credit-scores/:userId`
+ * (credit-scores.service.ts `getUserDetail`). `history` and `factors` are
+ * mock-only, declared in creditScoreReads.contract-parity.test.ts.
+ */
+function creditDetailAsApi(row: CreditScoreRow) {
+  return {
+    user: {
+      _id: row.userId,
+      email: row.email,
+      username: row.userName,
+      credit_score: row.currentScore,
+      credit_tier: apiTierName(row.tier),
+      createdAt: mockUsers.find((u) => u._id === row.userId)?.createdAt ?? "",
+    },
+    breakdown: {
+      conversion_count: 0,
+      total_spend: 0,
+      referral_count: 0,
+      account_age_days: 0,
+      weighted_conversion: 0,
+      weighted_spend: 0,
+      weighted_referral: 0,
+      weighted_age: 0,
+      raw_total: row.currentScore / 1000,
+      final_score: row.currentScore,
+    },
+    history: row.history,
+    factors: row.factors,
+  };
+}
 
 type MembershipTier = {
   id: string;
@@ -1044,36 +1101,53 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "GET" && path[2] && path[3] === "audit") {
       const uid = path[2];
-      return ok({ data: creditAuditByUser[uid] ?? [] });
+      // The API answers the stored rows as a bare array, newest first.
+      return ok(creditAuditByUser[uid] ?? []);
     }
     if (m === "GET" && path[2] && path[2] !== "config") {
       const uid = path[2];
       const row = creditScoreRows.find((x) => x.userId === uid);
-      return row ? ok(row) : ok(null);
+      return row ? ok(creditDetailAsApi(row)) : ok(null);
     }
     if (m === "PUT" && path[3] === "override" && path[2]) {
       const uid = path[2];
-      const b = body as {
-        newScore?: number;
-        reason?: string;
-        adminId?: string;
-      };
+      const b = (body || {}) as { newScore?: number; reason?: unknown };
       const row = creditScoreRows.find((x) => x.userId === uid);
       if (!row) return jsonErr(404, { message: "Not found" });
+      // #4070: the API refuses a blank reason with 400 before any write.
+      const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+      if (!reason) {
+        return jsonErr(400, {
+          statusCode: 400,
+          message: "reason should not be empty",
+        });
+      }
       const from = row.currentScore;
+      const fromTier = row.tier;
       const to = Math.max(0, Math.min(1000, Number(b.newScore ?? from)));
       row.currentScore = to;
       row.tier = tierFromScore(to);
       row.lastUpdated = new Date().toISOString();
-      const entry = {
-        adminId: String(b.adminId || "admin"),
-        fromScore: from,
-        toScore: to,
-        reason: String(b.reason || "override"),
-        timestamp: new Date().toISOString(),
+      const now = new Date().toISOString();
+      const entry: MockCreditAuditRow = {
+        _id: `audit_${uid}_${(creditAuditByUser[uid]?.length ?? 0) + 1}`,
+        user_id: uid,
+        previous_score: from,
+        new_score: to,
+        previous_tier: apiTierName(fromTier),
+        new_tier: apiTierName(row.tier),
+        change_type: "manual_override",
+        reason,
+        admin_id: MOCK_CREDIT_ADMIN.id,
+        admin_label: MOCK_CREDIT_ADMIN.label,
+        admin_role: MOCK_CREDIT_ADMIN.role,
+        score_breakdown: {},
+        createdAt: now,
+        updatedAt: now,
       };
-      creditAuditByUser[uid] = [...(creditAuditByUser[uid] ?? []), entry];
-      return ok({ success: true, row });
+      creditAuditByUser[uid] = [entry, ...(creditAuditByUser[uid] ?? [])];
+      // The API answers the stored row.
+      return ok(entry);
     }
     return null;
   }

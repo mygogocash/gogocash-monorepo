@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  CreditTier,
   MembershipTier,
   Subscription,
   SubscriptionPlan,
@@ -300,5 +301,32 @@ describe("factors, tier and audit", () => {
         },
       ])[0]?.by,
     ).toBe(EMPTY_VALUE);
+  });
+
+  it("audit > the stored admin id goes under the name, because an admin can rename (#4070)", () => {
+    const entry = {
+      adminId: "admin-7",
+      adminLabel: "nok.s",
+      adminRole: "approver",
+      fromScore: 690,
+      toScore: 700,
+      reason: "goodwill",
+      timestamp: new Date(2026, 7, 2, 14, 10).toISOString(),
+    };
+    expect(auditLines([entry])[0]).toMatchObject({
+      by: "nok.s · Approver",
+      byId: "admin-7",
+    });
+    // An older row already shows its id as the name, so no second copy.
+    expect(
+      auditLines([{ ...entry, adminLabel: "", adminRole: "" }])[0]?.byId,
+    ).toBeUndefined();
+  });
+
+  it("tier > a stored tier outside the four bands shows its name with no band (#4070)", () => {
+    expect(tierStat("none" as CreditTier, undefined)).toEqual({
+      value: "None",
+      sub: "",
+    });
   });
 });

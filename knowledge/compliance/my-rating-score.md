@@ -25,6 +25,8 @@ Issue [#959](https://github.com/mygogocash/gogocash-monorepo/issues/959) chose
   on read (no second in-process cron). While the newest audit row is an admin's
   `manual_override` of the stored score, the read returns that score and tier
   and writes nothing; the override stands until an admin changes it (#4070).
+  The read's write is a compare-and-set on the score and tier it loaded, so an
+  override that lands during the read is kept and shown (#4070).
 
 ## What it is not
 

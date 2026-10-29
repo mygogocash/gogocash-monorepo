@@ -263,6 +263,12 @@ describe("adminModulesApi", () => {
     await expect(getCreditScoreDetail("missing-user")).resolves.toBeNull();
   });
 
+  it("getCreditScoreDetail__given_an_answer_without_a_user__then_returns_null (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { currentScore: 700 } });
+
+    await expect(getCreditScoreDetail("u1")).resolves.toBeNull();
+  });
+
   it("getCreditScoreAudit__given_missing_response_data__then_returns_empty_array", async () => {
     mockClient.get.mockResolvedValueOnce({ data: {} });
 

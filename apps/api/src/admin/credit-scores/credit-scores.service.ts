@@ -548,6 +548,13 @@ export class CreditScoresService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userObjectId = requireObjectId(userId, 'user id');
+    // #4070: refuse a blank reason before anything is read or written. The
+    // score used to be written first, so an empty reason changed it and then
+    // failed on the audit row's required reason, leaving no row.
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!trimmedReason) {
+      throw new BadRequestException('reason should not be empty');
+    }
 
     const user = await this.userModel.findById(userObjectId).lean().exec();
     if (!user) {
@@ -576,7 +583,7 @@ export class CreditScoresService {
       previous_tier: previousTier,
       new_tier: newTier,
       change_type: 'manual_override',
-      reason,
+      reason: trimmedReason,
       admin_id: actor.id,
       // #4070: AuthAdminGuard reads both from the admin's own record on every
       // request, so neither comes from the request body.
@@ -598,7 +605,7 @@ export class CreditScoresService {
         new_score: newScore,
         previous_tier: previousTier,
         new_tier: newTier,
-        reason,
+        reason: trimmedReason,
       },
     });
 
@@ -610,7 +617,8 @@ export class CreditScoresService {
    * persist credit_score / credit_tier when they change, return UI payload.
    * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
    * While an admin's manual override of the stored score stands, the stored
-   * score and tier are returned and nothing is written (#4070).
+   * score and tier are returned and nothing is written (#4070). Any write is a
+   * compare-and-set on the score and tier this read loaded.
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -660,32 +668,53 @@ export class CreditScoresService {
       .lean()
       .exec();
     const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
-    const score = overrideHolds ? previousScore : rating.effectiveScore;
-    const tier = overrideHolds
+    let score = overrideHolds ? previousScore : rating.effectiveScore;
+    let tier = overrideHolds
       ? previousTier
       : this.determineTier(score, config.tiers);
 
     if (score !== previousScore || tier !== previousTier) {
-      await this.userModel
-        .findByIdAndUpdate(userObjectId, {
-          $set: { credit_score: score, credit_tier: tier },
-        })
+      // #4070: compare-and-set. Write only while the account still holds the
+      // score and tier this read loaded, so an admin override that lands after
+      // the read makes the filter miss and stands. `?? null` also matches an
+      // account that never stored the fields.
+      const written = await this.userModel
+        .updateOne(
+          {
+            _id: userObjectId,
+            credit_score: user.credit_score ?? null,
+            credit_tier: user.credit_tier ?? null,
+          },
+          { $set: { credit_score: score, credit_tier: tier } },
+        )
         .exec();
 
-      await this.creditScoreAuditModel.create({
-        user_id: userObjectId,
-        previous_score: previousScore,
-        new_score: score,
-        previous_tier: previousTier,
-        new_tier: tier,
-        change_type: 'calculated',
-        reason: 'auto_recompute_on_read',
-        admin_id: null,
-        score_breakdown: effectiveBreakdown as unknown as Record<
-          string,
-          unknown
-        >,
-      });
+      if (written.matchedCount === 1) {
+        await this.creditScoreAuditModel.create({
+          user_id: userObjectId,
+          previous_score: previousScore,
+          new_score: score,
+          previous_tier: previousTier,
+          new_tier: tier,
+          change_type: 'calculated',
+          reason: 'auto_recompute_on_read',
+          admin_id: null,
+          score_breakdown: effectiveBreakdown as unknown as Record<
+            string,
+            unknown
+          >,
+        });
+      } else {
+        // The score changed after this read loaded it (an admin override, or
+        // a concurrent read that wrote first). Keep what is stored, add no
+        // automatic row, and answer with the stored score and tier.
+        const current = await this.userModel
+          .findById(userObjectId)
+          .lean()
+          .exec();
+        score = current?.credit_score ?? 0;
+        tier = current?.credit_tier ?? 'none';
+      }
     }
 
     const sortedTiers = [...config.tiers].sort(

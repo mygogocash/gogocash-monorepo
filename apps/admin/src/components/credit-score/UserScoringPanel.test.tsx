@@ -112,7 +112,7 @@ describe("UserScoringPanel audit (#4070)", () => {
     });
   });
 
-  it("names the admin who made the change, with that admin's role, not the viewer's", async () => {
+  it("names the admin who made the change, with that admin's role and stored id, not the viewer's", async () => {
     adminModulesApi.getCreditScoreAudit.mockResolvedValue([
       {
         adminId: "admin-7",
@@ -130,7 +130,8 @@ describe("UserScoringPanel audit (#4070)", () => {
     expect(await screen.findByText("nok.s")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
     expect(screen.queryByText("Super Admin")).toBeNull();
-    expect(screen.queryByText("admin-7")).toBeNull();
+    // #4070: the stored id stays beside the name; an admin can rename.
+    expect(screen.getByText("admin-7")).toBeInTheDocument();
   });
 
   it("an older row keeps its stored admin id and shows no role badge", async () => {
@@ -149,6 +150,8 @@ describe("UserScoringPanel audit (#4070)", () => {
     renderPanel("u1");
 
     expect(await screen.findByText("admin-7")).toBeInTheDocument();
+    // The id is already the name here, so it is not shown twice.
+    expect(screen.getAllByText("admin-7")).toHaveLength(1);
     expect(screen.queryByText("Super Admin")).toBeNull();
   });
 });
