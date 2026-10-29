@@ -70,3 +70,24 @@ export function isReleasableQuarantineReason(reason: unknown): boolean {
     (RELEASABLE_QUARANTINE_REASONS as readonly string[]).includes(reason)
   );
 }
+
+/**
+ * #3107 follow-up 6: the Status text for an order the partner approved that
+ * still waits for the partner's payment under paid-only withdrawals
+ * (`PAID_ONLY_WITHDRAW_FROM`), so it is not withdrawable yet. The API decides
+ * it with its Confirmed rule (`isConfirmedConversion`,
+ * apps/api/src/common/confirmed-conversion.ts) and sends
+ * `awaiting_partner_payment: true`; the admin never re-derives the rule.
+ */
+export const AWAITING_PARTNER_PAYMENT_LABEL =
+  "Approved, waiting for partner payment";
+
+/**
+ * True only for the API's mark, the boolean `true`. Absent (the switch off,
+ * or any other order), `false` or a string reads as not waiting.
+ */
+export function isAwaitingPartnerPayment(
+  row: { awaiting_partner_payment?: unknown } | null | undefined,
+): boolean {
+  return row?.awaiting_partner_payment === true;
+}

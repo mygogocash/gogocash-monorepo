@@ -24,6 +24,12 @@ const ALLOWED_NON_CLASS_BODIES: ReadonlyArray<{
     reason: 'Provider postback JSON; token-guarded, shape owned by AccessTrade',
   },
   {
+    file: 'impact/impact.controller.ts',
+    snippet: '@Body() body: Record<string, unknown>',
+    reason:
+      'Provider postback JSON; token-guarded, shape owned by Impact (#3111)',
+  },
+  {
     file: 'customer-billing/revenuecat-webhook.controller.ts',
     snippet: '@Body() payload: unknown',
     reason:

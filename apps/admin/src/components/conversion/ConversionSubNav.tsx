@@ -28,6 +28,7 @@ export default function ConversionSubNav() {
   const isRefreshPage = pathname === "/conversion/refresh";
   const isUntaggedPage = pathname === "/conversion/untagged";
   const isRejectionNotesPage = pathname === "/conversion/rejection-notes";
+  const isTestOrdersPage = pathname === "/conversion/test-orders";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -37,7 +38,8 @@ export default function ConversionSubNav() {
     !isHeldPage &&
     !isRefreshPage &&
     !isUntaggedPage &&
-    !isRejectionNotesPage;
+    !isRejectionNotesPage &&
+    !isTestOrdersPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const transactionsActive = isTransactionsPage;
@@ -117,6 +119,18 @@ export default function ConversionSubNav() {
         }}
       >
         Rejection notes
+      </Link>
+      {/* #3133 B4: the test-order log (who, when, phone, app version, shop, result). */}
+      <Link
+        href="/conversion/test-orders"
+        role="tab"
+        aria-selected={isTestOrdersPage}
+        className={tabButtonClass(isTestOrdersPage)}
+        ref={(node) => {
+          if (isTestOrdersPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Test orders
       </Link>
       <Link
         href="/transactions"

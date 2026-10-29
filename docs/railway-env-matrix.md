@@ -97,6 +97,7 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # command line. Off until the owner has a BOT API key; then:
 # railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-api
 # railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-worker
+# After deploy, check the scheduler-ownership line shows bot_fx=on bot_fx_key=set on both.
 # 06:00 Bangkok daily ops report (#2878). Opt-in, fail-closed (only the literal `1`
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
@@ -347,8 +348,8 @@ configPath `apps/api/railway.worker.json`), `scripts/railway-lane-check.mjs`
 Verify on both services after deploy: `railway logs --service <svc> | grep scheduler-ownership`
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
 `quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
-`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
-(see Referral switches below).
+`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=`, `purchase_payout_repair=`,
+`bot_fx=` and `bot_fx_key=` (see Referral switches below, and the BOT block above).
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
@@ -568,8 +569,11 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
 # railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
-# GoGoLink server resolver (#2587 slice 1, build-time, fail-closed: only "1").
-# Unset/0 keeps the client resolver; on, a server error still falls back to it.
+# GoGoLink server resolver (#2587, build-time, fail-closed: only "1").
+# Dockerfile.web.railway defaults it to 1 (founder decision D32, 29 Oct 2026),
+# so leave it unset. Rollback: set it to 0 and rebuild app-web (a Depot-built
+# image takes docker-bake.hcl instead); the client resolver takes over, and it
+# stays the fallback for any server error.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0' --service app-web
 
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.

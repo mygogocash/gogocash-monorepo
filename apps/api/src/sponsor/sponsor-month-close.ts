@@ -9,6 +9,8 @@
  * buildInternalMonthCloseCsv. Specs: sponsor-month-close.spec.ts.
  */
 
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
+
 export const SPONSOR_BRAND_CSV_COLUMNS = [
   'month',
   'quest_id',
@@ -114,7 +116,8 @@ function estimateCpaSatang(
     return unit * confirmedCount;
   }
   const bps = terms.cpa_percent_bps ?? 0;
-  return Math.round((confirmedGmvSatang * bps) / 10_000);
+  // #3106: GMV (THB) x bps / 10,000, cut to whole satang, never rounded.
+  return cutMoneyToMinor((confirmedGmvSatang * bps) / 1_000_000);
 }
 
 export function aggregateMonthCloseRows(

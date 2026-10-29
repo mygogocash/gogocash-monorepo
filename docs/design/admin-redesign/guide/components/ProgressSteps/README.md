@@ -10,6 +10,7 @@ Do not use it for:
 
 - A list row. Use StatusPill with a caption line instead.
 - Steps that differ from claim to claim. The five titles are fixed.
+- The numbered steps of a flow the admin walks through (pages 22, 43, 59, Create brand). Use NumberedSteps, in the same file.
 
 ## What you provide
 

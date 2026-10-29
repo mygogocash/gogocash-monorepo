@@ -194,6 +194,14 @@ describe("Personal Information · design H · contact details", () => {
     expect(within(row).queryByRole("button")).toBeNull();
   });
 
+  it("email > given change actions while PROFILE_INFO_CHANGE_READY.email is off > then no Change button and nothing starts (#3664)", () => {
+    const start = vi.fn();
+    renderPage({ emailChange: { canUsePassword: true, currentEmail: "somchai@example.com", onChanged: vi.fn(), start } });
+    const row = screen.getByTestId("profile-info-email-row");
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("phone > given none yet > then a quiet not-added line and Add opens today's phone flow", () => {
     const props = renderPage();
     const row = screen.getByTestId("profile-info-phone-row");
@@ -211,6 +219,13 @@ describe("Personal Information · design H · contact details", () => {
   it("phone > given a linked phone > then no Change button until the server can change it (#3519)", () => {
     renderPage({ phone: "+66812345678" });
     expect(within(screen.getByTestId("profile-info-phone-row")).queryByRole("button")).toBeNull();
+  });
+
+  it("phone > given change actions while PROFILE_INFO_CHANGE_READY.phone is off > then no Change button and nothing starts (#3665)", () => {
+    const start = vi.fn();
+    renderPage({ phone: "+66812345678", phoneChange: { currentPhone: "+66812345678", onChanged: vi.fn(), start } });
+    expect(within(screen.getByTestId("profile-info-phone-row")).queryByRole("button")).toBeNull();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("password > given no email password on the account > then no password row", () => {

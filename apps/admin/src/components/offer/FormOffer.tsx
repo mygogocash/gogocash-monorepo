@@ -95,11 +95,13 @@ import {
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import {
-  isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
+  maxCapHasComma,
   parseMaxCapAmount,
+  takeMaxCapTyped,
 } from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
@@ -1816,7 +1818,12 @@ const FormOffer = ({
       if (maxCapOn) {
         const typed = parseMaxCapAmount(maxCapText);
         if (typed == null) {
-          setCashbackSaveError(MAX_CAP_REQUIRED_MESSAGE);
+          // A comma is never a digit or a dot: it gets its own message.
+          setCashbackSaveError(
+            maxCapHasComma(maxCapText)
+              ? MAX_CAP_USE_DOT_MESSAGE
+              : MAX_CAP_REQUIRED_MESSAGE,
+          );
           return;
         }
         maxCapToSave = typed;
@@ -2373,18 +2380,18 @@ const FormOffer = ({
                       offer._id}
                   </h3>
                   <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200">
-                    Edit offer
+                    {canEdit ? "Edit offer" : "View offer"}
                   </span>
                 </>
               ) : (
                 <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-                  Edit offer
+                  {canEdit ? "Edit offer" : "View offer"}
                 </h3>
               )}
             </div>
             <p className="max-w-2xl text-sm leading-snug text-pretty text-gray-500 dark:text-gray-400">
               <span className="font-semibold text-gray-900 dark:text-white">
-                You edit
+                {canEdit ? "You edit" : "A Super Admin edits"}
               </span>{" "}
               names, caps, tracking links, images, and display tags.{" "}
               <span className="font-semibold text-gray-900 dark:text-white">
@@ -2393,9 +2400,11 @@ const FormOffer = ({
               show partner feed data (not saved from this screen).
             </p>
             <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
-                Editable fields below
-              </span>
+              {canEdit ? (
+                <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
+                  Editable fields below
+                </span>
+              ) : null}
               <span className="inline-flex items-center rounded-md bg-gray-500/10 px-2 py-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400">
                 Partner feed = read-only
               </span>
@@ -3390,10 +3399,14 @@ const FormOffer = ({
                                     ariaLabel="Max cap amount"
                                     value={maxCapText}
                                     onChange={(e) => {
-                                      const v = e.target.value.trim();
-                                      // Digits and one dot: up to 7 digits and 2 decimals.
-                                      if (!isMaxCapDraft(v)) return;
-                                      setMaxCapText(v);
+                                      // Digits and one dot: up to 7 digits and 2
+                                      // decimals. A comma is shown as typed and
+                                      // refused on Save.
+                                      const next = takeMaxCapTyped(
+                                        maxCapText,
+                                        e.target.value.trim(),
+                                      );
+                                      setMaxCapText(next);
                                     }}
                                     disabled={isLoading}
                                   />
@@ -3405,6 +3418,11 @@ const FormOffer = ({
                                   {capCurrency}
                                 </span>
                               </div>
+                              {maxCapHasComma(maxCapText) ? (
+                                <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                                  {MAX_CAP_USE_DOT_MESSAGE}
+                                </p>
+                              ) : null}
                               <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
                                 THB when the shop pays in THB, USD for any other
                                 currency.

@@ -201,6 +201,52 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
     expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
   });
+
+  it("#3665: given a send > then the confirmation carries the device time taken before the request", async () => {
+    const requestedAt = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(requestedAt);
+    try {
+      const confirmation = { confirm: vi.fn() };
+      signInWithPhoneNumber.mockImplementationOnce(async () => {
+        clock.mockReturnValue(requestedAt + 5_000);
+        return confirmation;
+      });
+
+      const { sendNativePhoneOtp } =
+        await import("@mobile/auth/nativePhoneAuth");
+
+      await expect(sendNativePhoneOtp("+66634129852")).resolves.toMatchObject({
+        phoneE164: "+66634129852",
+        sentAtMs: requestedAt,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("#3665: given Play Integrity fails and the retry sends > then the retry keeps the time of the first request", async () => {
+    const requestedAt = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(requestedAt);
+    try {
+      const confirmation = { confirm: vi.fn() };
+      signInWithPhoneNumber
+        .mockImplementationOnce(async () => {
+          clock.mockReturnValue(requestedAt + 5_000);
+          throw integrityFailure();
+        })
+        .mockImplementationOnce(async () => confirmation);
+
+      const { sendNativePhoneOtp } =
+        await import("@mobile/auth/nativePhoneAuth");
+
+      await expect(sendNativePhoneOtp("+66634129852")).resolves.toMatchObject({
+        sentAtMs: requestedAt,
+      });
+      expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
 
 describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
@@ -486,6 +532,198 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
       ),
     ).resolves.toEqual({ idToken: "typed-code-id-token" });
     expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("given freshSignIn and a wrong code while this number signed in a moment ago > then the code is refused, not covered by that sign-in (#3665)", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("kept-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "kept-sign-in-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_030 },
+      }),
+    };
+    signInWithCredential.mockRejectedValue(
+      Object.assign(new Error("The verification code is invalid."), {
+        code: "auth/invalid-verification-code",
+      }),
+    );
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "000000",
+        { freshSignIn: true },
+      ),
+    ).rejects.toMatchObject({ code: "auth/invalid-verification-code" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("given freshSignIn and the right code while this number signed in a moment ago > then the code makes a new sign-in (#3665)", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("kept-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "kept-sign-in-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_030 },
+      }),
+    };
+    signInWithCredential.mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
+    });
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+        { freshSignIn: true },
+      ),
+    ).resolves.toEqual({ idToken: "typed-code-id-token" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
+  });
+
+  it("given freshSignIn and Android auto-verify already signed in this number > then the typed code is tried first and session-expired recovers that sign-in (#2083, #3665)", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("auto-verify-id-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "auto-verify-id-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_010 },
+      }),
+    };
+    signInWithCredential.mockRejectedValue(
+      Object.assign(new Error("The sms code has expired."), {
+        code: "auth/session-expired",
+      }),
+    );
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    // The code was requested a minute ago; the sign-in above (10 s old) came after it.
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+          sentAtMs: Date.now() - 60_000,
+        },
+        "049235",
+        { freshSignIn: true },
+      ),
+    ).resolves.toEqual({ idToken: "auto-verify-id-token" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
+  });
+
+  it("PIN: given freshSignIn and an older sign-in for this number > then it is still signed out and the typed code signs in (#2816, #3665)", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("old-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "old-sign-in-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_121 },
+      }),
+    };
+    signInWithCredential.mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
+    });
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+        { freshSignIn: true },
+      ),
+    ).resolves.toEqual({ idToken: "typed-code-id-token" });
+    expect(signOut).toHaveBeenCalledWith(authInstance);
+  });
+
+  it("#3665: given freshSignIn and session-expired > given a same-number sign-in made before this code was sent > then the original error is thrown", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("earlier-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "earlier-sign-in-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_100 },
+      }),
+    };
+    signInWithCredential.mockRejectedValue(
+      Object.assign(new Error("The sms code has expired."), {
+        code: "auth/session-expired",
+      }),
+    );
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+          sentAtMs: Date.now() - 5_000,
+        },
+        "049235",
+        { freshSignIn: true },
+      ),
+    ).rejects.toMatchObject({ code: "auth/session-expired" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
+  });
+
+  it("#3665: given freshSignIn and session-expired > given a confirmation with no send time > then the original error is thrown, even for a fresh sign-in", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("kept-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "kept-sign-in-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_010 },
+      }),
+    };
+    signInWithCredential.mockRejectedValue(
+      Object.assign(new Error("The sms code has expired."), {
+        code: "auth/session-expired",
+      }),
+    );
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+        { freshSignIn: true },
+      ),
+    ).rejects.toMatchObject({ code: "auth/session-expired" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
   });
 });
 

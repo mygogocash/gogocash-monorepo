@@ -16,11 +16,13 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
+import { ProfileInfoEmailChangeSheet, type ProfileInfoEmailChangeActions } from "./ProfileInfoEmailChangeSheet";
 import { AddressEditCard, MyInfoEditCard, type AddressDraft, type MyInfoDraft } from "./ProfileInfoGuideEdit";
 import { ProfileInfoGuideHeader, type ProfileInfoPhoto } from "./ProfileInfoGuideHeader";
 import { PROFILE_INFO_CHANGE_READY, birthdayWords, contactAction, countryWords, genderLabel, placeNames, profileAddressLines } from "./profileInfoGuideModel";
 import { GuideSwitch, InfoCard, LinkRow, ListDivider, ReadRow, TextAction } from "./ProfileInfoGuideParts";
 import { ProfileInfoPasswordSheet, type ProfileInfoPasswordActions } from "./ProfileInfoPasswordSheet";
+import { ProfileInfoPhoneChangeSheet, type ProfileInfoPhoneChangeActions } from "./ProfileInfoPhoneChangeSheet";
 
 export type ProfileInfoSignInRow = {
   provider: SocialLinkProvider;
@@ -50,7 +52,11 @@ export type ProfileInfoGuideProps = {
   onSaveMyInfo(draft: MyInfoDraft): Promise<boolean>;
   onSaveAddress(draft: AddressDraft): Promise<boolean>;
   email: string;
+  /** #3664 change email. Null hides เปลี่ยน on the email row, which shows it only while PROFILE_INFO_CHANGE_READY.email is on. */
+  emailChange?: ProfileInfoEmailChangeActions | null;
   phone: string;
+  /** #3665 change phone number. Null hides เปลี่ยน on the phone row, which shows it only while PROFILE_INFO_CHANGE_READY.phone is on. */
+  phoneChange?: ProfileInfoPhoneChangeActions | null;
   onAddEmail(): void;
   onAddPhone(): void;
   /** Null hides the password row (no email password on this account). */
@@ -126,6 +132,8 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
   const locale = useActiveLocale();
   const [editing, setEditing] = useState<"info" | "address" | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [emailChangeOpen, setEmailChangeOpen] = useState(false);
+  const [phoneChangeOpen, setPhoneChangeOpen] = useState(false);
 
   // Thai province and district names come from the postcode list, so a saved Thai address loads it.
   const needsLookup = address.country === webAuthPage.defaultCountry.label && address.zip.trim() !== "" && !postcodeLookup;
@@ -181,7 +189,13 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
         )}
         <InfoCard testID="profile-info-contact" title={tc(COPY.contactTitle)}>
           <ReadRow
-            action={emailAction === "add" ? <TextAction label={tc(COPY.add)} onPress={props.onAddEmail} /> : null}
+            action={
+              emailAction === "add" ? (
+                <TextAction label={tc(COPY.add)} onPress={props.onAddEmail} />
+              ) : emailAction === "change" && props.emailChange ? (
+                <TextAction accessibilityLabel={tc(COPY.emailChangeTitle)} label={tc(COPY.change)} onPress={() => setEmailChangeOpen(true)} />
+              ) : null
+            }
             icon={Mail}
             label={tc(COPY.emailLabel)}
             quiet={!props.email}
@@ -198,7 +212,13 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
             />
           ) : null}
           <ReadRow
-            action={phoneAction === "add" ? <TextAction label={tc(COPY.add)} onPress={props.onAddPhone} /> : null}
+            action={
+              phoneAction === "add" ? (
+                <TextAction label={tc(COPY.add)} onPress={props.onAddPhone} />
+              ) : phoneAction === "change" && props.phoneChange ? (
+                <TextAction accessibilityLabel={tc(COPY.phoneChangeTitle)} label={tc(COPY.change)} onPress={() => setPhoneChangeOpen(true)} />
+              ) : null
+            }
             icon={Phone}
             label={tc(COPY.phoneLabel)}
             quiet={!props.phone}
@@ -236,6 +256,8 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
         </View>
       </View>
       <GuideSheetPresence>{passwordOpen && props.password ? <ProfileInfoPasswordSheet actions={props.password} onClose={() => setPasswordOpen(false)} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{emailChangeOpen && props.emailChange ? <ProfileInfoEmailChangeSheet actions={props.emailChange} onClose={() => setEmailChangeOpen(false)} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{phoneChangeOpen && props.phoneChange ? <ProfileInfoPhoneChangeSheet actions={props.phoneChange} onClose={() => setPhoneChangeOpen(false)} onVerifyPhone={props.onAddPhone} /> : null}</GuideSheetPresence>
     </View>
   );
 }

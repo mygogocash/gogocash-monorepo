@@ -73,14 +73,15 @@ import {
   resolveManualPayoutChain,
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
-import {
-  isConfirmedConversion,
-  resolvePaidOnlyWithdrawFrom,
-} from 'src/common/confirmed-conversion';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
+import {
+  adminPaidOnlyFactsProjection,
+  labelAwaitingPartnerPayment,
+} from 'src/common/awaiting-partner-payment';
 import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
@@ -244,7 +245,11 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
-import { isHoldStillUnderReview } from './member-held-status';
+import {
+  memberConversionStatusWord,
+  memberHoldFactsProjection,
+  memberPaidOnlyFactsProjection,
+} from './member-conversion-status';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -2349,9 +2354,10 @@ export class WithdrawService {
     fx: FxReadOptions = {},
     // #3483 — admin route only: label reward rows in allConversions. The
     // customer `list-check` never sets it, so its response is unchanged.
-    // #3095: member route only. A hold the team can still release is sent
-    // as `pending` in the rows, the buckets and the totals (owner rule D1).
-    // The admin route never sets it, so admins keep the stored status.
+    // #3095, #3107: member route only. Every row is sent as pending,
+    // approved or rejected (`memberConversionStatusWord`) in the rows, the
+    // buckets and the totals. The admin route never sets it, so admins
+    // keep the stored status.
     options: { adminRewardRows?: boolean; memberStatusWords?: boolean } = {},
   ) {
     if (!isValidObjectId(id)) {
@@ -2411,6 +2417,13 @@ export class WithdrawService {
     // app build shows it as Pending and its Available matches checkWithdraw.
     // The admin route keeps the stored status.
     const paidOnlyFrom = options.memberStatusWords
+      ? resolvePaidOnlyWithdrawFrom()
+      : null;
+    // #3107 follow-up 6: admin route only (`adminRewardRows` is set by
+    // `list-check-admin/:userId` alone). While the cut-over is set, an
+    // approved order that waits for the partner's payment is marked for the
+    // admin label; its stored status, buckets and totals are unchanged.
+    const adminPaidOnlyFrom = options.adminRewardRows
       ? resolvePaidOnlyWithdrawFrom()
       : null;
 
@@ -2537,33 +2550,20 @@ export class WithdrawService {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3107 follow-up 6: the facts the admin label reads, on the admin
+            // route and only while the cut-over is set. Deleted from every row
+            // below.
+            ...(adminPaidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
             // #3095: the facts `isHoldStillUnderReview` reads, on the member
             // route only. Deleted from every row below, so no hold fact
             // reaches a response.
             ...(options.memberStatusWords
-              ? {
-                  member_hold: {
-                    flag_reason: '$flag_reason',
-                    release_refused_reason: '$raw.release_refused_reason',
-                    hold_release: '$hold_release',
-                  },
-                }
+              ? { member_hold: memberHoldFactsProjection() }
               : {}),
             // #3107 D3: the facts `isConfirmedConversion` reads, on the member
             // route and only while the cut-over is set. Deleted from every row below.
             ...(paidOnlyFrom
-              ? {
-                  member_paid_only: {
-                    conversion_status: '$conversion_status',
-                    source: '$source',
-                    offer_name: '$offer_name',
-                    quest_synthetic_reward: '$quest_synthetic_reward',
-                    datetime_conversion: '$datetime_conversion',
-                    partner_status: '$partner_status',
-                    partner_paid_at: '$partner_paid_at',
-                    partner_approved_at: '$partner_approved_at',
-                  },
-                }
+              ? { member_paid_only: memberPaidOnlyFactsProjection() }
               : {}),
           },
         },
@@ -2582,35 +2582,30 @@ export class WithdrawService {
         },
       ])
       .exec();
-    // #3095: on the member route, a hold the team can still release reads
-    // as `pending` (owner rule D1), before the rejection fields, buckets and
-    // totals below. #3131: the server decides why a store turned an order
-    // down: a reason type and the shop name, on ended purchases only (null
-    // otherwise). The partner's note is never copied into them. Amounts are
-    // not read or changed here.
+    // #3131: the server decides why a store turned an order down: a reason
+    // type and the shop name, on ended purchases only (null otherwise),
+    // from the STORED status, because a cancelled or reversed order with
+    // no note is typed by its own word. The partner's note is never copied
+    // into them. #3095, #3107: then, on the member route, each row is sent
+    // as pending, approved or rejected (`memberConversionStatusWord`),
+    // before the buckets and totals below. Amounts are not read or changed
+    // here.
     for (const item of allConversions) {
-      // The hold facts never leave this loop, on any route.
+      // The hold and paid-only facts never leave this loop, on any route.
       const holdFacts = item.member_hold;
-      delete item.member_hold;
-      if (
-        options.memberStatusWords &&
-        isHoldStillUnderReview(item, holdFacts ?? {})
-      ) {
-        item.conversion_status = 'pending';
-      }
-      // The paid-only facts never leave this loop either.
       const paidOnlyFacts = item.member_paid_only;
+      delete item.member_hold;
       delete item.member_paid_only;
-      if (
-        paidOnlyFrom &&
-        paidOnlyFacts &&
-        canonicalConversionStatus(paidOnlyFacts.conversion_status) ===
-          'approved' &&
-        !isConfirmedConversion(paidOnlyFacts, paidOnlyFrom)
-      ) {
-        item.conversion_status = 'pending';
-      }
       Object.assign(item, resolveMemberRejectionFields(item));
+      if (options.memberStatusWords) {
+        const word = memberConversionStatusWord(
+          item,
+          holdFacts,
+          paidOnlyFacts,
+          paidOnlyFrom,
+        );
+        if (word !== item.conversion_status) item.conversion_status = word;
+      }
       // The brand's card logo, by the same rule as brand cards: null for a
       // minted payout (no offer joins) or a shop whose only "logo" is its cover.
       const media = item.offer_media;
@@ -2618,6 +2613,14 @@ export class WithdrawService {
         (media && typeof media === 'object' && resolvePublicOfferLogo(media)) ||
         null;
       delete item.offer_media;
+    }
+    // #3107 follow-up 6: on the admin route, while the cut-over is set, an
+    // approved order that waits for the partner's payment is marked
+    // `awaiting_partner_payment: true` for the admin label, before the
+    // buckets below (they hold the same row objects). Its stored status,
+    // buckets and totals stay as they are. The facts never leave this call.
+    if (adminPaidOnlyFrom) {
+      labelAwaitingPartnerPayment(allConversions, adminPaidOnlyFrom);
     }
     const groupedByStatus: Record<
       string,

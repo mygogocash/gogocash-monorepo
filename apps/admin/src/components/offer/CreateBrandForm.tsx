@@ -15,11 +15,13 @@ import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
 import {
-  isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
+  maxCapHasComma,
   parseMaxCapAmount,
+  takeMaxCapTyped,
 } from "@/lib/offerMaxCap";
 import {
   finalizeProductTypeRows,
@@ -637,7 +639,12 @@ export default function CreateBrandForm() {
     if (maxCapOn) {
       max_cap = parseMaxCapAmount(maxCapInput);
       if (max_cap == null) {
-        toast.error(MAX_CAP_REQUIRED_MESSAGE);
+        // A comma is never a digit or a dot: it gets its own message.
+        toast.error(
+          maxCapHasComma(maxCapInput)
+            ? MAX_CAP_USE_DOT_MESSAGE
+            : MAX_CAP_REQUIRED_MESSAGE,
+        );
         return;
       }
     }
@@ -1511,10 +1518,13 @@ export default function CreateBrandForm() {
                           ariaLabel="Max cap amount"
                           value={maxCapInput}
                           onChange={(e) => {
-                            const v = e.target.value.trim();
-                            // Digits and one dot, up to 2 decimals.
-                            if (!isMaxCapDraft(v)) return;
-                            setMaxCapInput(v);
+                            // Digits and one dot, up to 2 decimals. A comma is
+                            // shown as typed and refused on Create.
+                            const next = takeMaxCapTyped(
+                              maxCapInput,
+                              e.target.value.trim(),
+                            );
+                            setMaxCapInput(next);
                           }}
                         />
                       </div>
@@ -1525,6 +1535,11 @@ export default function CreateBrandForm() {
                         {capCurrency}
                       </span>
                     </div>
+                    {maxCapHasComma(maxCapInput) ? (
+                      <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                        {MAX_CAP_USE_DOT_MESSAGE}
+                      </p>
+                    ) : null}
                     <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
                       Follows the Currency above: THB when the shop pays in THB,
                       USD for any other currency.

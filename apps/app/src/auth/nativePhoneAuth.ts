@@ -1,4 +1,5 @@
 import {
+  type ConfirmPhoneOtpOptions,
   PHONE_OTP_NO_CREDENTIAL_MESSAGE,
   type PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
@@ -64,10 +65,13 @@ async function sendNativePhoneOtpOnce(
   // discriminator in #1782. signInWithPhoneNumber's own (async) auth errors pass
   // through untouched below.
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
+  // #3665: the device time of this request, taken before the first call and
+  // kept for the Play Integrity retry below.
+  const requestedAtMs = Date.now();
 
   try {
     const confirmation = await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
-    return Object.assign(confirmation, { phoneE164 });
+    return Object.assign(confirmation, { phoneE164, sentAtMs: requestedAtMs });
   } catch (error) {
     if (!isPlayIntegrityPhoneAuthFailure(error)) {
       throw error;
@@ -84,7 +88,10 @@ async function sendNativePhoneOtpOnce(
         auth,
         phoneE164,
       );
-      return Object.assign(confirmation, { phoneE164 });
+      return Object.assign(confirmation, {
+        phoneE164,
+        sentAtMs: requestedAtMs,
+      });
     } finally {
       settings.forceRecaptchaFlowForTesting = false;
     }
@@ -119,7 +126,9 @@ type NativePhoneUser = {
 };
 
 type ExistingPhoneSignIn =
-  { kind: "fresh"; idToken: string } | { kind: "stale" } | { kind: "none" };
+  | { kind: "fresh"; idToken: string; ageSeconds: number }
+  | { kind: "stale" }
+  | { kind: "none" };
 
 /**
  * The device's current Firebase sign-in for this number, if any, and whether
@@ -158,9 +167,24 @@ async function existingPhoneSignIn(
   if (!token || !Number.isFinite(authTime) || !Number.isFinite(issuedAt)) {
     return { kind: "none" };
   }
-  return issuedAt - authTime <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS
-    ? { kind: "fresh", idToken: token }
+  const ageSeconds = issuedAt - authTime;
+  return ageSeconds <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS
+    ? { kind: "fresh", idToken: token, ageSeconds }
     : { kind: "stale" };
+}
+
+/**
+ * #3665: true when a recovered sign-in was made after this code was requested.
+ * Its age is Firebase's clock and the elapsed time is the device's; both are
+ * durations, so a wrong device clock cancels out. The claims are whole
+ * seconds, hence the one second of slack.
+ */
+function signedInSinceSend(
+  ageSeconds: number,
+  sentAtMs: number | null | undefined,
+): boolean {
+  if (typeof sentAtMs !== "number" || !Number.isFinite(sentAtMs)) return false;
+  return ageSeconds <= Math.ceil((Date.now() - sentAtMs) / 1000) + 1;
 }
 
 /**
@@ -177,19 +201,28 @@ async function existingPhoneSignIn(
  * already that same E.164 and signed in at most two minutes ago, reuse its ID
  * token. An older sign-in for that number is signed out and the typed code
  * makes a new one (#2816).
+ *
+ * #3665: with `freshSignIn` the typed code always signs in, even when the
+ * device holds a sign-in for this number made in the last two minutes, so a
+ * wrong code is never covered by an earlier sign-in. After auth/session-expired
+ * a sign-in for this number made before the code was requested never stands
+ * in; only one made after it does (Android auto-verify). The older-sign-in sign
+ * out is unchanged, and so is the recovery without `freshSignIn`.
  */
 export function confirmNativePhoneOtp(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions = {},
 ): Promise<{ idToken: string }> {
   return runAuthProviderLifecycle(() =>
-    confirmNativePhoneOtpOnce(confirmation, code),
+    confirmNativePhoneOtpOnce(confirmation, code, options),
   );
 }
 
 async function confirmNativePhoneOtpOnce(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions,
 ): Promise<{ idToken: string }> {
   const verificationId =
     typeof confirmation.verificationId === "string"
@@ -201,7 +234,7 @@ async function confirmNativePhoneOtpOnce(
 
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
   const existing = await existingPhoneSignIn(auth, confirmation.phoneE164);
-  if (existing.kind === "fresh") {
+  if (existing.kind === "fresh" && !options.freshSignIn) {
     return { idToken: existing.idToken };
   }
   if (existing.kind === "stale") {
@@ -231,7 +264,11 @@ async function confirmNativePhoneOtpOnce(
   } catch (error) {
     if (isOtpCodeExpiredError(error)) {
       const recovered = await existingPhoneSignIn(auth, confirmation.phoneE164);
-      if (recovered.kind === "fresh") {
+      if (
+        recovered.kind === "fresh" &&
+        (!options.freshSignIn ||
+          signedInSinceSend(recovered.ageSeconds, confirmation.sentAtMs))
+      ) {
         return { idToken: recovered.idToken };
       }
     }

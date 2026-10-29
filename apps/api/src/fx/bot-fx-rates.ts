@@ -13,6 +13,10 @@
  * - Every failure returns null, so the helper falls back; nothing here throws
  *   to a caller. A failed request is not retried for a minute, and each
  *   currency logs a failure once until BOT prices it again.
+ * - Each BOT request's outcome (an answer, a failed request, or no key while
+ *   switched on) goes to the outcome sink `BotFxOutageService` registers at
+ *   boot, which raises the ops alert after 24 hours of failures in a row. A
+ *   currency BOT answers without a usable row is not reported.
  * - BOT publishes on Thai business days only, as THB per unit of each currency
  *   (IDR per 1,000). A currency is priced from the latest published day on or
  *   before today in Bangkok, at most BOT_FX_LOOKBACK_DAYS back, on which both
@@ -105,6 +109,38 @@ let retryAfter = 0;
 const failingBases = new Set<string>();
 let keyMissingLogged = false;
 
+/**
+ * #3097 (D7 follow-up): why a BOT request failed or was not made, as the
+ * closed vocabulary the ops alert prints.
+ */
+type BotFxFailureReason = 'key_missing' | 'request_failed';
+
+/**
+ * Where each BOT request outcome goes. `BotFxOutageService` registers itself
+ * at boot; unit tests and scripts leave it unset.
+ */
+type BotFxOutcomeSink = {
+  readonly failed: (reason: BotFxFailureReason, at: Date) => void;
+  readonly answered: (at: Date) => void;
+};
+
+let outcomeSink: BotFxOutcomeSink | null = null;
+
+/** Boot seam for `BotFxOutageService`; null unregisters it. */
+export function configureBotFxOutcomeSink(sink: BotFxOutcomeSink | null): void {
+  outcomeSink = sink;
+}
+
+/** Tells the sink, if any. A throwing sink never changes a rate or a fallback. */
+function tellSink(call: (sink: BotFxOutcomeSink) => void): void {
+  if (!outcomeSink) return;
+  try {
+    call(outcomeSink);
+  } catch {
+    // The alert path is best-effort; pricing goes on.
+  }
+}
+
 /** Test seam: forget the cached answer, the backoff and what was logged. */
 export function resetBotFxStateForTests(): void {
   daysCache = null;
@@ -141,6 +177,7 @@ export async function fetchBotFxRates(
         'FX rates: BOT_FX_ENABLED is 1 but BOT_FX_API_KEY is not set, so the Bank of Thailand rate is skipped and exchangerate-api.com is used',
       );
     }
+    tellSink((sink) => sink.failed('key_missing', ctx.now));
     return null;
   }
   let table: BotFxTable | null;
@@ -189,10 +226,12 @@ async function loadDays(
     promise: requestDays(asOf, key, ctx).then(
       (days) => {
         daysCache = { asOf, days, expiresAt: nowMs + BOT_FX_TABLE_TTL_MS };
+        tellSink((sink) => sink.answered(ctx.now));
         return days;
       },
       (error: unknown) => {
         retryAfter = nowMs + BOT_FX_RETRY_AFTER_FAILURE_MS;
+        tellSink((sink) => sink.failed('request_failed', ctx.now));
         throw error;
       },
     ),

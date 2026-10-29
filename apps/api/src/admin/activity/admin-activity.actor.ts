@@ -51,6 +51,19 @@ export function requireAdminActor(request: unknown): AdminActor {
 }
 
 /**
+ * #3106: the acting admin when the token names one, else undefined. For
+ * saves that record who saved without refusing a session that has no
+ * stable subject.
+ */
+export function optionalAdminActor(request: unknown): AdminActor | undefined {
+  try {
+    return requireAdminActor(request);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * `requireAdminActor` plus the database-authoritative admin email, for the
  * withdrawal money decisions (approve, mark paid, record returned) that must
  * be taken by someone other than the requesting member (#3113).

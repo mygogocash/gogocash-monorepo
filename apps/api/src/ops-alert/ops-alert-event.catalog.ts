@@ -37,9 +37,11 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.merchant_order_identity_conflict',
   'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
+  'ops.fx.bot_rate_unavailable',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
+  'ops.conversion.payment_overdue',
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
@@ -99,6 +101,8 @@ export interface OpsAlertVars {
    */
   readonly partial?: string;
   readonly count?: string;
+  /** #3107: the approval age, in whole days, that the payment-overdue list judges by. */
+  readonly days?: string;
   /**
    * #3484 S2b: the referral bonuses waiting more than 45 days, grouped by the
    * network of the friend's purchase, e.g. "Involve Asia: 4, No matching friend
@@ -216,6 +220,16 @@ export interface OpsAlertVars {
   readonly involveNoticesHeld?: string;
   readonly involveNoticesDropped?: string;
   readonly involveNoticesSaveFailed?: string;
+  /**
+   * #3107 D36 — Involve postbacks yesterday (Bangkok day) that waited for the
+   * nightly re-read instead of approving an order or marking it paid, the
+   * orders they name, and how many of those orders the re-read has confirmed
+   * since (or `DAILY_REPORT_COULD_NOT_READ`). Counts only, never a conversion
+   * id or a member.
+   */
+  readonly postbacksAwaitingPull?: string;
+  readonly postbacksAwaitingPullOrders?: string;
+  readonly postbacksAwaitingPullConfirmed?: string;
   /**
    * #3100: approved member purchases still without their GGQ points, approved
    * more than 2 days ago. A count, never a member.
@@ -431,6 +445,18 @@ function adminUrl(path: string): string {
   return `${base}${path}`;
 }
 
+/**
+ * #3097 (D7 follow-up): the closed cause codes `bot-fx-rates.ts` reports, in
+ * words. An unknown code prints no row, so free text never reaches the email.
+ */
+const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
+  ['key_missing', 'The server has no Bank of Thailand key, so it does not ask'],
+  [
+    'request_failed',
+    'The Bank of Thailand did not answer, or refused the request',
+  ],
+]);
+
 function optionalRow(
   label: string,
   value?: string,
@@ -484,6 +510,18 @@ function owedPointsInReach(vars: OpsAlertVars): number {
   return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
 }
 
+/**
+ * #3107 D36: orders named by yesterday's Involve postbacks that waited for the
+ * nightly re-read, less those it has confirmed since. Zero when the confirmed
+ * count could not be read: the "could not be read" line says so instead, and
+ * the subject never guesses.
+ */
+function awaitingPullUnconfirmed(vars: OpsAlertVars): number {
+  const confirmed = vars.postbacksAwaitingPullConfirmed?.trim();
+  if (confirmed === DAILY_REPORT_COULD_NOT_READ) return 0;
+  return countOf(vars.postbacksAwaitingPullOrders) - countOf(confirmed);
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
@@ -506,6 +544,8 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.failedTaps,
     vars.droppedTaps,
     vars.involveNotices,
+    vars.postbacksAwaitingPull,
+    vars.postbacksAwaitingPullConfirmed,
     vars.pointsOwed,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
@@ -637,6 +677,12 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
+    const unconfirmed = awaitingPullUnconfirmed(vars);
+    if (unconfirmed > 0) {
+      parts.push(
+        `${unconfirmed} Involve order(s) not confirmed by the re-read`,
+      );
+    }
     const owedPoints = owedPointsInReach(vars);
     if (owedPoints > 0)
       parts.push(`up to ${owedPoints} purchase(s) still without points`);
@@ -694,6 +740,17 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
+    ...optionalRow(
+      'Postbacks waiting for the nightly re-read',
+      vars.postbacksAwaitingPull,
+      4,
+    ),
+    ...optionalRow('Orders they are for', vars.postbacksAwaitingPullOrders, 4),
+    ...optionalRow(
+      'Of those, confirmed by the re-read since',
+      vars.postbacksAwaitingPullConfirmed,
+      4,
+    ),
     ...optionalRow(
       'Approved purchases still without points (upper bound)',
       vars.pointsOwed,
@@ -775,6 +832,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ) {
       out.push(
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
+      );
+    }
+    if (awaitingPullUnconfirmed(vars) > 0) {
+      out.push(
+        'Involve orders not confirmed by the re-read: Involve sent a postback saying these orders were approved or paid. An order changes only once our own nightly re-read of Involve confirms it, and the re-read has not confirmed these yet. If this count is above zero two days in a row, send this email to a developer.',
       );
     }
     if (owedPointsInReach(vars) > 0) {
@@ -1338,6 +1400,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
+   * #3097 (D7 follow-up) — with the Bank of Thailand switch on, BOT has given
+   * no rate for 24 hours in a row, so every currency is priced by the free
+   * backup site. Raised by `BotFxOutageService` at most once per Bangkok day.
+   * Times and a closed cause code only: no order, no member, no key.
+   */
+  'ops.fx.bot_rate_unavailable': {
+    key: 'ops.fx.bot_rate_unavailable',
+    label: 'Bank of Thailand rate unavailable (ops)',
+    tag: 'Exchange rate',
+    subject: () =>
+      'The Bank of Thailand exchange rate has not worked for a day',
+    lines: () => [
+      'For at least 24 hours in a row we could not get an exchange rate from the Bank of Thailand, our main rate source.',
+      'No order is lost. While the free backup website answers, orders are priced from it.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Failing since', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Last failure', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow(
+        'Cause',
+        BOT_FX_OUTAGE_CAUSES.get(vars.reason?.trim() ?? ''),
+      ),
+    ],
+    closingLines: () => [
+      'Send this email to a developer: the key and the server log show why. While the outage lasts, this email comes once a day.',
+    ],
+  },
+  /**
    * #3133 C1. Raised by `InvolveNoticeSilenceService` when no Involve order
    * notice has been logged for 24 hours. Gaps of up to ~17 hours are normal;
    * a silent stop would otherwise go unseen. OPT-IN via
@@ -1434,6 +1524,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'Check each order on the partner dashboard. If the partner already approved or rejected it, re-read it in Conversion Management. If the partner still has it open, leave it Pending.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3107: a daily list of approved Involve orders that Involve has not marked
+   * paid more than `days` days after their stamped approval (Involve TH pays
+   * about 45 days after approval). Sent with the overdue-confirmation list,
+   * OPT-IN via `OVERDUE_CONFIRMATION_ALERT_ENABLED=1`. Shop, conversion id and
+   * dates only, never a member.
+   */
+  'ops.conversion.payment_overdue': {
+    key: 'ops.conversion.payment_overdue',
+    label: 'Approved orders Involve has not paid (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} approved Involve order(s) are still waiting for Involve's payment`
+        : "Approved Involve orders are still waiting for Involve's payment";
+    },
+    lines: (vars) => {
+      const days = vars.days?.trim();
+      return [
+        `Involve approved these orders${days ? ` more than ${days} days ago` : ''} and has not marked them paid yet. Involve usually pays about 45 days after it approves an order. Once paid-only withdrawals are on, the member cannot withdraw this cashback until Involve pays.`,
+        ...(vars.overflowCount?.trim()
+          ? [
+              `Showing the oldest 50. ${vars.overflowCount.trim()} more are not listed.`,
+            ]
+          : []),
+      ];
+    },
+    tableHeader: ['Shop', 'Conversion ID', 'Approved day', 'Waiting'],
+    closingLines: () => [
+      'Check each order on the Involve dashboard. If Involve shows it paid, the nightly re-read records that by the next morning. If it is still unpaid, ask Involve when it will pay. Do not change the order by hand.',
     ],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },

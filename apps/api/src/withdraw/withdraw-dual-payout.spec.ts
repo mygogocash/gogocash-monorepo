@@ -18,6 +18,12 @@ describe('expectedMyCashbackCompanionAmount', () => {
   it('given no MCB > then pairs 0', () => {
     expect(expectedMyCashbackCompanionAmount(88, 0)).toBe(0);
   });
+
+  it('given amounts past 2 decimals > then pairs the cut amount, never rounded up (#3106)', () => {
+    expect(expectedMyCashbackCompanionAmount(10.559, 20)).toBe(10.55);
+    expect(expectedMyCashbackCompanionAmount(20, 10.559)).toBe(10.55);
+    expect(expectedMyCashbackCompanionAmount(6.37, 6.37)).toBe(6.37);
+  });
 });
 
 describe('bankTransferPayoutAmount', () => {
@@ -40,22 +46,6 @@ describe('bankTransferPayoutAmount', () => {
   it('given a fee > then the fee keeps its own arithmetic', () => {
     expect(bankTransferPayoutAmount(100, 0, 20.006)).toBe(79.99);
     expect(bankTransferPayoutAmount(10, 0, 20)).toBe(0);
-  });
-
-  // The completion check compares stored amounts of withdrawals in flight and
-  // is deliberately left as it is (#3106 founder approval scope).
-  it('leaves the dual-payout completion check comparing at 2dp as before', () => {
-    expect(
-      evaluateDualPayoutSettlement({
-        expectedCompanionAmount: 10.56,
-        companions: [
-          { amount_net: 10.556, status: 'pending', mycashback_voided_at: null },
-        ],
-        previousStatus: 'pending',
-        nextStatus: 'approved',
-        companionUpdateMatchedCount: 1,
-      }),
-    ).toEqual({ ok: true, requiredAmount: 10.56, companionCount: 1 });
   });
 });
 
@@ -189,5 +179,107 @@ describe('evaluateDualPayoutSettlement', () => {
       expected_mcb: 88,
       actual_mcb: 0,
     });
+  });
+});
+
+// #3106: the completion check cuts both sides to 2 decimals, never rounds,
+// so it compares the amount the wire transfer pays for the MyCashback half.
+describe('dual-payout completion check cuts, never rounds (#3106)', () => {
+  const pendingLeg = (amount_net: number) => ({
+    amount_net,
+    status: 'pending',
+    mycashback_voided_at: null,
+  });
+
+  it('given a half that cuts below the expected amount > then refuses, even when rounding would hide the shortfall', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 10.56,
+        companions: [pendingLeg(10.559)],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 1,
+      }),
+    ).toEqual({
+      ok: false,
+      code: WITHDRAW_MCB_HALF_INCOMPLETE,
+      reason: 'amount_mismatch',
+      message:
+        'This withdrawal cannot be marked complete because the MyCashback half is 10.55, expected 10.56.',
+      expectedAmount: 10.56,
+      actualAmount: 10.55,
+      companionCount: 1,
+    });
+  });
+
+  it('given a half that matches once both sides are cut > then settles at the cut amount', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 10.559,
+        companions: [pendingLeg(10.55)],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 1,
+      }),
+    ).toEqual({ ok: true, requiredAmount: 10.55, companionCount: 1 });
+  });
+
+  it('given legs with float noise > then adds them in whole satang and never loses one', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 0.3,
+        companions: [pendingLeg(0.1), pendingLeg(0.2)],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 2,
+      }),
+    ).toEqual({ ok: true, requiredAmount: 0.3, companionCount: 2 });
+  });
+
+  it('given a missing half > then reports the expected half cut', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 10.559,
+        companions: [],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: 'missing_companion',
+      expectedAmount: 10.55,
+      actualAmount: 0,
+      companionCount: 0,
+    });
+  });
+
+  it('given a legacy parent with no expected half > then requires the live half at its cut amount', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: null,
+        companions: [pendingLeg(10.559)],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 1,
+      }),
+    ).toEqual({ ok: true, requiredAmount: 10.55, companionCount: 1 });
+  });
+
+  it('given only amount_total on a leg > then cuts it too', () => {
+    expect(
+      evaluateDualPayoutSettlement({
+        expectedCompanionAmount: 10.55,
+        companions: [
+          {
+            amount_total: 10.559,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ],
+        previousStatus: 'pending',
+        nextStatus: 'approved',
+        companionUpdateMatchedCount: 1,
+      }),
+    ).toEqual({ ok: true, requiredAmount: 10.55, companionCount: 1 });
   });
 });

@@ -26,6 +26,7 @@ import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled
 import { GoLinkPreviewSignInGuard } from '../golink/golink-preview-sign-in.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { ImpactPostbackTokenGuard } from '../impact/impact-postback-token.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
 import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
 import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.guard';
@@ -100,6 +101,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [DailyCheckinEnabledGuard, 'DailyCheckinEnabledGuard'],
   [FirebaseAuthGuard, 'FirebaseAuthGuard'],
   [GoLinkPreviewSignInGuard, 'GoLinkPreviewSignInGuard'],
+  [ImpactPostbackTokenGuard, 'ImpactPostbackTokenGuard'],
   [InvolvePostbackTokenGuard, 'InvolvePostbackTokenGuard'],
   [MyCashbackLinkingClosedGuard, 'MyCashbackLinkingClosedGuard'],
   [OptimisePostbackTokenGuard, 'OptimisePostbackTokenGuard'],
@@ -123,6 +125,7 @@ const INTERNAL_AUTH_GUARDS = new Set<GuardConstructor>([
   AccesstradePostbackTokenGuard,
   AdminForwarderGuard,
   ApiKeyGuard,
+  ImpactPostbackTokenGuard,
   InvolvePostbackTokenGuard,
   OptimisePostbackTokenGuard,
 ]);

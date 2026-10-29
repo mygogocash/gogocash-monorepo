@@ -99,6 +99,8 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.involve_mint_quota_warn',
       // #3097 — orders waiting for an exchange rate: same conversion queue.
       'ops.fx.rate_fetch_failed',
+      // #3097 (D7 follow-up) — the Bank of Thailand rate down for a day.
+      'ops.fx.bot_rate_unavailable',
       // #3093 — an approval held back as a possible repeat order: the same
       // conversion operators.
       'ops.conversion.merchant_order_identity_conflict',
@@ -111,6 +113,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.involve_notice_silence',
       'ops.conversion.save_failed',
       'ops.conversion.overdue_confirmation',
+      // #3107: approved orders Involve has not paid, for the conversion operators.
+      'ops.conversion.payment_overdue',
       // #3110: a partner's orders not coming back, for the conversion operators.
       'ops.conversion.partner_reread_unhealthy',
       // #3130 — untagged orders over the weekly level: the same conversion

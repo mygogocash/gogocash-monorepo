@@ -98,6 +98,7 @@ import {
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
 import {
+  optionalAdminActor,
   requireAdminActor,
   requireMoneyApprovalActor,
 } from './activity/admin-activity.actor';
@@ -1155,13 +1156,15 @@ export class AdminController {
       : HQ_ACCESS;
     // #3112: a "Partner allows cashback" answer is audited with who saved it,
     // and so is a member rate above partner x 70% (S4), so a save that sends
-    // either needs the admin's identity.
+    // either needs the admin's identity. Any other save passes the admin when
+    // the session names one, so a brand-terms version records who saved it
+    // (#3106).
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
       updateData.product_type !== undefined
         ? requireAdminActor(req ?? {})
-        : undefined;
+        : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);
   }
 

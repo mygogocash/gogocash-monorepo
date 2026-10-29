@@ -5247,6 +5247,271 @@ describe('InvolveService', () => {
         }),
       );
     });
+
+    describe('member status words (#3107)', () => {
+      const CUT_OVER = '2026-11-10T00:00:00+07:00';
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      let previousCutOver: string | undefined;
+      const user = { _id: new Types.ObjectId() };
+
+      beforeEach(() => {
+        previousCutOver = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        userModel.findOne.mockResolvedValue(user);
+        feeRateModel.findOne.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+        });
+        mockConvertToUSD.mockResolvedValue({ usdAmount: 0 });
+        mockConvertToTHB.mockResolvedValue({ amount: 0 });
+      });
+
+      afterEach(() => {
+        if (previousCutOver === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousCutOver;
+        }
+      });
+
+      function thb(
+        id: string,
+        status: string,
+        payoutNew: number,
+        extra: Record<string, unknown> = {},
+      ): Record<string, unknown> {
+        return {
+          _id: id,
+          conversion_id: id,
+          conversion_status: status,
+          currency: 'THB',
+          offer_name: 'Shopee TH - CPS',
+          payoutNew,
+          ...extra,
+        };
+      }
+
+      function waiting(extra: Record<string, unknown> = {}) {
+        return {
+          conversion_status: 'approved',
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          datetime_conversion: AFTER,
+          partner_approved_at: AFTER,
+          ...extra,
+        };
+      }
+
+      async function run(rows: Record<string, unknown>[]) {
+        conversionModel.aggregate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(rows),
+        });
+        return service.getConversationAllPage(
+          { page: 1, limit: 10 } as never,
+          user._id.toString(),
+        );
+      }
+
+      function statusById(rows: unknown): Record<string, unknown> {
+        return Object.fromEntries(
+          (rows as Record<string, unknown>[]).map((row) => [
+            row.conversion_id,
+            row.conversion_status,
+          ]),
+        );
+      }
+
+      function pipeline(): Array<Record<string, any>> {
+        return conversionModel.aggregate.mock.calls[0][0];
+      }
+
+      it('getConversationAllPage > given processing, reversed, declined and cancelled rows > then the member reads pending or rejected and the totals follow', async () => {
+        const result = await run([
+          thb('c-approved', 'approved', 100),
+          thb('c-pending', 'pending', 9),
+          thb('c-processing', 'processing', 4),
+          thb('c-reversed', 'reversed', 6),
+          thb('c-declined', 'declined', 8),
+          thb('c-cancelled', 'cancelled', 1),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-approved': 'approved',
+          'c-pending': 'pending',
+          'c-processing': 'pending',
+          'c-reversed': 'rejected',
+          'c-declined': 'rejected',
+          'c-cancelled': 'rejected',
+        });
+        expect(result.totalTHB.pending).toBe(13);
+        expect(result.totalTHB.approved).toBe(100);
+      });
+
+      it('getConversationAllPage > given a hold the team can still release > then it reads pending and counts as pending, and a hold no release can pay keeps quarantined', async () => {
+        const result = await run([
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-compensated', 'quarantined', 7, {
+            member_hold: {
+              flag_reason: 'order_compensated',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-refused', 'quarantined', 3, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'rejected',
+            },
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-held': 'pending',
+          'c-compensated': 'quarantined',
+          'c-refused': 'quarantined',
+        });
+        expect(result.totalTHB.pending).toBe(40);
+        expect(result.totalTHB.approved).toBe(0);
+      });
+
+      it('getConversationAllPage > given the cut-over > then an Involve order approved after it and not yet paid reads pending and leaves the approved total', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'pending',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(120);
+        expect(result.totalTHB.pending).toBe(40);
+      });
+
+      it('getConversationAllPage > given the cut-over unset > then an approved order reads approved and no paid-only fact is projected', async () => {
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'approved',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(160);
+        expect(pipeline()[1].$addFields).toEqual({
+          member_hold: {
+            flag_reason: '$flag_reason',
+            release_refused_reason: '$raw.release_refused_reason',
+            hold_release: '$hold_release',
+            original_conversion_status: '$raw.original_conversion_status',
+          },
+        });
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project).not.toHaveProperty('member_paid_only');
+      });
+
+      it('getConversationAllPage > given the cut-over > then the facts are read before the status is rewritten and never leave the service', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+        ]);
+
+        expect(pipeline()[0]).toHaveProperty('$match');
+        expect(pipeline()[1]).toEqual({
+          $addFields: {
+            member_hold: {
+              flag_reason: '$flag_reason',
+              release_refused_reason: '$raw.release_refused_reason',
+              hold_release: '$hold_release',
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            member_paid_only: {
+              conversion_status: '$conversion_status',
+              source: '$source',
+              offer_name: '$offer_name',
+              quest_synthetic_reward: '$quest_synthetic_reward',
+              datetime_conversion: '$datetime_conversion',
+              partner_status: '$partner_status',
+              partner_paid_at: '$partner_paid_at',
+              partner_approved_at: '$partner_approved_at',
+            },
+          },
+        });
+        expect(
+          pipeline().findIndex(
+            (s) => s.$addFields && 'conversion_status' in s.$addFields,
+          ),
+        ).toBe(2);
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project.member_paid_only).toBe(1);
+        for (const row of result.data) {
+          expect(row).not.toHaveProperty('member_hold');
+          expect(row).not.toHaveProperty('member_paid_only');
+        }
+      });
+
+      it('getConversationAllPage > given a reversed order with no note > then it reads rejected and keeps the reason its own word gives', async () => {
+        const result = await run([
+          thb('c-reversed', 'reversed', 6, { offer_name_display: 'Shopee' }),
+        ]);
+
+        expect(result.data[0]).toEqual(
+          expect.objectContaining({
+            conversion_status: 'rejected',
+            rejection_reason_type: 'cancelled_or_returned',
+            rejection_brand: 'Shopee',
+          }),
+        );
+      });
+    });
   });
 
   // ---------------------------------------------------------------------------

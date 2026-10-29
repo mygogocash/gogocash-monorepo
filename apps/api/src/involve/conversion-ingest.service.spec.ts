@@ -21,6 +21,7 @@ import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
@@ -577,6 +578,169 @@ describe('ConversionIngestService', () => {
     for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
       expect(update).not.toHaveProperty('hold_release');
     }
+  });
+
+  describe('order number keys (#3132)', () => {
+    const base = {
+      offer_id: 1,
+      merchant_id: 77,
+      offer_name: 'Lazada TH',
+      conversion_status: 'pending',
+      aff_sub1: `user_id:${HEX24}`,
+    };
+
+    it('stores the order-number keys the row names', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 130,
+        adv_sub2: ' lzd-555 ',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-555']);
+    });
+
+    it('a feed cannot set them: they are computed from the row', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 131,
+        order_number_keys: ['FORGED-1'],
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('keeps the keys of the stored order fields when a write does not carry them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 132,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-777',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({ ...base, conversion_id: 132 });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-777']);
+    });
+
+    it('a rejected write keeps the keys of the stored order fields, which the hold never reads (#3132)', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 135,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-888',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 135,
+        conversion_status: 'rejected',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.conversion_status).toBe('rejected');
+      expect(persisted.order_number_keys).toEqual(['LZD-888']);
+    });
+
+    it('a held write still carries the keys of its stored and written order fields (#3114, #3132)', async () => {
+      // The compensation lookup, as in conversion-ingest.compensated-order.spec.ts:
+      // the member has a compensation for the order, so the write is held.
+      const compensatedOrder = {
+        _id: new Types.ObjectId(),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      };
+      const compensationQuery = {
+        sort: () => compensationQuery,
+        select: () => compensationQuery,
+        lean: async () => compensatedOrder,
+      };
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: conversionModel,
+          },
+          { provide: getModelToken(Offer.name), useValue: offerModel },
+          { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+          { provide: getModelToken(User.name), useValue: userModel },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: { findOne: jest.fn(() => compensationQuery) },
+          },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+        ],
+      }).compile();
+      const holding = moduleRef.get(ConversionIngestService);
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 136,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-901',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await holding.upsertConversion({
+        ...base,
+        conversion_id: 136,
+        adv_sub5: 'LZD-902',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.flag_reason).toBe('order_compensated');
+      expect([...persisted.order_number_keys].sort()).toEqual([
+        'LZD-901',
+        'LZD-902',
+      ]);
+    });
+
+    it('stores an empty list for a quest reward, which names no order', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 133,
+        adv_sub2: 'QUEST-123',
+        quest_synthetic_reward: true,
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('hands the keys to the lifecycle write too', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const withLifecycle = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await withLifecycle.upsertConversion({
+        ...base,
+        conversion_id: 134,
+        adv_sub2: 'LZD-558',
+      });
+
+      expect(lifecycle.ingest.mock.calls[0][0].order_number_keys).toEqual([
+        'LZD-558',
+      ]);
+    });
   });
 
   describe('upsertFromPostback > attribution', () => {
@@ -2672,6 +2836,99 @@ describe('ConversionIngestService', () => {
         expect.objectContaining({ status: 'quarantined' }),
       );
     });
+
+    // #3107 (review L3 of #4479): the notice follows the lifecycle's verdict on
+    // this postback's write, not the status the postback carries. The service
+    // is built positionally with the lifecycle and notifications wired.
+    describe('a notice the stored order did not take (#3107)', () => {
+      const withLifecycle = (verdict: Record<string, unknown>) => {
+        const lifecycle = { ingest: jest.fn().mockResolvedValue(verdict) };
+        const svc = new ConversionIngestService(
+          conversionModel as never,
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+          lifecycle as never,
+          analytics as never,
+          notifications as never,
+        );
+        return { lifecycle, svc };
+      };
+      // What the forward-only guard returns for a late pending postback over a
+      // stored approved order (conversion-lifecycle.service.ts recordIgnoredRegression).
+      const REFUSED_LATE_PENDING = {
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+        high_water_version: 0,
+        ignore_reason: 'status_regression_ignored',
+      };
+
+      it.each([
+        ['unset', undefined],
+        ['set', CUT_OVER],
+      ])(
+        'given the paid-only cut-over is %s and the forward-only guard refuses a late pending postback for an approved order > then no tracked notice is sent',
+        async (_label, cutOver) => {
+          if (cutOver !== undefined) {
+            process.env.PAID_ONLY_WITHDRAW_FROM = cutOver;
+          }
+          const { lifecycle, svc } = withLifecycle(REFUSED_LATE_PENDING);
+
+          await expect(
+            svc.upsertFromPostback(trackedPostback({ conversion_id: '9130' })),
+          ).resolves.toBe('upserted');
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(lifecycle.ingest).toHaveBeenCalledWith(
+            expect.objectContaining({ conversion_status: 'pending' }),
+            { adapter: 'postback', authoritative: false },
+          );
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['stale', 'older than the stored order, so not written'],
+        ['excluded_synthetic', 'a quest prize row, not a member purchase'],
+      ])(
+        'given the lifecycle reports a pending postback %s (%s) > then no tracked notice is sent',
+        async (outcome) => {
+          const { lifecycle, svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9131' }),
+          );
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([['applied'], ['legacy_applied'], ['duplicate']])(
+        'given the lifecycle reports a pending postback %s, so the stored order says pending > then the tracked notice is sent once, as today',
+        async (outcome) => {
+          const { svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9132' }),
+          );
+
+          expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).toHaveBeenCalledWith({
+            userId: HEX24,
+            event: 'cashback.tracked',
+            occurrenceId: 'involve:conversion:9132',
+            vars: {
+              amount: '42.50',
+              currency: 'THB',
+              merchant: 'Shopee',
+              reference: '9132',
+            },
+          });
+        },
+      );
+    });
   });
 
   /**
@@ -3075,6 +3332,55 @@ describe('ConversionIngestService', () => {
       expect(sponsor.observeConversion).toHaveBeenCalledTimes(1);
       expect(sponsor.observeConversion.mock.calls[0][0]).toEqual(
         expect.objectContaining({ currency: 'USD', payout: 2 }),
+      );
+    });
+  });
+
+  describe('FX at ingest keeps what an earlier ingest stored (#3106)', () => {
+    it('reads the stored USD amounts with the pinned rate, so a re-pull keeps them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+      mockedConvertToUSD.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9201,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 123_456,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(conversionModel.findOne).toHaveBeenCalledWith(
+        { conversion_id: 9201 },
+        expect.objectContaining({
+          ingest_fx_rate: 1,
+          original_currency: 1,
+          ingest_fx_pending: 1,
+          payout: 1,
+          sale_amount: 1,
+          base_payout: 1,
+          bonus_payout: 1,
+        }),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 4.851821,
+          original_payout: 123_456,
+          ingest_fx_rate: 0.0000393,
+        }),
       );
     });
   });

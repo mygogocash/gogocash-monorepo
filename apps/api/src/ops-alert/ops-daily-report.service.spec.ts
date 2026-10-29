@@ -127,6 +127,11 @@ function harness(opts?: {
   /** #3100: what the owed-points counts answer, keyed by their cutoff. */
   owed?: { overdue?: number; tooOld?: number };
   owedError?: Error;
+  /** #3107 D36: the notice log's waiting postbacks for the window. */
+  awaitingPull?: jest.Mock;
+  /** #3107 D36: the order rows the confirmed check reads. */
+  awaitingPullOrders?: unknown[];
+  awaitingPullOrdersError?: Error;
 }) {
   const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
@@ -152,8 +157,17 @@ function harness(opts?: {
     }
     return 0;
   });
+  // #3107 D36: the order rows behind yesterday's waiting postbacks.
+  const conversionFind = jest.fn(() => ({
+    toArray: async () => {
+      if (opts?.awaitingPullOrdersError) throw opts.awaitingPullOrdersError;
+      return opts?.awaitingPullOrders ?? [];
+    },
+  }));
   const collection = jest.fn((name: string) =>
-    name === 'conversions' ? { countDocuments } : { aggregate },
+    name === 'conversions'
+      ? { countDocuments, find: conversionFind }
+      : { aggregate },
   );
   const select = jest.fn(() => ({
     lean: () => ({
@@ -180,11 +194,17 @@ function harness(opts?: {
     .mockResolvedValue({ status: opts?.dispatchStatus ?? 'sent' });
   const noticeTotals =
     opts?.noticeTotals ?? jest.fn().mockResolvedValue(NOTICE_TOTALS);
+  const awaitingPull =
+    opts?.awaitingPull ??
+    jest.fn().mockResolvedValue({ postbacks: 0, orders: [] });
   const service = new OpsDailyReportService(
     offerModel as never,
     opts?.opsAlerts ?? ({ dispatch } as never),
     opts?.failedTaps ?? NOT_RECORDED_YET,
-    { totalsBetween: noticeTotals } as never,
+    {
+      totalsBetween: noticeTotals,
+      awaitingPullBetween: awaitingPull,
+    } as never,
   );
   return {
     service,
@@ -196,6 +216,8 @@ function harness(opts?: {
     select,
     noticeTotals,
     countDocuments,
+    awaitingPull,
+    conversionFind,
   };
 }
 
@@ -1005,5 +1027,323 @@ describe('buildOpsDailyReport > #3115 no partner answer', () => {
       buildOpsDailyReport({ ...base, claimsNoAnswer: null }).vars
         .claimsNoAnswer,
     ).toBe('Could not be read');
+  });
+});
+
+/*
+ * #3107 D36: an Involve postback that would approve an order we store, or mark
+ * it paid, waits for the nightly re-read. The 06:00 report counts yesterday's
+ * waiting postbacks, the orders they name, and how many of those the re-read
+ * has confirmed since. Counts only; it never writes.
+ */
+describe('#3107 D36 > Involve postbacks that waited for the daily pull', () => {
+  // 03:30 Bangkok on 28 Sep: the nightly re-read, after every one of yesterday's postbacks.
+  const REREAD_AT = new Date('2026-09-27T20:30:00.000Z');
+  const LONG_AGO = new Date('2026-08-01T00:00:00.000Z');
+  const LATEST = new Date('2026-09-27T05:00:00.000Z');
+  const BEFORE = new Date(LATEST.getTime() - 1);
+  // Six postbacks on five orders (9102 got two).
+  const AWAITING_PULL = {
+    postbacks: 6,
+    orders: [
+      {
+        conversion_id: '9101',
+        latest_at: new Date('2026-09-27T03:00:00.000Z'),
+      },
+      {
+        conversion_id: '9102',
+        latest_at: new Date('2026-09-27T05:00:00.000Z'),
+      },
+      {
+        conversion_id: '9103',
+        latest_at: new Date('2026-09-27T06:00:00.000Z'),
+      },
+      {
+        conversion_id: '9104',
+        latest_at: new Date('2026-09-27T07:00:00.000Z'),
+      },
+      {
+        conversion_id: '9105',
+        latest_at: new Date('2026-09-27T08:00:00.000Z'),
+      },
+    ],
+  };
+  const AWAITING_PULL_ROWS = [
+    // An approval that waited; the re-read approved the order after it.
+    {
+      conversion_id: 9101,
+      source: 'involve',
+      conversion_status: 'approved',
+      partner_status: 'approved',
+      partner_approved_at: REREAD_AT,
+    },
+    // Involve's paid word for an order approved long ago; the re-read has since read paid.
+    {
+      conversion_id: 9102,
+      source: 'involve',
+      conversion_status: 'approved',
+      partner_status: 'paid',
+      partner_approved_at: LONG_AGO,
+      partner_paid_at: REREAD_AT,
+    },
+    // The re-read has not approved it.
+    { conversion_id: 9103, source: 'involve', conversion_status: 'pending' },
+    // An order approved long ago; the re-read has not read it as paid.
+    {
+      conversion_id: 9104,
+      source: 'involve',
+      conversion_status: 'approved',
+      partner_status: 'approved',
+      partner_approved_at: LONG_AGO,
+    },
+    // The re-read read it as rejected (a legacy row with no source).
+    { conversion_id: 9105, source: null, conversion_status: 'rejected' },
+  ];
+  const oneOrder = (conversionId: string) =>
+    jest.fn().mockResolvedValue({
+      postbacks: 1,
+      orders: [{ conversion_id: conversionId, latest_at: LATEST }],
+    });
+
+  it("counts yesterday's waiting postbacks, the orders they name, and how many of those the re-read has confirmed since", async () => {
+    const { service, dispatch, awaitingPull, conversionFind, offerModel } =
+      harness({
+        awaitingPull: jest.fn().mockResolvedValue(AWAITING_PULL),
+        awaitingPullOrders: AWAITING_PULL_ROWS,
+      });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+
+    expect(awaitingPull).toHaveBeenCalledWith(
+      'involve',
+      new Date('2026-09-26T17:00:00.000Z'),
+      new Date('2026-09-27T17:00:00.000Z'),
+    );
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      postbacksAwaitingPull: '6',
+      postbacksAwaitingPullOrders: '5',
+      postbacksAwaitingPullConfirmed: '2',
+    });
+    // One read: Involve and no-source rows, status and stamps only, with a time limit.
+    expect(conversionFind).toHaveBeenCalledTimes(1);
+    expect(conversionFind).toHaveBeenCalledWith(
+      {
+        conversion_id: { $in: [9101, 9102, 9103, 9104, 9105] },
+        source: { $in: ['involve', null] },
+      },
+      {
+        projection: {
+          _id: 0,
+          conversion_id: 1,
+          source: 1,
+          conversion_status: 1,
+          partner_status: 1,
+          partner_paid_at: 1,
+          partner_approved_at: 1,
+        },
+        maxTimeMS: 20000,
+      },
+    );
+    // Counts only: no order id in the table, and nothing is written.
+    expect(JSON.stringify(dispatch.mock.calls[0][0].table)).not.toMatch(
+      /910[1-5]/,
+    );
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+    expect(offerModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, Record<string, unknown> | null]>([
+    [
+      'approved by the re-read after the postback',
+      '1',
+      { conversion_status: 'approved', partner_approved_at: REREAD_AT },
+    ],
+    [
+      'approved at the instant of the latest postback',
+      '1',
+      { conversion_status: 'approved', partner_approved_at: LATEST },
+    ],
+    [
+      'approved before the postback and not paid',
+      '0',
+      { conversion_status: 'approved', partner_approved_at: BEFORE },
+    ],
+    [
+      'approved before the postback and since read as paid',
+      '1',
+      {
+        conversion_status: 'approved',
+        partner_approved_at: BEFORE,
+        partner_paid_at: REREAD_AT,
+      },
+    ],
+    [
+      'approved with the paid word but no paid time',
+      '1',
+      { conversion_status: 'approved', partner_status: 'paid' },
+    ],
+    ['stored as the legacy paid status', '1', { conversion_status: 'paid' }],
+    ['approved with no approval time', '0', { conversion_status: 'approved' }],
+    ['still open', '0', { conversion_status: 'pending' }],
+    [
+      'held, with an approval time',
+      '0',
+      { conversion_status: 'quarantined', partner_approved_at: REREAD_AT },
+    ],
+    [
+      'rejected after Involve once paid it',
+      '0',
+      { conversion_status: 'rejected', partner_paid_at: BEFORE },
+    ],
+    ['no longer stored', '0', null],
+  ])(
+    'given an order %s > then confirmed since is %s',
+    async (_label, confirmed, row) => {
+      const { service, dispatch } = harness({
+        awaitingPull: oneOrder('9301'),
+        awaitingPullOrders: row
+          ? [{ conversion_id: 9301, source: 'involve', ...row }]
+          : [],
+      });
+
+      await service.sendDailyReport(NOW);
+
+      expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+        postbacksAwaitingPull: '1',
+        postbacksAwaitingPullOrders: '1',
+        postbacksAwaitingPullConfirmed: confirmed,
+      });
+    },
+  );
+
+  it('given two rows stored under one conversion id > then the order counts as confirmed only when both are', async () => {
+    const { service, dispatch } = harness({
+      awaitingPull: oneOrder('9301'),
+      awaitingPullOrders: [
+        {
+          conversion_id: 9301,
+          source: 'involve',
+          conversion_status: 'approved',
+          partner_approved_at: REREAD_AT,
+        },
+        { conversion_id: 9301, source: null, conversion_status: 'pending' },
+      ],
+    });
+
+    await service.sendDailyReport(NOW);
+
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      postbacksAwaitingPullOrders: '1',
+      postbacksAwaitingPullConfirmed: '0',
+    });
+  });
+
+  it('given no postback waited yesterday > then it reports zeros and reads no order', async () => {
+    const { service, dispatch, conversionFind } = harness();
+
+    await service.sendDailyReport(NOW);
+
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      postbacksAwaitingPull: '0',
+      postbacksAwaitingPullOrders: '0',
+      postbacksAwaitingPullConfirmed: '0',
+    });
+    expect(conversionFind).not.toHaveBeenCalled();
+  });
+
+  it('given the order read fails > then the confirmed count could not be read, and the rest still goes out', async () => {
+    const { service, dispatch } = harness({
+      awaitingPull: jest.fn().mockResolvedValue(AWAITING_PULL),
+      awaitingPullOrdersError: new Error('mongo timeout'),
+    });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      postbacksAwaitingPull: '6',
+      postbacksAwaitingPullOrders: '5',
+      postbacksAwaitingPullConfirmed: 'Could not be read',
+      involveNotices: '12',
+      unsentClaims: '4',
+    });
+  });
+
+  it('given the notice log cannot be read > then the waiting count could not be read, and the rest still goes out', async () => {
+    const { service, dispatch, conversionFind } = harness({
+      awaitingPull: jest.fn().mockRejectedValue(new Error('mongo timeout')),
+    });
+
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+
+    const { vars } = dispatch.mock.calls[0][0];
+    expect(vars.postbacksAwaitingPull).toBe('Could not be read');
+    expect(vars.postbacksAwaitingPullOrders).toBeUndefined();
+    expect(vars.postbacksAwaitingPullConfirmed).toBeUndefined();
+    expect(vars.involveNotices).toBe('12');
+    expect(conversionFind).not.toHaveBeenCalled();
+  });
+
+  it('given order ids that are not positive whole numbers > then they count as not confirmed and are never queried', async () => {
+    const { service, dispatch, conversionFind } = harness({
+      awaitingPull: jest.fn().mockResolvedValue({
+        postbacks: 2,
+        orders: [
+          { conversion_id: 'AB-12', latest_at: LATEST },
+          { conversion_id: '0', latest_at: LATEST },
+        ],
+      }),
+    });
+
+    await service.sendDailyReport(NOW);
+
+    expect(dispatch.mock.calls[0][0].vars).toMatchObject({
+      postbacksAwaitingPull: '2',
+      postbacksAwaitingPullOrders: '2',
+      postbacksAwaitingPullConfirmed: '0',
+    });
+    expect(conversionFind).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildOpsDailyReport > #3107 D36 waiting postbacks', () => {
+  const base = {
+    claims: { total: 0, shops: [] },
+    refresh: { pairs: 0, rows: [] },
+    failedTaps: { available: false as const },
+  };
+
+  it('leaves the section out when not handed, marks it when the notice log could not be read, and marks only the confirmed count when the order read failed', () => {
+    expect(
+      buildOpsDailyReport(base).vars.postbacksAwaitingPull,
+    ).toBeUndefined();
+    expect(
+      buildOpsDailyReport({ ...base, awaitingPull: null }).vars,
+    ).toMatchObject({ postbacksAwaitingPull: 'Could not be read' });
+    expect(
+      buildOpsDailyReport({
+        ...base,
+        awaitingPull: { postbacks: 2, orders: 1, confirmed: null },
+      }).vars,
+    ).toMatchObject({
+      postbacksAwaitingPull: '2',
+      postbacksAwaitingPullOrders: '1',
+      postbacksAwaitingPullConfirmed: 'Could not be read',
+    });
+    const { vars, table } = buildOpsDailyReport({
+      ...base,
+      awaitingPull: { postbacks: 3, orders: 2, confirmed: 1 },
+    });
+    expect(vars).toMatchObject({
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '2',
+      postbacksAwaitingPullConfirmed: '1',
+    });
+    expect(table).toEqual([]);
   });
 });

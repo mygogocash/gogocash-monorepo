@@ -161,6 +161,7 @@ function attach(
   service: ConversionIngestService,
   userId: string,
   audit = jest.fn(async () => undefined),
+  now?: Date,
 ) {
   return (
     service as unknown as {
@@ -177,6 +178,7 @@ function attach(
     idempotencyKey: `key-${userId}-000000`,
     verifyStateHash: () => true,
     audit,
+    ...(now ? { now } : {}),
   });
 }
 
@@ -298,5 +300,34 @@ describe('claim-attach on the legacy lifecycle path (#3103)', () => {
       { upsert: true },
     );
     expect(row().conversion_status).toBe('quarantined');
+  });
+});
+
+describe('claim-attach dates the approval it restores (#3107 D3)', () => {
+  const ATTACHED_AT = new Date('2026-10-22T05:00:00.000Z');
+
+  it('stores the approval time in the same write as the approved status', async () => {
+    const { service, row } = build();
+
+    await expect(
+      attach(service, USER_ID, undefined, ATTACHED_AT),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: ATTACHED_AT,
+    });
+  });
+
+  it('keeps the approval time through untagged Involve re-reads', async () => {
+    const { service, row } = build();
+    await attach(service, USER_ID, undefined, ATTACHED_AT);
+
+    await service.upsertFromAuthoritativePull({ ...UNTAGGED_PULL }, 'involve');
+    await service.upsertFromAuthoritativePull({ ...UNTAGGED_PULL }, 'involve');
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: ATTACHED_AT,
+    });
   });
 });

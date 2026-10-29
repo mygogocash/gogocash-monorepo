@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -41,6 +42,7 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: mocks.apiRole,
     can: (permission: string) =>
       permission === "brands:manage" && mocks.canManageBrands,
   }),
@@ -234,6 +236,7 @@ describe("BrandCountryPageClient", () => {
       warnings: [],
     });
     mocks.canManageBrands = true;
+    mocks.apiRole = "superadmin";
     mocks.replace.mockReset();
     mocks.fetcher.mockReset().mockResolvedValue([
       { _id: "c1", name: "Marketplace" },
@@ -635,6 +638,62 @@ describe("BrandCountryPageClient", () => {
     expect(mocks.getBrandDeleteWarnings).toHaveBeenCalledWith("b-shopee");
   });
 
+  // #2890 slice 2: PATCH /admin/brand-pages/:brandId/:country and PUT
+  // .../main-link are Super Admin only on the API, so only a Super Admin sees
+  // Brand info Edit and "Make main link".
+  describe("who may change the brand page (#2890)", () => {
+    it.each([["approver"], ["support"], ["viewer"], [undefined]])(
+      "given the %s role > then Brand info has no Edit and says only a Super Admin can change it",
+      async (role) => {
+        mocks.apiRole = role;
+        renderPage();
+        const card = await brandInfoCard();
+
+        expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+        expect(
+          card.getByText("Only a Super Admin can change brand info."),
+        ).toBeInTheDocument();
+        expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([["approver"], ["support"], ["viewer"], [undefined]])(
+      "given the %s role > then no programme offers Make main link, and the note says only a Super Admin can pick one",
+      async (role) => {
+        mocks.apiRole = role;
+        mocks.getBrandPage.mockResolvedValue(LAZADA);
+        renderPage("b-lazada");
+
+        expect(
+          await screen.findByText(
+            /No main link for TH yet\. Only a Super Admin can pick one\./,
+          ),
+        ).toBeInTheDocument();
+        await programmeRow("Lazada Talent (TH)");
+        expect(
+          screen.queryAllByRole("button", { name: /Make main link/ }),
+        ).toHaveLength(0);
+      },
+    );
+
+    it.each([["superadmin"], ["super_admin"]])(
+      "PIN: given the %s role > then Brand info offers Edit and a live programme offers Make main link",
+      async (role) => {
+        mocks.apiRole = role;
+        mocks.getBrandPage.mockResolvedValue(LAZADA);
+        renderPage("b-lazada");
+
+        const card = await brandInfoCard();
+        expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+        expect(
+          within(await programmeRow("Lazada Talent (TH)")).getByRole("button", {
+            name: /Make main link/,
+          }),
+        ).toBeInTheDocument();
+      },
+    );
+  });
+
   describe("suggested main link (#2879)", () => {
     const candidate = (
       over: Partial<LinkSuggestionCandidate>,
@@ -755,6 +814,31 @@ describe("BrandCountryPageClient", () => {
         within(await programmeRow("Lazada - CPS")).queryByText("Suggested"),
       ).toBeNull();
       expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
+    });
+
+    it("given an admin who cannot pick the main link > then the suggestion says a Super Admin makes the change", async () => {
+      mocks.apiRole = "approver";
+      mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(
+        panel.getByText(
+          "Nothing changes until a Super Admin makes it the main link.",
+        ),
+      ).toBeInTheDocument();
+      expect(panel.queryByText(/an admin uses “Make main link”/)).toBeNull();
+    });
+
+    it("given an admin who cannot pick the main link and rates that cannot be compared > then the warning asks a Super Admin to pick", async () => {
+      mocks.apiRole = "approver";
+      mocks.getBrandPage.mockResolvedValue(LAZADA_NOT_COMPARABLE);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(
+        panel.getByText(/then ask a Super Admin to pick the main link\./),
+      ).toBeInTheDocument();
     });
 
     it("given links whose rates cannot be compared (two partners) > then no link is named, the reason and the partner warning show, and the help names the member rate", async () => {

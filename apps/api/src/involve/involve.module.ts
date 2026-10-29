@@ -27,6 +27,10 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import {
   WalletAdjustment,
@@ -100,6 +104,7 @@ import {
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       {
         name: AffiliateMintReservation.name,

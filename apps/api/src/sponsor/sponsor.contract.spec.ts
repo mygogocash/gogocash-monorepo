@@ -224,4 +224,26 @@ describe('sponsor.contract money helpers', () => {
     expect(thbToSatang(1.5)).toBe(150);
     expect(satangToThb(10000)).toBe(100);
   });
+
+  it('cuts THB to satang, never rounds up (#3106)', () => {
+    expect(thbToSatang(12.349)).toBe(1234);
+    expect(thbToSatang(0.009)).toBe(0);
+  });
+
+  it('settles float noise, so a whole satang is never lost (#3106)', () => {
+    expect(thbToSatang(6.37)).toBe(637);
+    expect(thbToSatang(12.34)).toBe(1234);
+    expect(thbToSatang(0.1 + 0.2)).toBe(30);
+    // 1.15 x 100 is 114.99999999999999 in binary: a bare Math.trunc gives 114.
+    expect(thbToSatang(1.15)).toBe(115);
+  });
+
+  it('still rejects a negative or non-finite amount', () => {
+    expect(() => thbToSatang(-0.01)).toThrow(
+      'thbToSatang: amount must be a finite non-negative number',
+    );
+    expect(() => thbToSatang(Number.NaN)).toThrow(
+      'thbToSatang: amount must be a finite non-negative number',
+    );
+  });
 });

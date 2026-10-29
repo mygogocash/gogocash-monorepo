@@ -32,7 +32,9 @@ import { useGuideStyles } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
+import { useProfileInfoEmailChange } from "./useProfileInfoEmailChange";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
+import { useProfileInfoPhoneChange } from "./useProfileInfoPhoneChange";
 import { useProfileInfoSave } from "./useProfileInfoSave";
 
 /** Today's four ways in, by their own brand names (Apple and X stay dormant, as today). */
@@ -113,6 +115,8 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
   const toast = useToast();
   const { save, saving, values } = useProfileInfoSave(session, profileResource);
   const password = useProfileInfoPassword(session);
+  const emailChange = useProfileInfoEmailChange(session);
+  const phoneChange = useProfileInfoPhoneChange(session);
   const signIn = useSignInRows();
   const postcode = usePostcodeLookup();
   const storedPhoto = typeof session.avatar_url === "string" && session.avatar_url.trim() ? session.avatar_url.trim() : null;
@@ -127,6 +131,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
         <ProfileInfoGuide
           address={{ address: values.address, city: values.city, country: values.country, state: values.state, zip: values.zip }}
           email={resolveProfileEmail(session)}
+          emailChange={emailChange}
           initial={(resolveProfileInitials(session) ?? "").charAt(0)}
           myInfo={{ birthdate: values.birthdate, gender: values.gender, username: values.username }}
           name={name}
@@ -149,6 +154,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           onToggleSignIn={signIn.toggle}
           password={password}
           phone={phone}
+          phoneChange={phoneChange}
           photo={{
             busy: photo.uploading,
             // After a Terms refusal the same tap opens the Terms prompt, as today's photo does.

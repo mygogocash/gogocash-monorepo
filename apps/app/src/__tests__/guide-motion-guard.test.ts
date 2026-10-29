@@ -28,7 +28,9 @@ export const GUIDE_RAW_PRESSABLE_ALLOWLIST: ReadonlyMap<string, string> = new Ma
 export const GUIDE_SHEET_PRESENCE_EXEMPT: ReadonlyMap<string, readonly string[]> = new Map([
   ["src/screens/guide/invite/InviteInfoSheets.tsx", ["src/screens/guide/invite/InviteGuide.tsx"]],
   ["src/screens/guide/invite/InviteShareSheet.tsx", ["src/screens/guide/invite/InviteGuide.tsx"]],
+  ["src/screens/guide/profileInfo/ProfileInfoEmailChangeSheet.tsx", ["src/screens/guide/profileInfo/ProfileInfoGuide.tsx"]],
   ["src/screens/guide/profileInfo/ProfileInfoGuideParts.tsx", ["src/screens/guide/profileInfo/ProfileInfoGuideEdit.tsx"]],
+  ["src/screens/guide/profileInfo/ProfileInfoPhoneChangeSheet.tsx", ["src/screens/guide/profileInfo/ProfileInfoGuide.tsx"]],
   ["src/screens/guide/quest/QuestShareSheet.tsx", ["src/screens/guide/quest/QuestGuide.tsx"]],
   ["src/screens/guide/settings/SettingsGuideParts.tsx", ["src/screens/guide/settings/SettingsGuide.tsx"]],
   [

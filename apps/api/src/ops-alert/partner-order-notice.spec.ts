@@ -1,5 +1,6 @@
 import {
   INVOLVE_NOTICE_SILENCE_AFTER_MS,
+  POSTBACK_AWAITS_PULL_NOTICE_REASON,
   bangkokDayKey,
   isConversionSaveFailureAlertEnabled,
   isInvolveNoticeSilenceAlertEnabled,
@@ -57,6 +58,13 @@ describe('partner-order-notice settings (#3133)', () => {
     // 20:00 UTC on 27 Sep is 03:00 Bangkok on 28 Sep.
     expect(bangkokDayKey(new Date('2026-09-27T20:00:00.000Z'))).toBe(
       '2026-09-28',
+    );
+  });
+
+  it('#3107 D36 > names the reason the ingest logs for a postback that waits for the daily pull, and it survives the closed-vocabulary filter', () => {
+    expect(POSTBACK_AWAITS_PULL_NOTICE_REASON).toBe('postback_awaits_pull');
+    expect(noticeCode(POSTBACK_AWAITS_PULL_NOTICE_REASON)).toBe(
+      'postback_awaits_pull',
     );
   });
 });

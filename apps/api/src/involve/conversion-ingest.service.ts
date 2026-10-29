@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
+  Conversion,
+} from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
@@ -21,6 +24,7 @@ import {
   lockConfirmedCashback,
 } from 'src/withdraw/cashback-lock';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
 import {
@@ -127,6 +131,7 @@ import {
   orderCompensationKeysFilter,
   orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -204,6 +209,18 @@ interface NetworkNoticeTrail {
   phase: 'lookup' | 'save';
   /** Set only when the notice was skipped on purpose, never on a failure. */
   dropped?: 'released_row_postback';
+}
+
+/**
+ * #3107: the lifecycle's verdict on one write, filled in place by
+ * `storeConversion` for a caller that acts on it after the write. Only
+ * `upsertFromPostback` passes one, for its tracked notice; every other caller
+ * reads the returned payload as before. One object per call, so concurrent
+ * postbacks never share a verdict. It stays empty when nothing was written (a
+ * refusal returns null before any write).
+ */
+interface ConversionWriteReceipt {
+  outcome?: ConversionLifecycleOutcome['outcome'];
 }
 
 /**
@@ -451,12 +468,17 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
-  // #3107: the approval time is ours too, written by `recordApprovedTime`; a
-  // feed that could set it could date its own approval before the paid-only
-  // cut-over.
+  // #3107: the approval time is ours too, written by `recordApprovedTime` and,
+  // with the status they restore, by a reviewed release or claim-attach
+  // (`reviewedApprovalStamp`); a feed that could set it could date its own
+  // approval before the paid-only cut-over.
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
+  // #3132: the order-number keys are ours, computed by `stampOrderNumberKeys`
+  // from the row's own order fields. A feed that could set them could make an
+  // order findable under a number it does not name.
+  'order_number_keys',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -483,7 +505,11 @@ function stripInternalAttributionFields(
   }
 }
 
-/** Outcomes after which the stored row carries the partner's word (#3484). */
+/**
+ * Outcomes after which the stored row carries the partner's word (#3484): the
+ * write kept this notice, so the stored status is the notice's own. #3107: the
+ * postback's tracked notice is sent only after one of them.
+ */
 const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'applied',
   'legacy_applied',
@@ -556,6 +582,33 @@ function postbackAwaitsPull(
     canonicalConversionStatus(incomingStatus) === 'approved' &&
     canonicalConversionStatus(stored.conversion_status) !== 'approved'
   );
+}
+
+/**
+ * #3107 D3: the approval time a reviewed hold release or claim-attach writes
+ * in the same lifecycle write as the status it restores. The member first sees
+ * such an order as approved at that moment, so it is dated then: an order
+ * bought before the paid-only cut-over and released after it waits for the
+ * partner's payment like any order approved after it. Written only when the
+ * restored status is approved and the row stores no approval time (absent or
+ * null, the test `recordApprovedTime`'s filter makes); a stored time is kept,
+ * so the stamp stays write-once. In the status write itself, a later failure
+ * (the audit callback, the score) cannot leave the approved row unstamped, and
+ * a release or attach refused or replayed before that write writes nothing.
+ */
+function reviewedApprovalStamp(
+  stored: Record<string, unknown>,
+  restoredStatus: string,
+  at: Date,
+): { partner_approved_at?: Date } {
+  if (canonicalConversionStatus(restoredStatus) !== 'approved') return {};
+  if (
+    stored.partner_approved_at !== undefined &&
+    stored.partner_approved_at !== null
+  ) {
+    return {};
+  }
+  return { partner_approved_at: at };
 }
 
 /**
@@ -909,6 +962,10 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
+    // #3106: the brand-terms history the purchase-terms stamp reads.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {}
 
   /**
@@ -1404,6 +1461,27 @@ export class ConversionIngestService {
   }
 
   /**
+   * #3132: sets `order_number_keys` on a write to the keys the stored row will
+   * name once the write lands (`orderNumberKeysAfterWrite`): the stored row's
+   * order fields, read as the hold reads them, overlaid by the write's own
+   * values. `stored` is the write-time read the hold uses, passed in, so this
+   * makes no read. An empty list is set too, so a row that carries the field has
+   * been keyed. Every insert and update the ingest makes through
+   * `storeConversion` passes here. The quarantine release and the claim attach
+   * write a copy of the stored row, so they keep its keys and add none; the
+   * backfill keys a row stored before this change.
+   */
+  private stampOrderNumberKeys(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+  ): void {
+    row[CONVERSION_ORDER_NUMBER_KEYS_FIELD] = orderNumberKeysAfterWrite(
+      stored as Record<string, unknown> | null,
+      row,
+    );
+  }
+
+  /**
    * #3114: the member's compensation for any of the order keys, or null. One
    * `$in` read on the `user_id` index, scoped to one member. Null without the
    * model, a member or a key: no keys means no read.
@@ -1448,22 +1526,27 @@ export class ConversionIngestService {
    * #3114: hold a partner row for an order its member was compensated for, in
    * every lane (storeConversion is the one write gate). A rejection passes. A row
    * that already pays is never moved: money is never taken back, and an operator
-   * write skips the lifecycle's forward-only rule, so the stored status is read
-   * here. A held row stays held: a write that does not name the compensated order
-   * keeps the hold the stored row already carries. The keys looked up are the
-   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
-   * rejection that already landed cannot let a later write release the hold,
-   * whichever order-like value that write carries. Logs carry no member id and no
-   * amounts.
+   * write skips the lifecycle's forward-only rule, so the stored status comes
+   * from `stored`. A held row stays held: a write that does not name the
+   * compensated order keeps the hold the stored row already carries. The keys
+   * looked up are the union of the write's own keys and the stored row's keys
+   * (#3114 round 3), so a rejection that already landed cannot let a later write
+   * release the hold, whichever order-like value that write carries. Logs carry
+   * no member id and no amounts.
+   *
+   * #3132: `stored` is the write-time read of the stored row that storeConversion
+   * makes once per write, shared with the order-number keys. The hold makes no
+   * read of its own. It is null when the write names no conversion id or the row
+   * is not stored yet.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
+    stored: StoredTrustState | null,
   ): Promise<Record<string, unknown>> {
     if (isRejectedConversionStatus(row.conversion_status)) return row;
     const source = (
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
-    const stored = await this.findPostbackPredecessor(row, source);
     const orderKeys = [
       ...new Set([
         ...orderNumberKeysOf(row),
@@ -1831,6 +1914,9 @@ export class ConversionIngestService {
     let phase: 'lookup' | 'save' = 'lookup';
     let payload: ReturnType<typeof mapPostbackQueryToConversion> = null;
     let finalized: Record<string, unknown> | null;
+    // #3107: the lifecycle's verdict on this postback's write, for the tracked
+    // notice at the end.
+    const writeReceipt: ConversionWriteReceipt = {};
     try {
       const manualActivation =
         claimedUserId !== null && Number.isInteger(providerOfferId)
@@ -2012,6 +2098,7 @@ export class ConversionIngestService {
         partnerWord === undefined
           ? null
           : { network: 'involve', word: partnerWord },
+        writeReceipt,
       );
     } catch (error) {
       this.noteInvolveNotice({
@@ -2053,7 +2140,9 @@ export class ConversionIngestService {
     // Use the post-linkage payload. Manual activation identity checks run
     // during upsertConversion and may quarantine a row that passed the issued
     // mint guard above; side effects must reflect that final durable state.
-    await this.notifyCashbackTracked(finalized);
+    // #3107: and the lifecycle's verdict, so a notice the order did not take
+    // (a late pending the forward-only guard refused) sends nothing.
+    await this.notifyCashbackTracked(finalized, writeReceipt.outcome);
 
     return 'upserted';
   }
@@ -2118,11 +2207,24 @@ export class ConversionIngestService {
    * (`waitsForPartnerPayment`), so the vars carry `withdrawableWhen:
    * 'partner_paid'` and the copy says so. Unset adds nothing: the vars are
    * exactly what they were.
+   *
+   * #3107 (review L3 of #4479): only for a notice the stored order took.
+   * `writeOutcome` is the lifecycle's verdict on this postback's write. The
+   * forward-only guard refuses a late `pending` for an order already approved,
+   * paid or rejected (`ignored_regression`, logged `status_regression_ignored`),
+   * and a `stale` notice is not written either. The payload still says
+   * `pending` but the order does not, so nothing is sent; nor for
+   * `excluded_synthetic`, a quest prize row rather than a purchase. A
+   * `duplicate` leaves the order as this notice says, so it is sent: an order
+   * the pull stored as pending first still gets its one notice, and the
+   * delivery ledger fences repeats. No verdict recorded sends nothing.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,
+    writeOutcome: ConversionWriteReceipt['outcome'],
   ): Promise<void> {
     if (!this.notifications) return;
+    if (!PARTNER_WORD_WRITTEN_OUTCOMES.has(writeOutcome)) return;
     if (String(payload.conversion_status ?? '').toLowerCase() !== 'pending') {
       return;
     }
@@ -2347,21 +2449,30 @@ export class ConversionIngestService {
       authoritative: true,
     },
     partner: PartnerStatusReceipt | null = null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
-    return this.storeConversion(conversion, lifecycleOptions, null, partner);
+    return this.storeConversion(
+      conversion,
+      lifecycleOptions,
+      null,
+      partner,
+      writeReceipt,
+    );
   }
 
   /**
    * The write behind {@link upsertConversion}. A release receipt the
    * authoritative pull confirmed is passed beside the payload and never inside
    * it, because the payload is stripped of every internal field first (#3108).
-   * The partner's word (#3484) travels the same way.
+   * The partner's word (#3484) travels the same way, and so does the write
+   * receipt (#3107), which this fills with the lifecycle's verdict.
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     holdRelease: HoldReleaseReceipt | null,
     partner: PartnerStatusReceipt | null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
     stripInternalAttributionFields(providerConversion);
@@ -2436,10 +2547,23 @@ export class ConversionIngestService {
       }
       return null;
     }
+    // #3114, #3132: one write-time read of the stored row, shared by the
+    // compensation hold and the order-number keys, so a write still reads the
+    // stored row twice: the decision read and this one (#3108).
+    const writeSource = (
+      typeof pricing.priced.source === 'string' && pricing.priced.source
+        ? pricing.priced.source
+        : 'involve'
+    ) as NetworkSource;
+    const storedAtWrite = await this.findPostbackPredecessor(
+      pricing.priced,
+      writeSource,
+    );
     // #3114: a partner row for an order the member was compensated for is held
     // here, before any write, so the lifecycle and the direct write see it.
     const priced = (await this.holdCompensatedOrder(
       pricing.priced,
+      storedAtWrite,
     )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
@@ -2454,6 +2578,9 @@ export class ConversionIngestService {
           : 'involve',
       );
     }
+    // #3132: the order-number keys the admin search reads, from the row as it
+    // will be stored: its stored order fields overlaid by this write.
+    this.stampOrderNumberKeys(priced as Record<string, unknown>, storedAtWrite);
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would
@@ -2473,6 +2600,8 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
+      // #3107: the verdict for the caller (see `ConversionWriteReceipt`).
+      if (writeReceipt) writeReceipt.outcome = outcome.outcome;
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2529,9 +2658,10 @@ export class ConversionIngestService {
       // caller, and the provider's re-send comes back `duplicate`, which writes
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
-        await this.recordPartnerStatus(priced, partner);
-        // #3107 D3: after the word, as the last write of this branch. An
-        // `applied` write that names no prior status stamps only a row this
+        // #3107 D3: the approval time goes just before the word. The re-send
+        // that recovers a failed word write comes back `duplicate`, which never
+        // stamps, so a stamp left until after the word would be lost for good.
+        // An `applied` write that names no prior status stamps only a row this
         // ingest first stored (see `recordApprovedTime`).
         if (movedIntoApproved(outcome, priced)) {
           await this.recordApprovedTime(
@@ -2542,6 +2672,7 @@ export class ConversionIngestService {
               : undefined,
           );
         }
+        await this.recordPartnerStatus(priced, partner);
       }
       // #3106: last, after the partner word, so an order this write made
       // Confirmed (approved, or paid under the #3107 cut-over) is locked now.
@@ -2560,6 +2691,8 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    // #3107: this branch always writes the notice (`legacy_applied`, as below).
+    if (writeReceipt) writeReceipt.outcome = 'legacy_applied';
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
@@ -2712,6 +2845,8 @@ export class ConversionIngestService {
    * so the saved Max cap includes the saved upsize decision. A failure is
    * logged and swallowed: the purchase then keeps the live terms, as every
    * purchase did before #3106, and is never stamped later by a re-ingest.
+   * With BRAND_TERMS_HISTORY_FROM set, the terms are the ones in force at the
+   * purchase time (#3106).
    */
   private async stampPurchaseTerms(
     conversion: Record<string, unknown>,
@@ -2723,6 +2858,8 @@ export class ConversionIngestService {
           conversionModel: this.conversionModel as never,
           offerModel: this.offerModel as never,
           feeRateModel: (this.feeRateModel ?? null) as never,
+          termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
+          warn: (message: string) => this.logger.warn(message),
         },
         conversion,
         { firstStoredFrom },
@@ -2894,6 +3031,12 @@ export class ConversionIngestService {
               ingest_fx_pending: 1,
               flagged: 1,
               flag_reason: 1,
+              // #3106: the stored USD amounts, so a re-pull at the pinned rate
+              // keeps what an earlier ingest stored (no re-pricing).
+              payout: 1,
+              sale_amount: 1,
+              base_payout: 1,
+              bonus_payout: 1,
             },
           )
           .lean()
@@ -3434,6 +3577,8 @@ export class ConversionIngestService {
         released_from_status: QUARANTINE_STATUS,
         ...(release.note ? { release_note: release.note } : {}),
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, originalStatus, now),
     };
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
@@ -3730,6 +3875,8 @@ export class ConversionIngestService {
         claim_attach_reason: reason,
         claim_attach_idempotency_key: idempotencyKey,
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
     const change: ClaimAttachChange = {
       before: evaluation.before,
