@@ -25,6 +25,7 @@ describe('admin money operations HTTP boundary', () => {
   let app: INestApplication;
   const service = {
     listHeldConversions: jest.fn(async () => ({ rows: [] })),
+    listUnclaimedConversions: jest.fn(async () => ({ rows: [] })),
     previewHeldConversion: jest.fn(async () => ({ preview_token: 't' })),
     decideHeldConversion: jest.fn(async () => ({ released: true })),
     listStrandedMyCashbackAccounts: jest.fn(async () => ({ rows: [] })),
@@ -114,6 +115,26 @@ describe('admin money operations HTTP boundary', () => {
     },
   );
 
+  it('lists the unclaimed orders for a viewer with page and limit, HQ-scoped', async () => {
+    await request(app.getHttpServer())
+      .get('/admin/money-operations/unclaimed?page=2&limit=25')
+      .expect(200);
+    expect(service.listUnclaimedConversions).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 25 }),
+      HQ_ACCESS,
+    );
+  });
+
+  it.each(['limit=101', 'limit=0', 'page=0', 'page=abc', 'status=approved'])(
+    'rejects the unclaimed list query %s before it reaches the service',
+    async (query) => {
+      await request(app.getHttpServer())
+        .get(`/admin/money-operations/unclaimed?${query}`)
+        .expect(400);
+      expect(service.listUnclaimedConversions).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects malformed MyCashback ids and cohorts', async () => {
     await request(app.getHttpServer())
       .post('/admin/money-operations/mycashback/adjudicate')
@@ -151,6 +172,10 @@ describe('admin money operations HTTP boundary', () => {
       permissions: reflector.get(PERMISSIONS_KEY, proto[handler]),
     });
     expect(tier('listHeld')).toEqual({
+      roles: ['viewer'],
+      permissions: undefined,
+    });
+    expect(tier('listUnclaimed')).toEqual({
       roles: ['viewer'],
       permissions: undefined,
     });

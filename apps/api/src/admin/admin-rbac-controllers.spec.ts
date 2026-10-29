@@ -201,6 +201,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('money-operation routes keep their tiers', () => {
     const C = AdminMoneyOperationsController;
     expect(rolesOnMethod(C, 'listHeld')).toEqual(['viewer']);
+    // #3108 slice 3: read-only, HQ-only in the service, no permission.
+    expect(rolesOnMethod(C, 'listUnclaimed')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'listUnclaimed')).toEqual([]);
     for (const method of [
       'previewHeld',
       'decideHeld',

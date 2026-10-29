@@ -12,6 +12,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import {
+  ORDER_NUMBER_KEY_FIELDS,
+  orderNumberKeysOf,
+} from 'src/admin/rewards/compensation-order';
+import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
@@ -23,7 +27,10 @@ import {
 } from 'src/involve/conversion-ingest.service';
 import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
-import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
+import {
+  applyPostbackIntegrityQuarantine,
+  UNATTRIBUTED_LINK_REASON,
+} from 'src/involve/postback-attribution';
 import {
   buildCohortAggregationPipeline,
   compileAuditSummary,
@@ -38,6 +45,7 @@ import {
   type QuarantineEvidenceCollection,
 } from 'src/involve/quarantine-evidence';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
 import {
@@ -77,6 +85,16 @@ import {
   type AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
+import {
+  claimFenceRefusal,
+  claimMatchState,
+  claimRefsByOrderNumber,
+  matchClaims,
+  unclaimedAttachBlock,
+  type ClaimFenceRefusal,
+  type ClaimMatch,
+  type ClaimRef,
+} from './unclaimed-claims';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -97,6 +115,33 @@ const REFRESH_PREVIEW_MAX_PAGES = 50;
 const HELD_LIST_LIMIT = 500;
 const STRANDED_LIST_LIMIT = 200;
 const QUARANTINED = 'quarantined';
+/** The Unclaimed list: one page, 50 rows unless the caller asks for fewer. */
+const UNCLAIMED_DEFAULT_LIMIT = 50;
+/**
+ * Most open missing-order claims the fence reads. More than this is not read
+ * at all: the claims are unreadable, and the attach fails closed (#3108).
+ */
+const CLAIM_SCAN_LIMIT = 5_000;
+const CLAIM_READ_MAX_TIME_MS = 5_000;
+const CLAIM_FIELDS =
+  '_id user_id order_id orderId status offer_snapshot createdAt';
+const UNCLAIMED_FIELDS = [
+  ...new Set([
+    'conversion_id',
+    'source',
+    'offer_id',
+    'offer_name',
+    'market',
+    'payout',
+    'sale_amount',
+    'currency',
+    'datetime_conversion',
+    'ingest_fx_pending',
+    'createdAt',
+    'raw.original_conversion_status',
+    ...ORDER_NUMBER_KEY_FIELDS,
+  ]),
+].join(' ');
 
 /**
  * Why a held row cannot be released, in the order the reviewed-release path
@@ -127,6 +172,18 @@ type ApplyOutcome = {
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
 };
+
+/**
+ * The claims the fence read for one order, and the refusal it gave, if any. A
+ * refusal may carry no claims (the read failed, or the order names no number).
+ */
+type ClaimFence =
+  | { refusal: null; orderNumbers: string[]; match: ClaimMatch }
+  | {
+      refusal: ClaimFenceRefusal;
+      orderNumbers: string[];
+      match: ClaimMatch | null;
+    };
 
 /** Stable JSON: object keys sorted, so equal inputs hash equally. */
 function canonical(value: unknown): string {
@@ -171,6 +228,27 @@ function claimAttachParams(input: {
   return params;
 }
 
+/**
+ * What a claim-attach preview and its apply are bound to (#3108 slice 3): the
+ * claims, the order numbers, and the row fingerprint the ingest checked. The
+ * keys are in canonical order, so the hash is stable.
+ */
+function claimAttachState(
+  rowHash: string,
+  fence: { orderNumbers: readonly string[]; match: ClaimMatch },
+) {
+  return {
+    claims: claimMatchState(fence.match),
+    order_numbers: [...fence.orderNumbers],
+    row: rowHash,
+  };
+}
+
+/** `member_claim` when a member claimed the order, otherwise `no_claim`. */
+function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
+  return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
+}
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -190,6 +268,15 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (raw as Record<string, unknown>)
     : {};
+}
+
+/** A stored amount as exact decimal text, or null when it is not a plain decimal. */
+function safeDecimalText(value: unknown): string | null {
+  try {
+    return decimalText(value);
+  } catch {
+    return null;
+  }
 }
 
 /** THB entries of a MyCashback balance, summed exactly (mirrors sumMyCashbackThb). */
@@ -258,6 +345,8 @@ export class AdminMoneyOperationsService {
     private readonly conversionIngest: ConversionIngestService,
     private readonly jobService: JobService,
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(MissionOrder.name)
+    private readonly claimModel: Model<MissionOrder>,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -811,15 +900,33 @@ export class AdminMoneyOperationsService {
       };
     }
     const { state_hash: stateHash, ...change } = preview;
+    // The claim fence (#3108 slice 3), after every ingest fence above. A
+    // refusal is an answer, not a preview to confirm.
+    const fence = await this.claimFence(params);
+    if (fence.refusal !== null) {
+      return {
+        summary: {
+          ...params,
+          attachable: false,
+          refusal: fence.refusal,
+          order_numbers: fence.orderNumbers,
+          claims: fence.match?.claims ?? [],
+        },
+      };
+    }
     return this.savePreview(
       'conversion.claim_attach',
       actor,
       params,
-      stateHash,
+      claimAttachState(stateHash, fence),
       {
         ...change,
         order_id: params.order_id,
         payout: decimalText(change.evidence.payout),
+        sale_amount: safeDecimalText(change.evidence.sale_amount),
+        order_numbers: fence.orderNumbers,
+        claims: fence.match.claims,
+        evidence_kind: evidenceKindOf(fence.match),
       },
     );
   }
@@ -868,6 +975,32 @@ export class AdminMoneyOperationsService {
       },
       async (preview) => {
         const reason = String(input.reason).trim();
+        // The claim fence, read again here (#3108 slice 3): a claim filed,
+        // withdrawn or moved since the preview is refused before any write.
+        const fence = await this.claimFence(params);
+        if (fence.refusal !== null) {
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.claim_attach_refused',
+            entity_type: 'conversion',
+            entity_id: params.conversion_id,
+            summary: `Claim-attach refused for conversion ${params.conversion_id}: ${fence.refusal}`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason,
+              order_id: params.order_id,
+              refusal: fence.refusal,
+              subject_ids: [params.user_id],
+              claim_ids: (fence.match?.claims ?? []).map((ref) => ref.claim_id),
+            },
+          });
+          return {
+            status: 'refused',
+            result: { attached: false, reason: fence.refusal },
+          };
+        }
         let applied: ClaimAttachChange | undefined;
         const result =
           await this.conversionIngest.attachClaimMemberToUnattributedConversion(
@@ -879,7 +1012,8 @@ export class AdminMoneyOperationsService {
               orderId: params.order_id,
               idempotencyKey: input.idempotency_key,
               verifyStateHash: (stateHash) =>
-                hashState(stateHash) === preview.state_hash,
+                hashState(claimAttachState(stateHash, fence)) ===
+                preview.state_hash,
               audit: async (change, session) => {
                 applied = change;
                 await this.adminActivity.appendRequired(
@@ -898,6 +1032,10 @@ export class AdminMoneyOperationsService {
                       subject_ids: [params.user_id],
                       before: change.before,
                       after: change.after,
+                      evidence_kind: evidenceKindOf(fence.match),
+                      claim_ids: fence.match.claims
+                        .filter((ref) => ref.user_id === params.user_id)
+                        .map((ref) => ref.claim_id),
                     },
                   },
                   session,
@@ -959,6 +1097,154 @@ export class AdminMoneyOperationsService {
         };
       },
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Unclaimed: held untagged Involve orders no member can see (#3108 slice 3)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * One page of the held `unattributed_manual_link` Involve orders, each with
+   * the missing-order claims that name one of its order numbers. Read only,
+   * HQ only. No name, email or phone. The claimant member ids are returned,
+   * because Attach member needs them, and viewers already see them on Missing
+   * Conversions.
+   */
+  async listUnclaimedConversions(
+    query: { page?: number; limit?: number },
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? UNCLAIMED_DEFAULT_LIMIT;
+    const filter = {
+      conversion_status: QUARANTINED,
+      flag_reason: UNATTRIBUTED_LINK_REASON,
+    };
+    const [found, total] = await Promise.all([
+      this.conversionModel
+        .find(filter as never)
+        .select(UNCLAIMED_FIELDS)
+        .sort({ createdAt: 1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.conversionModel.countDocuments(filter as never).exec(),
+    ]);
+    const rows = found as unknown as Record<string, unknown>[];
+    const entries = rows.map((row) => ({
+      row,
+      numbers: orderNumberKeysOf(row),
+    }));
+    // One claim read per page, and only when some row names an order number.
+    const index = entries.some((entry) => entry.numbers.length > 0)
+      ? await this.readClaimIndex()
+      : new Map<string, ClaimRef[]>();
+
+    return {
+      rows: entries.map(({ row, numbers }) => {
+        const match = index ? matchClaims(numbers, index) : null;
+        const partnerStatus = rawOf(row).original_conversion_status;
+        const awaitingFx = row.ingest_fx_pending === true;
+        return {
+          conversion_id: String(row.conversion_id ?? ''),
+          source: row.source ?? null,
+          offer_id: row.offer_id ?? null,
+          offer_name: row.offer_name ?? null,
+          market: row.market ?? null,
+          payout: safeDecimalText(row.payout),
+          sale_amount: safeDecimalText(row.sale_amount),
+          currency: row.currency ?? null,
+          partner_status: partnerStatus ?? null,
+          ordered_at: row.datetime_conversion ?? null,
+          held_since: row.createdAt ?? null,
+          awaiting_fx: awaitingFx,
+          order_numbers: numbers,
+          claims: match?.claims ?? [],
+          claimant_ids: match?.claimant_ids ?? [],
+          attach_block: unclaimedAttachBlock({
+            source: row.source,
+            partnerStatus,
+            awaitingFx,
+            orderNumbers: numbers,
+            match,
+          }),
+        };
+      }),
+      page,
+      limit,
+      total,
+      claims_complete: index !== null,
+      payout_by_currency: sumDecimalsByCurrency(
+        rows
+          .filter((row) => safeDecimalText(row.payout) !== null)
+          .map((row) => ({ amount: row.payout, currency: row.currency })),
+      ),
+    };
+  }
+
+  /**
+   * Every open missing-order claim, indexed by order number, from one bounded
+   * read. Null when the read fails or finds more than CLAIM_SCAN_LIMIT claims:
+   * the caller then treats the claims as unreadable, never as absent. The logs
+   * carry the reason only, never an id.
+   */
+  private async readClaimIndex(): Promise<Map<string, ClaimRef[]> | null> {
+    try {
+      const rows = (await this.claimModel
+        .find({ status: { $ne: 'rejected' } } as never)
+        .select(CLAIM_FIELDS)
+        .limit(CLAIM_SCAN_LIMIT + 1)
+        .maxTimeMS(CLAIM_READ_MAX_TIME_MS)
+        .lean()
+        .exec()) as unknown as Record<string, unknown>[];
+      if (rows.length > CLAIM_SCAN_LIMIT) {
+        this.logger.warn('unclaimed_claims_scan_capped');
+        return null;
+      }
+      return claimRefsByOrderNumber(rows);
+    } catch (error) {
+      this.logger.warn(
+        `unclaimed_claims_read_failed reason=${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The claim fence for one Involve row and one member (#3108 slice 3). It
+   * reads the row's order numbers and the open claims that name them, then
+   * names the first fence that holds. An unreadable claim list refuses; it
+   * never reads as "no claim".
+   */
+  private async claimFence(params: {
+    conversion_id: string;
+    user_id: string;
+    order_id: string;
+  }): Promise<ClaimFence> {
+    const row = (await this.conversionModel
+      .findOne({
+        conversion_id: params.conversion_id,
+        source: { $in: ['involve', null] },
+      } as never)
+      .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!row) throw new NotFoundException('That conversion does not exist.');
+    const orderNumbers = orderNumberKeysOf(row);
+    const index = orderNumbers.length > 0 ? await this.readClaimIndex() : null;
+    const match = index ? matchClaims(orderNumbers, index) : null;
+    const refusal = claimFenceRefusal({
+      orderNumbers,
+      orderId: params.order_id,
+      userId: params.user_id,
+      match,
+    });
+    if (refusal !== null || match === null) {
+      return { refusal: refusal ?? 'claims_unreadable', orderNumbers, match };
+    }
+    return { refusal: null, orderNumbers, match };
   }
 
   // ---------------------------------------------------------------------------

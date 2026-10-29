@@ -1,12 +1,15 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   Equals,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -125,6 +128,25 @@ export class InvolveRefreshApplyDto extends MoneyOperationConfirmDto {
   @IsString()
   @Matches(COHORT)
   cohort: string;
+}
+
+/** `GET /admin/money-operations/unclaimed` (#3108 slice 3): one page of the list. */
+export class UnclaimedListQueryDto {
+  @ApiPropertyOptional({ minimum: 1, maximum: 1000, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
 
 const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;

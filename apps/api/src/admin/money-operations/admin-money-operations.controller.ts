@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 
@@ -18,6 +26,7 @@ import {
   InvolveRefreshPreviewDto,
   MyCashbackAdjudicationDto,
   MyCashbackAdjudicationPreviewDto,
+  UnclaimedListQueryDto,
 } from './dto/money-operation.dto';
 
 /**
@@ -30,6 +39,8 @@ import {
  * - held conversions: `approver` + conversion:manage, the tier the existing
  *   per-row release already uses (moves an existing row between states).
  *   The list is `viewer`, like the conversion table it narrows.
+ * - unclaimed orders (#3108 slice 3): the list is `viewer`, read only, one
+ *   page, HQ-only in the service. Attach member is the claim-attach below.
  * - MyCashback ownership: `approver` + withdraw:approve, the tier of the
  *   existing admin MyCashback claim (it decides whose withdrawal a balance
  *   funds).
@@ -58,6 +69,18 @@ export class AdminMoneyOperationsController {
   @Get('held-conversions')
   async listHeld(@Req() request: Request) {
     return this.service.listHeldConversions(
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  @Roles('viewer')
+  @Get('unclaimed')
+  async listUnclaimed(
+    @Query() query: UnclaimedListQueryDto,
+    @Req() request: Request,
+  ) {
+    return this.service.listUnclaimedConversions(
+      query,
       await this.adminScope.resolveFromRequest(request),
     );
   }
