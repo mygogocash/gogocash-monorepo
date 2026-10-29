@@ -5358,14 +5358,22 @@ describe('AdminService', () => {
         makeQuery({ _id: feeId, system: 25 }),
       );
 
+      const t0 = Date.now();
       await service.updateFeeRate(
         { system: 25 } as never,
         feeId,
         HQ_ACCESS,
         feeActor,
       );
+      const t1 = Date.now();
 
       expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      // #3106: the fee % version takes effect at the save, not a later instant.
+      const at = (
+        brandTermsVersionModel.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
       expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
         [
           expect.objectContaining({
@@ -5878,13 +5886,21 @@ describe('AdminService', () => {
         }),
       );
 
+      const t0 = Date.now();
       await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
         id: 'admin-7',
         label: 'ploy.k',
         role: 'superadmin',
       });
+      const t1 = Date.now();
 
       expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      // #3106: the brand save's version takes effect at the save, not a later instant.
+      const at = (
+        brandTermsVersionModel.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
       expect(brandTermsVersionModel.create.mock.calls[0]).toEqual([
         [
           expect.objectContaining({

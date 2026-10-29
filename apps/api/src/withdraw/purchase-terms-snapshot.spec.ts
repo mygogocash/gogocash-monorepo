@@ -517,6 +517,12 @@ describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#
     );
     expect(await stamp(d)).toBe('stamped');
     expect(rows[0]).toMatchObject({ terms_fee_percent: 30, terms_max_cap: 25 });
+    // The later-save lookup is keyed to the manual offer, not the network's offer with the same id.
+    expect(d.termsVersionModel.findOne.mock.calls[1][0]).toMatchObject({
+      scope: 'offer',
+      offer_source: 'manual',
+      offer_id: 42,
+    });
   });
 
   it('reads the first save after the purchase, earliest first, per scope and brand', async () => {
@@ -766,6 +772,50 @@ describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#
     ]);
     expect(await stamp(d)).toBe('offer_missing');
     expect(rows[0]).not.toHaveProperty('terms_fee_percent');
+  });
+});
+
+describe('stampPurchaseTermsSnapshot: the upsize cap at the purchase time (#2845, #3106)', () => {
+  let previous: string | undefined;
+  beforeEach(() => {
+    previous = process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+    process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = '2026-10-01T00:00:00.000Z';
+  });
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+    } else {
+      process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = previous;
+    }
+  });
+
+  it('a purchase in a live upsize window with no saved decision keeps the upsize cap when a later save replaced the base cap', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(
+      rows,
+      [
+        partnerOffer({
+          max_cap: 200,
+          upsize_max_cap: 500,
+          upsize_start_date: '2026-10-19',
+          upsize_start_time: '09:00',
+          upsize_end_date: '2026-10-21',
+          upsize_end_time: '18:00',
+        }),
+      ],
+      FEE,
+      [
+        offerVersion(
+          EDITED_AFTER_PURCHASE,
+          { max_cap: 100, member_rate: 2.94 },
+          { max_cap: 200, member_rate: 2.94 },
+        ),
+      ],
+    );
+    expect(await stamp(d)).toBe('stamped');
+    // The base Max cap in force at the purchase was 100. The live upsize window
+    // covers the purchase, so its upsize cap replaces that base cap.
+    expect(rows[0]).toMatchObject({ terms_max_cap: 500 });
   });
 });
 

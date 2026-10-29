@@ -1794,6 +1794,32 @@ describe('BrandService', () => {
       );
     }
 
+    /**
+     * A stored offer read that honours `.select()` as Mongoose does: `_id` plus
+     * the projected keys. `makeLeanQuery` ignores the projection, so a key the
+     * service stops selecting would otherwise go unseen by these tests.
+     */
+    function projectedOfferRead(stored: Record<string, unknown>) {
+      let projected: string[] | null = null;
+      const query = {
+        select: jest.fn(),
+        session: jest.fn().mockReturnThis(),
+        lean: jest.fn(async () =>
+          Object.fromEntries(
+            Object.entries(stored).filter(
+              ([key]) =>
+                key === '_id' || projected === null || projected.includes(key),
+            ),
+          ),
+        ),
+      };
+      query.select.mockImplementation((fields: string) => {
+        projected = fields.split(/\s+/).filter(Boolean);
+        return query;
+      });
+      return query;
+    }
+
     /** One brand save: the offer as stored before the write, and as the write returns it. */
     function arrangeSave(
       before: Record<string, unknown>,
@@ -1805,8 +1831,8 @@ describe('BrandService', () => {
           logo: 'https://media.gogocash.co/brands/acme.png',
         }),
       );
-      offerModel.findOne.mockReturnValue(
-        makeLeanQuery({ _id: integrationId, ...before }),
+      offerModel.findOne.mockImplementation(() =>
+        projectedOfferRead({ _id: integrationId, ...before }),
       );
       offerModel.findOneAndUpdate.mockResolvedValue({
         _id: integrationId,
@@ -1827,18 +1853,26 @@ describe('BrandService', () => {
         },
       );
 
+      const t0 = Date.now();
       await serviceWithHistory(termsVersion).updateIntegration(
         String(brandId),
         String(integrationId),
         { max_cap: 10 } as never,
         admin,
       );
+      const t1 = Date.now();
 
       expect(offerModel.findOne).toHaveBeenCalledWith({
         _id: integrationId,
         brand_id: brandId,
       });
       expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // #3106: the version takes effect at the save, not a later instant.
+      const at = (
+        termsVersion.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
       expect(termsVersion.create.mock.calls[0]).toEqual([
         [
           expect.objectContaining({
@@ -1854,6 +1888,37 @@ describe('BrandService', () => {
           }),
         ],
       ]);
+    });
+
+    it('given an AccessTrade integration whose Max cap is switched on > then the version is keyed to AccessTrade, not Involve', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        },
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        offer_source: 'accesstrade',
+        offer_id: 42,
+      });
     });
 
     it('given a save that moves neither the Max cap nor the member rate > then no version is recorded', async () => {

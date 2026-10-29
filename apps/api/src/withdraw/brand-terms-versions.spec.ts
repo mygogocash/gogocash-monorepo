@@ -6,6 +6,7 @@ import {
   feeStructureTermsChange,
   loadTermsReplacedAfter,
   offerTermsChange,
+  offerTermsVersionRecord,
   resolveBrandTermsHistoryFrom,
 } from './brand-terms-versions';
 
@@ -196,6 +197,38 @@ describe('brand terms versions (#3106)', () => {
     expect(result.offer).toEqual({ max_cap: null, member_rate: null });
   });
 
+  it('offerTermsVersionRecord: an offer with no stored source is keyed to Involve, and an unchanged save is not a version', () => {
+    expect(
+      offerTermsVersionRecord({
+        before: {
+          _id: 'o-1',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        },
+        after: { max_cap: 10, commission_store: 2.94 },
+        effectiveFrom: SAVED_AT,
+      }),
+    ).toMatchObject({
+      scope: 'offer',
+      offer_ref: 'o-1',
+      offer_source: 'involve',
+      offer_id: 42,
+    });
+    expect(
+      offerTermsVersionRecord({
+        before: {
+          _id: 'o-1',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+        after: { max_cap: 10, commission_store: 2.94 },
+        effectiveFrom: SAVED_AT,
+      }),
+    ).toBeNull();
+  });
+
   it('the API registers the history where it is written and read', () => {
     const read = (...parts: string[]) =>
       readFileSync(join(__dirname, '..', ...parts), 'utf8');
@@ -209,6 +242,13 @@ describe('brand terms versions (#3106)', () => {
     );
     expect(read('involve', 'conversion-ingest.service.ts')).toContain(
       'termsVersionModel: (this.brandTermsVersionModel ?? null)',
+    );
+    // The ingest injects the history model itself, and logs a failed read.
+    expect(read('involve', 'conversion-ingest.service.ts')).toContain(
+      '@InjectModel(BrandTermsVersion.name)',
+    );
+    expect(read('involve', 'conversion-ingest.service.ts')).toContain(
+      'warn: (message: string) => this.logger.warn(message)',
     );
     // The stamp reads BRAND_TERMS_HISTORY_FROM from the environment at each
     // stamp: the ingest must not pass it, or the switch would silently do nothing.
