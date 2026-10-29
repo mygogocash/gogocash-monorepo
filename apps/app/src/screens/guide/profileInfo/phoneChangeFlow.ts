@@ -33,8 +33,9 @@ import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
  *
  * Each code signs in to Firebase now (`freshSignIn`): the typed code is the
  * proof, so a phone sign-in the device already holds never stands in for it
- * (#2816), except an Android auto-verify sign-in made after this code was
- * requested. The sign-in from an accepted code is kept for this opening only, so
+ * (#2816), except an Android auto-verify sign-in newer than the one the device
+ * held for this number when this code was requested. The sign-in from an
+ * accepted code is kept for this opening only, so
  * a failure the server did not decide (network, 429, 5xx) is tried again
  * without a new code; any other refusal drops it. The proof lives only in this
  * flow's memory, for one opening of the sheet. Nothing here logs, stores or
@@ -96,8 +97,8 @@ const OK: PhoneChangeOutcome = { ok: true };
 const E164 = /^\+[1-9]\d{7,14}$/;
 /**
  * Every code signs in now: a phone sign-in the device holds never stands in for
- * the typed code, except an Android auto-verify sign-in made after the code was
- * requested (#3665).
+ * the typed code, except an Android auto-verify sign-in newer than the one the
+ * device held for this number when the code was requested (#3665).
  */
 const FRESH: ConfirmPhoneOtpOptions = { freshSignIn: true };
 

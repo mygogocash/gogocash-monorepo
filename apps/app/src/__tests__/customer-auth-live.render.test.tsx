@@ -916,6 +916,21 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       ).toBeNull();
       expect(readStoredSession()).toBeNull();
       expect(routerReplace).not.toHaveBeenCalled();
+      // #2816 LOW-1: only an identity-verification refusal signs Firebase out.
+      expect(signOutRefusedFirebaseSignIn).toHaveBeenCalledTimes(
+        kind === "identity-verification" ? 1 : 0,
+      );
+      if (kind === "identity-verification") {
+        // The refused sign-in is signed out, so Next confirms the code again.
+        const retryButton = screen.getByRole("button", { name: "Next" });
+        await waitFor(() => {
+          expectButtonDisabled(retryButton, false);
+        });
+        fireEvent.click(retryButton);
+        await waitFor(() => {
+          expect(confirmPhoneOtp).toHaveBeenCalledTimes(2);
+        });
+      }
     },
   );
 
