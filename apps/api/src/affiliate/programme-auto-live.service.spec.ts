@@ -252,6 +252,20 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
     expect(report.approvalUnchecked).toEqual([]);
   });
 
+  it.each([[{ application_status: 'Approved' }], [{ offer_status: 'Active' }]])(
+    'lists a would-go-live row as approval-unchecked when the feed carries only %j',
+    async (statuses) => {
+      const s = setup({ rows: [waitingRow(5116)] });
+
+      const report = await s.service.goLiveApprovedInvolve([
+        feedRow(5116, statuses),
+      ]);
+
+      expect(report.wouldGoLive).toEqual([5116]);
+      expect(report.approvalUnchecked).toEqual([5116]);
+    },
+  );
+
   it('reads only the waiting Involve rows for the feed ids, in _id order', async () => {
     const s = setup({ rows: [] });
 
@@ -544,32 +558,51 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
     };
   }
 
-  it('keeps a row a person took down on the brand page, read through the real audit trail', async () => {
+  it('keeps a row a person took down through the real integration PATCH, read through the real audit trail', async () => {
     const activity = activityCollection();
     const adminActivity = new AdminActivityService(activity as never);
-    const row = waitingRow(5116);
-    // The audit row the real BrandService writes for the integration PATCH (brand.service.ts:2467-2476).
-    const integrationActivity = (
-      BrandService.prototype as unknown as {
-        integrationActivity: (...args: unknown[]) => Row;
-      }
-    ).integrationActivity;
-    await adminActivity.append(
-      integrationActivity.call(
-        undefined,
-        { id: 'admin-1', label: 'Admin One' },
-        'brand.integration.updated',
-        row._id,
-        BRAND_ID,
-        'Updated affiliate integration commercial state',
-        { fields: ['disabled', 'status'] },
-      ) as never,
+    const id = new Types.ObjectId();
+    const live = {
+      _id: id,
+      source: 'involve',
+      sync_mode: 'managed',
+      offer_id: 5116,
+      brand_id: BRAND_ID,
+      status: 'approved',
+      disabled: false,
+      cashback_allowed: true,
+      partner_availability: 'available',
+      tracking_link: 'https://invl.me/aff_m?offer_id=5116',
+      commission_store: 2.8,
+      product_type: [],
+    };
+    const takenDown = { ...live, status: 'pending_review', disabled: true };
+    const brand = brandRow({ brand_name: 'Shop' });
+    const lean = <T>(value: T) => {
+      const q = { select: () => q, lean: () => Promise.resolve(value) };
+      return q;
+    };
+    // The real BrandService.updateIntegration (brand.service.ts:2386-2485) on a stub instance.
+    const brands = Object.assign(Object.create(BrandService.prototype), {
+      brandModel: { findById: jest.fn(() => lean(brand)) },
+      offerModel: {
+        findOne: jest.fn(() => lean(live)),
+        findOneAndUpdate: jest.fn(async () => takenDown),
+      },
+      adminActivity,
+      programmeRules: { assertGoLiveAllowed: jest.fn() },
+    }) as BrandService;
+    await brands.updateIntegration(
+      String(BRAND_ID),
+      String(id),
+      { approved: false, enabled: false } as never,
+      { id: 'admin-1', label: 'Admin One' },
     );
     expect(activity.create).toHaveBeenCalledTimes(1);
 
     const service = new ProgrammeAutoLiveService(
-      { find: jest.fn(() => queryOf([row])) } as never,
-      { find: jest.fn(() => queryOf([brandRow()])) } as never,
+      { find: jest.fn(() => queryOf([takenDown])) } as never,
+      { find: jest.fn(() => queryOf([brand])) } as never,
       {
         assertAutoLiveAllowed: jest.fn(() => settle({ viaPartnerTerms: true })),
       } as never,
