@@ -1188,7 +1188,7 @@ describe('ops.fx.rate_fetch_failed', () => {
 });
 
 describe('ops.fx.bot_rate_unavailable', () => {
-  it('given the times and a cause > then it says the Bank of Thailand rate failed for a day, that orders are still priced, and to get a developer', () => {
+  it('given the times and a cause > then it says the Bank of Thailand rate failed for a day, that no order is lost, and to get a developer', () => {
     const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
       occurredAt: '2026-10-02T02:00:00.000Z',
       occurredAtFailure: '2026-10-03T02:00:00.000Z',
@@ -1217,6 +1217,9 @@ describe('ops.fx.bot_rate_unavailable', () => {
     );
     expect(rendered.text).toContain('24 hours');
     expect(rendered.text).toContain('No order is lost');
+    expect(rendered.text).toContain(
+      'While the free backup website answers, orders are priced from it.',
+    );
     expect(rendered.text).toContain('developer');
     expect(rendered.text).not.toMatch(/exchangerate-api|https?:|#\d{4}|_[A-Z]/);
   });

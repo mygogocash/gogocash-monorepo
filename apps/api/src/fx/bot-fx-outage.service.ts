@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type PipelineStage } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import { BOT_FX_SOURCE, configureBotFxOutcomeSink } from './bot-fx-rates';
@@ -19,8 +19,49 @@ import { FxSourceHealth } from './schemas/fx-source-health.schema';
  */
 const BOT_FX_OUTAGE_ALERT_AFTER_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * A failure more than this long after the previous one starts the count again.
+ * Inside the gap the failures form one run, so the outage is continuous. A
+ * longer silence (the switch off, or no FX lookup) says nothing about the time
+ * since, so the earlier failure cannot stand for a whole day. While BOT fails
+ * under steady FX traffic it is asked about every 10 minutes (the helper
+ * cache), far inside this bound. Lookups spaced wider than this never reach
+ * the alert: that is the trade-off of the gap.
+ */
+const BOT_FX_OUTAGE_GAP_MS = 6 * 60 * 60 * 1000;
+
+/** Stand-in for a missing `last_failed_at`: older than any gap. */
+const NO_FAILURE_YET = new Date(0);
+
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError';
+}
+
+/**
+ * The outage row after one more BOT failure at `at`, as one aggregation
+ * pipeline update, so the API and the worker agree on the start without a read
+ * first. The start restarts at `at` when the last failure is more than the gap
+ * before it (or there is none); otherwise the earliest start is kept. The last
+ * failure only moves forward. Every operand is a date, so no result depends on
+ * how Mongo orders a missing field.
+ */
+function outageAfterFailure(at: Date): PipelineStage[] {
+  const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
+  const lastFailed = { $ifNull: ['$last_failed_at', NO_FAILURE_YET] };
+  return [
+    {
+      $set: {
+        failing_since: {
+          $cond: [
+            { $lt: [lastFailed, quietSince] },
+            at,
+            { $min: [{ $ifNull: ['$failing_since', at] }, at] },
+          ],
+        },
+        last_failed_at: { $max: [lastFailed, at] },
+      },
+    },
+  ];
 }
 
 /**
@@ -30,8 +71,9 @@ function errorName(error: unknown): string {
  * Nothing injects it: on boot it registers onto `bot-fx-rates.ts`, as
  * `FxRateStoreService` does onto the helper. The outage start lives in Mongo
  * (`fx_source_health`, one row while BOT is failing), so neither a deploy nor
- * a second server restarts the count: a failure keeps the earliest start
- * (`$min`), and any BOT answer, on any server, deletes the row. One email per
+ * a second server restarts the count: a failure keeps the earliest start while
+ * the previous failure is within the gap, starts a new count after a longer
+ * silence, and any BOT answer, on any server, deletes the row. One email per
  * Bangkok day: the delivery ledger is the at-most-once fence across servers,
  * and this process remembers the day it alerted so a sustained outage does
  * not try a duplicate ledger insert on every failure. Fail-soft: nothing here
@@ -77,18 +119,18 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * BOT failed at `at` for `reason`, a closed code from `bot-fx-rates.ts`.
-   * Keeps the earliest failure as the outage start, and dispatches the alert
-   * once the outage is a whole day old, at most once per Bangkok day.
+   * Keeps the earliest failure as the outage start while the outage is
+   * continuous, and dispatches the alert once the outage is a whole day old, at
+   * most once per Bangkok day.
    */
   async recordFailure(reason: string, at: Date): Promise<void> {
     let failingSince: Date | null = null;
     try {
       const row = await this.healthModel
-        .findOneAndUpdate(
-          { _id: BOT_FX_SOURCE },
-          { $min: { failing_since: at } },
-          { upsert: true, returnDocument: 'after' },
-        )
+        .findOneAndUpdate({ _id: BOT_FX_SOURCE }, outageAfterFailure(at), {
+          upsert: true,
+          returnDocument: 'after',
+        })
         .lean()
         .exec();
       failingSince =

@@ -5,10 +5,12 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
  *
  * `_id` is the source string stored on rate snapshots; only the Bank of
  * Thailand writes here (`BOT_FX_SOURCE`). A row exists only while that source
- * is failing: each failure keeps the earliest `failing_since` (`$min`), and
- * the next answer deletes the row. Upsert by `_id` is race-safe without a
- * secondary index or a migration, and the API and the worker share the row,
- * so a deploy does not restart the count. No member data, no rates, no key.
+ * is failing: a failure keeps the earliest `failing_since` while the previous
+ * failure (`last_failed_at`) is within the gap, and starts a new count after a
+ * longer silence; the next answer deletes the row. Upsert by `_id` is
+ * race-safe without a secondary index or a migration, and the API and the
+ * worker share the row, so a deploy does not restart the count. No member
+ * data, no rates, no key.
  */
 @Schema({
   collection: 'fx_source_health',
@@ -22,6 +24,10 @@ export class FxSourceHealth {
   /** The first failure of the current outage, by the clock of the server that saw it. */
   @Prop({ type: Date, required: true })
   failing_since: Date;
+
+  /** The latest failure of the current outage, by the same clock. Only moves forward. */
+  @Prop({ type: Date, required: true })
+  last_failed_at: Date;
 }
 
 export const FxSourceHealthSchema =

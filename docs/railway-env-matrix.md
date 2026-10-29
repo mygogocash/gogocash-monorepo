@@ -92,6 +92,7 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # command line. Off until the owner has a BOT API key; then:
 # railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-api
 # railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-worker
+# After deploy, check the scheduler-ownership line shows bot_fx=on bot_fx_key=set on both.
 # 06:00 Bangkok daily ops report (#2878). Opt-in, fail-closed (only the literal `1`
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
@@ -342,8 +343,8 @@ configPath `apps/api/railway.worker.json`), `scripts/railway-lane-check.mjs`
 Verify on both services after deploy: `railway logs --service <svc> | grep scheduler-ownership`
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
 `quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
-`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
-(see Referral switches below).
+`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=`, `purchase_payout_repair=`,
+`bot_fx=` and `bot_fx_key=` (see Referral switches below, and the BOT block above).
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service

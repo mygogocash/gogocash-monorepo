@@ -11,7 +11,11 @@ import { BotFxOutageService } from './bot-fx-outage.service';
 
 /** Saturday 12:00 in Bangkok (05:00 UTC). */
 const AT = new Date('2026-10-03T05:00:00.000Z');
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+type Doc = Record<string, unknown>;
 
 /** The Mongo model, answering `findOneAndUpdate` with a row whose outage started at `failingSince`. */
 function healthModel(failingSince: Date | null) {
@@ -30,12 +34,149 @@ function healthModel(failingSince: Date | null) {
   };
 }
 
+function singleEntry(value: unknown): [string, unknown] {
+  const entries =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.entries(value)
+      : [];
+  if (entries.length !== 1) {
+    throw new Error(`expected one operator, got ${JSON.stringify(value)}`);
+  }
+  return entries[0];
+}
+
+/**
+ * An in-memory `fx_source_health` for this spec. It applies the write the
+ * service sends (an aggregation pipeline, or the classic `$min`/`$max`/`$set`
+ * operators) to the stored row, so a test reads the start the write left
+ * behind rather than one the test chose. It implements only what the service
+ * sends: `_id` equality filters, `$set` stages over `$ifNull`, `$lt`, `$min`,
+ * `$max` and `$cond` on dates. Anything else throws, so a changed query fails
+ * the spec instead of matching by chance.
+ */
+function outageStore(initial?: Doc) {
+  const rows = new Map<string, Doc>();
+  if (initial !== undefined) rows.set(String(initial._id), { ...initial });
+
+  const idOf = (filter: Doc): string => {
+    const keys = Object.keys(filter);
+    if (
+      keys.length !== 1 ||
+      keys[0] !== '_id' ||
+      typeof filter._id !== 'string'
+    ) {
+      throw new Error(`unsupported filter ${JSON.stringify(filter)}`);
+    }
+    return filter._id;
+  };
+
+  const dates = (op: string, values: unknown[]): number[] =>
+    values.map((value) => {
+      if (!(value instanceof Date)) {
+        throw new Error(`${op} needs dates, got ${String(value)}`);
+      }
+      return value.getTime();
+    });
+
+  const evaluate = (expr: unknown, doc: Doc): unknown => {
+    if (expr instanceof Date) return expr;
+    if (typeof expr === 'string' && expr.startsWith('$')) {
+      return doc[expr.slice(1)];
+    }
+    const [op, args] = singleEntry(expr);
+    if (!Array.isArray(args)) throw new Error(`${op} takes an array`);
+    const values = args.map((arg) => evaluate(arg, doc));
+    switch (op) {
+      case '$ifNull':
+        return values[0] ?? values[1];
+      case '$cond':
+        return values[0] ? values[1] : values[2];
+      case '$lt': {
+        const [left, right] = dates(op, values);
+        return left < right;
+      }
+      case '$min':
+        return new Date(Math.min(...dates(op, values)));
+      case '$max':
+        return new Date(Math.max(...dates(op, values)));
+      default:
+        throw new Error(`unsupported operator ${op}`);
+    }
+  };
+
+  const applyPipeline = (stages: unknown[], doc: Doc): Doc =>
+    stages.reduce<Doc>((current, stage) => {
+      const [op, spec] = singleEntry(stage);
+      if (op !== '$set' || typeof spec !== 'object' || spec === null) {
+        throw new Error(`unsupported stage ${op}`);
+      }
+      const next: Doc = { ...current };
+      // Every expression in a $set stage reads the document as it was before the stage.
+      for (const [field, expr] of Object.entries(spec)) {
+        next[field] = evaluate(expr, current);
+      }
+      return next;
+    }, doc);
+
+  const applyOperators = (update: Doc, doc: Doc): Doc => {
+    const next: Doc = { ...doc };
+    for (const [op, fields] of Object.entries(update)) {
+      if (typeof fields !== 'object' || fields === null) {
+        throw new Error(`unsupported update ${op}`);
+      }
+      for (const [field, value] of Object.entries(fields)) {
+        if (op === '$set') {
+          next[field] = value;
+        } else if (op === '$min' || op === '$max') {
+          next[field] =
+            next[field] === undefined
+              ? value
+              : evaluate({ [op]: [`$${field}`, value] }, next);
+        } else {
+          throw new Error(`unsupported update operator ${op}`);
+        }
+      }
+    }
+    return next;
+  };
+
+  return {
+    findOneAndUpdate: jest.fn(
+      (
+        filter: Doc,
+        update: Doc | unknown[],
+        options: { upsert?: boolean; returnDocument?: string },
+      ) => ({
+        lean: () => ({
+          exec: async () => {
+            const id = idOf(filter);
+            const before =
+              rows.get(id) ?? (options.upsert ? { _id: id } : undefined);
+            if (before === undefined) return null;
+            const after = Array.isArray(update)
+              ? applyPipeline(update, before)
+              : applyOperators(update, before);
+            rows.set(id, after);
+            return { ...(options.returnDocument === 'after' ? after : before) };
+          },
+        }),
+      }),
+    ),
+    deleteOne: jest.fn((filter: Doc) => ({
+      exec: async () => ({ deletedCount: rows.delete(idOf(filter)) ? 1 : 0 }),
+    })),
+    stored: (id: string): Doc | undefined => rows.get(id),
+  };
+}
+
 function opsAlerts() {
   return { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
 }
 
 function build(
-  model: ReturnType<typeof healthModel> = healthModel(null),
+  model: { findOneAndUpdate: jest.Mock; deleteOne: jest.Mock } = healthModel(
+    null,
+  ),
   alerts: { dispatch: jest.Mock } = opsAlerts(),
 ) {
   return {
@@ -120,16 +261,112 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
     );
   });
 
-  it('keeps the earliest failure as the outage start, shared by every server', async () => {
-    const { service, model, alerts } = build(healthModel(AT));
+  it('given no outage row yet > then the first failure stores the start and the last failure, with no alert', async () => {
+    const store = outageStore();
+    const { service, alerts } = build(store);
 
     await service.recordFailure('request_failed', AT);
 
-    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: BOT_FX_SOURCE },
-      { $min: { failing_since: AT } },
-      { upsert: true, returnDocument: 'after' },
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: AT,
+      last_failed_at: AT,
+    });
+    expect(alerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a failure during an ongoing outage > then the earliest start is kept, the last failure moves on, and no alert is sent', async () => {
+    const start = ago(HOUR_MS);
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: start,
+      last_failed_at: ago(10 * MINUTE_MS),
+    });
+    const { service, alerts } = build(store);
+
+    await service.recordFailure('request_failed', AT);
+
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: start,
+      last_failed_at: AT,
+    });
+    expect(alerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a failure from before the stored start arrives late > then it moves the start back, and the last failure stays the latest', async () => {
+    const latest = ago(10 * MINUTE_MS);
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(HOUR_MS),
+      last_failed_at: latest,
+    });
+    const { service } = build(store);
+
+    await service.recordFailure('request_failed', ago(2 * HOUR_MS));
+
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(2 * HOUR_MS),
+      last_failed_at: latest,
+    });
+  });
+
+  it('given the outage start and the last failure both 7 days old > then the new failure starts the count again, with no alert', async () => {
+    // The outage was not continued: BOT was not asked for days (the switch was
+    // off, or no FX lookup ran), so the old failure cannot stand for a day now.
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(7 * DAY_MS),
+      last_failed_at: ago(7 * DAY_MS),
+    });
+    const { service, alerts } = build(store);
+
+    await service.recordFailure('request_failed', AT);
+
+    expect(store.stored(BOT_FX_SOURCE)?.failing_since).toEqual(AT);
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: AT,
+      last_failed_at: AT,
+    });
+    expect(alerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given the previous failure exactly 6 hours before > then the count goes on, so a 25-hour outage alerts', async () => {
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(25 * HOUR_MS),
+      last_failed_at: ago(6 * HOUR_MS),
+    });
+    const { service, alerts } = build(store);
+
+    await service.recordFailure('request_failed', AT);
+
+    expect(alerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(alerts.dispatch.mock.calls[0][0].vars).toEqual(
+      expect.objectContaining({
+        occurredAt: ago(25 * HOUR_MS).toISOString(),
+        occurredAtFailure: AT.toISOString(),
+      }),
     );
+  });
+
+  it('given the previous failure 6 hours and 1 ms before > then the count starts again, with no alert', async () => {
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(25 * HOUR_MS),
+      last_failed_at: ago(6 * HOUR_MS + 1),
+    });
+    const { service, alerts } = build(store);
+
+    await service.recordFailure('request_failed', AT);
+
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: AT,
+      last_failed_at: AT,
+    });
     expect(alerts.dispatch).not.toHaveBeenCalled();
   });
 
@@ -200,11 +437,26 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
   });
 
   it('given BOT answers > then the outage row is deleted, so the next failure starts a new count', async () => {
-    const { service, model } = build();
+    const store = outageStore({
+      _id: BOT_FX_SOURCE,
+      failing_since: ago(25 * HOUR_MS),
+      last_failed_at: ago(MINUTE_MS),
+    });
+    const { service, model, alerts } = build(store);
 
     await service.recordAnswer(AT);
 
     expect(model.deleteOne).toHaveBeenCalledWith({ _id: BOT_FX_SOURCE });
+    expect(store.stored(BOT_FX_SOURCE)).toBeUndefined();
+
+    await service.recordFailure('request_failed', AT);
+
+    expect(store.stored(BOT_FX_SOURCE)).toEqual({
+      _id: BOT_FX_SOURCE,
+      failing_since: AT,
+      last_failed_at: AT,
+    });
+    expect(alerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('given the store fails > then it never throws and never alerts', async () => {

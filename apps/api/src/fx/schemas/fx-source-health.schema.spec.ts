@@ -5,5 +5,6 @@ describe('FxSourceHealthSchema (#3097)', () => {
     expect(FxSourceHealthSchema.path('_id').instance).toBe('String');
     expect(FxSourceHealthSchema.get('collection')).toBe('fx_source_health');
     expect(FxSourceHealthSchema.path('failing_since').instance).toBe('Date');
+    expect(FxSourceHealthSchema.path('last_failed_at').instance).toBe('Date');
   });
 });

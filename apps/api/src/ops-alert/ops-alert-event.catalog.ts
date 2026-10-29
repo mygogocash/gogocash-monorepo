@@ -1364,7 +1364,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'The Bank of Thailand exchange rate has not worked for a day',
     lines: () => [
       'For at least 24 hours in a row we could not get an exchange rate from the Bank of Thailand, our main rate source.',
-      'No order is lost. Orders are still priced, from the free backup website we used before the Bank of Thailand source.',
+      'No order is lost. While the free backup website answers, orders are priced from it.',
     ],
     rows: (vars) => [
       ...optionalRow('Failing since', bangkokDateTime(vars.occurredAt)),
