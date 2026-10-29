@@ -1,0 +1,257 @@
+/**
+ * Admin redesign v2, Phase 3 contracts (#4377): the requests and responses
+ * the Brands and Marketing pages read, agreed before the server work so the
+ * pages build against the admin mock
+ * (`apps/admin/src/lib/mockAdminV2BrandsMarketing.ts`) while the API
+ * implements the same types.
+ *
+ * - #3971: the Brands list (page 6): today's `GET /admin/brand-pages`, its
+ *   NEW state, partner and sort filters and Top brand flag, and a NEW summary
+ *   for the count frames and the country tabs.
+ * - BE-16 (#4216): the category order members see (page 33).
+ *
+ * Field case follows the API module a route lives in: the brand pages answer
+ * in snake_case; the summary keeps `asOf`, as every BE-02 summary does.
+ * Erasable TypeScript only: the API loads this file at Node runtime.
+ */
+import type { AdminV2SummaryNone } from "./admin-v2-shared.ts";
+
+/* ---------- Errors (every route below) ---------- */
+
+/**
+ * What a refused or failed request answers with: the envelope of the API's
+ * global filter (`apps/api/src/common/sanitised-exception.filter.ts`),
+ * `{ statusCode, message, timestamp, path }`. `message` is one string; a list
+ * of validation messages is joined with ", ". There is no `error` key. `path`
+ * is the request path with each query value redacted (`?country=[redacted]`).
+ * Pages show `message` as it is; a 5xx or a network failure is the drawn
+ * "Could not load" or "Could not save" state.
+ * - 400 validation: the ValidationPipe's messages, the DTO's keys in order
+ *   and each key's checks as the pipe reports them; a route's own check
+ *   answers its own message.
+ * - 403 refused and 409 changed: the same envelope.
+ * - 500: `{ statusCode: 500, message: "Internal server error", timestamp, path }`.
+ */
+export interface AdminV2BrandsMarketingErrorBody {
+  statusCode: number;
+  /** One string; a list of validation messages is joined with ", ". */
+  message: string;
+  /** Stamped on every error by the API's filter. */
+  timestamp: string;
+  /** The request path, query values redacted, stamped by the API's filter. */
+  path: string;
+  /** A rate-limit 429 only: the allowlisted fields. */
+  code?: string;
+  retry_after_seconds?: number;
+  bucket?: string;
+}
+
+/* ---------- #3971: the Brands list (page 6) ---------- */
+
+/**
+ * Today's route, `viewer`. A country outside the admin's markets is 403
+ * "This record is outside your assigned markets.".
+ */
+export const ADMIN_V2_BRAND_LIST_PATH = "/admin/brand-pages";
+/** NEW route, with the list's guards. */
+export const ADMIN_V2_BRAND_LIST_SUMMARY_PATH = "/admin/brand-pages/summary";
+/** Rows a page answers when `limit` is not sent, and the most it answers (today). */
+export const ADMIN_V2_BRAND_LIST_DEFAULT_LIMIT = 20;
+export const ADMIN_V2_BRAND_LIST_MAX_LIMIT = 100;
+/** The country of links used everywhere (today's GLOBAL tab; INTERNATIONAL reads the same). */
+export const ADMIN_V2_BRAND_LIST_WORLDWIDE = "GLOBAL";
+/** Today's 400 for a country that is not an ISO-2 code, a known country name or GLOBAL. */
+export const ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE =
+  "Pick a country, e.g. TH.";
+
+/** A programme's state as the API names it (`ProgrammeState`), in its order. */
+export const ADMIN_V2_PROGRAM_STATES = [
+  "live",
+  "inactive",
+  "hidden_by_partner",
+  "pending_review",
+  "rejected",
+  "cashback_not_allowed",
+] as const;
+export type AdminV2ProgramState = (typeof ADMIN_V2_PROGRAM_STATES)[number];
+
+/** The partner key a programme's source reads as (`PARTNER_LABELS`); no source reads as `manual`. */
+export const ADMIN_V2_BRAND_PARTNERS = [
+  "involve",
+  "accesstrade",
+  "optimise",
+  "impact",
+  "manual",
+] as const;
+export type AdminV2BrandPartner = (typeof ADMIN_V2_BRAND_PARTNERS)[number];
+
+/**
+ * NEW. `name`: A to Z, today's order and the default. `live_rate`: live rows
+ * first, then the higher `customer_rate` (a row without one after), then A
+ * to Z.
+ */
+export const ADMIN_V2_BRAND_LIST_SORTS = ["name", "live_rate"] as const;
+export type AdminV2BrandListSort = (typeof ADMIN_V2_BRAND_LIST_SORTS)[number];
+
+/**
+ * `GET /admin/brand-pages` query: today's keys, then the NEW `state`,
+ * `partner` and `sort`, which the server appends to `ListBrandPagesQueryDto`
+ * in this order, each `@IsOptional() @IsIn(<its constant>)`, so a value
+ * outside its list is 400 "<key> must be one of the following values: <the
+ * list joined with ", ">". Each filter narrows the rows on its own: `state`
+ * keeps a row when one of its programmes has that state, `partner` when one
+ * of its programmes is from that partner.
+ */
+export interface AdminV2BrandListQuery {
+  /** Required, at most 40 characters: an ISO-2 code in any case, or GLOBAL; a known country name also reads. */
+  country: string;
+  /** Matches the row name, a programme name or a partner label, without case; at most 100 characters. */
+  search?: string;
+  /** "true": only rows with more than one programme. */
+  multi?: "true" | "false";
+  /** A row is live when one of its programmes is live. */
+  status?: "live" | "inactive";
+  /** 1 to 100000. */
+  page?: number;
+  /** 1 to 100. */
+  limit?: number;
+  /** NEW. The Waiting for review (`pending_review`) and Paused (`hidden_by_partner`) frames. */
+  state?: AdminV2ProgramState;
+  /** NEW. */
+  partner?: AdminV2BrandPartner;
+  /** NEW. `name` when not sent. */
+  sort?: AdminV2BrandListSort;
+}
+
+/** One programme of a row, in the row's order: the main link first. */
+export interface AdminV2BrandListProgram {
+  /** The programme's offer id (24 hex). */
+  offer_id: string;
+  name: string;
+  /** The partner's label, for example "Involve Asia"; "Manual link" without a partner. */
+  partner: string;
+  state: AdminV2ProgramState;
+}
+
+export interface AdminV2BrandListMainLink {
+  offer_id: string;
+  name: string;
+}
+
+/** One row (today's `BrandListRow`, plus the NEW `top_brand`). */
+export interface AdminV2BrandListRow {
+  /** `programme`: a link with no brand, or the only link of its brand; it opens its own page. */
+  kind: "brand" | "programme";
+  brand_id: string | null;
+  /** Set on a `programme` row; null on a `brand` row. */
+  offer_id: string | null;
+  name: string;
+  /** The brand category label when it is on, else the first stored category; "" when none. */
+  category: string;
+  logo: string;
+  programmes: AdminV2BrandListProgram[];
+  /** The live programme members get in this country; null when none is chosen. */
+  main_link: AdminV2BrandListMainLink | null;
+  /** The main link's rate (`commission_store`); null without a main link. */
+  customer_rate: number | null;
+  status: "live" | "inactive";
+  /** Every programme of the row is used worldwide. */
+  worldwide: boolean;
+  /**
+   * NEW. The brand shows in Top Brands: one of its programmes, in any
+   * country, is its Top Brands link (`extra_store`), as the brand page's
+   * `info.top_brands` reads it.
+   */
+  top_brand: boolean;
+}
+
+/** `GET /admin/brand-pages`: one country's rows, filtered, sorted, then paged. */
+export interface AdminV2BrandListResponse {
+  data: AdminV2BrandListRow[];
+  page: number;
+  limit: number;
+  /** Rows after the filters, before paging. */
+  total: number;
+  totalPages: number;
+}
+
+/** `GET /admin/brand-pages/summary` query (NEW): the country only; any other key is 400. */
+export interface AdminV2BrandListSummaryQuery {
+  /** Read as the list reads it, with the same messages. */
+  country: string;
+}
+
+/**
+ * NEW. One country's frames, over every row the list shows there with no
+ * other filter, so the frames do not move with the search or the filters.
+ * Rows count by their status, programmes by their state.
+ */
+export interface AdminV2BrandListCounts {
+  brands_live: number;
+  brands_inactive: number;
+  programs_live: number;
+  programs_inactive: number;
+  programs_hidden_by_partner: number;
+  programs_pending_review: number;
+  programs_rejected: number;
+  programs_cashback_not_allowed: number;
+}
+
+export interface AdminV2BrandCountryCounts {
+  /** The list's `total` for this country with no filter. */
+  brands: number;
+}
+
+export interface AdminV2BrandCountrySummaryItem {
+  counts: AdminV2BrandCountryCounts;
+}
+
+/**
+ * NEW, answered as `AdminV2SummaryResponse<AdminV2BrandListSummary>`
+ * (`{ summary }`), like the BE-02 summaries. `items` is keyed by country,
+ * for the count beside each country tab: for an admin with every market,
+ * each ISO-2 code a programme names, plus GLOBAL when a worldwide programme
+ * exists; for a country or region admin, each country of their markets. A
+ * country no programme names shows the worldwide rows only.
+ */
+export interface AdminV2BrandListSummary {
+  counts: AdminV2BrandListCounts;
+  totals: AdminV2SummaryNone;
+  items: Record<string, AdminV2BrandCountrySummaryItem>;
+  /** When the block was counted (ISO 8601). */
+  asOf: string;
+}
+
+/* ---------- BE-16 (#4216): the category order members see (page 33) ---------- */
+
+/**
+ * NEW route, `PUT`: `support` + brands:manage and head office only, as
+ * `PATCH /admin/update-category/:id` (a country team gets 403 "Country teams
+ * cannot change worldwide brand settings."). The body lists every category
+ * the admin list shows, each once, first shown first. Anything else (a
+ * category added or removed since the page loaded, a repeat, an unknown id)
+ * is 409 `ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE`, and nothing is saved.
+ * After a save, `GET /offer/admin/category/list` and the public
+ * `GET /offer/get-category/list` answer in this order; a category without a
+ * place (created after the save, or before any save) follows, oldest first.
+ * One order for every country.
+ */
+export const ADMIN_V2_CATEGORY_ORDER_PATH = "/admin/category-order";
+export const ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE =
+  "The categories changed after this page loaded. Reload the page, then save the order again.";
+
+/**
+ * `PUT /admin/category-order` body. The DTO is `@IsArray() @ArrayNotEmpty()
+ * @IsString({ each: true })`, so a body without a list is 400 with the
+ * pipe's words, in this order: "each value in order must be a string",
+ * "order should not be empty", "order must be an array".
+ */
+export interface AdminV2CategoryOrderRequest {
+  /** Category ids (`_id`), first shown first. */
+  order: string[];
+}
+
+/** The saved order. */
+export interface AdminV2CategoryOrderResponse {
+  order: string[];
+}
